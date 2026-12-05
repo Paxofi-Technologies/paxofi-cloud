@@ -173,7 +173,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          state="$(tofu state list -lock-timeout=5m)"
+          state="$(tofu state list)"
           for addr in vultr_instance.staging vultr_firewall_group.staging vultr_ssh_key.admin; do
             if grep -qxF "$addr" <<<"$state"; then
               tofu state rm -lock-timeout=5m "$addr" >/dev/null
