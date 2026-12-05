@@ -9,8 +9,8 @@ variable "state_passphrase" {
   }
 }
 
-variable "vultr_api_key" {
-  description = "Vultr API key of the least-privilege staging IaC user (TF_VAR_vultr_api_key, from the GitHub Environment secret)."
+variable "hcloud_token" {
+  description = "Hetzner Cloud API token (Read & Write) of the staging project (TF_VAR_hcloud_token, from the GitHub Environment secret HCLOUD_TOKEN)."
   type        = string
   sensitive   = true
 }
@@ -32,31 +32,36 @@ variable "hostname" {
   }
 }
 
-variable "region" {
-  description = "Vultr region ID."
+variable "location" {
+  description = "Hetzner Cloud location. fsn1, nbg1 (Germany) and hel1 (Finland) are the closest to Nigeria with full server-type stock."
   type        = string
-  default     = "jnb"
-}
-
-variable "plan" {
-  description = "Vultr plan ID for the staging server. vc2-2c-4gb sold out in jnb (Oct 2026); vhp-2c-4gb-amd is the same size on newer hardware."
-  type        = string
-  default     = "vhp-2c-4gb-amd"
+  default     = "nbg1"
 
   validation {
-    condition     = can(regex("^[a-z0-9.-]+$", var.plan))
-    error_message = "plan must be a Vultr plan ID such as vhp-2c-4gb-amd."
+    condition     = can(regex("^[a-z]{3}[0-9]$", var.location))
+    error_message = "location must be a Hetzner location code such as nbg1, fsn1 or hel1."
   }
 }
 
-variable "os_name" {
-  description = "Exact Vultr OS name to install."
+variable "server_type" {
+  description = "Hetzner Cloud server type. cpx22 is 2 AMD vCPU, 4 GB RAM, 80 GB disk (the size of the previous Vultr plan); override with STAGING_SERVER_TYPE if it is out of stock."
   type        = string
-  default     = "Ubuntu 24.04 LTS x64"
+  default     = "cpx22"
+
+  validation {
+    condition     = can(regex("^[a-z]{2,4}[0-9]{2,3}$", var.server_type))
+    error_message = "server_type must be a Hetzner server type such as cpx22 or cx23."
+  }
+}
+
+variable "image" {
+  description = "Hetzner Cloud image name."
+  type        = string
+  default     = "ubuntu-24.04"
 }
 
 variable "admin_ssh_public_key" {
-  description = "Administrator public SSH key installed for root by Vultr (TF_VAR_admin_ssh_public_key). Root login is disabled; the Vultr console is the break-glass path. Public keys are not secrets, but are kept out of the repo."
+  description = "Administrator public SSH key installed for root by Hetzner (TF_VAR_admin_ssh_public_key). Root login is disabled; the Hetzner Cloud console is the break-glass path. Public keys are not secrets, but are kept out of the repo."
   type        = string
 
   validation {

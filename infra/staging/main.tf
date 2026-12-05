@@ -1,8 +1,8 @@
-# PaxofiCloud staging: one Vultr instance reachable only through a Cloudflare
+# PaxofiCloud staging: one Hetzner Cloud server reachable only through a Cloudflare
 # Tunnel (docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md, option B).
 #
 # Exposure model:
-#   - The Vultr firewall accepts NO inbound traffic (P-12). cloudflared on the
+#   - The Hetzner Cloud firewall accepts NO inbound traffic (P-12). cloudflared on the
 #     host dials out to Cloudflare; the origin IP is useless to an attacker.
 #   - cloud-staging.<zone>      -> tunnel -> nginx on 127.0.0.1:8080
 #   - cloud-staging-admin.<zone> -> tunnel -> the same nginx; the staff admin
@@ -10,13 +10,13 @@
 #     gate as the web host in front of the passkey sign-in.
 #   - cloud-staging-ssh.<zone>  -> tunnel -> sshd on 127.0.0.1:22, behind a
 #     Cloudflare Access policy that admits only the CI service token (D-01).
-#   - The deploy user can only run the deploy agent (P-4). The Vultr web console
-#     is the break-glass path.
+#   - The deploy user can only run the deploy agent (P-4). The Hetzner Cloud
+#     console is the break-glass path.
 
 locals {
   allowed_emails = [for e in split(",", var.staging_allowed_emails) : lower(trimspace(e)) if trimspace(e) != ""]
   name           = "paxoficloud-staging"
-  tags           = ["paxoficloud", "staging", "managed-by-opentofu"]
+  labels         = { app = "paxoficloud", env = "staging", managed-by = "opentofu" }
   account_id     = data.cloudflare_zone.this.account.id
   web_host       = "${var.hostname}.${var.zone_name}"
   ssh_host       = "${var.hostname}-ssh.${var.zone_name}"
@@ -31,19 +31,23 @@ data "cloudflare_zone" "this" {
   }
 }
 
-data "vultr_os" "ubuntu" {
-  filter {
-    name   = "name"
-    values = [var.os_name]
-  }
-}
-
 # --- Cloudflare Tunnel ------------------------------------------------------
+
+# Bumping the host generation gives the tunnel a new identity, so a previous
+# server that is still running can no longer answer for staging (moved from
+# Vultr to Hetzner Cloud, Dec 2026).
+resource "terraform_data" "host_generation" {
+  input = "hetzner-1"
+}
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "staging" {
   account_id = local.account_id
-  name       = local.name
+  name       = "${local.name}-${terraform_data.host_generation.output}"
   config_src = "cloudflare"
+
+  lifecycle {
+    replace_triggered_by = [terraform_data.host_generation]
+  }
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "staging" {
@@ -187,31 +191,37 @@ resource "cloudflare_zero_trust_access_application" "admin" {
   ]
 }
 
-# --- Vultr host -------------------------------------------------------------
+# --- Hetzner Cloud host ----------------------------------------------------
 
-resource "vultr_ssh_key" "admin" {
-  name    = "${local.name}-admin"
-  ssh_key = trimspace(var.admin_ssh_public_key)
+resource "hcloud_ssh_key" "admin" {
+  name       = "${local.name}-admin"
+  public_key = trimspace(var.admin_ssh_public_key)
+  labels     = local.labels
 }
 
-# No rules: Vultr drops every inbound connection to instances in this group.
-resource "vultr_firewall_group" "staging" {
-  description = "${local.name}: no inbound traffic (Cloudflare Tunnel only)"
+# No rules: with a firewall attached and no inbound rule, Hetzner drops every
+# inbound packet. Outbound is unrestricted (the host only dials out).
+resource "hcloud_firewall" "staging" {
+  name   = "${local.name}-no-inbound"
+  labels = local.labels
 }
 
-resource "vultr_instance" "staging" {
-  region            = var.region
-  plan              = var.plan
-  os_id             = data.vultr_os.ubuntu.id
-  label             = local.name
-  hostname          = local.name
-  tags              = local.tags
-  enable_ipv6       = true
-  backups           = "disabled"
-  ddos_protection   = false
-  activation_email  = false
-  firewall_group_id = vultr_firewall_group.staging.id
-  ssh_key_ids       = [vultr_ssh_key.admin.id]
+resource "hcloud_server" "staging" {
+  name         = local.name
+  server_type  = var.server_type
+  location     = var.location
+  image        = var.image
+  labels       = local.labels
+  backups      = false
+  ssh_keys     = [hcloud_ssh_key.admin.id]
+  firewall_ids = [hcloud_firewall.staging.id]
+
+  # IPv4 is needed for outbound calls to IPv4-only APIs (registrars, gateways).
+  public_net {
+    ipv4_enabled = true
+    ipv6_enabled = true
+  }
+
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
     tunnel_token          = data.cloudflare_zero_trust_tunnel_cloudflared_token.staging.token
     cloudflared_image     = local.cloudflared_image
@@ -222,8 +232,33 @@ resource "vultr_instance" "staging" {
   })
 
   lifecycle {
-    # A changed host definition (user_data) replaces the instance; the plan shows
-    # it before anyone approves the apply. OS image catalogue changes never do.
-    ignore_changes = [os_id]
+    # A changed host definition (user_data) replaces the server; the plan shows
+    # it before anyone approves the apply. New image builds never do.
+    ignore_changes = [image]
+  }
+}
+
+# --- Previous Vultr host (Dec 2026) -----------------------------------------
+# The Vultr account has no credit left, so these are forgotten, not destroyed
+# through the Vultr API. Delete the old instance in the Vultr console.
+
+removed {
+  from = vultr_instance.staging
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = vultr_firewall_group.staging
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = vultr_ssh_key.admin
+  lifecycle {
+    destroy = false
   }
 }
