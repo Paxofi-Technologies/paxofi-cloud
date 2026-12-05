@@ -21,6 +21,6 @@ output "deploy_access_client_secret" {
 }
 
 output "instance_id" {
-  description = "Vultr instance ID."
-  value       = vultr_instance.staging.id
+  description = "Hetzner Cloud server ID."
+  value       = hcloud_server.staging.id
 }
