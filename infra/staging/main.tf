@@ -237,28 +237,3 @@ resource "hcloud_server" "staging" {
     ignore_changes = [image]
   }
 }
-
-# --- Previous Vultr host (Dec 2026) -----------------------------------------
-# The Vultr account has no credit left, so these are forgotten, not destroyed
-# through the Vultr API. Delete the old instance in the Vultr console.
-
-removed {
-  from = vultr_instance.staging
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = vultr_firewall_group.staging
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = vultr_ssh_key.admin
-  lifecycle {
-    destroy = false
-  }
-}

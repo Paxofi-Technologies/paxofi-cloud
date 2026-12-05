@@ -93,8 +93,9 @@ validation enforces this.
    it; it never calls Vultr.
 4. Run **PaxofiCloud Staging Infrastructure** with `plan`. Expect: the Hetzner
    SSH key, firewall and server **created**; the tunnel **replaced or renamed**
-   with its config, token and DNS records **updated**; the three Vultr resources
-   **forgotten** (not destroyed). Then run `apply`.
+   with its config, token and DNS records **updated**. Before the plan, the step
+   "Forget the old Vultr host" removes the three Vultr entries from the state
+   without contacting Vultr. Then run `apply`.
 5. Run **PaxofiCloud Staging Deploy**, then `staff-bootstrap` and the usual
    first-run setup. The new server starts with an empty database: load the
    catalogue settings file (Domain extensions → Back up catalogue settings)

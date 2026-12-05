@@ -6,8 +6,8 @@ terraform {
       source  = "hetznercloud/hcloud"
       version = "~> 1.68"
     }
-    # Kept only so the old Vultr host can be forgotten from state (see the
-    # `removed` blocks in main.tf); no Vultr resource is managed any more.
+    # Kept only until the old Vultr entries are out of the state (the infra
+    # workflow's "Forget the old Vultr host" step); no Vultr resource is managed.
     vultr = {
       source  = "vultr/vultr"
       version = "~> 2.32"
@@ -56,8 +56,8 @@ provider "hcloud" {
   token = var.hcloud_token
 }
 
-# No Vultr resources remain; the provider is configured with a placeholder so
-# OpenTofu can read the old entries it is told to forget. It never calls Vultr.
+# No Vultr resources are managed; the placeholder is never sent to Vultr, because
+# the old entries are removed from state before any plan.
 provider "vultr" {
   api_key = "unused-vultr-resources-are-only-forgotten"
 }
