@@ -471,6 +471,7 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 
 | Date | Change | By |
 |---|---|---|
+| 2026-12-05 | **Dependency security update.** `composer audit` reported 6 advisories for `web-auth/webauthn-lib` < 5.3.13 (published 17 Nov 2026) and 5 for `symfony/serializer` 8.0.x, a branch that is no longer patched. Exposure: we accept only `none` attestation and use no metadata service or fake-credential generator, so the attestation, metadata and decoy advisories do not apply. The CBOR `StringStream::read()` allocation issue does apply: the passkey endpoints parse browser-supplied CBOR, so it was a memory-exhaustion risk. Updated to `webauthn-lib` 5.3.18 and Symfony components 8.2.0. Composer's platform floor is raised from PHP 8.4.0 to 8.4.1, which Symfony 8.1+ needs; every image we run is newer. The audit is clean, and the passkey unit and integration tests pass. | Claude (security engineering) |
 | 2026-10-05 | Baseline created before Sprint 1 implementation | Claude (security engineering) |
 | 2026-10-17 | T-46 pre-hijacking, T-47 email bombing, T-48 cross-origin API POSTs, §6.10 registration notes; written before the registration code | Claude (security engineering) |
 | 2026-10-17 | T-49 resend verification email (enumeration and email bombing); written before the resend code | Claude (security engineering) |
