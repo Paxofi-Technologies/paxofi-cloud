@@ -165,6 +165,22 @@ jobs:
           printf 'bucket = "%s"\nendpoints = { s3 = "%s" }\n' "$STATE_BUCKET" "$STATE_S3_ENDPOINT" > backend.hcl
           tofu init -backend-config=backend.hcl -lockfile=readonly
 
+      # One-time move from Vultr to Hetzner (Dec 2026). The Vultr account has no
+      # credit, so its API cannot be called; the old entries are dropped from the
+      # state without contacting Vultr. A no-op once they are gone.
+      - name: Forget the old Vultr host
+        working-directory: infra/staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          state="$(tofu state list -lock-timeout=5m)"
+          for addr in vultr_instance.staging vultr_firewall_group.staging vultr_ssh_key.admin; do
+            if grep -qxF "$addr" <<<"$state"; then
+              tofu state rm -lock-timeout=5m "$addr" >/dev/null
+              echo "Forgot $addr"
+            fi
+          done
+
       # This repository is public, so its Actions logs are public too. Full
       # plan/apply output would publish the origin IP and provider resource
       # IDs; the logs show only resource addresses, actions and the summary.
