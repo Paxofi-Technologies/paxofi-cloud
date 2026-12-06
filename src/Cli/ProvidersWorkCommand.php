@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
+use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
 use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Pricing\FxRateUpdater;
@@ -23,7 +25,9 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * registrar whose connection was just entered joins within a minute (NC-9).
  * It refreshes exchange rates once they are 20 hours old (tried at most
  * hourly), and runs a Spaceship price check when the admin console asks for one
- * (SP-3), once a Spaceship connection exists.
+ * (SP-3), once a Spaceship connection exists. It answers customer
+ * availability checks and staff lookup tests every loop, and about once a
+ * minute moves the daily lookup self-test on by a few extensions (DS-31).
  * Runs for a bounded time and exits so the container restarts it fresh. A
  * failing price sync never stops credential intake or another registrar's.
  */
@@ -39,6 +43,8 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): ?SpaceshipPriceCheck)|null $spaceship the price check, or null while Spaceship is not connected
      * @param (\Closure(): FxRateUpdater)|null $fx exchange rates, refreshed when the accepted set is a day old (DX-1, DX-5)
      * @param (\Closure(): RegistrarCheckWorker)|null $registrarCheck customer availability checks (DS-13), answered every loop
+     * @param (\Closure(): DomainLookupTestWorker)|null $lookupTest staff "Test a lookup" (DS-28), answered every loop
+     * @param (\Closure(): LookupSelfTest)|null $selfTest the daily nic.<extension> self-test (DS-31), a few extensions a minute
      */
     public function __construct(
         private \Closure $intake,
@@ -48,6 +54,8 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $spaceship = null,
         private ?\Closure $fx = null,
         private ?\Closure $registrarCheck = null,
+        private ?\Closure $lookupTest = null,
+        private ?\Closure $selfTest = null,
     ) {
     }
 
@@ -83,6 +91,8 @@ final readonly class ProvidersWorkCommand implements Command
         $deadline = time() + $maxSeconds;
         $nextScheduleCheck = 0;
         $checks = null;
+        $tests = null;
+        $nextSelfTest = 0;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -92,6 +102,24 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // Answers stay "pending" and expire; the search keeps its RDAP result. Names are never logged.
                     $this->console->error('Registrar availability check failed: ' . $e::class);
+                }
+            }
+            if ($this->lookupTest !== null && !$once) {
+                try {
+                    $tests ??= ($this->lookupTest)();
+                    $handled += $tests->runOnce();
+                } catch (\Throwable $e) {
+                    // The test page shows "no answer" when its 2 minutes run out. Names are never logged.
+                    $this->console->error('Lookup test failed: ' . $e::class);
+                }
+            }
+            if ($this->selfTest !== null && !$once && time() >= $nextSelfTest) {
+                $nextSelfTest = time() + self::SCHEDULE_CHECK_SECONDS;
+                try {
+                    // Built afresh each time: it reads which extensions are on sale when a pass starts.
+                    ($this->selfTest)()->runIfDue();
+                } catch (\Throwable $e) {
+                    $this->console->error('Lookup self-test failed: ' . $e::class);
                 }
             }
             if ($this->prices !== null && !$once) {

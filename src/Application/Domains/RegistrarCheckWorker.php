@@ -57,6 +57,7 @@ final readonly class RegistrarCheckWorker
         private ?WhoisAvailability $whois = null,
         private ?RdapAvailability $rdap = null,
         private ?DomainSearchSettingsStore $lookups = null,
+        private ?LookupHealth $lookupHealth = null,
     ) {
     }
 
@@ -95,8 +96,16 @@ final readonly class RegistrarCheckWorker
                 $checker = ($this->checker)();
             }
             $answers = [];
+            /** @var list<array{0: string, 1: LookupOutcome}> $seen health entries (DS-29): extension and outcome, never the name */
+            $seen = [];
+            $tldOf = static fn (string $domain): string => explode('.', $domain, 2)[1] ?? '';
             foreach ($all as $domain) {
-                if (hrtime(true) < $deadline && $this->dns?->hasNameservers($domain) === true) {
+                if (hrtime(true) >= $deadline || $this->dns === null) {
+                    break;
+                }
+                $taken = $this->dns->hasNameservers($domain);
+                $seen[] = [$tldOf($domain), new LookupOutcome('dns', $taken ? 'taken' : 'unknown', reason: $taken ? null : 'dns.no_ns')];
+                if ($taken) {
                     $answers[$domain] = new AvailabilityAnswer('taken');
                 }
             }
@@ -121,6 +130,9 @@ final readonly class RegistrarCheckWorker
                 if ($this->health !== null && $this->clock !== null) {
                     $this->health->record($outcome, count($toRegistrar), count($answered), $this->clock->now());
                 }
+                foreach ($toRegistrar as $domain) {
+                    $seen[] = [$tldOf($domain), self::registrarOutcome($answered[$domain] ?? null, $outcome)];
+                }
                 $answers += $answered;
             } elseif ($this->health !== null && $this->clock !== null && $toRegistrar !== []) {
                 $this->health->record('not_connected', count($toRegistrar), 0, $this->clock->now());
@@ -132,14 +144,21 @@ final readonly class RegistrarCheckWorker
                     if (($current !== null && $current->status !== 'unknown') || hrtime(true) >= $deadline || !$settingsFor->uses($source)) {
                         continue;
                     }
-                    $status = match ($source) {
-                        'rdap' => $this->rdap?->check($domain) ?? 'unknown',
-                        'whois' => $this->whois?->check($domain, $settingsFor->whoisServer, $settingsFor->whoisPhrase) ?? 'unknown',
+                    $result = match ($source) {
+                        'rdap' => $this->rdap?->lookup($domain),
+                        'whois' => $this->whois?->lookup($domain, $settingsFor->whoisServer, $settingsFor->whoisPhrase),
                     };
-                    if ($status !== 'unknown') {
-                        $answers[$domain] = new AvailabilityAnswer($status);
+                    if ($result === null) {
+                        continue;
+                    }
+                    $seen[] = [$tldOf($domain), $result];
+                    if ($result->status === 'available' || $result->status === 'taken') {
+                        $answers[$domain] = new AvailabilityAnswer($result->status);
                     }
                 }
+            }
+            if ($this->lookupHealth !== null && $this->clock !== null) {
+                $this->lookupHealth->record($seen, $this->clock->now());
             }
             $domains = $all;
             $results = [];
@@ -151,6 +170,24 @@ final readonly class RegistrarCheckWorker
         }
 
         return $handled;
+    }
+
+    /** One registrar answer as a lookup outcome (DS-29); a failed call names its reason. */
+    public static function registrarOutcome(?AvailabilityAnswer $answer, string $callOutcome): LookupOutcome
+    {
+        if ($answer === null || $answer->status === 'unknown') {
+            $reason = $callOutcome === 'answered' ? 'registrar.no_answer' : 'registrar.' . $callOutcome;
+
+            return new LookupOutcome('registrar', 'unknown', reason: $reason);
+        }
+
+        $status = match ($answer->status) {
+            'available' => 'available',
+            'taken' => 'taken',
+            default => 'unavailable',
+        };
+
+        return new LookupOutcome('registrar', $status, reason: $answer->premium ? 'registrar.premium' : null);
     }
 
     /**

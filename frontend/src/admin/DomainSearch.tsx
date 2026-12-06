@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
 import { describeWait, type ApiResult } from '../lib/api';
+import { LookupCoverageCard, TestLookupCard } from './LookupTools';
 import {
   fetchDomainSearchAdmin,
   saveDomainLookup,
@@ -121,6 +122,8 @@ export function DomainSearchPage({ session, fetchImpl }: { session: StaffSession
           </table>
         </div>
       </Card>
+      {data.canManage && <TestLookupCard session={session} fetchImpl={fetchImpl} />}
+      <LookupCoverageCard fetchImpl={fetchImpl} />
       {data.canManage && (
         <Modal
           open={editing !== null}

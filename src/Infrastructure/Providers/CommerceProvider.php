@@ -83,21 +83,7 @@ final class CommerceProvider implements Provider
             new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
         ));
         // Customer domain search (THREAT-MODEL-DOMAIN-SEARCH.md): RDAP pre-check and our selling prices; no registrar call, no key.
-        $container->singleton(ExtensionQuotes::class, static function (Container $c): ExtensionQuotes {
-            $repository = Resolve::get($c, Repository::class);
-
-            return new ExtensionQuotes(
-                [
-                    DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
-                    NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                    DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                ],
-                new MysqlDomainCostStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
-                new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
-                Resolve::get($c, FxRateStore::class),
-                new SystemClock(),
-            );
-        });
+        $container->singleton(ExtensionQuotes::class, static fn (Container $c): ExtensionQuotes => self::extensionQuotes($c));
         $container->singleton(DomainSearchController::class, static function (Container $c): DomainSearchController {
             $redis = Resolve::get($c, RedisClient::class);
 
@@ -231,11 +217,38 @@ final class CommerceProvider implements Provider
     public static function rdapAvailability(RedisClient $redis): RdapAvailability
     {
         return new RdapAvailability(
-            new CachedRdapDirectory($redis, new RdapBootstrap(new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES))),
+            self::rdapDirectory($redis),
             new RdapLookup(),
             $redis,
             new RedisRateLimiter($redis),
         );
+    }
+
+    /**
+     * A fresh quote engine. It loads prices once and keeps them, so a
+     * long-running worker builds a new one each time instead of the singleton.
+     */
+    public static function extensionQuotes(Container $c): ExtensionQuotes
+    {
+        $repository = Resolve::get($c, Repository::class);
+
+        return new ExtensionQuotes(
+            [
+                DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
+                NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+                DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+            ],
+            new MysqlDomainCostStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
+            new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
+            Resolve::get($c, FxRateStore::class),
+            new SystemClock(),
+        );
+    }
+
+    /** Which RDAP server answers for an extension: IANA's bootstrap file, cached in Redis (DS-2). */
+    public static function rdapDirectory(RedisClient $redis): CachedRdapDirectory
+    {
+        return new CachedRdapDirectory($redis, new RdapBootstrap(new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES)));
     }
 
     public function boot(Application $application): void

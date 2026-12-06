@@ -96,7 +96,10 @@ use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Application\Extensions\CatalogueSettingsTransfer;
+use PaxofiCloud\Application\Domains\DomainLookupTest;
 use PaxofiCloud\Application\Domains\DomainSearchAdmin;
+use PaxofiCloud\Application\Domains\LookupCoverage;
+use PaxofiCloud\Application\Domains\LookupHealth;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
@@ -522,15 +525,40 @@ final class IdentityProvider implements Provider
         $container->singleton(AdminDomainSearchController::class, static function (Container $c): AdminDomainSearchController {
             $secondFactor = self::staffSecondFactor($c);
 
-            return new AdminDomainSearchController(new DomainSearchAdmin(
-                Resolve::get($c, StaffAuthorizer::class),
-                new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
-                Resolve::get($c, ExtensionQuotes::class),
-                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
-                new SystemClock(),
-                Resolve::get($c, AuditTrail::class),
-            ));
+            $settings = new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+            $redis = Resolve::get($c, RedisClient::class);
+
+            return new AdminDomainSearchController(
+                new DomainSearchAdmin(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    $settings,
+                    Resolve::get($c, ExtensionQuotes::class),
+                    new RedisRateLimiter($redis),
+                    static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                // Test a lookup (DS-28): queued for the provider worker; the web tier opens no port 43 and no registrar key.
+                new DomainLookupTest(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    Resolve::get($c, ExtensionQuotes::class),
+                    $settings,
+                    $redis,
+                    new RedisRateLimiter($redis),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                new LookupCoverage(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    Resolve::get($c, ExtensionQuotes::class),
+                    $settings,
+                    CommerceProvider::rdapDirectory($redis),
+                    $redis,
+                    new LookupHealth($redis),
+                    new RegistrarCheckHealth($redis),
+                    new SystemClock(),
+                    DomainNameApiClient::PROVIDER,
+                ),
+            );
         });
 
         // Tax rates (CD-28): a change adds a row from now or a future date; needs catalogue.manage and a fresh code.

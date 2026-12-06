@@ -68,6 +68,32 @@ final readonly class WhoisServerDirectory
         return $learned;
     }
 
+    /**
+     * The server already known for an extension, without asking IANA: for the
+     * coverage report in the web tier, which never opens port 43 (DS-31).
+     */
+    public static function known(RedisClient $redis, string $tld, ?string $fixedServer = null): ?string
+    {
+        if ($fixedServer !== null && WhoisReplyReader::isValidServer($fixedServer)) {
+            return $fixedServer;
+        }
+        $zone = self::zone($tld);
+        if (preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/', $zone) !== 1) {
+            return null;
+        }
+        $last = $redis->get(self::lastKey($zone));
+
+        return is_string($last) && WhoisReplyReader::isValidServer($last) ? $last : null;
+    }
+
+    /** True when IANA was asked about this extension's zone in the last 7 days (or said it has no server, in the last day). */
+    public static function asked(RedisClient $redis, string $tld): bool
+    {
+        $zone = self::zone($tld);
+
+        return preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/', $zone) === 1 && $redis->exists(self::freshKey($zone));
+    }
+
     private static function freshKey(string $zone): string
     {
         return 'pc:whois:server:fresh:' . $zone;

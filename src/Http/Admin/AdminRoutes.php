@@ -104,6 +104,10 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/domain-search', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domain-search/settings', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->saveSettings($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domain-search/lookup', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->saveLookup($r, $c)),
+            // Lookup coverage and health, and "Test a lookup" through the provider worker (DS-28 to DS-31).
+            new AdminRoute('GET', '/admin-api/v1/domain-search/coverage', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->coverage($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domain-search/test', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->startTest($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/domain-search/test', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->testResult($r, $c)),
 
             // Catalogue settings file: both need catalogue.manage (the file holds margins); import also a fresh code (DX-15).
             new AdminRoute('GET', '/admin-api/v1/catalogue-settings/export', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $catalogueSettings()->export($r, $c)),
