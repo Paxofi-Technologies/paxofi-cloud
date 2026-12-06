@@ -869,6 +869,145 @@ export const saveDomainLookup = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/domain-search/lookup`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** One source's answer in "Test a lookup" (THREAT-MODEL-DOMAIN-SEARCH.md DS-28). */
+export interface LookupTestSource {
+  source: string;
+  status: string;
+  server: string | null;
+  reason: string | null;
+  ms: number;
+  reply: string | null;
+}
+
+export type LookupTestResult =
+  | { kind: 'pending' }
+  | { kind: 'expired' }
+  | { kind: 'done'; domain: string; mode: string; sources: LookupTestSource[] }
+  | { kind: 'failed' };
+
+export const startLookupTest = (csrfToken: string, domain: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domain-search/test`, { domain }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export async function fetchLookupTest(id: string, fetchImpl: typeof fetch = fetch): Promise<LookupTestResult> {
+  const result = await getJson(`${ADMIN_API}/domain-search/test?id=${encodeURIComponent(id)}`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
+  if (body.status === 'pending') return { kind: 'pending' };
+  if (body.status !== 'done') return { kind: 'expired' };
+  const sources: LookupTestSource[] = [];
+  for (const raw of Array.isArray(body.sources) ? body.sources : []) {
+    const r = obj(raw);
+    if (!r || typeof r.source !== 'string' || typeof r.status !== 'string') continue;
+    sources.push({
+      source: r.source,
+      status: r.status,
+      server: nullableString(r.server),
+      reason: nullableString(r.reason),
+      ms: minor(r.ms) ?? 0,
+      reply: nullableString(r.reply),
+    });
+  }
+  return { kind: 'done', domain: typeof body.domain === 'string' ? body.domain : '', mode: typeof body.mode === 'string' ? body.mode : 'auto', sources };
+}
+
+/** Lookup coverage and health (DS-29 to DS-31). */
+export interface SelfTestVerdict {
+  verdict: string;
+  reason: string | null;
+  server: string | null;
+}
+
+export interface LookupCoverageRow {
+  tld: string;
+  onSale: boolean;
+  mode: string;
+  rdapServer: string | null;
+  whoisServer: string | null;
+  whoisAsked: boolean;
+  registrar: boolean;
+  dnsOnly: boolean;
+  last: { source: string; server: string | null; at: string } | null;
+  selfTest: { at: string; sources: Record<string, SelfTestVerdict> } | null;
+}
+
+export interface LookupHealthRow {
+  source: string;
+  server: string | null;
+  answered: number;
+  unknown: number;
+  failed: number;
+  lastFailure: string | null;
+  lastFailureAt: string | null;
+}
+
+export interface LookupCoverageView {
+  extensions: LookupCoverageRow[];
+  health: LookupHealthRow[];
+  registrar: { outcome: string; asked: number; answered: number; at: string } | null;
+  selfTest: { startedAt: string; total: number; pending: number } | null;
+}
+
+export async function fetchLookupCoverage(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: LookupCoverageView } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/domain-search/coverage`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.extensions)) return { kind: 'failed' };
+  const extensions: LookupCoverageRow[] = [];
+  for (const raw of body.extensions) {
+    const e = obj(raw);
+    if (!e || typeof e.tld !== 'string') continue;
+    const last = obj(e.last);
+    const self = obj(e.self_test);
+    const verdicts: Record<string, SelfTestVerdict> = {};
+    for (const [source, rawVerdict] of Object.entries(obj(self?.sources) ?? {})) {
+      const v = obj(rawVerdict);
+      if (v && typeof v.verdict === 'string') verdicts[source] = { verdict: v.verdict, reason: nullableString(v.reason), server: nullableString(v.server) };
+    }
+    extensions.push({
+      tld: e.tld,
+      onSale: e.on_sale === true,
+      mode: typeof e.mode === 'string' ? e.mode : 'auto',
+      rdapServer: nullableString(e.rdap_server),
+      whoisServer: nullableString(e.whois_server),
+      whoisAsked: e.whois_asked === true,
+      registrar: e.registrar === true,
+      dnsOnly: e.dns_only === true,
+      last: last && typeof last.source === 'string' && typeof last.at === 'string' ? { source: last.source, server: nullableString(last.server), at: last.at } : null,
+      selfTest: self && typeof self.at === 'string' ? { at: self.at, sources: verdicts } : null,
+    });
+  }
+  const health: LookupHealthRow[] = [];
+  for (const raw of Array.isArray(body.health) ? body.health : []) {
+    const h = obj(raw);
+    if (!h || typeof h.source !== 'string') continue;
+    health.push({
+      source: h.source,
+      server: nullableString(h.server),
+      answered: minor(h.answered) ?? 0,
+      unknown: minor(h.unknown) ?? 0,
+      failed: minor(h.failed) ?? 0,
+      lastFailure: nullableString(h.last_failure),
+      lastFailureAt: nullableString(h.last_failure_at),
+    });
+  }
+  const registrar = obj(body.registrar);
+  const selfTest = obj(body.self_test);
+  return {
+    kind: 'ok',
+    data: {
+      extensions,
+      health,
+      registrar:
+        registrar && typeof registrar.outcome === 'string' && typeof registrar.at === 'string'
+          ? { outcome: registrar.outcome, asked: minor(registrar.asked) ?? 0, answered: minor(registrar.answered) ?? 0, at: registrar.at }
+          : null,
+      selfTest:
+        selfTest && typeof selfTest.started_at === 'string'
+          ? { startedAt: selfTest.started_at, total: minor(selfTest.total) ?? 0, pending: minor(selfTest.pending) ?? 0 }
+          : null,
+    },
+  };
+}
+
 /** Catalogue settings file (THREAT-MODEL-DOMAIN-PRICING.md DX-15): the export as JSON text, or null when it failed. */
 export async function exportCatalogueSettings(fetchImpl: typeof fetch = fetch): Promise<string | null> {
   const result = await getJson(`${ADMIN_API}/catalogue-settings/export`, fetchImpl);

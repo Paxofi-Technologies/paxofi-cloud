@@ -39,22 +39,44 @@ final readonly class RdapAvailability
     /** @return 'available'|'taken'|'unknown' */
     public function check(string $domain): string
     {
-        $cached = $this->cached($domain);
-        if ($cached !== null) {
-            return $cached;
+        $status = $this->lookup($domain)->status;
+
+        return match ($status) {
+            'available' => 'available',
+            'taken' => 'taken',
+            default => 'unknown',
+        };
+    }
+
+    /**
+     * The same check with the server, a reason code and the time (DS-28,
+     * DS-29). The staff test passes $useCache false: it asks the server
+     * even when an answer is cached, and leaves the cache alone.
+     */
+    public function lookup(string $domain, bool $useCache = true): LookupOutcome
+    {
+        $start = hrtime(true);
+        if ($useCache) {
+            $cached = $this->cached($domain);
+            if ($cached !== null) {
+                return new LookupOutcome('rdap', $cached, reason: $cached === 'unknown' ? 'rdap.cached_unknown' : null);
+            }
         }
         $tld = explode('.', $domain, 2)[1] ?? '';
         $server = $tld === '' ? null : $this->directory->serverFor(WhoisServerDirectory::zone($tld));
         if ($server === null) {
-            return 'unknown';
+            return new LookupOutcome('rdap', 'not_used', reason: 'rdap.no_server');
         }
+        $host = LookupOutcome::hostOf($server);
         if ($this->limiter->hit('domain_search:server:' . hash('sha256', $server), self::SERVER_PER_10_SECONDS, 10) > 0) {
-            return 'unknown';
+            return new LookupOutcome('rdap', 'unknown', $host, 'rdap.rate_limited');
         }
         $status = $this->lookup->check($domain, $server);
-        $this->redis->setEx(self::key($domain), $status === 'unknown' ? 60 : 600, $status);
+        if ($useCache) {
+            $this->redis->setEx(self::key($domain), $status === 'unknown' ? 60 : 600, $status);
+        }
 
-        return $status;
+        return new LookupOutcome('rdap', $status, $host, $status === 'unknown' ? 'rdap.no_answer' : null, LookupOutcome::since($start));
     }
 
     private static function key(string $domain): string

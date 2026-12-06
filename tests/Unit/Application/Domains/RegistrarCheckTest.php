@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Application\Domains;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Domains\DomainSearchRefused;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
+use PaxofiCloud\Application\Domains\LookupHealth;
 use PaxofiCloud\Application\Domains\RegistrarCheckHealth;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
 use PaxofiCloud\Application\Contracts\DnsProbe;
@@ -69,7 +70,7 @@ final class RegistrarCheckTest extends TestCase
     }
 
     /** @param array<string, AvailabilityAnswer>|null $answers null: registrar not connected */
-    private function worker(?array $answers, bool $fail = false, ?RegistrarCheckHealth $health = null, ?DnsProbe $dns = null, ?WhoisAvailability $whois = null, ?InMemoryDomainSearchSettingsStore $lookups = null): RegistrarCheckWorker
+    private function worker(?array $answers, bool $fail = false, ?RegistrarCheckHealth $health = null, ?DnsProbe $dns = null, ?WhoisAvailability $whois = null, ?InMemoryDomainSearchSettingsStore $lookups = null, ?LookupHealth $lookupHealth = null): RegistrarCheckWorker
     {
         $checker = $answers === null ? null : new class ($this, $answers, $fail) implements AvailabilityChecker {
             /** @param array<string, AvailabilityAnswer> $answers */
@@ -88,7 +89,7 @@ final class RegistrarCheckTest extends TestCase
             }
         };
 
-        return new RegistrarCheckWorker($this->redis, static fn (): ?AvailabilityChecker => $checker, $this->settings, $this->rates, $health, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), $dns, $whois, null, $lookups);
+        return new RegistrarCheckWorker($this->redis, static fn (): ?AvailabilityChecker => $checker, $this->settings, $this->rates, $health, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), $dns, $whois, null, $lookups, $lookupHealth);
     }
 
     /** @param list<string> $withNameservers */
@@ -298,5 +299,28 @@ final class RegistrarCheckTest extends TestCase
         $this->worker(null, false, $health)->runOnce();
         self::assertSame('not_connected', $health->latest()['outcome'] ?? null);
         self::assertStringNotContainsString('paxofi', (string) $this->redis->get(RegistrarCheckHealth::KEY), 'no names kept');
+    }
+
+    public function testEachSourceIsCountedForLookupHealthWithoutNames(): void
+    {
+        $health = new LookupHealth($this->redis);
+        $this->web()->request('203.0.113.9', ['cars.com', 'paxofi.ng', 'paxofi.com.ng']);
+
+        $this->worker(
+            ['paxofi.ng' => new AvailabilityAnswer('available')],
+            dns: self::dns(['cars.com']),
+            whois: $this->whois(['paxofi.com.ng' => "No match for paxofi.com.ng\n"]),
+            lookupHealth: $health,
+        )->runOnce();
+
+        $rows = array_map(static fn (array $r): array => [$r['source'], $r['server'], $r['answered'], $r['unknown'], $r['failed']], $health->summary(new \DateTimeImmutable('2026-10-25T12:00:00Z')));
+        self::assertSame([
+            ['dns', null, 1, 2, 0],
+            ['registrar', null, 1, 1, 0],
+            ['whois', 'whois.nic.test.example', 1, 0, 0],
+        ], $rows);
+        self::assertSame('registrar', $health->lastAnswer('ng')['source'] ?? null);
+        self::assertSame('whois', $health->lastAnswer('com.ng')['source'] ?? null);
+        self::assertStringNotContainsString('paxofi', (string) $this->redis->get('pc:lookup:health:2026102512'));
     }
 }

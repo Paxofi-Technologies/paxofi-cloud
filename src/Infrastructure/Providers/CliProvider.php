@@ -8,6 +8,10 @@ use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Domains\RegistrarCheckHealth;
+use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
+use PaxofiCloud\Application\Domains\LookupHealth;
+use PaxofiCloud\Application\Domains\LookupProbe;
+use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
 use PaxofiCloud\Application\Domains\WhoisAvailability;
 use PaxofiCloud\Application\Domains\WhoisServerDirectory;
@@ -263,33 +267,63 @@ final readonly class CliProvider implements Provider
             };
             // Registrar availability check for customer search (DS-13): answered by the provider worker,
             // which can open the DomainNameAPI key; the web tier only queues names in Redis.
-            $registrarCheck = static function () use ($c, $appEnv, $domainNameApi): RegistrarCheckWorker {
+            // The DomainNameAPI availability checker, or null while it is not connected; opened in the worker only.
+            $availabilityChecker = static function () use ($c, $appEnv, $domainNameApi): ?AvailabilityChecker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
+                $configured = (new MysqlProviderCredentialStatus($repository))->configured();
+                if (!isset($configured[ProviderConnection::DomainNameApi->credentialId(ProviderConnection::environmentFor($appEnv))])) {
+                    return null;
+                }
+
+                return $domainNameApi(
+                    new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
+                    new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class)),
+                );
+            };
+            $registrarCheck = static function () use ($c, $availabilityChecker): RegistrarCheckWorker {
+                $connection = Resolve::get($c, Connection::class);
+                $repository = Resolve::get($c, Repository::class);
+                $redis = Resolve::get($c, RedisClient::class);
 
                 return new RegistrarCheckWorker(
-                    Resolve::get($c, RedisClient::class),
-                    static function () use ($c, $appEnv, $domainNameApi, $connection, $repository): ?AvailabilityChecker {
-                        $configured = (new MysqlProviderCredentialStatus($repository))->configured();
-                        if (!isset($configured[ProviderConnection::DomainNameApi->credentialId(ProviderConnection::environmentFor($appEnv))])) {
-                            return null;
-                        }
-
-                        return $domainNameApi(
-                            new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
-                            new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class)),
-                        );
-                    },
+                    $redis,
+                    $availabilityChecker,
                     new MysqlExtensionSettingsStore($connection, $repository),
                     Resolve::get($c, FxRateStore::class),
-                    new RegistrarCheckHealth(Resolve::get($c, RedisClient::class)),
+                    new RegistrarCheckHealth($redis),
                     new SystemClock(),
                     new SystemDnsProbe(),
                     self::whoisAvailability($c),
-                    CommerceProvider::rdapAvailability(Resolve::get($c, RedisClient::class)),
+                    CommerceProvider::rdapAvailability($redis),
                     new MysqlDomainSearchSettingsStore($connection, $repository),
+                    new LookupHealth($redis),
                 );
             };
+            // Staff "Test a lookup" and the daily nic.<extension> self-test (DS-28, DS-31): every source, worker only.
+            $lookupProbe = static fn (): LookupProbe => new LookupProbe(
+                new SystemDnsProbe(),
+                CommerceProvider::rdapAvailability(Resolve::get($c, RedisClient::class)),
+                self::whoisAvailability($c),
+            );
+            $lookupTest = static fn (): DomainLookupTestWorker => new DomainLookupTestWorker(
+                Resolve::get($c, RedisClient::class),
+                $availabilityChecker,
+                $lookupProbe(),
+                new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            );
+            $selfTest = static fn (): LookupSelfTest => new LookupSelfTest(
+                Resolve::get($c, RedisClient::class),
+                static function () use ($c): array {
+                    $quotes = CommerceProvider::extensionQuotes($c);
+
+                    return array_values(array_filter($quotes->extensions(), static fn (string $tld): bool => $quotes->quote($tld) !== null));
+                },
+                $availabilityChecker,
+                $lookupProbe(),
+                new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new SystemClock(),
+            );
             $registry->register(new PricesSyncCommand($syncFor, $console));
             $registry->register(new PricesProbeSpaceshipCommand($spaceshipCheck, $console));
             $registry->register(new PricesStatusCommand($costStore, $console, [
@@ -319,7 +353,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck));
+            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

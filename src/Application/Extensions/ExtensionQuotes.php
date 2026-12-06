@@ -78,6 +78,17 @@ final class ExtensionQuotes
         return $tlds;
     }
 
+    /**
+     * The registrars with a price list for this extension, for staff pages
+     * only (the lookup coverage report, DS-31); never shown to customers.
+     *
+     * @return list<string>
+     */
+    public function offeredBy(string $tld): array
+    {
+        return array_values(array_unique(array_map(static fn (RegistrarOffer $o): string => $o->registrar, $this->offers()[$tld] ?? [])));
+    }
+
     /** @return list<string> featured extensions in their order (CR-003, DX-10) */
     public function featured(): array
     {

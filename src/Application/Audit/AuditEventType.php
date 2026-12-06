@@ -85,6 +85,8 @@ final class AuditEventType
     public const string DOMAIN_SEARCH_SETTINGS_CHANGED = 'domain_search.settings_changed';
     public const string EXTENSION_LOOKUP_CHANGED = 'domain_search.lookup_changed';
     public const string DOMAIN_SEARCH_CHANGE_REFUSED = 'domain_search.change_refused';
+    // Staff "Test a lookup" (DS-28): actor, extension and mode only, never the name.
+    public const string DOMAIN_LOOKUP_TESTED = 'domain_search.lookup_tested';
     public const string CATALOGUE_SETTINGS_EXPORTED = 'catalogue_settings.exported';
     public const string CATALOGUE_SETTINGS_IMPORTED = 'catalogue_settings.imported';
     public const string CATALOGUE_SETTINGS_IMPORT_REFUSED = 'catalogue_settings.import_refused';

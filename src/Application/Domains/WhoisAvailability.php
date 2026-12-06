@@ -29,23 +29,64 @@ final readonly class WhoisAvailability
     /** @return 'available'|'taken'|'unknown' */
     public function check(string $domain, ?string $fixedServer = null, ?string $extraPhrase = null): string
     {
+        $status = $this->lookup($domain, $fixedServer, $extraPhrase)->status;
+
+        return match ($status) {
+            'available' => 'available',
+            'taken' => 'taken',
+            default => 'unknown',
+        };
+    }
+
+    /**
+     * The same check with the server, a reason code and the time (DS-28,
+     * DS-29). Only the staff test asks for the reply ($keepReply); it is
+     * never logged or stored here.
+     */
+    public function lookup(string $domain, ?string $fixedServer = null, ?string $extraPhrase = null, bool $keepReply = false): LookupOutcome
+    {
+        $start = hrtime(true);
         $tld = explode('.', $domain, 2)[1] ?? '';
         if ($tld === '') {
-            return 'unknown';
+            return new LookupOutcome('whois', 'not_used', reason: 'whois.no_server');
         }
         $server = $this->servers->serverFor($tld, $fixedServer);
         if ($server === null) {
-            return 'unknown';
+            return new LookupOutcome('whois', 'not_used', reason: 'whois.no_server');
         }
         $key = hash('sha256', $server);
         if ($this->limiter->hit('whois:server:1:' . $key, self::SERVER_PER_SECOND, 1) > 0
             || $this->limiter->hit('whois:server:60:' . $key, self::SERVER_PER_MINUTE, 60) > 0) {
-            return 'unknown';
+            return new LookupOutcome('whois', 'unknown', $server, 'whois.rate_limited');
         }
         try {
-            return WhoisReplyReader::read($this->whois->query($server, $domain), $extraPhrase);
-        } catch (WhoisUnavailable) {
-            return 'unknown';
+            $reply = $this->whois->query($server, $domain);
+        } catch (WhoisUnavailable $e) {
+            return new LookupOutcome('whois', 'unknown', $server, $e->reason, LookupOutcome::since($start));
         }
+        $status = WhoisReplyReader::read($reply, $extraPhrase);
+
+        return new LookupOutcome(
+            'whois',
+            $status,
+            $server,
+            $status === 'unknown' ? 'whois.refused' : null,
+            LookupOutcome::since($start),
+            $keepReply ? self::printable($reply) : null,
+        );
+    }
+
+    /** The reply as plain text: tab, newline and printable characters only, at most 32 KiB (DS-28, DS-T26). */
+    public static function printable(string $reply): string
+    {
+        $reply = str_replace("\r\n", "\n", $reply);
+        if (!mb_check_encoding($reply, 'UTF-8')) {
+            // Many ccTLD registries still answer in Latin-1.
+            $reply = mb_convert_encoding($reply, 'UTF-8', 'ISO-8859-1');
+        }
+        // Control and format characters (bidi overrides, zero-width) go; tab and newline stay.
+        $reply = (string) preg_replace('/[^\P{C}\t\n]/u', '', $reply);
+
+        return mb_strcut($reply, 0, 32 * 1024, 'UTF-8');
     }
 }
