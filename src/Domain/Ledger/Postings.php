@@ -44,13 +44,26 @@ final class Postings
         return EntryKind::InvoiceIssued->value . ':' . $invoiceId;
     }
 
-    /** Payment applied to an invoice (PY-9): DR the gateway's clearing account / CR the customer's receivable. */
-    public static function payment(string $entryId, string $attemptId, string $customerAccountId, Gateway $gateway, Money $amount, \DateTimeImmutable $at): JournalEntry
+    /**
+     * Payment applied to an invoice (PY-9): DR the gateway's clearing account
+     * / CR the customer's receivable. With a processing fee (PY-20) the fee
+     * part is credited to payment surcharges, so the receivable is cleared by
+     * exactly the invoice balance.
+     */
+    public static function payment(string $entryId, string $attemptId, string $customerAccountId, Gateway $gateway, Money $amount, \DateTimeImmutable $at, int $surchargeMinor = 0): JournalEntry
     {
-        return new JournalEntry($entryId, EntryKind::Payment->value . ':' . $attemptId, EntryKind::Payment, $amount->currency, $at, [
+        if ($surchargeMinor < 0 || $surchargeMinor >= $amount->minorUnits) {
+            throw new LedgerRuleBroken('A processing fee is part of the payment.');
+        }
+        $lines = [
             JournalLine::debit(self::clearing($gateway), self::positive($amount)),
-            JournalLine::credit(LedgerAccount::Receivable, $amount->minorUnits, $customerAccountId),
-        ]);
+            JournalLine::credit(LedgerAccount::Receivable, $amount->minorUnits - $surchargeMinor, $customerAccountId),
+        ];
+        if ($surchargeMinor > 0) {
+            $lines[] = JournalLine::credit(LedgerAccount::PaymentSurcharges, $surchargeMinor);
+        }
+
+        return new JournalEntry($entryId, EntryKind::Payment->value . ':' . $attemptId, EntryKind::Payment, $amount->currency, $at, $lines);
     }
 
     /** The gateway's fee from its verify answer (LED-004): DR gateway fees / CR the gateway's clearing account. */

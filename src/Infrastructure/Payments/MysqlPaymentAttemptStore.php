@@ -102,9 +102,9 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             // INSERT … SELECT reads the invoice row with a shared lock, so it and a
             // concurrent cancel or expiry (which update that row) are serialised (PT-23).
             return $this->connection->execute(
-                "INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency,
+                "INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, surcharge_minor, currency,
                      idempotency_key, request_hash, created_at, state_changed_at)
-                 SELECT :id, :reference, :account, i.id, :identity, :gateway, :state, :amount, :currency, :key, :hash, :created, :changed
+                 SELECT :id, :reference, :account, i.id, :identity, :gateway, :state, :amount, :surcharge, :currency, :key, :hash, :created, :changed
                  FROM invoices i WHERE i.id = :invoice AND i.account_id = :account2 AND i.status = 'unpaid'",
                 [
                     'id' => $attempt->id,
@@ -115,6 +115,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
                     'gateway' => $attempt->gateway->value,
                     'state' => PaymentAttemptState::Initiated->value,
                     'amount' => $attempt->amount->minorUnits,
+                    'surcharge' => $attempt->surchargeMinor,
                     'currency' => $attempt->amount->currency->value,
                     'key' => $attempt->idempotencyKey,
                     'hash' => $attempt->requestHash,
@@ -137,7 +138,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
     public function find(string $accountId, string $attemptId): ?array
     {
         $row = $this->repository->fetchAll(
-            'SELECT a.id, a.reference, a.gateway, a.state, a.amount_minor, a.currency, a.checkout_url, a.failure_reason, a.created_at,
+            'SELECT a.id, a.reference, a.gateway, a.state, a.amount_minor, a.surcharge_minor, a.currency, a.checkout_url, a.failure_reason, a.created_at,
                     i.number AS invoice_number, i.order_id
              FROM payment_attempts a JOIN invoices i ON i.id = a.invoice_id AND i.account_id = a.account_id
              WHERE a.account_id = :account AND a.id = :id',
@@ -156,6 +157,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             'gateway' => Row::string($row, 'gateway'),
             'state' => $state,
             'amount' => Row::int($row, 'amount_minor'),
+            'fee' => Row::int($row, 'surcharge_minor'),
             'currency' => Row::string($row, 'currency'),
             'invoice_number' => Row::string($row, 'invoice_number'),
             'order_id' => Row::string($row, 'order_id'),
@@ -308,7 +310,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
         /** @var 'applied'|'credited'|null */
         return $this->transactions->transaction(function () use ($attemptId, $verification, $paid, $now): ?string {
             $row = $this->repository->fetchAll(
-                "SELECT a.account_id, a.invoice_id, a.gateway, i.order_id FROM payment_attempts a JOIN invoices i ON i.id = a.invoice_id
+                "SELECT a.account_id, a.invoice_id, a.gateway, a.surcharge_minor, i.order_id FROM payment_attempts a JOIN invoices i ON i.id = a.invoice_id
                  WHERE a.id = :id AND a.state IN ('initiated', 'pending', 'unknown')",
                 ['id' => $attemptId],
             )[0] ?? null;
@@ -327,7 +329,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
                     "UPDATE orders SET status = 'paid', status_changed_at = :at WHERE id = :id AND status = 'pending_payment'",
                     ['at' => $at, 'id' => Row::string($row, 'order_id')],
                 );
-                $this->ledger->postInCurrentTransaction(Postings::payment(self::entryId(), $attemptId, $account, $gateway, $paid, $now));
+                $this->ledger->postInCurrentTransaction(Postings::payment(self::entryId(), $attemptId, $account, $gateway, $paid, $now, Row::int($row, 'surcharge_minor')));
             } else {
                 $this->ledger->postInCurrentTransaction(Postings::overpayment(self::entryId(), $attemptId, $account, $gateway, $paid, $now));
             }

@@ -258,6 +258,37 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         self::assertSame([], $this->ledger->verify()->problems);
     }
 
+    public function testAProcessingFeeIsStoredAndPostedAsIncome(): void
+    {
+        $key = 'pay-key-00000000030';
+        $attempt = new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $this->invoiceId, self::ALICE_ID, Gateway::Paystack,
+            Money::of(1_773_750 + 37_001, 'NGN'), $key, hash('sha256', $key), $this->now, 37_001,
+        );
+        self::assertTrue($this->attempts->create($attempt));
+        self::assertTrue($this->attempts->markCheckoutReady($attempt->id, 'https://checkout.paystack.com/abc', $this->now, $this->now->modify('+120 seconds')));
+        $row = $this->attempts->find(self::ALICE, $attempt->id);
+        self::assertSame([1_810_751, 37_001], [$row['amount'] ?? null, $row['fee'] ?? null]);
+
+        self::assertSame('applied', $this->attempts->recordSuccess($attempt->id, self::success($attempt, 1_810_751), $this->now));
+
+        self::assertSame('paid', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::Receivable, Currency::NGN, self::ALICE), 'the invoice is cleared, not overpaid');
+        self::assertSame(-37_001, $this->ledger->balance(LedgerAccount::PaymentSurcharges, Currency::NGN));
+        self::assertSame(1_810_751 - 26_606, $this->ledger->balance(LedgerAccount::ClearingPaystack, Currency::NGN));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testTheDatabaseRefusesAFeeThatIsTheWholeAmount(): void
+    {
+        $attempt = $this->attempt();
+        $this->attempts->create($attempt);
+
+        $this->expectException(PDOException::class);
+        self::pdo()->exec("UPDATE payment_attempts SET surcharge_minor = amount_minor WHERE id = '{$attempt->id}'");
+    }
+
     public function testASecondPaymentForThePaidInvoiceIsCustomerCredit(): void
     {
         $first = $this->pendingAttempt('pay-key-00000000011');

@@ -54,6 +54,7 @@ import {
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
+import { PaymentFeesPage } from './PaymentFees';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
 
@@ -600,7 +601,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -659,6 +660,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'domain-search', path: '/domain-search', label: 'Domain search', icon: <SearchIcon />, permission: 'catalogue.view' },
   { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view' },
   { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view' },
+  { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view' },
   { id: 'audit-log', path: '/audit-log', label: 'Audit log', icon: <ShieldIcon />, permission: 'audit.view' },
 ];
 
@@ -761,6 +763,7 @@ function Dashboard({
         {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
         {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
         {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
+        {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
         {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
       </div>
     </AppShell>

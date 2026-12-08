@@ -93,7 +93,9 @@ export function PayPanel({ orderId, csrfToken, fetchImpl, navigate = (url) => wi
 
   return (
     <section className="pc-pay" aria-label="Pay this invoice">
-      <h4>Pay {formatMoney({ minor: options.amount, currency: options.currency })}</h4>
+      <h4>
+        {Object.keys(options.fees).length > 0 ? 'Invoice balance' : 'Pay'} {formatMoney({ minor: options.amount, currency: options.currency })}
+      </h4>
       {problem && <Alert tone="danger">{problem}</Alert>}
       {options.gateways.length === 0 ? (
         <p className="pc-muted">Online payment is not available for this invoice yet. Contact support to pay.</p>
@@ -101,11 +103,24 @@ export function PayPanel({ orderId, csrfToken, fetchImpl, navigate = (url) => wi
         <>
           <p className="pc-muted pc-small">You will pay on the payment provider’s secure page. We never see your card details.</p>
           <div className="pc-pay__actions">
-            {options.gateways.map((gateway) => (
-              <Button key={gateway} onClick={() => void pay(gateway)} disabled={busy !== null && busy !== gateway} loading={busy === gateway}>
-                {busy === gateway ? 'Opening payment page…' : `Pay with ${GATEWAY_LABELS[gateway]}`}
-              </Button>
-            ))}
+            {options.gateways.map((gateway) => {
+              const fee = options.fees[gateway];
+              const label = fee
+                ? `Pay ${formatMoney({ minor: fee.total, currency: options.currency })} with ${GATEWAY_LABELS[gateway]}`
+                : `Pay with ${GATEWAY_LABELS[gateway]}`;
+              return (
+                <div key={gateway} className="pc-pay__option">
+                  <Button onClick={() => void pay(gateway)} disabled={busy !== null && busy !== gateway} loading={busy === gateway}>
+                    {busy === gateway ? 'Opening payment page…' : label}
+                  </Button>
+                  {fee && (
+                    <p className="pc-muted pc-small">
+                      Includes a {formatMoney({ minor: fee.fee, currency: options.currency })} payment processing fee.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </>
       )}

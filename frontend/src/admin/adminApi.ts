@@ -801,6 +801,86 @@ export const saveTaxRate = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/tax-rates`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** One gateway and currency on the Payment fees page (THREAT-MODEL-PAYMENTS.md PY-20). */
+export interface PaymentFeeSetting {
+  gateway: string;
+  gatewayLabel: string;
+  currency: 'NGN' | 'USD';
+  enabled: boolean;
+  percentBp: number;
+  flatMinor: number;
+  flatWaivedBelowMinor: number | null;
+  capMinor: number | null;
+  updatedAt: string | null;
+  examples: { amount: number; fee: number }[];
+}
+
+export interface PaymentFees {
+  canManage: boolean;
+  limits: { maxPercentBp: number; maxFlatMinor: number; maxWaivedBelowMinor: number; maxCapMinor: number };
+  settings: PaymentFeeSetting[];
+}
+
+export async function fetchPaymentFees(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: PaymentFees } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/payment-fees`, fetchImpl);
+  const body = obj(result?.data);
+  const limits = obj(body?.limits);
+  if (result === null || result.status !== 200 || !body || !limits || !Array.isArray(body.settings)) return { kind: 'failed' };
+  const settings: PaymentFeeSetting[] = [];
+  for (const raw of body.settings) {
+    const s = obj(raw);
+    const percentBp = minor(s?.percent_bp);
+    const flatMinor = minor(s?.flat_minor);
+    if (!s || typeof s.gateway !== 'string' || (s.currency !== 'NGN' && s.currency !== 'USD') || percentBp === null || flatMinor === null) continue;
+    const examples: PaymentFeeSetting['examples'] = [];
+    for (const e of Array.isArray(s.examples) ? s.examples : []) {
+      const amount = minor(obj(e)?.amount);
+      const fee = minor(obj(e)?.fee);
+      if (amount !== null && fee !== null) examples.push({ amount, fee });
+    }
+    settings.push({
+      gateway: s.gateway,
+      gatewayLabel: typeof s.gateway_label === 'string' ? s.gateway_label : s.gateway,
+      currency: s.currency,
+      enabled: s.enabled === true,
+      percentBp,
+      flatMinor,
+      flatWaivedBelowMinor: minor(s.flat_waived_below_minor),
+      capMinor: minor(s.cap_minor),
+      updatedAt: typeof s.updated_at === 'string' ? s.updated_at : null,
+      examples,
+    });
+  }
+  return {
+    kind: 'ok',
+    data: {
+      canManage: body.can_manage === true,
+      limits: {
+        maxPercentBp: minor(limits.max_percent_bp) ?? 0,
+        maxFlatMinor: minor(limits.max_flat_minor) ?? 0,
+        maxWaivedBelowMinor: minor(limits.max_waived_below_minor) ?? 0,
+        maxCapMinor: minor(limits.max_cap_minor) ?? 0,
+      },
+      settings,
+    },
+  };
+}
+
+export const savePaymentFee = (
+  csrfToken: string,
+  body: {
+    gateway: string;
+    currency: string;
+    enabled: boolean;
+    percent_bp: number;
+    flat_minor: number;
+    flat_waived_below_minor: number | null;
+    cap_minor: number | null;
+    code: string;
+  },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/payment-fees`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** The Domain search page (THREAT-MODEL-DOMAIN-SEARCH.md DS-21 to DS-23). */
 export interface DomainSearchLookup {
   tld: string;

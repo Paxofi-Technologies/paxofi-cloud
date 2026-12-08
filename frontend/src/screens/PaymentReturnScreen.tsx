@@ -80,7 +80,8 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
       </Card>
     );
 
-  const amount = formatMoney({ minor: payment.amount, currency: payment.currency });
+  const total = formatMoney({ minor: payment.amount, currency: payment.currency });
+  const amount = payment.fee > 0 ? `${total} (including a ${formatMoney({ minor: payment.fee, currency: payment.currency })} processing fee)` : total;
   const via = GATEWAY_LABELS[payment.gateway as Gateway] ?? payment.gateway;
 
   return (
