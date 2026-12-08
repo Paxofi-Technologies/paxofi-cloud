@@ -488,6 +488,66 @@ export async function fetchSpaceshipCheck(fetchImpl: typeof fetch = fetch): Prom
 export const requestSpaceshipCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/spaceship-price-check/run`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** One read-only call of the go54 API check (GO-10): codes and a value-free shape, never a value. */
+export interface ApiCheckCall {
+  operation: string;
+  status: number;
+  outcome: string;
+  content: string;
+  bytes: number;
+  shape: string | null;
+}
+
+export interface ApiCheck {
+  checkedAt: string;
+  trigger: string;
+  outcome: string;
+  reason: string | null;
+  calls: ApiCheckCall[];
+}
+
+export interface ApiCheckState {
+  connected: boolean;
+  canRun: boolean;
+  pendingSince: string | null;
+  nextRequestAt: string | null;
+  latest: ApiCheck | null;
+}
+
+export type ApiCheckResult = { kind: 'ok'; state: ApiCheckState } | { kind: 'failed' };
+
+function apiCheck(value: unknown): ApiCheck | null {
+  const c = obj(value);
+  if (!c || typeof c.checked_at !== 'string' || typeof c.trigger !== 'string' || typeof c.outcome !== 'string' || !Array.isArray(c.calls)) return null;
+  const calls: ApiCheckCall[] = [];
+  for (const raw of c.calls) {
+    const i = obj(raw);
+    if (!i || typeof i.operation !== 'string' || typeof i.outcome !== 'string' || typeof i.content !== 'string') continue;
+    calls.push({ operation: i.operation, status: minor(i.status) ?? 0, outcome: i.outcome, content: i.content, bytes: minor(i.bytes) ?? 0, shape: nullableString(i.shape) });
+  }
+  return { checkedAt: c.checked_at, trigger: c.trigger, outcome: c.outcome, reason: nullableString(c.reason), calls };
+}
+
+/** The read-only go54 API check (GO-10): the newest result and whether a new one may be asked for. */
+export async function fetchGo54ApiCheck(fetchImpl: typeof fetch = fetch): Promise<ApiCheckResult> {
+  const result = await getJson(`${ADMIN_API}/go54-api-check`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
+  return {
+    kind: 'ok',
+    state: {
+      connected: body.connected === true,
+      canRun: body.can_run === true,
+      pendingSince: nullableString(body.pending_since),
+      nextRequestAt: nullableString(body.next_request_at),
+      latest: apiCheck(body.latest),
+    },
+  };
+}
+
+export const requestGo54ApiCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/go54-api-check/run`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** One extension on the Domain extensions page (DX-2 to DX-13). Prices are minor units; null = not sold online. */
 export interface ExtensionRow {
   tld: string;

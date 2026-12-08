@@ -30,6 +30,8 @@ final class ProviderHttpClientTest extends TestCase
         yield 'query' => ['https://api.example.com/v1?x=1'];
         yield 'single-label host' => ['https://localhost/v1'];
         yield 'traversal prefix' => ['https://api.example.com/../v1'];
+        yield 'dot segment' => ['https://api.example.com/v1/.hidden'];
+        yield 'double dot inside' => ['https://api.example.com/a..b'];
     }
 
     #[DataProvider('rejectedBaseUrls')]
@@ -38,6 +40,13 @@ final class ProviderHttpClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
 
         new ProviderEndpoint($url);
+    }
+
+    public function testEndpointAcceptsADottedMixedCasePrefixLikeGo54s(): void
+    {
+        $endpoint = new ProviderEndpoint('https://whogohost.com/host/modules/addons/DomainsReseller/api/index.php', 'token', '');
+        self::assertSame('whogohost.com', $endpoint->host);
+        self::assertSame('https://whogohost.com/host/modules/addons/DomainsReseller/api/index.php/billing/credits', $endpoint->url('/billing/credits', []));
     }
 
     public function testEndpointBuildsUrlsWithEncodedQuery(): void

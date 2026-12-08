@@ -78,6 +78,9 @@ final readonly class RuntimeGrants
         // Spaceship price checks (SP-7): written once, never edited.
         'spaceship_price_checks' => ['SELECT', 'INSERT'],
         'spaceship_price_check_items' => ['SELECT', 'INSERT'],
+        // Registrar API checks (GO-10): shapes only, written once, never edited.
+        'registrar_api_checks' => ['SELECT', 'INSERT'],
+        'registrar_api_check_items' => ['SELECT', 'INSERT'],
         // "Sync now" requests (DR-12): UPDATE only so the provider worker can mark a claim.
         'provider_sync_requests' => ['SELECT', 'INSERT', 'UPDATE'],
         'email_verification_tokens' => self::CRUD,

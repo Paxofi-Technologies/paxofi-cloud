@@ -37,9 +37,10 @@ final class FakeProviderTransport implements ProviderTransport
         return $this;
     }
 
-    public function expectRaw(string $method, string $path, int $status, string $body): self
+    /** @param array<string, string> $headers */
+    public function expectRaw(string $method, string $path, int $status, string $body, array $headers = []): self
     {
-        $this->script[] = [$method, $path, null, new ProviderResponse($status, [], $body)];
+        $this->script[] = [$method, $path, null, new ProviderResponse($status, $headers, $body)];
 
         return $this;
     }

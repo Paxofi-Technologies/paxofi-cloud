@@ -19,6 +19,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
+use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
@@ -42,6 +43,7 @@ final class AdminRoutes
      * @param \Closure(): AdminAuditLogController $auditLog
      * @param \Closure(): AdminSessionsController $sessions
      * @param \Closure(): AdminSpaceshipPriceCheckController $spaceship
+     * @param \Closure(): AdminGo54ApiCheckController $go54Api
      * @param \Closure(): AdminDomainExtensionsController $extensions
      * @param \Closure(): AdminTaxRatesController $taxRates
      * @param \Closure(): AdminDomainSearchController $domainSearch
@@ -50,7 +52,7 @@ final class AdminRoutes
      * @param \Closure(): AdminOrdersController $orders
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -103,6 +105,9 @@ final class AdminRoutes
             // Spaceship price check: read the newest result, or queue one for the provider worker (SP-3, SP-7).
             new AdminRoute('GET', '/admin-api/v1/spaceship-price-check', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $spaceship()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/spaceship-price-check/run', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $spaceship()->run($r, $c)),
+            // go54 API check: read the newest result, or queue one read-only check for the provider worker (GO-10).
+            new AdminRoute('GET', '/admin-api/v1/go54-api-check', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $go54Api()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/go54-api-check/run', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $go54Api()->run($r, $c)),
             // Domain extensions: registrar choice and selling prices; changes need catalogue.manage, pricing also a fresh code (DX-11).
             new AdminRoute('GET', '/admin-api/v1/domain-extensions', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $extensions()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domain-extensions/settings', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $extensions()->saveExtension($r, $c)),

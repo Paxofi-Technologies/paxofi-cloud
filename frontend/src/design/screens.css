@@ -84,6 +84,9 @@
 /* position: relative keeps absolutely positioned children (screen-reader labels) inside the scroll box on phones. */
 .pc-table-scroll { overflow-x: auto; position: relative; }
 .pc-table-scroll .pc-table td { white-space: nowrap; }
+/* A go54 reply shape (GO-10) can be long: let it wrap inside its cell. */
+.pc-table-scroll .pc-table td:has(> .pc-shape) { white-space: normal; min-width: 24rem; }
+.pc-shape { font-size: 0.8125rem; overflow-wrap: anywhere; word-break: break-all; }
 
 /* Staff console (admin host only). */
 .pc-admin { min-height: 100vh; }

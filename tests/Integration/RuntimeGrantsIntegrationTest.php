@@ -74,6 +74,13 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, "DELETE FROM spaceship_price_checks WHERE id = REPEAT('c', 32)");
         self::assertDenied($app, "DELETE FROM spaceship_price_check_items WHERE check_id = REPEAT('c', 32)");
 
+        // Registrar API checks are append-only too (GO-10).
+        $app->exec("INSERT INTO registrar_api_checks (id, provider, trigger_kind, checked_at, outcome, reason) VALUES (REPEAT('c', 32), 'go54', 'cli', NOW(6), 'done', NULL)");
+        $app->exec("INSERT INTO registrar_api_check_items (check_id, seq, operation, http_status, outcome, content_kind, body_bytes, shape) VALUES (REPEAT('c', 32), 0, 'version', 200, 'ok', 'json', 1, 'string')");
+        self::assertDenied($app, "UPDATE registrar_api_check_items SET shape = 'number' WHERE check_id = REPEAT('c', 32)");
+        self::assertDenied($app, "DELETE FROM registrar_api_check_items WHERE check_id = REPEAT('c', 32)");
+        self::assertDenied($app, "DELETE FROM registrar_api_checks WHERE id = REPEAT('c', 32)");
+
         // Orders and invoices (CD-24, C-44): status may move; totals and lines never change.
         $app->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
         $app->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
