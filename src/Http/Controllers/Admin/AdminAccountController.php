@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Application\Staff\Passkeys\PasskeyRejected;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
+use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyStepUp;
 use PaxofiCloud\Application\Staff\Setup\InvalidStaffSetup;
 use PaxofiCloud\Application\Staff\Setup\StaffSetupRefused;
 use PaxofiCloud\Application\Staff\Setup\StaffSignInSetup;
@@ -23,11 +24,17 @@ use PaxofiCloud\Http\RequestId;
  * The signed-in member's own sign-in methods (§6.20): set up password and
  * authenticator once (members who enrolled with passkeys only), and add an
  * optional passkey with a current authenticator code. Their own recovery
- * codes (§6.28): how many are left, and a new set.
+ * codes (§6.28): how many are left, and a new set. A passkey in place of
+ * the authenticator code at step-up (§6.29): a single-use step-up token.
  */
 final readonly class AdminAccountController
 {
-    public function __construct(private StaffSignInSetup $setup, private StaffPasskeyRegistration $passkeys, private StaffRecoveryCodes $recoveryCodes)
+    public function __construct(
+        private StaffSignInSetup $setup,
+        private StaffPasskeyRegistration $passkeys,
+        private StaffRecoveryCodes $recoveryCodes,
+        private StaffPasskeyStepUp $passkeyStepUp,
+    )
     {
     }
 
@@ -41,7 +48,7 @@ final readonly class AdminAccountController
     {
         $data = JsonBody::object($request);
         $password = $data === null ? null : AdminJson::string($data, 'password', 1024);
-        $code = $data === null ? null : AdminJson::string($data, 'code', 32);
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
         if ($data === null || $password === null || $code === null || array_diff(array_keys($data), ['password', 'code']) !== []) {
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
@@ -88,7 +95,7 @@ final readonly class AdminAccountController
     public function passkeyOptions(HttpRequest $request, AdminContext $context): HttpResponse
     {
         $data = JsonBody::object($request);
-        $code = $data === null ? null : AdminJson::string($data, 'code', 32);
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
         if ($code === null) {
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
@@ -110,6 +117,36 @@ final readonly class AdminAccountController
         }
         try {
             return AdminJson::ok($this->passkeys->finish($context->staffId(), $ceremony, $credential, $label, RequestClient::of($request)));
+        } catch (PasskeyRejected $e) {
+            return self::rejected($e, $request);
+        }
+    }
+
+    /** §6.29: options for confirming a step-up with one of the member's own passkeys. */
+    public function stepUpPasskeyOptions(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        if ($data === null || $data !== []) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            return AdminJson::ok($this->passkeyStepUp->begin($context->staffId(), RequestClient::of($request)));
+        } catch (PasskeyRejected $e) {
+            return self::rejected($e, $request);
+        }
+    }
+
+    /** §6.29: the signed assertion in, a step-up token (single use, 2 minutes) out, in this response only (no-store). */
+    public function stepUpPasskey(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        $ceremony = $data === null ? null : AdminJson::string($data, 'ceremony_id', 64);
+        $credential = $data === null ? null : AdminJson::credential($data);
+        if ($data === null || $ceremony === null || $credential === null || array_diff(array_keys($data), ['ceremony_id', 'credential']) !== []) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            return AdminJson::ok(['step_up_token' => $this->passkeyStepUp->finish($context->staffId(), $ceremony, $credential, RequestClient::of($request))]);
         } catch (PasskeyRejected $e) {
             return self::rejected($e, $request);
         }

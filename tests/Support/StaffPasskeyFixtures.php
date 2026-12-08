@@ -11,6 +11,8 @@ use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
+use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyStepUp;
+use PaxofiCloud\Application\Staff\Passkeys\StaffStepUpTokens;
 use PaxofiCloud\Application\Staff\Setup\StaffSignInSetup;
 use PaxofiCloud\Application\Staff\SignIn\StaffCodeSignIn;
 use PaxofiCloud\Application\Staff\SignIn\StaffSecondFactor;
@@ -45,6 +47,9 @@ final class StaffPasskeyFixtures
     public StaffCodeSignIn $codes;
     public StaffPasskeyRegistration $registration;
     public StaffPasskeySignIn $signIn;
+    public StaffStepUpTokens $stepUpTokens;
+    public StaffSecondFactor $secondFactor;
+    public StaffPasskeyStepUp $stepUp;
 
     /** @var array<string, string> plain TOTP secret per staff ID, as the member's authenticator app holds it */
     public array $secrets = [];
@@ -66,7 +71,8 @@ final class StaffPasskeyFixtures
         $trail = AuditFixtures::trail($this->audit);
         $ceremonies = new WebAuthnLibCeremonies(self::ORIGIN);
         $crypto = MfaFixtures::crypto();
-        $secondFactor = new StaffSecondFactor($this->credentials, $crypto, $this->clock);
+        $this->stepUpTokens = new StaffStepUpTokens($this->ceremonyStore);
+        $secondFactor = $this->secondFactor = new StaffSecondFactor($this->credentials, $crypto, $this->clock, null, $this->stepUpTokens);
         $neverRehash = new class implements PasswordRehashPolicy {
             public function needsRehash(string $hash): bool
             {
@@ -80,6 +86,7 @@ final class StaffPasskeyFixtures
         $this->codes = new StaffCodeSignIn($this->credentials, $this->hasher, $neverRehash, $secondFactor, $this->tickets, $this->limiter, $this->outbox, $this->clock, $trail, $this->logger);
         $this->registration = new StaffPasskeyRegistration($this->store, $ceremonies, $this->ceremonyStore, $secondFactor, $this->directory, $this->limiter, $this->clock, $trail);
         $this->signIn = new StaffPasskeySignIn($this->store, $ceremonies, $this->ceremonyStore, $this->limiter, $this->clock, $trail, $this->logger);
+        $this->stepUp = new StaffPasskeyStepUp($this->store, $ceremonies, $this->ceremonyStore, $this->stepUpTokens, $this->limiter, $this->clock, $trail, $this->logger);
     }
 
     /** The invitation token most recently queued by email. */
@@ -161,6 +168,14 @@ final class StaffPasskeyFixtures
         $handle = $this->handleOf($authenticator);
 
         return $this->signIn->finish($begun['ceremony_id'], $authenticator->assert($begun['options'], $handle), AuditFixtures::client());
+    }
+
+    /** §6.29: a passkey step-up for the signed-in member; returns the step-up token. */
+    public function stepUpWith(string $staffId, SoftwareAuthenticator $authenticator): string
+    {
+        $begun = $this->stepUp->begin($staffId, AuditFixtures::client());
+
+        return $this->stepUp->finish($staffId, $begun['ceremony_id'], $authenticator->assert($begun['options'], $this->handleOf($authenticator)), AuditFixtures::client());
     }
 
     public function handleOf(SoftwareAuthenticator $authenticator): string

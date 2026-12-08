@@ -22,6 +22,7 @@ use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
+use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyStepUp;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -268,6 +269,31 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         self::assertSame(2, $store->recoveryCodesLeft($staffId));
         self::assertFalse($secondFactor->verifyStepUp($staffId, $recovery[1], $this->client), 'the old set stops working');
         self::assertFalse($transactions->transaction(fn (): bool => $store->replaceRecoveryCodes(str_repeat('f', 32), $hashes)), 'no confirmed authenticator');
+    }
+
+    /** §6.29, T-63: a passkey step-up token passes the real step-up once, through Redis, for its own member only. */
+    public function testPasskeyStepUpTokenWorksOnceOnRedis(): void
+    {
+        $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);
+        $staffId = $this->scalar('SELECT id FROM staff_members', []);
+        $this->activate($this->invitationToken(), $staffId);
+        $key = new SoftwareAuthenticator(self::ORIGIN);
+        $begun = $this->registration->begin($staffId, $this->nextTotp($staffId), $this->client);
+        $this->registration->finish($staffId, $begun['ceremony_id'], $key->register($begun['options']), '', $this->client);
+        $handle = $this->scalar('SELECT webauthn_user_handle FROM staff_members', []);
+        $app = AppFactory::create(self::basePath());
+        $stepUp = Resolve::get($app->container(), StaffPasskeyStepUp::class);
+        $secondFactor = Resolve::get($app->container(), StaffSecondFactor::class);
+
+        $begun = $stepUp->begin($staffId, $this->client);
+        $token = $stepUp->finish($staffId, $begun['ceremony_id'], $key->assert($begun['options'], $handle), $this->client);
+
+        self::assertFalse($secondFactor->verifyStepUp(str_repeat('f', 32), $token, $this->client), 'another member: refused and spent');
+        $begun = $stepUp->begin($staffId, $this->client);
+        $token = $stepUp->finish($staffId, $begun['ceremony_id'], $key->assert($begun['options'], $handle), $this->client);
+        self::assertTrue($secondFactor->verifyStepUp($staffId, $token, $this->client));
+        self::assertFalse($secondFactor->verifyStepUp($staffId, $token, $this->client), 'a token works once');
+        self::assertSame('2', $this->scalar('SELECT COUNT(*) FROM audit_events WHERE event_type = ?', [AuditEventType::STAFF_PASSKEY_STEP_UP]));
     }
 
     public function testDatabaseRefusesANonArgon2idStaffPassword(): void

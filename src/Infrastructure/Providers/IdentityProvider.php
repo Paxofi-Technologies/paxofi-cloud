@@ -32,6 +32,8 @@ use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
+use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyStepUp;
+use PaxofiCloud\Application\Staff\Passkeys\StaffStepUpTokens;
 use PaxofiCloud\Application\Staff\Session\StaffSessionControl;
 use PaxofiCloud\Application\Staff\Session\StaffSessions;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
@@ -333,13 +335,14 @@ final class IdentityProvider implements Provider
             $credentials = Resolve::get($c, StaffCredentialStore::class);
 
             // §6.28: a recovery code used at step-up is audited and emailed to the member.
+            // §6.29: a passkey step-up token is accepted once, for the member it was issued to.
             return new StaffSecondFactor($credentials, $crypto, new SystemClock(), new StaffRecoveryCodeAlerts(
                 $credentials,
                 Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, EmailOutbox::class),
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
-            ));
+            ), new StaffStepUpTokens(Resolve::get($c, CeremonyStore::class)));
         });
         $container->singleton(StaffCodeSignIn::class, static function (Container $c): StaffCodeSignIn {
             $hasher = new Argon2idPasswordHasher();
@@ -436,6 +439,18 @@ final class IdentityProvider implements Provider
                     Resolve::get($c, Logger::class),
                 ),
             ),
+            Resolve::get($c, StaffPasskeyStepUp::class),
+        ));
+        // §6.29: a passkey in place of the authenticator code at step-up.
+        $container->singleton(StaffPasskeyStepUp::class, static fn (Container $c): StaffPasskeyStepUp => new StaffPasskeyStepUp(
+            Resolve::get($c, StaffPasskeyStore::class),
+            Resolve::get($c, PasskeyCeremonies::class),
+            Resolve::get($c, CeremonyStore::class),
+            new StaffStepUpTokens(Resolve::get($c, CeremonyStore::class)),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, AuditTrail::class),
+            Resolve::get($c, Logger::class),
         ));
         // Staff session list and sign-out (§6.25): a fresh authenticator code for every change.
         $container->singleton(AdminSessionsController::class, static fn (Container $c): AdminSessionsController => new AdminSessionsController(new StaffSessionControl(
