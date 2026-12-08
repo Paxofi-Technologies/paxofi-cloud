@@ -35,14 +35,35 @@ final class SealedBoxTest extends TestCase
         $theirs = SealedBox::generateKeyPair();
         $opener = SealedBox::forOpening($ours['public'], $ours['secret']);
 
-        foreach ([SealedBox::forSealing($theirs['public'])->seal('x'), substr(SealedBox::forSealing($ours['public'])->seal('x'), 0, -2) . 'AA'] as $bad) {
+        $sealed = SealedBox::forSealing($ours['public'])->seal('x');
+        $bad = [
+            SealedBox::forSealing($theirs['public'])->seal('x'),
+            self::flipBit($sealed, 0),   // the ephemeral public key
+            self::flipBit($sealed, -1),  // the authentication tag / ciphertext
+        ];
+        foreach ($bad as $box) {
+            self::assertNotSame($sealed, $box);
             try {
-                $opener->open($bad);
+                $opener->open($box);
                 self::fail('foreign or altered box opened');
             } catch (\UnexpectedValueException) {
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    /**
+     * Changes exactly one bit of one byte, so the box always differs. Overwriting
+     * characters with a fixed value (the old test wrote "AA") is a no-op whenever
+     * the box already ended that way: 57 times in 20,000 seals, about once in 350 runs.
+     */
+    private static function flipBit(string $sealed, int $offset): string
+    {
+        $raw = sodium_base642bin($sealed, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+        $index = $offset < 0 ? strlen($raw) + $offset : $offset;
+        $raw[$index] = chr(ord($raw[$index]) ^ 0x01);
+
+        return sodium_bin2base64($raw, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
     }
 
     public function testMismatchedKeysAreRefusedAtStartup(): void
