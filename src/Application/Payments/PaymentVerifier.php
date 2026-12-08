@@ -40,6 +40,7 @@ final readonly class PaymentVerifier
         private AuditTrail $audit,
         private Clock $clock,
         private Logger $logger,
+        private PaymentNotices $notices,
     ) {
     }
 
@@ -105,6 +106,7 @@ final readonly class PaymentVerifier
                     'paid_minor' => $paid === null ? 0 : $paid->minorUnits,
                     'paid_currency' => $paid === null ? 'none' : strtolower($paid->currency->value),
                 ]);
+                $this->notices->mismatched($attempt, $paid);
             }
 
             return;
@@ -129,6 +131,7 @@ final readonly class PaymentVerifier
         if ($result === 'credited') {
             // PY-12: real money for an invoice that is no longer unpaid; Billing follows up.
             $this->logger->warning('payments.credited_to_account', ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value]);
+            $this->notices->credited($attempt, $paid);
         }
     }
 

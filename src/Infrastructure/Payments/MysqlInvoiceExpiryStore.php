@@ -59,18 +59,58 @@ final readonly class MysqlInvoiceExpiryStore implements InvoiceExpiryStore
             if (!$cancelled) {
                 return false;
             }
-            $this->connection->execute(
-                "UPDATE orders o JOIN invoices i ON i.order_id = o.id SET o.status = 'expired', o.status_changed_at = :at
-                 WHERE i.id = :id AND o.status = 'pending_payment'",
-                ['at' => $at, 'id' => $invoiceId],
-            );
-            $issued = $this->ledger->entryForSource(Postings::invoiceIssuedKey($invoiceId));
-            if ($issued !== null) {
-                $this->ledger->postInCurrentTransaction($issued->reversal(bin2hex(random_bytes(16)), $now));
-            }
+            $this->closeOrder($invoiceId, 'expired', $now);
 
             return true;
         });
+    }
+
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string
+    {
+        $at = self::utc($now);
+
+        /** @var 'cancelled'|'not_found'|'not_cancellable'|'payment_in_progress' */
+        return $this->transactions->transaction(function () use ($accountId, $orderId, $now, $at): string {
+            $row = $this->repository->fetchAll(
+                'SELECT i.id FROM invoices i WHERE i.order_id = :order AND i.account_id = :account',
+                ['order' => $orderId, 'account' => $accountId],
+            )[0] ?? null;
+            if ($row === null) {
+                return 'not_found';
+            }
+            $invoiceId = Row::string($row, 'id');
+            $cancelled = $this->connection->execute(
+                "UPDATE invoices i SET i.status = 'cancelled', i.status_changed_at = :at
+                 WHERE i.id = :id AND i.account_id = :account AND i.status = 'unpaid' AND " . self::NO_OPEN_ATTEMPT,
+                ['at' => $at, 'id' => $invoiceId, 'account' => $accountId],
+            ) === 1;
+            if (!$cancelled) {
+                $state = $this->repository->fetchAll(
+                    "SELECT i.status, (SELECT COUNT(*) FROM payment_attempts a WHERE a.invoice_id = i.id AND a.state IN ('initiated', 'pending', 'unknown')) AS open_attempts
+                     FROM invoices i WHERE i.id = :id",
+                    ['id' => $invoiceId],
+                )[0] ?? [];
+
+                return ($state['status'] ?? '') === 'unpaid' && Row::int($state, 'open_attempts') > 0 ? 'payment_in_progress' : 'not_cancellable';
+            }
+            $this->closeOrder($invoiceId, 'cancelled', $now);
+
+            return 'cancelled';
+        });
+    }
+
+    /** Inside the caller's transaction: order pending_payment → expired or cancelled, then the issue entry is reversed (at most once). */
+    private function closeOrder(string $invoiceId, string $status, \DateTimeImmutable $now): void
+    {
+        $this->connection->execute(
+            'UPDATE orders o JOIN invoices i ON i.order_id = o.id SET o.status = :status, o.status_changed_at = :at
+             WHERE i.id = :id AND o.status = \'pending_payment\'',
+            ['status' => $status, 'at' => self::utc($now), 'id' => $invoiceId],
+        );
+        $issued = $this->ledger->entryForSource(Postings::invoiceIssuedKey($invoiceId));
+        if ($issued !== null) {
+            $this->ledger->postInCurrentTransaction($issued->reversal(bin2hex(random_bytes(16)), $now));
+        }
     }
 
     private static function utc(\DateTimeImmutable $time): string

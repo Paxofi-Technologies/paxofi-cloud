@@ -146,6 +146,16 @@ final class InvoicePaymentsTest extends TestCase
         self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal(fn () => $this->start(key: 'pay-key-00000000002')));
     }
 
+    /** PT-23: a cancel that commits between the check and the insert wins; no attempt, no checkout. */
+    public function testACancelThatLandsJustBeforeTheInsertWins(): void
+    {
+        $this->attempts->closedBeforeCreate = true;
+
+        self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal(fn () => $this->start()));
+        self::assertSame([], $this->attempts->attempts);
+        self::assertSame([], $this->audit->types());
+    }
+
     public function testAnExpiredInvoiceIsNotPayable(): void
     {
         $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'), '2026-10-31T10:00:00Z');

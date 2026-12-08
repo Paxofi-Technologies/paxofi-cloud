@@ -41,6 +41,7 @@ use PaxofiCloud\Cli\FxUpdateCommand;
 use PaxofiCloud\Cli\PaymentsWorkCommand;
 use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
+use PaxofiCloud\Application\Payments\PaymentNotices;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Domain\Payments\GatewayMode;
@@ -446,7 +447,12 @@ final readonly class CliProvider implements Provider
 
         return [
             new CheckoutStarter($store, $gateways, is_string($appUrl) ? $appUrl : '', $audit, new SystemClock(), $logger),
-            new PaymentVerifier($store, $gateways, $audit, new SystemClock(), $logger),
+            new PaymentVerifier($store, $gateways, $audit, new SystemClock(), $logger, new PaymentNotices(
+                $store,
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                $logger,
+            )),
         ];
     }
 

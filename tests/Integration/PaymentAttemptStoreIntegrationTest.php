@@ -424,6 +424,71 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         self::assertSame([], $this->ledger->verify()->problems);
     }
 
+    public function testTheOwnerCancelsAnUnpaidOrderOnceAndItsReceivableIsReversed(): void
+    {
+        self::assertSame('not_found', $this->expiry->cancel(self::BOB, $this->orderId, $this->now), 'PT-24: another account');
+        self::assertSame('unpaid', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+
+        self::assertSame('cancelled', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now));
+        self::assertSame('not_cancellable', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now), 'cancelled once');
+
+        self::assertSame('cancelled', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame('cancelled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::Receivable, Currency::NGN, self::ALICE));
+        self::assertFalse($this->expiry->expire($this->invoiceId, $this->now->modify('+73 hours')), 'expiry cannot reverse it again');
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testAnOpenAttemptBlocksTheCancelAndALatePaymentIsCredit(): void
+    {
+        $attempt = $this->pendingAttempt('pay-key-00000000031');
+
+        self::assertSame('payment_in_progress', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now), 'PT-23');
+        self::assertSame('unpaid', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+
+        self::assertTrue($this->attempts->close($attempt->id, 0, PaymentAttemptState::Abandoned, $this->now));
+        self::assertSame('cancelled', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now));
+
+        $this->events->record(new WebhookHint(Gateway::Paystack, $attempt->reference, 'charge.success'), hash('sha256', 'late-cancel'), $this->now);
+        self::assertSame('credited', $this->attempts->recordSuccess($attempt->id, self::success($attempt, 1_773_750), $this->now));
+        self::assertSame('cancelled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"), 'PT-13: not revived');
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    /** PT-23: once cancelled, no new attempt can be inserted for the invoice, even by a request that checked earlier. */
+    public function testNoAttemptIsCreatedForACancelledInvoice(): void
+    {
+        self::assertSame('cancelled', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now));
+
+        self::assertFalse($this->attempts->create($this->attempt('pay-key-00000000034')));
+        self::assertEquals(0, self::column("SELECT COUNT(*) FROM payment_attempts WHERE invoice_id = '{$this->invoiceId}'"));
+    }
+
+    public function testAPaidOrderCannotBeCancelled(): void
+    {
+        $attempt = $this->pendingAttempt('pay-key-00000000032');
+        self::assertSame('applied', $this->attempts->recordSuccess($attempt->id, self::success($attempt, 1_773_750), $this->now));
+
+        self::assertSame('not_cancellable', $this->expiry->cancel(self::ALICE, $this->orderId, $this->now));
+        self::assertSame('paid', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+    }
+
+    /** PT-25: payment emails go to the account's active owner only. */
+    public function testNoticeDetailsNameTheInvoiceAndTheActiveOwner(): void
+    {
+        $attempt = $this->pendingAttempt('pay-key-00000000033');
+        $number = self::column("SELECT number FROM invoices WHERE id = '{$this->invoiceId}'");
+
+        self::assertSame(['invoice_number' => $number, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'no owner membership yet');
+
+        self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([self::ALICE, self::ALICE_ID]);
+        self::assertSame(['invoice_number' => $number, 'owner_email' => 'alice@example.test', 'owner_name' => 'Alice'], $this->attempts->noticeDetails($attempt->id));
+
+        self::pdo()->exec("UPDATE identities SET status = 'suspended' WHERE id = '" . self::ALICE_ID . "'");
+        self::assertSame(['invoice_number' => $number, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'a suspended owner is not emailed');
+        self::assertNull($this->attempts->noticeDetails(str_repeat('0', 32)));
+    }
+
     private static function column(string $sql): mixed
     {
         $statement = self::pdo()->query($sql);
