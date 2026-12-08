@@ -25,7 +25,8 @@ final class OrderStateMachineTest extends TestCase
         self::assertSame([
             'fraud_review>cancelled', 'fraud_review>paid',
             'fulfilling>failed', 'fulfilling>fulfilled', 'fulfilling>partially_fulfilled',
-            'paid>fraud_review', 'paid>fulfilling',
+            // paid>cancelled: a fully credited invoice before fulfilment (payments PY-24, PT-46).
+            'paid>cancelled', 'paid>fraud_review', 'paid>fulfilling',
             'pending_payment>cancelled', 'pending_payment>expired', 'pending_payment>paid',
         ], $allowed);
     }

@@ -1,0 +1,339 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Integration;
+
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Billing\BillingDetails;
+use PaxofiCloud\Application\Checkout\NewOrder;
+use PaxofiCloud\Application\Checkout\NewOrderLine;
+use PaxofiCloud\Application\Payments\GatewayVerification;
+use PaxofiCloud\Application\Payments\NewPaymentAttempt;
+use PaxofiCloud\Application\Payments\NewRefund;
+use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\RefundRefused;
+use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Billing\TaxRate;
+use PaxofiCloud\Domain\Ledger\LedgerAccount;
+use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Money\Money;
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\PaymentReference;
+use PaxofiCloud\Domain\Payments\RefundDestination;
+use PaxofiCloud\Domain\Payments\RefundReason;
+use PaxofiCloud\Domain\Payments\RefundState;
+use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
+use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
+use PaxofiCloud\Infrastructure\Migrations\Migrator;
+use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
+use PDOException;
+
+/**
+ * Migration 0034 and MysqlRefundStore on MySQL 8.4 (THREAT-MODEL-PAYMENTS.md
+ * PY-22 to PY-25; PT-39 to PT-46). The order is ₦1,000,000 + 7.5% VAT, so
+ * a full refund (₦1,075,000) is above the ₦500,000 four-eyes threshold.
+ */
+final class RefundsIntegrationTest extends IntegrationTestCase
+{
+    private const string ALICE = 'd1000000000000000000000000000001';
+    private const string ALICE_ID = 'd2000000000000000000000000000001';
+    private const string BOLA = 'b1000000000000000000000000000001';
+    private const string CHIKA = 'b1000000000000000000000000000002';
+    private const int TOTAL = 107_500_000;
+
+    private MysqlPaymentAttemptStore $attempts;
+    private MysqlRefundStore $refunds;
+    private MysqlLedger $ledger;
+    private string $orderId;
+    private string $invoiceId;
+    private \DateTimeImmutable $now;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        self::resetDatabase();
+        $container = AppFactory::create(self::basePath())->container();
+        $repository = Resolve::get($container, Repository::class);
+        $connection = Resolve::get($container, Connection::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+        (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
+        $pdo = self::pdo();
+        $pdo->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', 'Test')")->execute([self::ALICE]);
+        $pdo->prepare("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+            VALUES (?, 'alice@example.test', ?, 'Alice', '+2348000000000', '\$argon2id\$v=19\$m=65536,t=4,p=1\$x\$y', 'active', 'v1', NOW(6), NOW(6))")
+            ->execute([self::ALICE_ID, hash('sha256', 'alice@example.test')]);
+        $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role, created_at) VALUES (?, ?, 'owner', NOW(6))")->execute([self::ALICE, self::ALICE_ID]);
+        foreach ([[self::BOLA, 'bola@example.test', 'Bola'], [self::CHIKA, 'chika@example.test', 'Chika']] as [$id, $email, $name]) {
+            $pdo->prepare("INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, ?, ?, ?, 'active', NOW(6), ?)")
+                ->execute([$id, $email, hash('sha256', $email), $name, random_bytes(32)]);
+        }
+        $details = BillingDetails::fromInput([
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
+        ]);
+        (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $details, Currency::NGN, new \DateTimeImmutable('2026-12-08 09:00:00 UTC'));
+        $this->now = new \DateTimeImmutable('2026-12-08 10:00:00 UTC');
+        $this->ledger = new MysqlLedger($connection, $repository, $transactions);
+        $this->orderId = bin2hex(random_bytes(16));
+        (new MysqlOrderStore($connection, $repository, $transactions, $this->ledger))->place(new NewOrder(
+            $this->orderId,
+            bin2hex(random_bytes(16)),
+            self::ALICE,
+            self::ALICE_ID,
+            Currency::NGN,
+            new TaxRate('NG', 'VAT', new BasisPoints(750)),
+            $details,
+            'NG',
+            false,
+            '2026-10-01',
+            'order-key-000000001',
+            hash('sha256', 'order-key-000000001'),
+            $this->now,
+            $this->now->modify('+72 hours'),
+            [new NewOrderLine('paxofi-test.com', 100_000_000, 7_500_000, self::TOTAL, 'domainnameapi', 1000, 'USD', str_repeat('f', 32))],
+        ));
+        $invoiceId = self::column("SELECT id FROM invoices WHERE order_id = '{$this->orderId}'");
+        self::assertIsString($invoiceId);
+        $this->invoiceId = $invoiceId;
+        $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $this->ledger);
+        $this->refunds = new MysqlRefundStore($connection, $repository, $transactions, $this->ledger);
+    }
+
+    /** A pending attempt for the whole invoice, confirmed by the gateway: 'applied' for the first, 'credited' after. */
+    private function paid(string $key, string $tx): PaymentReference
+    {
+        $attempt = new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $this->invoiceId, self::ALICE_ID, Gateway::Paystack,
+            Money::of(self::TOTAL, 'NGN'), $key, hash('sha256', $key), $this->now,
+        );
+        // A second payment for an invoice that is already paid cannot be started through create(); insert it as the webhook path would find it.
+        if (!$this->attempts->create($attempt)) {
+            self::pdo()->prepare("INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency, idempotency_key, request_hash, created_at, state_changed_at)
+                VALUES (?, ?, ?, ?, ?, 'paystack', 'pending', ?, 'NGN', ?, ?, NOW(6), NOW(6))")
+                ->execute([$attempt->id, $attempt->reference->value, self::ALICE, $this->invoiceId, self::ALICE_ID, self::TOTAL, $key, hash('sha256', $key)]);
+        } else {
+            self::assertTrue($this->attempts->markCheckoutReady($attempt->id, 'https://checkout.paystack.com/abc', $this->now, $this->now->modify('+120 seconds')));
+        }
+        $this->attempts->recordSuccess($attempt->id, new GatewayVerification(
+            $attempt->reference, PaymentOutcome::Succeeded, Money::of(self::TOTAL, 'NGN'), $tx, $this->now, null,
+        ), $this->now);
+
+        return $attempt->reference;
+    }
+
+    private function request(PaymentReference $payment, int $amount, RefundDestination $destination = RefundDestination::Gateway, string $by = self::BOLA): \PaxofiCloud\Application\Payments\RefundOutcome
+    {
+        return $this->refunds->request(new NewRefund(bin2hex(random_bytes(16)), $payment, $amount, $destination, RefundReason::CustomerRequest, 'internal note', $by, $this->now));
+    }
+
+    private function refusal(\Closure $action): string
+    {
+        try {
+            $action();
+        } catch (RefundRefused $e) {
+            return $e->reason;
+        }
+        self::fail('Expected a refusal.');
+    }
+
+    public function testASmallGatewayRefundIsApprovedAtOnceWithACreditNote(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+
+        $outcome = $this->request($payment, 10_750_000);
+
+        self::assertSame(RefundState::Approved, $outcome->state, 'waits for the payments worker');
+        self::assertFalse($outcome->needsApproval);
+        self::assertSame('CN-2026-000001', $outcome->creditNoteNumber);
+        self::assertFalse($outcome->invoiceFullyCredited);
+        self::assertSame(['10000000', '750000', '0', '10750000'], array_values(self::row("SELECT net_minor, tax_minor, surcharge_minor, total_minor FROM credit_notes")));
+        self::assertSame(-10_750_000, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE));
+        self::assertSame(750_000, $this->ledger->balance(LedgerAccount::TaxPayable, Currency::NGN) + 7_500_000, 'VAT reversed in proportion');
+        self::assertSame('paid', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame('succeeded', self::column('SELECT state FROM payment_attempts'), 'nothing has been paid out yet');
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testFourEyesAboveTheThresholdAndAFullCreditRefundCancelsTheOrder(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $outcome = $this->request($payment, self::TOTAL, RefundDestination::Credit);
+        self::assertSame(RefundState::PendingApproval, $outcome->state);
+        self::assertTrue($outcome->needsApproval);
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM credit_notes'), 'nothing is issued before approval');
+
+        self::assertSame(RefundRefused::OWN_REFUND, $this->refusal(fn () => $this->refunds->approve($outcome->refundId, self::BOLA, $this->now)));
+
+        $approved = $this->refunds->approve($outcome->refundId, self::CHIKA, $this->now);
+
+        self::assertSame(RefundState::Completed, $approved->state);
+        self::assertTrue($approved->invoiceFullyCredited);
+        self::assertTrue($approved->orderCancelled);
+        self::assertSame('refunded', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame('cancelled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame('refunded', self::column('SELECT state FROM payment_attempts'));
+        self::assertSame(-self::TOTAL, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::RevenueDomains, Currency::NGN));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::TaxPayable, Currency::NGN));
+        self::assertSame(RefundRefused::NOT_PENDING, $this->refusal(fn () => $this->refunds->approve($outcome->refundId, self::CHIKA, $this->now)));
+        self::assertSame(RefundRefused::NOT_REFUNDABLE, $this->refusal(fn () => $this->request($payment, 1)));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testTheTableRefusesASelfApprovalEvenIfTheCodeIsBypassed(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $outcome = $this->request($payment, self::TOTAL);
+
+        $this->expectException(PDOException::class);
+        self::pdo()->prepare("UPDATE refunds SET state = 'approved', approved_by = ?, approved_at = NOW(6) WHERE id = ?")->execute([self::BOLA, $outcome->refundId]);
+    }
+
+    public function testSplittingARefundStillNeedsASecondApprover(): void
+    {
+        // PT-39: ₦200,000 + ₦200,000 pass alone; the third takes the payment's refunds past ₦500,000.
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        self::assertFalse($this->request($payment, 20_000_000)->needsApproval);
+        self::assertFalse($this->request($payment, 20_000_000)->needsApproval);
+        self::assertTrue($this->request($payment, 20_000_000)->needsApproval);
+    }
+
+    public function testPendingRefundsCountAgainstWhatIsRefundableAndRejectionFreesIt(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $big = $this->request($payment, 100_000_000);
+
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, $this->refusal(fn () => $this->request($payment, 7_500_001)));
+        $this->request($payment, 7_500_000);
+        self::assertSame(RefundRefused::NOT_REFUNDABLE, $this->refusal(fn () => $this->request($payment, 1)));
+
+        self::assertSame(RefundState::Rejected, $this->refunds->reject($big->refundId, self::CHIKA, $this->now)->state);
+        self::assertSame(RefundState::Approved, $this->request($payment, 5_000_000)->state);
+        self::assertSame(RefundRefused::NOT_PENDING, $this->refusal(fn () => $this->refunds->approve($big->refundId, self::CHIKA, $this->now)));
+    }
+
+    public function testOnlyTheRequesterOrAnApproverMayCancel(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $outcome = $this->request($payment, self::TOTAL);
+
+        self::assertSame(RefundRefused::NOT_YOURS, $this->refusal(fn () => $this->refunds->cancel($outcome->refundId, self::CHIKA, false, $this->now)));
+        self::assertSame(RefundState::Cancelled, $this->refunds->cancel($outcome->refundId, self::BOLA, false, $this->now)->state);
+        self::assertSame(self::BOLA, self::column('SELECT closed_by FROM refunds'));
+    }
+
+    public function testAPaymentThatWentToCreditIsRefundedOnlyThroughTheGatewayWithoutACreditNote(): void
+    {
+        $this->paid('pay-key-00000000001', '4099260516');
+        $second = $this->paid('pay-key-00000000002', '4099260517');
+        self::assertSame(-self::TOTAL, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE));
+
+        self::assertSame(RefundRefused::CREDIT_NOT_ALLOWED, $this->refusal(fn () => $this->request($second, 1_000, RefundDestination::Credit)));
+        $outcome = $this->request($second, 1_000);
+
+        self::assertSame(RefundState::Approved, $outcome->state);
+        self::assertNull($outcome->creditNoteNumber);
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM credit_notes'));
+    }
+
+    public function testOnlySettledPaymentsCanBeRefunded(): void
+    {
+        $attempt = new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $this->invoiceId, self::ALICE_ID, Gateway::Paystack,
+            Money::of(self::TOTAL, 'NGN'), 'pay-key-00000000003', hash('sha256', 'pay-key-00000000003'), $this->now,
+        );
+        $this->attempts->create($attempt);
+
+        self::assertSame(RefundRefused::NOT_REFUNDABLE, $this->refusal(fn () => $this->request($attempt->reference, 1_000)));
+        self::assertSame(RefundRefused::NOT_FOUND, $this->refusal(fn () => $this->request(PaymentReference::generate($this->now), 1_000)));
+        self::assertSame(RefundRefused::NOT_FOUND, $this->refusal(fn () => $this->refunds->approve(str_repeat('0', 32), self::CHIKA, $this->now)));
+    }
+
+    public function testCreditNotesAreNumberedWithoutGapsAndAddUpToTheInvoice(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        foreach ([33_333_333, 33_333_333, self::TOTAL - 66_666_666] as $amount) {
+            // The first is within the threshold; the next two take the payment's total past it and need Chika.
+            $outcome = $this->request($payment, $amount, RefundDestination::Credit);
+            if ($outcome->state === RefundState::PendingApproval) {
+                $this->refunds->approve($outcome->refundId, self::CHIKA, $this->now);
+            }
+        }
+
+        self::assertSame(['CN-2026-000001', 'CN-2026-000002', 'CN-2026-000003'], self::columnList('SELECT number FROM credit_notes ORDER BY number'));
+        self::assertSame((string) self::TOTAL, (string) self::column('SELECT SUM(total_minor) FROM credit_notes'));
+        self::assertSame('7500000', (string) self::column('SELECT SUM(tax_minor) FROM credit_notes'));
+        self::assertSame('refunded', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testTheListShowsNamesAndTheCreditNote(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $this->request($payment, 1_000);
+        $pending = $this->request($payment, self::TOTAL - 1_000);
+
+        $all = $this->refunds->list(null, 50);
+        self::assertCount(2, $all);
+        $pendingRows = $this->refunds->list(RefundState::PendingApproval, 50);
+        self::assertSame([$pending->refundId], array_column($pendingRows, 'id'));
+        self::assertSame('Bola', $pendingRows[0]['requested_by_name']);
+        self::assertSame('internal note', $pendingRows[0]['note']);
+        $approved = $this->refunds->list(RefundState::Approved, 50);
+        self::assertSame('CN-2026-000001', $approved[0]['credit_note_number']);
+        self::assertSame(['invoice_number' => self::column("SELECT number FROM invoices WHERE id = '{$this->invoiceId}'"), 'order_number' => self::column("SELECT number FROM orders WHERE id = '{$this->orderId}'"), 'owner_email' => 'alice@example.test', 'owner_name' => 'Alice'], $this->refunds->noticeDetails($pending->refundId));
+    }
+
+    public function testCreditNoteAmountsMustAddUp(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $this->request($payment, 1_000);
+
+        $this->expectException(PDOException::class);
+        self::pdo()->exec('UPDATE credit_notes SET total_minor = 0');
+    }
+
+    private static function column(string $sql): mixed
+    {
+        $statement = self::pdo()->query($sql);
+        self::assertNotFalse($statement);
+
+        return $statement->fetchColumn();
+    }
+
+    private static function rowCount(string $sql): int
+    {
+        $value = self::column($sql);
+        self::assertTrue(is_int($value) || is_string($value));
+
+        return (int) $value;
+    }
+
+    /** @return array<string, mixed> */
+    private static function row(string $sql): array
+    {
+        $statement = self::pdo()->query($sql);
+        self::assertNotFalse($statement);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        self::assertIsArray($row);
+
+        return array_map(static fn (mixed $v): mixed => is_int($v) ? (string) $v : $v, $row);
+    }
+
+    /** @return list<mixed> */
+    private static function columnList(string $sql): array
+    {
+        $statement = self::pdo()->query($sql);
+        self::assertNotFalse($statement);
+
+        return $statement->fetchAll(\PDO::FETCH_COLUMN);
+    }
+}

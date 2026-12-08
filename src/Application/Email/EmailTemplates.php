@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Email;
 
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
+use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 
 /**
@@ -45,6 +46,17 @@ final readonly class EmailTemplates
     public const string PAYMENT_CREDITED = 'payment-credited';
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment-amount-mismatch';
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
+    public const string REFUND_APPROVED = 'refund-approved';
+    public const string BILLING_REFUND = 'billing-refund';
+
+    /** What the staff refund email reports (PY-26), with how it reads. */
+    public const array REFUND_EVENTS = [
+        'requested' => 'was requested and approved by its request (it is within the single-approver limit)',
+        'awaiting_approval' => 'was requested and is waiting for a second staff member to approve it',
+        'approved' => 'was approved by a second staff member',
+        'rejected' => 'was rejected; nothing will be paid',
+        'cancelled' => 'was cancelled before a decision; nothing will be paid',
+    ];
 
     /** Roles the founder bootstrap can add (§6.23), with how they read. */
     private const array ROLE_LABELS = ['catalogue' => 'Catalogue (products, prices and provider costs)'];
@@ -90,7 +102,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND];
     }
 
     /** @param array<string, string> $parameters */
@@ -112,6 +124,8 @@ final readonly class EmailTemplates
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
+            self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
         };
@@ -643,6 +657,114 @@ final readonly class EmailTemplates
             'Search the audit log for the reference to see the payment events.',
             ['Invoice' => $invoice, 'Reference' => $reference, 'Received' => $paid, 'Invoice amount' => $expected],
         ), self::BILLING_PAYMENT_REVIEW, $key);
+    }
+
+    /**
+     * PY-26: the account owner hears that a refund was approved: the amount,
+     * the invoice, the credit note when one was issued, and where the money
+     * goes. Never the staff member's internal note.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function refundApproved(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $creditNote = $parameters['credit_note'] ?? '';
+        $creditNote = $creditNote === '' ? null : self::creditNoteNumber($creditNote);
+        $where = match ($parameters['destination'] ?? '') {
+            'gateway' => 'It will be paid back to the card or account you paid with. Banks usually take 3 to 15 working days to show it.',
+            'credit' => "It has been added to your {$this->productName} account credit.",
+            default => throw new \InvalidArgumentException('Unknown refund destination.'),
+        };
+        $link = $this->appUrl . '/billing';
+        $lead = "We have approved a refund of {$amount} for invoice {$invoice}." . ($creditNote === null ? '' : " Credit note {$creditNote} records it.") . ' ' . $where;
+        $footer = 'If you did not expect this refund, contact our support team and quote the invoice number.';
+        $details = ['Invoice' => $invoice, 'Refund' => $amount];
+        if ($creditNote !== null) {
+            $details['Credit note'] = $creditNote;
+        }
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Your refund for invoice ' . $invoice, $text, $this->html(
+            'Your refund for invoice ' . $invoice,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'View billing',
+            $link,
+            $footer,
+            $details,
+        ), self::REFUND_APPROVED, $key);
+    }
+
+    /**
+     * PY-26: Billing and the staff managers hear about every refund request
+     * and decision. Fixed codes, the invoice number and amounts only.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function billingRefund(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $event = $parameters['event'] ?? '';
+        $what = self::REFUND_EVENTS[$event] ?? throw new \InvalidArgumentException('Unknown refund event.');
+        $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $destination = match ($parameters['destination'] ?? '') {
+            'gateway' => 'Back to the original payment',
+            'credit' => 'Account credit',
+            default => throw new \InvalidArgumentException('Unknown refund destination.'),
+        };
+        $reason = RefundReason::tryFrom($parameters['reason'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown refund reason.');
+        $actor = trim($parameters['actor_name'] ?? '');
+        $actor = $actor === '' ? 'not recorded' : self::personName($actor);
+        $link = $this->adminUrl . '/refunds';
+        $lead = "A refund of {$amount} for invoice {$invoice} {$what}. Staff member: {$actor}.";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            Invoice: {$invoice}
+            Amount: {$amount}
+            Destination: {$destination}
+            Reason: {$reason}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Refund ' . $event . ': ' . $invoice, $text, $this->html(
+            'Refund ' . str_replace('_', ' ', $event),
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open refunds',
+            $link,
+            'You get this email because you hold the Billing role or manage staff.',
+            ['Invoice' => $invoice, 'Amount' => $amount, 'Destination' => $destination, 'Reason' => $reason],
+        ), self::BILLING_REFUND, $key);
+    }
+
+    private static function creditNoteNumber(string $value): string
+    {
+        if (preg_match('/^CN-[0-9]{4}-[0-9]{6,12}$/D', $value) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "credit_note" is missing or malformed.');
+        }
+
+        return $value;
     }
 
     /** Minor units and a currency code in, "NGN 12,500.00" out; anything else is refused. */

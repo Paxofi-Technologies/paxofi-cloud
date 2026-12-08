@@ -114,6 +114,10 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
+use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
+use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
+use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
+use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Application\Orders\AdminOrders;
@@ -659,6 +663,26 @@ final class IdentityProvider implements Provider
                 static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Refunds (payments PY-22 to PY-26): four-eyes above the threshold, a fresh code for every request and decision; audited and emailed.
+        $container->singleton(AdminRefundsController::class, static function (Container $c): AdminRefundsController {
+            $secondFactor = self::staffSecondFactor($c);
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+
+            return new AdminRefundsController(new Refunds(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlRefundStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                Resolve::get($c, Logger::class),
             ));
         });
 

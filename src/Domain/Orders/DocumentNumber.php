@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Domain\Orders;
 
-/** Display numbers: PXO-2026-000001 for orders, PXC-2026-000001 for invoices (INV-002). Never used for lookups. */
+/** Display numbers: PXO-2026-000001 for orders, PXC-2026-000001 for invoices (INV-002), CN-2026-000001 for credit notes (INV-004). Never used for lookups. */
 final class DocumentNumber
 {
     private function __construct()
@@ -19,6 +19,11 @@ final class DocumentNumber
     public static function invoice(int $year, int $sequence): string
     {
         return self::format('PXC', $year, $sequence);
+    }
+
+    public static function creditNote(int $year, int $sequence): string
+    {
+        return self::format('CN', $year, $sequence);
     }
 
     private static function format(string $prefix, int $year, int $sequence): string
