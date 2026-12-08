@@ -53,7 +53,9 @@ final class GatewayResponses
         $parts = parse_url($url);
         if (!is_array($parts) || ($parts['scheme'] ?? null) !== 'https' || !in_array(strtolower($parts['host'] ?? ''), $hosts, true)
             || isset($parts['port']) || isset($parts['user']) || isset($parts['pass'])) {
-            throw new GatewayUnavailable('unexpected_checkout_url');
+            // Only the host name of a plain https link is kept, for diagnosis; never the path or query (checkout token).
+            $plain = is_array($parts) && ($parts['scheme'] ?? null) === 'https' && !isset($parts['port']) && !isset($parts['user']) && !isset($parts['pass']);
+            throw new GatewayUnavailable('unexpected_checkout_url', $plain ? strtolower($parts['host'] ?? '') : null);
         }
 
         return $url;

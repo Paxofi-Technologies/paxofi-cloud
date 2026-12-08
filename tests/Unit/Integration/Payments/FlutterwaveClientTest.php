@@ -79,6 +79,19 @@ final class FlutterwaveClientTest extends TestCase
         }
     }
 
+    public function testARefusedLinkCarriesOnlyItsHost(): void
+    {
+        $this->transport->expect('POST', '/payments', 200, ['status' => 'success', 'data' => ['link' => 'https://checkout-v2.dev-flutterwave.com/v3/hosted/pay/secret-token?x=1#y']]);
+        try {
+            $this->client()->initialise(new CheckoutRequest(self::reference(), new Money(100, Currency::USD), 'ada@example.test', 'https://cloud-staging.paxofi.com/r', 'PXC-2026-000002'));
+            self::fail('accepted');
+        } catch (GatewayUnavailable $e) {
+            self::assertSame('unexpected_checkout_url', $e->reason);
+            self::assertSame('checkout-v2.dev-flutterwave.com', $e->host);
+            self::assertStringNotContainsString('secret-token', $e->getMessage());
+        }
+    }
+
     public function testKeyModeAndCredentialShapeAreCheckedBeforeEveryCall(): void
     {
         $cases = [
