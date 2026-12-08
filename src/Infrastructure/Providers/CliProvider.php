@@ -66,6 +66,9 @@ use PaxofiCloud\Integration\Registrar\Dynadot\DynadotEnvironment;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
+use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
+use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
+use PaxofiCloud\Infrastructure\Registrar\MysqlApiCheckStore;
 use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
 use PaxofiCloud\Cli\PricesProbeSpaceshipCommand;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
@@ -266,6 +269,32 @@ final readonly class CliProvider implements Provider
 
                 return isset($configured[ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv))]) ? $spaceshipCheck() : null;
             };
+            // Read-only registrar API checks (GO-10): built only in the provider worker, which can open the key,
+            // and only for a registrar whose connection has been entered.
+            $apiChecks = static function () use ($c, $appEnv): array {
+                $connection = Resolve::get($c, Connection::class);
+                $repository = Resolve::get($c, Repository::class);
+                $credentialId = ProviderConnection::Go54->credentialId(ProviderConnection::environmentFor($appEnv));
+                if (!isset((new MysqlProviderCredentialStatus($repository))->configured()[$credentialId])) {
+                    return [];
+                }
+                $audit = Resolve::get($c, AuditTrail::class);
+
+                return [new RegistrarApiCheck(
+                    new Go54Client(
+                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                        new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
+                        $credentialId,
+                        new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit),
+                        new SystemClock(),
+                    ),
+                    new MysqlApiCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
+                    new MysqlProviderSyncRequests($connection, $repository),
+                    $audit,
+                    new SystemClock(),
+                    Resolve::get($c, Logger::class),
+                )];
+            };
             // Registrar availability check for customer search (DS-13): answered by the provider worker,
             // which can open the DomainNameAPI key; the web tier only queues names in Redis.
             // The DomainNameAPI availability checker, or null while it is not connected; opened in the worker only.
@@ -354,7 +383,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest));
+            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest, $apiChecks));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

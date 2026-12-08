@@ -94,6 +94,9 @@ use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStatus;
 use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheckAdmin;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
+use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
+use PaxofiCloud\Application\Registrar\RegistrarApiCheckAdmin;
+use PaxofiCloud\Infrastructure\Registrar\MysqlApiCheckStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
@@ -635,6 +638,24 @@ final class IdentityProvider implements Provider
                 ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor(is_string($env) ? $env : '')),
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlPriceCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
+                new MysqlProviderSyncRequests($connection, $repository),
+                new MysqlProviderCredentialStatus($repository),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // go54 API check (GO-10): the web tier reads results and queues checks; it never calls go54.
+        $container->singleton(AdminGo54ApiCheckController::class, static function (Container $c): AdminGo54ApiCheckController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $env = Resolve::get($c, Configuration::class)->get('app.env');
+
+            return new AdminGo54ApiCheckController(new RegistrarApiCheckAdmin(
+                ProviderConnection::Go54->value,
+                ProviderConnection::Go54->credentialId(ProviderConnection::environmentFor(is_string($env) ? $env : '')),
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlApiCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
                 new MysqlProviderSyncRequests($connection, $repository),
                 new MysqlProviderCredentialStatus($repository),
                 new SystemClock(),

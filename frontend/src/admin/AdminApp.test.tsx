@@ -710,13 +710,14 @@ describe('Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13)', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ provider: 'namecheap' });
   });
 
-  it('always offers the Spaceship tab beside the registrars with a price list', async () => {
+  it('always offers the Spaceship and go54 tabs beside the registrars with a price list', async () => {
     const fetchImpl = adminApi({ 'GET /admin-api/v1/auth/session': { status: 200, body: catalogue }, 'GET /admin-api/v1/domain-costs': { status: 200, body: costs() } });
     render(<AdminApp path="/domain-costs" fetchImpl={fetchImpl} credentials={authenticator()} />);
 
     expect(await screen.findByText(/costs us at DomainNameAPI/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['DomainNameAPI', 'Spaceship']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['DomainNameAPI', 'Spaceship', 'go54']);
     expect(screen.getByRole('tab', { name: 'Spaceship' })).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tab', { name: 'go54' })).toHaveAttribute('aria-selected', 'false');
   });
 
   const probeTlds = ['com', 'net', 'org', 'info', 'biz', 'co', 'io', 'me', 'xyz', 'site', 'online', 'store', 'tech', 'app', 'dev', 'us', 'uk', 'co.uk', 'africa', 'com.ng'];
@@ -818,6 +819,85 @@ describe('Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13)', () => {
 
     await user.click(screen.getByRole('tab', { name: 'DomainNameAPI' }));
     expect(await screen.findByText(/costs us at DomainNameAPI/)).toBeInTheDocument();
+  });
+
+  it('runs the read-only go54 API check and shows only codes and reply shapes, as text', async () => {
+    const user = userEvent.setup();
+    const go54 = (over: Record<string, unknown> = {}) => ({ connected: true, can_run: true, pending_since: null, next_request_at: null, latest: null, ...over });
+    const done = {
+      checked_at: '2026-12-08T09:01:00+00:00',
+      trigger: 'manual',
+      outcome: 'done',
+      reason: null,
+      calls: [
+        { operation: 'version', status: 200, outcome: 'ok', content: 'json', bytes: 18, shape: '{version:string}' },
+        { operation: 'credits', status: 401, outcome: 'unauthorised', content: 'html', bytes: 1200, shape: null },
+        { operation: 'tlds', status: 0, outcome: 'transport', content: 'none', bytes: 0, shape: null },
+        { operation: 'pricing_register', status: 200, outcome: 'ok', content: 'json', bytes: 5000, shape: '{<img src=x>:string}' },
+      ],
+    };
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: catalogue },
+      'GET /admin-api/v1/domain-costs': { status: 200, body: costs() },
+      'GET /admin-api/v1/go54-api-check': [{ status: 200, body: go54() }, { status: 200, body: go54({ latest: done, next_request_at: '2026-12-08T09:10:00+00:00' }) }],
+      'POST /admin-api/v1/go54-api-check/run': { status: 202, body: { status: 'queued' } },
+    });
+    render(<AdminApp path="/domain-costs" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('tab', { name: 'go54' }));
+    expect(await screen.findByText('No check has run yet.')).toBeInTheDocument();
+    expect(screen.getByText(/field names and types, never the values/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Run API check' }));
+    expect(await screen.findByText(/API check requested\./)).toBeInTheDocument();
+    const [init] = calls(fetchImpl, 'POST /admin-api/v1/go54-api-check/run');
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe(manager.csrf_token);
+    expect(JSON.parse(String(init?.body))).toEqual({});
+
+    expect(await screen.findByText('go54 answered 2 of 4 calls with JSON.')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'go54 API check' });
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['API version', '200', 'Answered (JSON)', '18 bytes', '{version:string}'],
+      ['Account balance', '401', 'Refused the login (html)', '1,200 bytes', '—'],
+      ['Extensions list', '—', 'Could not be reached', '0 bytes', '—'],
+      ['Registration prices', '200', 'Answered (JSON)', '5,000 bytes', '{<img src=x>:string}'],
+    ]);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run API check' })).toBeDisabled();
+  });
+
+  it('asks to connect go54 first, explains a failed check, and lets Finance only read', async () => {
+    const user = userEvent.setup();
+    const go54 = (over: Record<string, unknown> = {}) => ({ connected: true, can_run: true, pending_since: null, next_request_at: null, latest: null, ...over });
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: catalogue },
+      'GET /admin-api/v1/domain-costs': { status: 200, body: costs() },
+      'GET /admin-api/v1/go54-api-check': [
+        { status: 200, body: go54({ connected: false }) },
+        { status: 200, body: go54({ latest: { checked_at: '2026-12-08T08:50:00+00:00', trigger: 'manual', outcome: 'failed', reason: 'credential_invalid', calls: [] } }) },
+      ],
+    });
+    const { unmount } = render(<AdminApp path="/domain-costs" fetchImpl={fetchImpl} credentials={authenticator()} />);
+    await user.click(await screen.findByRole('tab', { name: 'go54' }));
+    expect(await screen.findByText(/go54 is not connected yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run API check' })).toBeDisabled();
+    unmount();
+
+    const second = render(<AdminApp path="/domain-costs" fetchImpl={fetchImpl} credentials={authenticator()} />);
+    await user.click(await screen.findByRole('tab', { name: 'go54' }));
+    expect(await screen.findByText(/The check failed: the stored API key could not be used/)).toBeInTheDocument();
+    second.unmount();
+
+    const readOnly = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: finance },
+      'GET /admin-api/v1/domain-costs': { status: 200, body: costs({ can_sync: false }) },
+      'GET /admin-api/v1/go54-api-check': { status: 200, body: go54({ can_run: false }) },
+    });
+    render(<AdminApp path="/domain-costs" fetchImpl={readOnly} credentials={authenticator()} />);
+    await user.click(await screen.findByRole('tab', { name: 'go54' }));
+    expect(await screen.findByText('No check has run yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run API check' })).toBeNull();
   });
 
   it('groups the extensions the last sync skipped by reason, as text', async () => {

@@ -45,7 +45,8 @@ final class ProviderEndpoint
             throw new \InvalidArgumentException('Provider base URL host must be a public DNS name, not an IP address.');
         }
         $path = $parts['path'] ?? '';
-        if ($path !== '' && preg_match('#^(/[a-z0-9_-]+)+$#', $path) !== 1) {
+        // Plain word segments, optionally dotted (go54's ".../DomainsReseller/api/index.php"); a segment never starts with a dot, so no traversal.
+        if ($path !== '' && preg_match('#^(/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)+$#', $path) !== 1) {
             throw new \InvalidArgumentException('Provider base URL path must be a plain prefix such as /v1.');
         }
 

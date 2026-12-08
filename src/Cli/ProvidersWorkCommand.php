@@ -11,6 +11,8 @@ use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Pricing\FxRateUpdater;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
 use PaxofiCloud\Application\Registrar\PriceCheckRun;
+use PaxofiCloud\Application\Registrar\ApiCheckRun;
+use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
 use PaxofiCloud\Application\Registrar\SyncRun;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
@@ -45,6 +47,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): RegistrarCheckWorker)|null $registrarCheck customer availability checks (DS-13), answered every loop
      * @param (\Closure(): DomainLookupTestWorker)|null $lookupTest staff "Test a lookup" (DS-28), answered every loop
      * @param (\Closure(): LookupSelfTest)|null $selfTest the daily nic.<extension> self-test (DS-31), a few extensions a minute
+     * @param (\Closure(): list<RegistrarApiCheck>)|null $apiChecks read-only registrar API checks (GO-10), one per connected registrar
      */
     public function __construct(
         private \Closure $intake,
@@ -56,6 +59,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $registrarCheck = null,
         private ?\Closure $lookupTest = null,
         private ?\Closure $selfTest = null,
+        private ?\Closure $apiChecks = null,
     ) {
     }
 
@@ -87,6 +91,7 @@ final readonly class ProvidersWorkCommand implements Command
         };
         $prices = [];
         $check = null;
+        $apiChecks = [];
         $fxTriedAt = 0;
         $deadline = time() + $maxSeconds;
         $nextScheduleCheck = 0;
@@ -128,6 +133,7 @@ final readonly class ProvidersWorkCommand implements Command
                     $nextScheduleCheck = time() + self::SCHEDULE_CHECK_SECONDS;
                     $prices = $this->pricesSyncs();
                     $check = $this->spaceshipCheck();
+                    $apiChecks = $this->apiChecks();
                     // At most one exchange-rate attempt per hour, whether it worked or not.
                     if ($this->fx !== null && time() - $fxTriedAt >= 3600) {
                         $fxTriedAt = time();
@@ -136,6 +142,9 @@ final readonly class ProvidersWorkCommand implements Command
                 }
                 if ($check !== null) {
                     $this->runCheck($check);
+                }
+                foreach ($apiChecks as $apiCheck) {
+                    $this->runApiCheck($apiCheck);
                 }
                 foreach ($prices as $sync) {
                     $this->runPrices(static fn (): ?SyncRun => $sync->runIfRequested());
@@ -212,6 +221,33 @@ final readonly class ProvidersWorkCommand implements Command
             }
         } catch (\Throwable $e) {
             $this->console->error('Spaceship price check error: ' . $e::class);
+        }
+    }
+
+    /** @return list<RegistrarApiCheck> */
+    private function apiChecks(): array
+    {
+        if ($this->apiChecks === null) {
+            return [];
+        }
+        try {
+            return ($this->apiChecks)();
+        } catch (\Throwable $e) {
+            $this->console->error('Registrar API check could not be prepared: ' . $e::class);
+
+            return [];
+        }
+    }
+
+    private function runApiCheck(RegistrarApiCheck $check): void
+    {
+        try {
+            $run = $check->runIfRequested();
+            if ($run instanceof ApiCheckRun) {
+                $this->console->line(sprintf('Registrar API check %s: %s, %d of %d calls ok.', $run->provider, $run->failure ?? 'done', $run->ok(), count($run->items)));
+            }
+        } catch (\Throwable $e) {
+            $this->console->error('Registrar API check error: ' . $e::class);
         }
     }
 

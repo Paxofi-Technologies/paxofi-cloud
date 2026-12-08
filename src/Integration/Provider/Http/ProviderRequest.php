@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Provider\Http;
 
+use PaxofiCloud\Domain\Providers\ProviderConnection;
+
 /**
  * An outbound provider API call relative to the adapter's fixed base URL.
  * Paths are built by adapters from validated values only; a path can never
@@ -22,7 +24,9 @@ final class ProviderRequest
      * DomainNameAPI Reseller ID (DR-3); `X-Request-ID` and `X-Signature` sign
      * Dynadot calls (THREAT-MODEL-DOMAIN-PRICING.md DY-3); `X-API-Key` is the
      * Spaceship key, sent beside the secret in the endpoint's credential
-     * header (SP-2). Header values are sensitive and never shown in debug output.
+     * header (SP-2); `username` is the go54 reseller account email, sent beside
+     * the hourly token in the endpoint's credential header (GO-2). Header
+     * values are sensitive and never shown in debug output.
      */
     private const array HEADERS = [
         'Idempotency-Key' => '/^[A-Za-z0-9._:-]{1,128}$/',
@@ -30,6 +34,7 @@ final class ProviderRequest
         'X-Request-ID' => '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
         'X-Signature' => '/^[A-Za-z0-9+\/]{43}=$/',
         'X-API-Key' => '/^[\x21-\x7E]{8,256}$/',
+        'username' => ProviderConnection::GO54_USERNAME_FORMAT,
     ];
 
     /**

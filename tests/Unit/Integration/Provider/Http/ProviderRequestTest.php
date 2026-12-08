@@ -137,4 +137,18 @@ final class ProviderRequestTest extends TestCase
             }
         }
     }
+
+    public function testGo54UsernameHeaderTakesAPlainEmailOnly(): void
+    {
+        self::assertSame(['username' => 'reseller@example.test'], ProviderRequest::get('/version')->headers + (new ProviderRequest('GET', '/version', [], null, ['username' => 'reseller@example.test']))->headers);
+
+        foreach (["a@b.test\r\nX-Evil: 1", 'a b@example.test', 'reseller', ''] as $value) {
+            try {
+                new ProviderRequest('GET', '/version', [], null, ['username' => $value]);
+                self::fail('accepted an unsafe username header');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
 }

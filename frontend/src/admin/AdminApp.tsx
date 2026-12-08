@@ -18,6 +18,9 @@ import {
   formatMinor,
   requestDomainCostSync,
   fetchSpaceshipCheck,
+  fetchGo54ApiCheck,
+  requestGo54ApiCheck,
+  type ApiCheckResult,
   requestSpaceshipCheck,
   type SpaceshipCheckResult,
   type DomainCostItem,
@@ -1534,7 +1537,8 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
   const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; text: string } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [provider, setProvider] = useState<string | undefined>(undefined);
-  const [spaceshipTab, setSpaceshipTab] = useState(false);
+  // A registrar tab without a price list: Spaceship's price check (SP-3) or go54's API check (GO-10).
+  const [extraTab, setExtraTab] = useState<'' | 'spaceship' | 'go54'>('');
 
   useEffect(() => {
     let active = true;
@@ -1601,11 +1605,11 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
       {costs.providers.map((p) => (
         <Button
           key={p}
-          variant={!spaceshipTab && p === costs.provider ? 'primary' : 'secondary'}
+          variant={extraTab === '' && p === costs.provider ? 'primary' : 'secondary'}
           role="tab"
-          aria-selected={!spaceshipTab && p === costs.provider}
+          aria-selected={extraTab === '' && p === costs.provider}
           onClick={() => {
-            setSpaceshipTab(false);
+            setExtraTab('');
             // Back from the Spaceship tab to the registrar already loaded: nothing to fetch.
             if (p === costs.provider) return;
             setMessage(null);
@@ -1617,17 +1621,20 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
           {REGISTRAR_NAMES[p] ?? p}
         </Button>
       ))}
-      <Button variant={spaceshipTab ? 'primary' : 'secondary'} role="tab" aria-selected={spaceshipTab} onClick={() => setSpaceshipTab(true)}>
+      <Button variant={extraTab === 'spaceship' ? 'primary' : 'secondary'} role="tab" aria-selected={extraTab === 'spaceship'} onClick={() => setExtraTab('spaceship')}>
         Spaceship
+      </Button>
+      <Button variant={extraTab === 'go54' ? 'primary' : 'secondary'} role="tab" aria-selected={extraTab === 'go54'} onClick={() => setExtraTab('go54')}>
+        go54
       </Button>
     </div>
   );
 
-  if (spaceshipTab) {
+  if (extraTab !== '') {
     return (
       <Card title="Domain costs">
         {tabs}
-        <SpaceshipPriceCheckPanel session={session} fetchImpl={fetchImpl} />
+        {extraTab === 'spaceship' ? <SpaceshipPriceCheckPanel session={session} fetchImpl={fetchImpl} /> : <Go54ApiCheckPanel session={session} fetchImpl={fetchImpl} />}
       </Card>
     );
   }
@@ -1736,6 +1743,142 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
         </details>
       )}
     </Card>
+  );
+}
+
+/** What each go54 API check call is for, in plain words (GO-10). */
+const GO54_CALLS: Record<string, string> = {
+  version: 'API version',
+  credits: 'Account balance',
+  tlds: 'Extensions list',
+  pricing_register: 'Registration prices',
+  pricing_renew: 'Renewal prices',
+  pricing_transfer: 'Transfer prices',
+};
+
+const API_OUTCOMES: Record<string, string> = {
+  ok: 'Answered (JSON)',
+  not_json: 'Answered, not JSON',
+  unauthorised: 'Refused the login',
+  not_found: 'Not found',
+  method_not_allowed: 'Wrong method',
+  rate_limited: 'Asked us to slow down',
+  provider_error: 'Error',
+  transport: 'Could not be reached',
+};
+
+/**
+ * The go54 tab (THREAT-MODEL-DOMAIN-PRICING.md GO-10). go54's API replies are
+ * not documented, so this asks the provider worker to make each read-only call
+ * once and shows what came back: the status and the shape of the reply (field
+ * names and types), never a value. Nothing is registered or paid for. The
+ * full replies are in go54's own API log. Everything renders as text only.
+ */
+function Go54ApiCheckPanel({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
+  const [result, setResult] = useState<ApiCheckResult | 'loading'>('loading');
+  const [version, setVersion] = useState(0);
+  const [requesting, setRequesting] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchGo54ApiCheck(fetchImpl).then((next) => {
+      if (active) setResult(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl, version]);
+
+  // While a check waits for the worker, look again every few seconds.
+  const pending = result !== 'loading' && result.kind === 'ok' && result.state.pendingSince !== null;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setVersion((n) => n + 1), 5000);
+    return () => window.clearTimeout(timer);
+  }, [pending, version]);
+
+  async function runCheck() {
+    setRequesting(true);
+    setMessage(null);
+    const sent = await requestGo54ApiCheck(session.csrfToken, fetchImpl);
+    setRequesting(false);
+    if (sent.kind === 'ok') {
+      setMessage({ tone: 'success', text: 'API check requested. The answer usually arrives within a minute; this page updates by itself.' });
+    } else if (sent.kind === 'throttled') {
+      setMessage({ tone: 'warning', text: `A check was requested recently. You can ask again ${describeWait(sent.retryAfterSeconds)}.` });
+    } else if (sent.kind === 'rejected' && sent.code === 'not_connected') {
+      setMessage({ tone: 'warning', text: 'Connect go54 first, under API providers → Domain registrars.' });
+    } else {
+      setMessage({ tone: 'danger', text: problemText(sent, 'The API check could not be requested.') });
+    }
+    setVersion((n) => n + 1);
+  }
+
+  if (result === 'loading') return <p className="pc-muted">Loading the go54 API check…</p>;
+  if (result.kind === 'failed') return <Alert tone="danger">The go54 API check could not be loaded.</Alert>;
+
+  const state = result.state;
+  const latest = state.latest;
+  const blocked = !state.connected || state.pendingSince !== null || state.nextRequestAt !== null;
+  const answered = latest ? latest.calls.filter((c) => c.outcome === 'ok').length : 0;
+
+  return (
+    <>
+      <p className="pc-muted">
+        go54&apos;s API replies are not documented. This check makes each read-only call once (version, balance, extensions and prices) and records the status
+        and the shape of each reply: field names and types, never the values. Nothing is registered or paid for. The full replies are in go54&apos;s API log.
+      </p>
+      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {!state.connected && <Alert tone="warning">go54 is not connected yet. Add it under API providers → Domain registrars.</Alert>}
+      <div className="pc-admin__row">
+        <p>
+          {latest ? `Last check ${formatWhen(latest.checkedAt)}.` : 'No check has run yet.'}
+          {state.pendingSince && <span className="pc-muted"> A check is on its way…</span>}
+          {!state.pendingSince && state.nextRequestAt && <span className="pc-muted"> You can run another {formatWhen(state.nextRequestAt)}.</span>}
+        </p>
+        {state.canRun && (
+          <Button variant="secondary" onClick={() => void runCheck()} loading={requesting} disabled={blocked}>
+            Run API check
+          </Button>
+        )}
+      </div>
+      {latest && latest.outcome === 'failed' && <Alert tone="danger">The check failed: {syncReason(latest.reason ?? '', 'go54') ?? 'unknown problem'}.</Alert>}
+      {latest && latest.outcome === 'done' && (
+        <>
+          <Alert tone={answered === latest.calls.length ? 'success' : 'warning'}>
+            go54 answered {answered} of {latest.calls.length} calls with JSON.
+          </Alert>
+          <div className="pc-table-scroll">
+            <table className="pc-table" aria-label="go54 API check">
+              <thead>
+                <tr>
+                  <th scope="col">Call</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Answer</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Reply shape</th>
+                </tr>
+              </thead>
+              <tbody>
+                {latest.calls.map((call) => (
+                  <tr key={call.operation}>
+                    <td>{GO54_CALLS[call.operation] ?? call.operation}</td>
+                    <td>{call.status === 0 ? '—' : call.status}</td>
+                    <td>
+                      {API_OUTCOMES[call.outcome] ?? call.outcome}
+                      {call.content !== 'json' && call.content !== 'none' && <span className="pc-muted"> ({call.content})</span>}
+                    </td>
+                    <td>{call.bytes.toLocaleString('en-NG')} bytes</td>
+                    <td>{call.shape !== null ? <code className="pc-shape">{call.shape}</code> : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
   );
 }
 
