@@ -58,6 +58,16 @@ final class InMemoryStaffPasskeyStore implements StaffPasskeyStore
         $this->invitations = array_filter($this->invitations, static fn (array $i): bool => $i['staff_id'] !== $staffId || $i['used']);
     }
 
+    public function disableInvitedMember(string $staffId): bool
+    {
+        if (($this->directory->members[$staffId] ?? null) !== 'invited') {
+            return false;
+        }
+        $this->directory->members[$staffId] = 'disabled';
+
+        return true;
+    }
+
     public function createInvitedMember(string $staffId, string $email, string $emailLookup, string $fullName, string $userHandle, \DateTimeImmutable $now): void
     {
         $this->profiles[$staffId] = ['email' => $email, 'lookup' => $emailLookup, 'name' => $fullName, 'handle' => $userHandle];

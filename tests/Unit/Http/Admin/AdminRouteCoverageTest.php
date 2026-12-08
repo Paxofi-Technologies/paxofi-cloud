@@ -78,6 +78,7 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/staff' => 'staff.manage',
         'POST /admin-api/v1/staff/invitations' => 'staff.manage',
         'POST /admin-api/v1/staff/invitations/resend' => 'staff.manage',
+        'POST /admin-api/v1/staff/invitations/cancel' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/grant' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/approve' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/revoke' => 'staff.manage',

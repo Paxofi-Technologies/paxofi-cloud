@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationRefused;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
@@ -20,10 +21,10 @@ use PaxofiCloud\Http\ProblemDetails;
 use PaxofiCloud\Http\RequestClient;
 use PaxofiCloud\Http\RequestId;
 
-/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend an invitation, grant, approve, revoke. */
+/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend or cancel an invitation, grant, approve, revoke. */
 final readonly class AdminStaffController
 {
-    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoles $roles, private StaffInvitationResender $resender)
+    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoles $roles, private StaffInvitationResender $resender, private StaffInvitationCanceller $canceller)
     {
     }
 
@@ -69,13 +70,25 @@ final readonly class AdminStaffController
     /** §6.26: a fresh link to the address stored at invitation; the request names only the member. */
     public function resendInvitation(HttpRequest $request, AdminContext $context): HttpResponse
     {
+        return $this->invitationAction($request, fn (string $staffId) => $this->resender->resend($context->staffId(), $staffId, RequestClient::of($request)), 'sent');
+    }
+
+    /** §6.27: withdraw an unfinished invitation; links deleted, grants revoked, member disabled. */
+    public function cancelInvitation(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return $this->invitationAction($request, fn (string $staffId) => $this->canceller->cancel($context->staffId(), $staffId, RequestClient::of($request)), 'cancelled');
+    }
+
+    /** @param \Closure(string): void $action */
+    private function invitationAction(HttpRequest $request, \Closure $action, string $done): HttpResponse
+    {
         $data = JsonBody::object($request);
         $staffId = $data === null ? null : AdminJson::string($data, 'staff_id', 64);
         if ($staffId === null) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
         }
         try {
-            $this->resender->resend($context->staffId(), $staffId, RequestClient::of($request));
+            $action($staffId);
         } catch (StaffInvitationRefused $e) {
             return $e->reason === StaffInvitationRefused::THROTTLED
                 ? ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter])
@@ -84,7 +97,7 @@ final readonly class AdminStaffController
             return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
         }
 
-        return AdminJson::ok(['status' => 'sent']);
+        return AdminJson::ok(['status' => $done]);
     }
 
     public function grant(HttpRequest $request, AdminContext $context): HttpResponse
