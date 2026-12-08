@@ -97,6 +97,17 @@ final class CheckoutStarterTest extends TestCase
         self::assertSame('key_mode_mismatch', $this->audit->events[0]->details['reason']);
     }
 
+    /** A refused checkout link names its host (only) so staff can see which host the gateway used. */
+    public function testARefusedCheckoutHostIsRecordedWithoutTheRestOfTheLink(): void
+    {
+        $this->gateways->answer = static fn (): \Throwable => new GatewayUnavailable('unexpected_checkout_url', 'checkout-v2.dev-flutterwave.com');
+
+        $this->starter()->runOnce();
+
+        self::assertSame('unexpected_checkout_url', $this->attempts->attempts[self::ATTEMPT]['reason']);
+        self::assertSame('checkout-v2.dev-flutterwave.com', $this->audit->events[0]->details['host']);
+    }
+
     public function testAnUnexpectedErrorIsLoggedWithoutItsMessage(): void
     {
         $this->gateways->answer = static fn (): \Throwable => new \RuntimeException('gateway said: card 4111 declined for owner@example.invalid');
