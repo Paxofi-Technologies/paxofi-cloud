@@ -184,6 +184,10 @@ export const addPasskeyOptions = (csrfToken: string, code: string, fetchImpl: ty
 export const addPasskey = (csrfToken: string, ceremonyId: string, credential: unknown, label: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/passkeys`, { ceremony_id: ceremonyId, credential, label }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** §6.26: a fresh invitation link to the address stored for an invited member; earlier links stop working. */
+export const resendStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations/resend`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 export const inviteStaff = (csrfToken: string, invitation: { email: string; fullName: string; role: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/staff/invitations`, { email: invitation.email, full_name: invitation.fullName, role: invitation.role }, fetchImpl, {
     'X-CSRF-Token': csrfToken,

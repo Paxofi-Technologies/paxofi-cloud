@@ -35,6 +35,16 @@ final readonly class MysqlStaffPasskeyStore implements StaffPasskeyStore
         return isset($rows[0]) ? ['staff_id' => Row::string($rows[0], 'id'), 'email' => Row::string($rows[0], 'email')] : null;
     }
 
+    public function invitedMemberForUpdate(string $staffId): ?array
+    {
+        $rows = $this->repository->fetchAll(
+            "SELECT email, full_name FROM staff_members WHERE id = :id AND status = 'invited' FOR UPDATE",
+            ['id' => $staffId],
+        );
+
+        return isset($rows[0]) ? ['email' => Row::string($rows[0], 'email'), 'full_name' => Row::string($rows[0], 'full_name')] : null;
+    }
+
     public function cancelOpenInvitations(string $staffId): void
     {
         $this->connection->execute('DELETE FROM staff_invitations WHERE staff_id = :id AND used_at IS NULL', ['id' => $staffId]);

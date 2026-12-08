@@ -46,6 +46,13 @@ final class InMemoryStaffPasskeyStore implements StaffPasskeyStore
         return null;
     }
 
+    public function invitedMemberForUpdate(string $staffId): ?array
+    {
+        $profile = $this->profiles[$staffId] ?? null;
+
+        return $profile !== null && ($this->directory->members[$staffId] ?? null) === 'invited' ? ['email' => $profile['email'], 'full_name' => $profile['name']] : null;
+    }
+
     public function cancelOpenInvitations(string $staffId): void
     {
         $this->invitations = array_filter($this->invitations, static fn (array $i): bool => $i['staff_id'] !== $staffId || $i['used']);

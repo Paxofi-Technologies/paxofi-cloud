@@ -36,6 +36,8 @@ final class AuditEventType
     public const string STAFF_INVITED = 'staff.invited';
     public const string STAFF_BOOTSTRAP_INVITED = 'staff.bootstrap_invited';
     public const string STAFF_INVITATION_REFUSED = 'staff.invitation_refused';
+    // §6.26, T-59: a fresh link to the stored address; actor and subject only, never the token.
+    public const string STAFF_INVITATION_RESENT = 'staff.invitation_resent';
     public const string STAFF_PASSKEY_REGISTERED = 'staff.passkey.registered';
     public const string STAFF_PASSKEY_REJECTED = 'staff.passkey.rejected';
     public const string STAFF_ACTIVATED = 'staff.activated';

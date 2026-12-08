@@ -28,6 +28,7 @@ use PaxofiCloud\Application\Identity\SignIn\SignIn;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
 use PaxofiCloud\Application\Staff\Session\StaffSessionControl;
 use PaxofiCloud\Application\Staff\Session\StaffSessions;
@@ -419,6 +420,15 @@ final class IdentityProvider implements Provider
             Resolve::get($c, StaffDirectory::class),
             Resolve::get($c, StaffInvitations::class),
             Resolve::get($c, StaffRoles::class),
+            new StaffInvitationResender(
+                Resolve::get($c, StaffPasskeyStore::class),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, TransactionManager::class),
+                Resolve::get($c, EmailOutbox::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ),
         ));
         // Provider connections (THREAT-MODEL-PROVIDER-CONNECTIONS.md): the web tier gets the
         // intake PUBLIC key only, so it can seal a credential but never open one (PC-1).

@@ -19,6 +19,13 @@ interface StaffPasskeyStore
      */
     public function invitedMemberWithEmailForUpdate(string $emailLookup): ?array;
 
+    /**
+     * The member's stored address and name while they are still invited; locked for the transaction (§6.26).
+     *
+     * @return array{email: string, full_name: string}|null
+     */
+    public function invitedMemberForUpdate(string $staffId): ?array;
+
     /** Cancels every unused invitation of this member, so only the newest link works. */
     public function cancelOpenInvitations(string $staffId): void;
 
