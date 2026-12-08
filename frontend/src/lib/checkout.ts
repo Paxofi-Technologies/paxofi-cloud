@@ -180,6 +180,22 @@ export async function fetchOrders(page = 1, fetchImpl: typeof fetch = fetch): Pr
   }
 }
 
+export const CANCEL_ERRORS: Record<string, string> = {
+  payment_in_progress: 'A payment for this order is still being processed, so it cannot be cancelled yet. If you did not finish paying, try again later (this can take up to 24 hours).',
+  order_not_cancellable: 'This order can no longer be cancelled.',
+  order_not_found: 'This order could not be found.',
+  not_account_owner: 'Only the account owner can cancel orders.',
+};
+
+/** The owner cancels an unpaid order (payments PY-16). The server refuses while a payment is still in progress. */
+export async function cancelOrder(csrfToken: string, orderId: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok' } | { kind: 'error'; message: string }> {
+  const result = await postJson('/api/v1/orders/cancel', { order_id: orderId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  if (result.kind === 'ok') return { kind: 'ok' };
+  if (result.kind === 'throttled') return { kind: 'error', message: `Too many cancellations. Please wait ${describeWait(result.retryAfterSeconds)} and try again.` };
+  if (result.kind === 'unavailable') return { kind: 'error', message: 'We could not reach PaxofiCloud. Check your connection and try again.' };
+  return { kind: 'error', message: (result.kind === 'rejected' ? CANCEL_ERRORS[result.code] : undefined) ?? 'The order could not be cancelled. Please try again.' };
+}
+
 /** A fresh key per checkout attempt; repeated clicks reuse it, so the server makes one order (CRT-005). */
 export function newIdempotencyKey(): string {
   const bytes = new Uint8Array(16);

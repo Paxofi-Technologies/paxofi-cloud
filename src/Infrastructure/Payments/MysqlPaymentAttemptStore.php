@@ -95,14 +95,17 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
         return $row === null ? null : ['id' => Row::string($row, 'id'), 'request_hash' => Row::string($row, 'request_hash')];
     }
 
-    public function create(NewPaymentAttempt $attempt): void
+    public function create(NewPaymentAttempt $attempt): bool
     {
         $at = self::utc($attempt->createdAt);
         try {
-            $this->connection->execute(
-                'INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency,
+            // INSERT … SELECT reads the invoice row with a shared lock, so it and a
+            // concurrent cancel or expiry (which update that row) are serialised (PT-23).
+            return $this->connection->execute(
+                "INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency,
                      idempotency_key, request_hash, created_at, state_changed_at)
-                 VALUES (:id, :reference, :account, :invoice, :identity, :gateway, :state, :amount, :currency, :key, :hash, :created, :changed)',
+                 SELECT :id, :reference, :account, i.id, :identity, :gateway, :state, :amount, :currency, :key, :hash, :created, :changed
+                 FROM invoices i WHERE i.id = :invoice AND i.account_id = :account2 AND i.status = 'unpaid'",
                 [
                     'id' => $attempt->id,
                     'reference' => $attempt->reference->value,
@@ -117,8 +120,9 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
                     'hash' => $attempt->requestHash,
                     'created' => $at,
                     'changed' => $at,
+                    'account2' => $attempt->accountId,
                 ],
-            );
+            ) === 1;
         } catch (\RuntimeException $e) {
             // PCF wraps the driver error; look for the unique-key violation on the idempotency index.
             for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
@@ -354,6 +358,29 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
 
             return true;
         });
+    }
+
+    public function noticeDetails(string $attemptId): ?array
+    {
+        $row = $this->repository->fetchAll(
+            "SELECT i.number, o.email, o.full_name FROM payment_attempts a
+             JOIN invoices i ON i.id = a.invoice_id
+             LEFT JOIN account_members m ON m.account_id = a.account_id AND m.role = 'owner'
+             LEFT JOIN identities o ON o.id = m.identity_id AND o.status = 'active'
+             WHERE a.id = :id ORDER BY o.id IS NULL, m.created_at LIMIT 1",
+            ['id' => $attemptId],
+        )[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        $email = $row['email'] ?? null;
+        $name = $row['full_name'] ?? null;
+
+        return [
+            'invoice_number' => Row::string($row, 'number'),
+            'owner_email' => is_string($email) && $email !== '' ? $email : null,
+            'owner_name' => is_string($name) ? $name : '',
+        ];
     }
 
     private function settle(string $attemptId, PaymentAttemptState $state, GatewayVerification $verification, \DateTimeImmutable $now): bool

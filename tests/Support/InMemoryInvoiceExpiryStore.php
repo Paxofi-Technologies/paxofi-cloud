@@ -54,6 +54,34 @@ final class InMemoryInvoiceExpiryStore implements InvoiceExpiryStore
         return true;
     }
 
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string
+    {
+        if ($this->failNext) {
+            $this->failNext = false;
+            throw new \RuntimeException('Simulated transaction failure.');
+        }
+        foreach ($this->invoices as $id => $i) {
+            if ($i['order'] !== $orderId || $i['account'] !== $accountId) {
+                continue;
+            }
+            if ($this->paidConcurrently === $id) {
+                $this->invoices[$id]['status'] = $i['status'] = 'paid';
+            }
+            if ($i['status'] !== 'unpaid') {
+                return 'not_cancellable';
+            }
+            if ($i['open']) {
+                return 'payment_in_progress';
+            }
+            $this->invoices[$id]['status'] = 'cancelled';
+            $this->reversed[] = $id;
+
+            return 'cancelled';
+        }
+
+        return 'not_found';
+    }
+
     /** @param array{order: string, account: string, status: string, expires: \DateTimeImmutable, open: bool} $i */
     private function expirable(array $i, \DateTimeImmutable $now): bool
     {

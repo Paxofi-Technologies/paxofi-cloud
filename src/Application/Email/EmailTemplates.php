@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Email;
 
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 
 /**
@@ -38,6 +40,9 @@ final readonly class EmailTemplates
     public const string PROVIDER_CREDENTIAL_CHANGED = 'provider-credential-changed';
     public const string PRICE_SYNC_PROBLEM = 'price-sync-problem';
     public const string STAFF_SECURITY_CHANGE = 'staff-security-change';
+    public const string PAYMENT_CREDITED = 'payment-credited';
+    public const string PAYMENT_AMOUNT_MISMATCH = 'payment-amount-mismatch';
+    public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
 
     /** Roles the founder bootstrap can add (§6.23), with how they read. */
     private const array ROLE_LABELS = ['catalogue' => 'Catalogue (products, prices and provider costs)'];
@@ -81,7 +86,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW];
     }
 
     /** @param array<string, string> $parameters */
@@ -99,6 +104,9 @@ final readonly class EmailTemplates
             self::PROVIDER_CREDENTIAL_CHANGED => $this->providerCredentialChanged($to, $name, $parameters, $idempotencyKey),
             self::PRICE_SYNC_PROBLEM => $this->priceSyncProblem($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
+            self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
+            self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
         };
@@ -477,6 +485,160 @@ final readonly class EmailTemplates
             $footer,
             $details,
         ), $template, $key);
+    }
+
+    /**
+     * PY-12: a payment arrived for an invoice that was no longer unpaid
+     * (already paid, expired or cancelled), so it was kept as account credit.
+     * Names the amount, the invoice number and our reference; links to the
+     * Billing page, where the customer signs in as usual.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function paymentCredited(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $amount = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $reference = self::paymentReference($parameters['reference'] ?? '');
+        $link = $this->appUrl . '/billing';
+        $lead = "We received your payment of {$amount} (reference {$reference}) for invoice {$invoice}, but that invoice had already been paid or closed, so the money was added to your {$this->productName} account credit.";
+        $footer = 'Nothing is lost. If you would rather have it refunded, contact our support team and quote the reference above.';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Your payment was added to your account credit', $text, $this->html(
+            'Your payment was added to your account credit',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'View billing',
+            $link,
+            $footer,
+        ), self::PAYMENT_CREDITED, $key);
+    }
+
+    /**
+     * PY-8: the gateway collected a different amount or currency than the
+     * invoice asked for, so the invoice is still unpaid. Billing follows up.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function paymentAmountMismatch(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
+        $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $reference = self::paymentReference($parameters['reference'] ?? '');
+        $link = $this->appUrl . '/billing';
+        $lead = "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
+        $footer = 'Your money is safe. Our billing team will contact you to apply or refund it; you can also contact support and quote the reference above.';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'We need to check a payment', $text, $this->html(
+            'We need to check a payment',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'View billing',
+            $link,
+            $footer,
+        ), self::PAYMENT_AMOUNT_MISMATCH, $key);
+    }
+
+    /**
+     * PY-12, PT-26: tells Billing (or the staff managers when nobody holds
+     * Billing) about a credited or mismatched payment. Fixed codes, the
+     * invoice number, our reference and amounts only; no customer details.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function billingPaymentReview(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $what = match ($parameters['kind'] ?? '') {
+            'credited' => 'was credited to the customer\'s account because the invoice was no longer unpaid (already paid, expired or cancelled). The customer was told they can ask for a refund.',
+            'mismatch' => 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
+            default => throw new \InvalidArgumentException('Unknown payment review kind.'),
+        };
+        $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
+        $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
+        $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $reference = self::paymentReference($parameters['reference'] ?? '');
+        $link = $this->adminUrl . '/audit-log';
+        $lead = "A {$gateway} payment {$what}";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            Invoice: {$invoice}
+            Reference: {$reference}
+            Received: {$paid}
+            Invoice amount: {$expected}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Payment needs review: ' . $invoice, $text, $this->html(
+            'Payment needs review',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open the audit log',
+            $link,
+            'Search the audit log for the reference to see the payment events.',
+            ['Invoice' => $invoice, 'Reference' => $reference, 'Received' => $paid, 'Invoice amount' => $expected],
+        ), self::BILLING_PAYMENT_REVIEW, $key);
+    }
+
+    /** Minor units and a currency code in, "NGN 12,500.00" out; anything else is refused. */
+    private static function money(string $minor, string $currency): string
+    {
+        if (preg_match('/^(0|[1-9][0-9]{0,15})$/', $minor) !== 1 || !in_array($currency, ['NGN', 'USD'], true)) {
+            throw new \InvalidArgumentException('Template amount is missing or malformed.');
+        }
+        $units = (int) $minor;
+
+        return $currency . ' ' . number_format(intdiv($units, 100)) . '.' . str_pad((string) ($units % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    private static function invoiceNumber(string $value): string
+    {
+        if (preg_match('/^PXC-[0-9]{4}-[0-9]{6,12}$/D', $value) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "invoice" is missing or malformed.');
+        }
+
+        return $value;
+    }
+
+    private static function paymentReference(string $value): string
+    {
+        if (preg_match(PaymentReference::PATTERN, $value) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "reference" is missing or malformed.');
+        }
+
+        return $value;
     }
 
     /** @param array<string, string> $details label => value, escaped here */

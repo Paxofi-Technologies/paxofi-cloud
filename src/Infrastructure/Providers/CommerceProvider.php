@@ -40,6 +40,8 @@ use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Payments\InvoicePayments;
+use PaxofiCloud\Application\Payments\OrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -149,10 +151,23 @@ final class CommerceProvider implements Provider
                 is_string($terms) ? $terms : '',
             ), Resolve::get($c, Sessions::class));
         });
-        $container->singleton(OrdersController::class, static fn (Container $c): OrdersController => new OrdersController(
-            Resolve::get($c, MysqlOrderStore::class),
-            Resolve::get($c, Sessions::class),
-        ));
+        // Orders, and the owner's cancel of an unpaid order (payments PY-16, PT-23, PT-24).
+        $container->singleton(OrdersController::class, static function (Container $c): OrdersController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+
+            return new OrdersController(
+                Resolve::get($c, MysqlOrderStore::class),
+                Resolve::get($c, Sessions::class),
+                new OrderCancellation(
+                    new MysqlInvoiceExpiryStore($connection, $repository, Resolve::get($c, TransactionManager::class), Resolve::get($c, MysqlLedger::class)),
+                    new MysqlBillingStore($connection, $repository),
+                    new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                    Resolve::get($c, AuditTrail::class),
+                    new SystemClock(),
+                ),
+            );
+        });
         // Paying invoices (payments PY-5, PY-6, PY-17): the web tier records attempts; the payments worker starts checkouts.
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');

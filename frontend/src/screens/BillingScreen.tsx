@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
-import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
+import { cancelOrder, fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { InvoiceView } from './InvoiceView';
 import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
@@ -166,6 +166,11 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Order | null>(null);
+  const [cancelling, setCancelling] = useState<Order | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -177,11 +182,35 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
     return () => {
       active = false;
     };
-  }, [fetchImpl]);
+  }, [fetchImpl, reload]);
+
+  function closeCancel() {
+    if (busy) return;
+    setCancelling(null);
+    setCancelError(null);
+  }
+
+  async function confirmCancel() {
+    if (cancelling === null) return;
+    setBusy(true);
+    setCancelError(null);
+    const result = await cancelOrder(csrfToken, cancelling.id, fetchImpl);
+    setBusy(false);
+    if (result.kind === 'error') {
+      setCancelError(result.message);
+      return;
+    }
+    setNotice(`Order ${cancelling.number} was cancelled.`);
+    setCancelling(null);
+    setReload((n) => n + 1);
+  }
 
   return (
     <Card title="Orders">
       {error && <Alert tone="danger">{error}</Alert>}
+      {notice && (
+<Alert tone="success">{notice}</Alert>
+      )}
       {orders === null && !error && (
         <p className="pc-muted" role="status">
           Loading…
@@ -220,9 +249,16 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
                   <td>{o.invoiceNumber}</td>
                   <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>
                   <td>
-                    <Button variant="secondary" onClick={() => setViewing(o)} aria-haspopup="dialog" aria-label={`View invoice ${o.invoiceNumber}`}>
-                      View invoice
-                    </Button>
+                    <div className="pc-row">
+                      <Button variant="secondary" onClick={() => setViewing(o)} aria-haspopup="dialog" aria-label={`View invoice ${o.invoiceNumber}`}>
+                        View invoice
+                      </Button>
+                      {o.status === 'pending_payment' && (
+                        <Button variant="ghost" onClick={() => setCancelling(o)} aria-haspopup="dialog" aria-label={`Cancel order ${o.number}`}>
+                          Cancel order
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -232,6 +268,24 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
       )}
       <Modal open={viewing !== null} title={viewing ? `Invoice ${viewing.invoiceNumber}` : 'Invoice'} size="lg" onClose={() => setViewing(null)}>
         {viewing && <InvoiceView key={viewing.id} orderId={viewing.id} csrfToken={csrfToken} fetchImpl={fetchImpl} />}
+      </Modal>
+      <Modal
+        open={cancelling !== null}
+        title={cancelling ? `Cancel order ${cancelling.number}?` : 'Cancel order?'}
+        description="The invoice will be cancelled and cannot be paid afterwards. To buy these items later, place a new order at the prices shown then."
+        onClose={closeCancel}
+        footer={
+          <div className="pc-row pc-form-actions">
+            <Button variant="secondary" onClick={closeCancel} disabled={busy}>
+              Keep order
+            </Button>
+            <Button variant="danger" onClick={() => void confirmCancel()} disabled={busy}>
+              {busy ? 'Cancelling…' : 'Cancel order'}
+            </Button>
+          </div>
+        }
+      >
+        {cancelError && <Alert tone="danger">{cancelError}</Alert>}
       </Modal>
     </Card>
   );

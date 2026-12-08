@@ -147,4 +147,53 @@ describe('billing helpers', () => {
     await user.click(await screen.findByRole('button', { name: 'View invoice PXC-2026-000002' }));
     expect(await within(await screen.findByRole('dialog')).findByText('This invoice was not found.')).toBeInTheDocument();
   });
+
+  it('cancels an unpaid order after confirmation, with the CSRF token (PY-16)', async () => {
+    const user = userEvent.setup();
+    const orderId = 'c'.repeat(32);
+    let status = 'pending_payment';
+    const posts: { path: string; body: unknown; csrf: string | null }[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/orders/cancel') {
+        posts.push({ path, body: JSON.parse(String(init?.body)), csrf: new Headers(init?.headers).get('X-CSRF-Token') });
+        status = 'cancelled';
+        return Promise.resolve(json(200, { order: null }));
+      }
+      if (path.startsWith('/api/v1/orders?')) {
+        return Promise.resolve(json(200, { orders: [{ id: orderId, number: 'PXO-2026-000003', status, currency: 'NGN', subtotal: 1000, tax: 0, total: 1000, tax_name: 'VAT', tax_rate_bp: 0, placed_at: '2026-10-25T12:00:00+00:00', invoice_number: 'PXC-2026-000003', invoice_status: 'unpaid', lines: [] }], has_more: false }));
+      }
+      return Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: null, countries: COUNTRIES }));
+    }) as unknown as typeof fetch;
+
+    render(<BillingScreen csrfToken="csrf-9" fetchImpl={fetchImpl} />);
+    await user.click(await screen.findByRole('button', { name: 'Cancel order PXO-2026-000003' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(posts).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+    expect(await screen.findByText('Order PXO-2026-000003 was cancelled.')).toBeInTheDocument();
+    expect(posts).toEqual([{ path: '/api/v1/orders/cancel', body: { order_id: orderId }, csrf: 'csrf-9' }]);
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order PXO-2026-000003' })).not.toBeInTheDocument();
+  });
+
+  it('explains why a cancel was refused while a payment is in progress (PT-23)', async () => {
+    const user = userEvent.setup();
+    const orderId = 'd'.repeat(32);
+    const fetchImpl = vi.fn((path: string) => {
+      if (path === '/api/v1/orders/cancel') return Promise.resolve(json(409, { code: 'payment_in_progress' }));
+      if (path.startsWith('/api/v1/orders?')) {
+        return Promise.resolve(json(200, { orders: [{ id: orderId, number: 'PXO-2026-000004', status: 'pending_payment', currency: 'NGN', subtotal: 1000, tax: 0, total: 1000, tax_name: 'VAT', tax_rate_bp: 0, placed_at: '2026-10-25T12:00:00+00:00', invoice_number: 'PXC-2026-000004', invoice_status: 'unpaid', lines: [] }], has_more: false }));
+      }
+      return Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: null, countries: COUNTRIES }));
+    }) as unknown as typeof fetch;
+
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+    await user.click(await screen.findByRole('button', { name: 'Cancel order PXO-2026-000004' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('still being processed');
+    expect(within(dialog).getByRole('button', { name: 'Keep order' })).toBeEnabled();
+  });
 });
