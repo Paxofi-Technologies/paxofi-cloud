@@ -50,6 +50,11 @@ final readonly class MysqlStaffPasskeyStore implements StaffPasskeyStore
         $this->connection->execute('DELETE FROM staff_invitations WHERE staff_id = :id AND used_at IS NULL', ['id' => $staffId]);
     }
 
+    public function disableInvitedMember(string $staffId): bool
+    {
+        return $this->connection->execute("UPDATE staff_members SET status = 'disabled' WHERE id = :id AND status = 'invited'", ['id' => $staffId]) === 1;
+    }
+
     public function createInvitedMember(string $staffId, string $email, string $emailLookup, string $fullName, string $userHandle, \DateTimeImmutable $now): void
     {
         $this->connection->execute(

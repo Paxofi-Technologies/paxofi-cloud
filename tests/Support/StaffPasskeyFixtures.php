@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Support;
 use PaxofiCloud\Application\Contracts\PasswordRehashPolicy;
 use PaxofiCloud\Application\Identity\Mfa\Totp;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
@@ -39,6 +40,7 @@ final class StaffPasskeyFixtures
     public ScriptedBreachCheck $breaches;
     public StaffInvitations $invitations;
     public StaffInvitationResender $resender;
+    public StaffInvitationCanceller $canceller;
     public StaffSignInSetup $setup;
     public StaffCodeSignIn $codes;
     public StaffPasskeyRegistration $registration;
@@ -73,6 +75,7 @@ final class StaffPasskeyFixtures
         };
         $this->invitations = new StaffInvitations($this->store, $this->directory, new StaffAuthorizer($this->directory, $trail), $this->directory, $this->outbox, $this->clock, $trail);
         $this->resender = new StaffInvitationResender($this->store, new StaffAuthorizer($this->directory, $trail), $this->directory, $this->outbox, $this->limiter, $this->clock, $trail);
+        $this->canceller = new StaffInvitationCanceller($this->store, $this->directory, new StaffAuthorizer($this->directory, $trail), $this->directory, $this->limiter, $this->clock, $trail);
         $this->setup = new StaffSignInSetup($this->credentials, $this->store, $crypto, $this->hasher, $this->breaches, $this->directory, $this->limiter, $this->clock, $trail, $this->directory, $this->outbox, $this->logger);
         $this->codes = new StaffCodeSignIn($this->credentials, $this->hasher, $neverRehash, $secondFactor, $this->tickets, $this->limiter, $this->outbox, $this->clock, $trail, $this->logger);
         $this->registration = new StaffPasskeyRegistration($this->store, $ceremonies, $this->ceremonyStore, $secondFactor, $this->directory, $this->limiter, $this->clock, $trail);

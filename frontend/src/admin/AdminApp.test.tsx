@@ -1304,4 +1304,53 @@ describe('Staff sessions (identity threat model §6.25)', () => {
 
     expect(await screen.findByText(/Too many invitations resent/)).toBeInTheDocument();
   });
+
+  it('cancels an invitation only after confirming, and keeps it when the manager changes their mind (§6.27)', async () => {
+    const user = userEvent.setup();
+    const invited = { id: 'd'.repeat(32), full_name: 'Cy Invited', email: 'cy@example.ng', status: 'invited', roles: ['finance'] };
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: security },
+      'GET /admin-api/v1/staff': [
+        { status: 200, body: { staff: [invited], pending_grants: [] } },
+        { status: 200, body: { staff: [{ ...invited, status: 'disabled', roles: [] }], pending_grants: [] } },
+      ],
+      'POST /admin-api/v1/staff/invitations/cancel': { status: 200, body: { status: 'cancelled' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel invitation' }));
+    expect(screen.getByText("Cancel Cy Invited's invitation?")).toBeInTheDocument();
+    expect(screen.getByText(/cy@example.ng stops working at once/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep invitation' }));
+    expect(screen.queryByText("Cancel Cy Invited's invitation?")).not.toBeInTheDocument();
+    expect(calls(fetchImpl, 'POST /admin-api/v1/staff/invitations/cancel')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel invitation' }));
+
+    expect(await screen.findByText("Cy Invited's invitation was cancelled. Their link no longer works.")).toBeInTheDocument();
+    const [init] = calls(fetchImpl, 'POST /admin-api/v1/staff/invitations/cancel');
+    expect(JSON.parse(String(init?.body))).toEqual({ staff_id: 'd'.repeat(32) });
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe(manager.csrf_token);
+    expect(await screen.findByText('disabled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel invitation' })).not.toBeInTheDocument();
+  });
+
+  it('explains a cancel that came too late', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: security },
+      'GET /admin-api/v1/staff': {
+        status: 200,
+        body: { staff: [{ id: 'd'.repeat(32), full_name: 'Cy Invited', email: 'cy@example.ng', status: 'invited', roles: ['finance'] }], pending_grants: [] },
+      },
+      'POST /admin-api/v1/staff/invitations/cancel': { status: 409, body: { code: 'not_invited' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel invitation' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel invitation' }));
+
+    expect(await screen.findByText('Cy Invited has already finished setting up or is no longer invited.')).toBeInTheDocument();
+  });
 });

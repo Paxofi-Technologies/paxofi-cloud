@@ -206,6 +206,21 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         self::assertNull($this->passkeyStore->invitedMemberForUpdate($staffId), 'an active member is not an open invitation');
     }
 
+    /** §6.27: only a member who is still invited can be disabled by a cancelled invitation; the row is kept. */
+    public function testACancelledInvitationDisablesOnlyAnInvitedMemberOnMysql(): void
+    {
+        $staffId = $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);
+        $this->invitationToken();
+
+        $this->passkeyStore->cancelOpenInvitations($staffId);
+        self::assertTrue($this->passkeyStore->disableInvitedMember($staffId));
+        self::assertSame('disabled', $this->scalar('SELECT status FROM staff_members WHERE id = ?', [$staffId]), 'kept, not deleted');
+        self::assertSame('0', $this->scalar('SELECT COUNT(*) FROM staff_invitations WHERE staff_id = ?', [$staffId]));
+        self::assertFalse($this->passkeyStore->disableInvitedMember($staffId), 'already disabled');
+        self::assertFalse($this->passkeyStore->disableInvitedMember(str_repeat('0', 32)));
+        self::assertNull($this->passkeyStore->invitedMemberForUpdate($staffId));
+    }
+
     public function testRedisTicketsAndRecoveryCodesWorkOnce(): void
     {
         $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);

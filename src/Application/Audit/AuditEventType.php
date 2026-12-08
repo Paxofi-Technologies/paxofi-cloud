@@ -38,6 +38,8 @@ final class AuditEventType
     public const string STAFF_INVITATION_REFUSED = 'staff.invitation_refused';
     // §6.26, T-59: a fresh link to the stored address; actor and subject only, never the token.
     public const string STAFF_INVITATION_RESENT = 'staff.invitation_resent';
+    // §6.27, T-60: links deleted, grants revoked, member disabled; actor and subject only.
+    public const string STAFF_INVITATION_CANCELLED = 'staff.invitation_cancelled';
     public const string STAFF_PASSKEY_REGISTERED = 'staff.passkey.registered';
     public const string STAFF_PASSKEY_REJECTED = 'staff.passkey.rejected';
     public const string STAFF_ACTIVATED = 'staff.activated';

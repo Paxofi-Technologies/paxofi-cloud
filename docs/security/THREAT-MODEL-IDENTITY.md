@@ -223,6 +223,7 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale; risk = L × I.
 | T-57 | R | A staff member browses the audit log (personal data) and no record shows who looked | 2 | 2 | §6.24: every page load records `audit.viewed` with subject, filters and row count (deduplicated within 60 s) | AUD-001 | `AuditLogViewerTest` |
 | T-58 | E | A stolen staff session ends other staff members' sessions or hides its own trail by signing the owner out everywhere | 2 | 2 | §6.25: forced sign-out needs `staff.manage` plus a fresh authenticator code of the acting manager; own sign-outs need a fresh code too; 5 code attempts per 15 min; every action audited and emailed to the affected member; status and roles unchanged | ACC-005 | `StaffSessionControlTest` |
 | T-59 | S/D | Resending a staff invitation is abused: a stolen manager session redirects a fresh enrolment link to another mailbox, re-arms a link the invitee never asked for, or floods the invitee's inbox | 1 | 2 | §6.26: `staff.manage`, CSRF; only a member still `invited`; the link goes only to the address stored at invitation (no address in the request); every older link is cancelled in the same transaction; 3 resends per member and 10 per acting manager per hour; audited; activation still alerts every other staff manager (§6.18) | ACC-005 | `StaffInvitationsTest` |
+| T-60 | T/D | Cancelling a staff invitation is abused or races enrolment: a stolen manager session withdraws real invitations, a cancelled invitee still enrols with a link already in their inbox, or cancel is used to remove an active member | 1 | 2 | §6.27: `staff.manage`, CSRF; only a member still `invited`, row locked; open links deleted, open grants revoked and status set to `disabled` in one transaction; rows kept, not deleted; 10 per acting manager per hour; audited | ACC-005 | `StaffInvitationCancellerTest` |
 
 ### 6.9 Edge and transport (API-004…006, SEC-007)
 
@@ -267,6 +268,19 @@ An invitation email can be lost (on staging the recipient allow-list drops it, E
 - **Limits.** 3 resends per member per hour and 10 per acting manager per hour (Redis), then 429 with `Retry-After`, so nobody's inbox can be flooded from the console.
 - **Audit.** `staff.invitation_resent` (actor, subject). Refusals are recorded as `staff.invitation_refused` with a fixed reason (`not_invited`, `throttled`). The token is never returned, logged or audited.
 - **Outside production** the email still goes only to allow-listed recipients (E-9); the page says so after a resend.
+
+### 6.27 Cancelling a staff invitation (CEO request 8 Dec 2026)
+
+A staff manager may need to withdraw an invitation: it went to the wrong person, or the role is no longer wanted. Until now the only way out was to wait 24 hours for the link to expire, and the row stayed on the Staff page as `invited` (and could be resent, §6.26).
+
+- **Action.** `POST /admin-api/v1/staff/invitations/cancel` with `{staff_id}`. Needs `staff.manage`, the session's CSRF token and a JSON body like every admin write (§6.18). The Staff page shows "Cancel invitation" on rows whose status is `invited`, and asks for confirmation before sending.
+- **Only an unfinished invitation.** The member row is locked and must still be `invited`. An active or disabled member is refused (`not_invited`), so this can never be used to remove someone who has finished setting up; that stays with role changes (§6.16) and forced sign-out (§6.25).
+- **Everything in one transaction (T-60).** Every open link of that member is deleted, so a link already in the inbox stops working at once. Every open role grant (active or pending) is revoked, recording the acting manager. The member's status becomes `disabled`. An invitee racing to enrol either finishes first, which makes the cancel answer `not_invited`, or finds no open link.
+- **Kept, not deleted.** The member row, its revoked grants and the audit events stay, so who invited whom and who cancelled it can always be shown (T-15). A cancelled member cannot sign in, cannot be resent an invitation (§6.26 needs `invited`), and cannot be given roles (§6.16 refuses `disabled`).
+- **The same address cannot be invited again.** It is still on record, so a new invitation to it is refused (`already_staff`). This is deliberate for now: reopening a cancelled row would need its own threat-model entry. A wrong role is fixed by changing roles, not by cancelling. A wrong address is fixed by cancelling and inviting the correct one.
+- **No step-up code.** As with resending (§6.26), no fresh authenticator code is asked: the action only takes access away from someone who has none yet, and grants nothing. Its abuse (a stolen manager session cancelling real invitations) is a nuisance, bounded by the limit below and fully audited.
+- **Limit.** 10 cancellations per acting manager per hour (Redis), then 429 with `Retry-After`.
+- **Audit.** `staff.invitation_cancelled` (actor, subject). Refusals are recorded as `staff.invitation_refused` with `via: cancel` and a fixed reason (`not_invited`, `throttled`).
 
 ## 7. Sprint 1 security test plan
 
@@ -507,3 +521,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-10-24 | §6.25 staff session list, sign-out and forced sign-out (CEO request), T-58; written before the code | Claude (security engineering) |
 | 2026-10-31 | §6.19 amended: running `staff:bootstrap` again for an address that was invited but never finished setup, while no staff manager is active, re-issues the invitation (old links deleted, new link sent to the stored address, audited `via=reissue`) instead of refusing; any other existing address is still refused. Reason: the first invitation email was lost when the SMTP relay failed, leaving no way to create the first admin. | Claude (security engineering) |
 | 2026-12-08 | §6.26 resending a staff invitation (staging finding: invitation lost to the mail allow-list, no way to resend), T-59; written before the code. Stored address only, old links cancelled, invited members only, per-member and per-actor limits, audited; no step-up code (justified in §6.26). | Claude (security engineering) |
+| 2026-12-08 | §6.27 cancelling a staff invitation (CEO request), T-60; written before the code. Invited members only; links deleted, grants revoked and member disabled in one transaction; rows kept; the same address cannot be re-invited (deliberate, noted); 10 per actor per hour; audited; no step-up code (justified in §6.27). | Claude (security engineering) |
