@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Contracts\BillingStore;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DuplicateIdempotencyKey;
 use PaxofiCloud\Application\Contracts\PaymentAttemptStore;
+use PaxofiCloud\Application\Contracts\PaymentFeeSettingsStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -41,19 +42,29 @@ final readonly class InvoicePayments
         private AuditTrail $audit,
         private Clock $clock,
         private string $environment,
+        private PaymentFeeSettingsStore $fees,
     ) {
     }
 
     /**
      * What the pay screen may offer for one of the account's orders (PY-17).
      *
-     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>}
+     * Each gateway's processing fee and total are shown before the customer
+     * chooses (PY-20); the fee is recomputed when the attempt is created.
+     *
+     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>}
      * @throws PaymentRefused
      */
     public function options(string $accountId, string $orderId): array
     {
         $invoice = $this->attempts->payableInvoice($accountId, $orderId) ?? throw new PaymentRefused(PaymentRefused::INVOICE_NOT_FOUND);
         $payable = $invoice->status === InvoiceStatus::Unpaid && $invoice->expiresAt > $this->clock->now();
+        $offered = $payable ? $this->offered($invoice) : [];
+        $fees = [];
+        foreach ($offered as $gateway) {
+            $fee = $this->fees->rule($gateway, $invoice->balance->currency)->feeFor($invoice->balance);
+            $fees[] = ['gateway' => $gateway->value, 'fee' => $fee->minorUnits, 'total' => $invoice->balance->add($fee)->minorUnits];
+        }
 
         return [
             'invoice_number' => $invoice->number,
@@ -61,7 +72,8 @@ final readonly class InvoicePayments
             'amount' => $invoice->balance->minorUnits,
             'currency' => $invoice->balance->currency->value,
             'payable' => $payable,
-            'gateways' => $payable ? array_map(static fn (Gateway $g): string => $g->value, $this->offered($invoice)) : [],
+            'gateways' => array_map(static fn (Gateway $g): string => $g->value, $offered),
+            'fees' => $fees,
         ];
     }
 
@@ -103,8 +115,11 @@ final readonly class InvoicePayments
         if ($gateway === null || !in_array($gateway, $this->offered($invoice), true)) {
             throw new PaymentRefused(PaymentRefused::GATEWAY_UNAVAILABLE);
         }
+        // PY-20: computed here, from the stored settings, never taken from the request (PT-27).
+        $fee = $this->fees->rule($gateway, $invoice->balance->currency)->feeFor($invoice->balance);
+        $total = $invoice->balance->add($fee);
         $minimum = $gateway->minimum($invoice->balance->currency);
-        if ($minimum !== null && $invoice->balance->compare($minimum) < 0) {
+        if ($minimum !== null && $total->compare($minimum) < 0) {
             throw new PaymentRefused(PaymentRefused::BELOW_MINIMUM);
         }
         if ($this->attempts->openAttempts($invoice->invoiceId) >= self::MAX_OPEN_ATTEMPTS) {
@@ -118,13 +133,17 @@ final readonly class InvoicePayments
             $invoice->invoiceId,
             $identityId,
             $gateway,
-            $invoice->balance,
+            $total,
             $idempotencyKey,
             $requestHash,
             $now,
+            $fee->minorUnits,
         );
         try {
-            $this->attempts->create($attempt);
+            if (!$this->attempts->create($attempt)) {
+                // Cancelled or expired after the check above (PT-23).
+                throw new PaymentRefused(PaymentRefused::NOT_PAYABLE);
+            }
         } catch (DuplicateIdempotencyKey) {
             // A concurrent request with the same key won the race: answer with its attempt.
             $previous = $this->attempts->findByIdempotencyKey($accountId, $idempotencyKey) ?? throw new PaymentRefused(PaymentRefused::KEY_REUSED);
@@ -136,6 +155,7 @@ final readonly class InvoicePayments
             'invoice' => $invoice->invoiceId,
             'gateway' => $gateway->value,
             'amount_minor' => $attempt->amount->minorUnits,
+            'fee_minor' => $attempt->surchargeMinor,
             'currency' => strtolower($attempt->amount->currency->value),
         ]);
 

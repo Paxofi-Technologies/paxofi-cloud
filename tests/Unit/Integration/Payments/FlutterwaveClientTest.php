@@ -79,6 +79,44 @@ final class FlutterwaveClientTest extends TestCase
         }
     }
 
+    /** PT-38: the checkout host list follows the key mode. */
+    public function testCheckoutHostsFollowTheKeyMode(): void
+    {
+        /** @var list<array{GatewayMode, string, string, bool}> $cases */
+        $cases = [
+            [GatewayMode::Test, self::TEST_KEY, 'https://checkout-v2.dev-flutterwave.com/v3/hosted/pay/abc', true],
+            [GatewayMode::Test, self::TEST_KEY, 'https://checkout-testing.flutterwave.com/v3/hosted/pay/abc', true],
+            [GatewayMode::Test, self::TEST_KEY, 'https://checkout.flutterwave.com/v3/hosted/pay/abc', true],
+            [GatewayMode::Live, self::LIVE_KEY, 'https://checkout.flutterwave.com/v3/hosted/pay/abc', true],
+            [GatewayMode::Live, self::LIVE_KEY, 'https://checkout-v2.dev-flutterwave.com/v3/hosted/pay/abc', false],
+            [GatewayMode::Live, self::LIVE_KEY, 'https://checkout-testing.flutterwave.com/v3/hosted/pay/abc', false],
+        ];
+        foreach ($cases as [$mode, $key, $link, $accepted]) {
+            $this->transport->expect('POST', '/payments', 200, ['status' => 'success', 'data' => ['link' => $link]]);
+            try {
+                $checkout = $this->client($key, $mode)->initialise(new CheckoutRequest(self::reference(), new Money(100, Currency::NGN), 'ada@example.test', 'https://cloud-staging.paxofi.com/r', 'PXC-2026-000002'));
+                self::assertTrue($accepted, $mode->value . ' accepted ' . $link);
+                self::assertSame($link, $checkout->url);
+            } catch (GatewayUnavailable $e) {
+                self::assertFalse($accepted, $mode->value . ' refused ' . $link);
+                self::assertSame('unexpected_checkout_url', $e->reason);
+            }
+        }
+    }
+
+    public function testARefusedLinkCarriesOnlyItsHost(): void
+    {
+        $this->transport->expect('POST', '/payments', 200, ['status' => 'success', 'data' => ['link' => 'https://checkout-v9.dev-flutterwave.com/v3/hosted/pay/secret-token?x=1#y']]);
+        try {
+            $this->client()->initialise(new CheckoutRequest(self::reference(), new Money(100, Currency::USD), 'ada@example.test', 'https://cloud-staging.paxofi.com/r', 'PXC-2026-000002'));
+            self::fail('accepted');
+        } catch (GatewayUnavailable $e) {
+            self::assertSame('unexpected_checkout_url', $e->reason);
+            self::assertSame('checkout-v9.dev-flutterwave.com', $e->host);
+            self::assertStringNotContainsString('secret-token', $e->getMessage());
+        }
+    }
+
     public function testKeyModeAndCredentialShapeAreCheckedBeforeEveryCall(): void
     {
         $cases = [

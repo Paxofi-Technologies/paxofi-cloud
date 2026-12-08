@@ -12,7 +12,7 @@ Candidates assessed on 18 Oct 2026:
 
 | Option | Maintained | Dependencies | Notes |
 |---|---|---|---|
-| `web-auth/webauthn-lib` 5.x | Yes (5.3.9, Sep 2026) | ~12 libraries, including some Symfony components (not the framework) and `spomky-labs/cbor-php`, `web-auth/cose-lib` | Most complete PHP implementation; ES256, EdDSA, RS256; attestation and sign-count handling; wide use |
+| `web-auth/webauthn-lib` 5.x | Yes (5.3.9, Sep 2026; 5.3.18 since Dec 2026, see the identity threat model review log) | ~12 libraries, including some Symfony components (not the framework) and `spomky-labs/cbor-php`, `web-auth/cose-lib` | Most complete PHP implementation; ES256, EdDSA, RS256; attestation and sign-count handling; wide use |
 | `lbuchs/webauthn` 2.x | Last release Jul 2024 | None | Small and readable, but two years without releases for a security-critical component |
 | Own minimal verifier | — | None | Signature checks via ext-openssl/libsodium, but CBOR/COSE/attestation parsing is security-critical code we would own |
 

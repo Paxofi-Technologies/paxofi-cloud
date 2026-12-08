@@ -46,7 +46,7 @@ Out of scope:
 flowchart LR
   Dev["Merged commit on main"] --> GA["GitHub Actions runner\n(ephemeral, dynamic IP)"]
   GA -- "B1: build + test images" --> GA
-  GA -- "B2: deploy channel" --> Host["Staging host\n(Vultr)"]
+  GA -- "B2: deploy channel" --> Host["Staging host\n(Hetzner Cloud)"]
   User["Browser"] -- "HTTPS" --> CF["Cloudflare edge\n(WAF, TLS, rate limits)"]
   CF -- "B3: origin channel" --> Host
   Host --> DB[("MySQL / Redis\n(local, not exposed)")]
@@ -91,8 +91,9 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | P-9 | Containers: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`. MySQL and Redis are on an internal Docker network with no published ports. |
 | P-10 | The host blocks container access to the cloud metadata address (169.254.169.254) with a `DOCKER-USER` iptables rule, so the tunnel token in user data cannot be read from inside a container. |
 | P-11 | Logs print step names and results only: no env files, no `docker inspect`, no IPs. The repository is public, so its Actions logs are public too. |
-| P-12 | The Vultr firewall drops all inbound traffic. Break-glass access is the Vultr web console. |
+| P-12 | The cloud firewall drops all inbound traffic: a Hetzner Cloud firewall with no inbound rule (Vultr before Dec 2026). Break-glass access is the provider's web console. |
 | P-13 | CI reaches the host by SSH through the tunnel (`cloudflared access ssh` as `ProxyCommand`). The host key is accepted on first use into a per-run `known_hosts`: only the holder of the tunnel token can serve the SSH hostname, and Access admits only our service token, so the tunnel authenticates the endpoint. Residual risk in §7. |
+| P-14 | **The compose file ships inside the release** (added 31 Oct 2026). `deploy/staging/compose.yaml` is copied into the php image at `/app/deploy/compose.yaml` (root-owned), so it is built from `main` after CI exactly like the code (P-1) and arrives with `load`; no new SSH verb or input channel is added. On `release <sha>` the agent copies it out of `paxoficloud-php:<sha>` with `docker create`/`docker cp` (never runs the image for this), refuses it if it is larger than 64 KiB, fails `docker compose config`, or contains `privileged: true`, host network or PID mode, a Docker socket mount or a bind mount (named volumes and tmpfs only), and keeps it as `/var/lib/paxoficloud/compose/<sha>.yaml`. Every compose command for a version uses that version's file, so a rollback starts the previous release with **its own** container set. Files are pruned with their images. cloud-init no longer writes a compose file; it installs only the agent, so a new or changed container is an ordinary Staging Deploy and **no longer replaces the server or empties the database**. Changing the agent itself still needs an infra apply. |
 
 ## 6. Threats (STRIDE)
 
@@ -110,12 +111,13 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | D-10 | **E**: container escape to the host | Host | P-9, Docker `no-new-privileges`, unattended security upgrades. | `docker inspect` shows a non-root user, read-only filesystem and dropped capabilities (checked by the deploy script). |
 | D-11 | **R**: nobody can tell who deployed what | Pipeline | The environment approval records the approver. The image label carries the SHA, and the host keeps a deploy log (SHA, time, result). | The deploy log entry exists after every run. |
 | D-12 | **S**: a stolen service token or deploy key | B2 | Both are scoped to staging only, with a 90-day expiry. Rotate on suspicion. Production uses separate credentials. | Expiry date recorded at creation; reviewed as an operations task. |
+| D-13 | **E/T**: a tampered or careless compose file gives a container host-level access (privileged, host network, Docker socket, host path) | Host | P-14: built only from `main` after CI and reviewed like code; the agent refuses privileged, host network or PID, Docker socket and bind mounts before anything starts; the per-version file means a rollback cannot inherit a newer, broken container set. | `test-deploy-agent.sh`: a release whose image carries a privileged service is refused and the current version keeps serving; a rollback uses the previous version's file. |
 
 ## 7. Residual risks
 
 - **Cloudflare is a single dependency for both access and serving.** If Cloudflare is down, staging is unreachable. That is acceptable for staging. Production adds a second break-glass path (O-3).
 - **Host key trust on first use (P-13).** A per-run `known_hosts` means CI does not pin the host key. An attacker would need the tunnel token or control of our Cloudflare account to impersonate the host, and even then would receive only the images (private code, but no runtime secrets, which never leave the host). Pinning the host key via state is a follow-up before production.
-- **The tunnel token sits in the instance user data.** It is readable by root on the host and by anyone with the Vultr API key. This is mitigated by the least-privilege Vultr sub-user and P-10.
+- **The tunnel token sits in the server's user data.** It is readable by root on the host and by anyone with the Hetzner API token. This is mitigated by giving staging its own Hetzner project (the token reaches nothing else) and by P-10. Hetzner API tokens have no expiry date, so the token is rotated by hand at least every 90 days, with the Access service token.
 
 ## 8. Open items (CEO)
 
@@ -130,7 +132,9 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 
 | Date | Change |
 |---|---|
+| 5 Dec 2026 | **Staging host moved from Vultr to Hetzner Cloud** (Vultr credit exhausted; Hetzner is the primary provider). Same design: no inbound rule on the cloud firewall (P-12), Cloudflare Tunnel only, the same cloud-init and deploy agent. The cloud metadata address is the same (169.254.169.254), so the `DOCKER-USER` drop still applies. The tunnel is renamed and marked for replacement (`terraform_data.host_generation`) so the old Vultr host should no longer be able to serve staging; because a rename alone may update the tunnel in place, the CEO also deletes the old Vultr instance **before** the apply. The Vultr resources are **forgotten**, not destroyed, because the Vultr API refuses a suspended account. The infra workflow's one-time step `tofu state rm`s them before the plan, without contacting Vultr. (`removed` blocks were tried first, but OpenTofu still refreshes those resources against the provider API, which failed with 401.) New secret `HCLOUD_TOKEN`: a Read & Write token of a dedicated `paxoficloud-staging` project. Residual risk updated: Hetzner tokens do not expire, so rotation is manual. The new server starts with an empty database; catalogue settings are restored from the DX-15 file. |
 | 2026-10-10 | Baseline written before any pipeline code. |
 | 2026-10-10 | DP-1 decided by the CEO: option B (Cloudflare Tunnel). |
 | 2026-10-10 | DP-4 added: the production config cache stores resolved secrets on disk. |
 | 2026-10-10 | Implementation: P-5 changed (secrets generated on host), P-13 and its residual risk added. Worker container and KEK delivery (P-6) arrive with the provisioning worker in Sprint 4. |
+| 2026-10-31 | P-14 and D-13: the compose file ships inside the php image and is checked and kept per version by the agent; cloud-init carries only the agent, so container changes no longer replace the staging server. The change itself needs one last infra apply. |

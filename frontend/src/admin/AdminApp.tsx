@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { GlobeIcon, HomeIcon, KeyIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -33,6 +33,7 @@ import {
   finishMemberSetup,
   finishSignIn,
   inviteStaff,
+  resendStaffInvitation,
   readSetup,
   resendEmailCode,
   roleLabel,
@@ -53,6 +54,9 @@ import {
 } from './adminApi';
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
 import { DomainExtensionsPage } from './DomainExtensions';
+import { DomainSearchPage } from './DomainSearch';
+import { PaymentFeesPage } from './PaymentFees';
+import { OrdersPage } from './Orders';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
 
@@ -599,7 +603,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-costs' | 'tax-rates' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -629,6 +633,7 @@ const ADMIN_PATH_ALIASES: Record<string, string> = {
 const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null },
+  { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view' },
   { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
   {
     id: 'providers-domains',
@@ -655,8 +660,10 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
     group: 'api-providers',
   },
   { id: 'domain-extensions', path: '/domain-extensions', label: 'Domain extensions', icon: <GlobeIcon />, permission: 'catalogue.view' },
+  { id: 'domain-search', path: '/domain-search', label: 'Domain search', icon: <SearchIcon />, permission: 'catalogue.view' },
   { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view' },
   { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view' },
+  { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view' },
   { id: 'audit-log', path: '/audit-log', label: 'Audit log', icon: <ShieldIcon />, permission: 'audit.view' },
 ];
 
@@ -756,8 +763,11 @@ function Dashboard({
         {page === 'providers-servers' && <ProviderConnections category="servers" session={session} fetchImpl={fetchImpl} />}
         {page === 'providers-payments' && <ProviderConnections category="payments" session={session} fetchImpl={fetchImpl} />}
         {page === 'domain-extensions' && <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />}
+        {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
         {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
         {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
+        {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
+        {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
         {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
       </div>
     </AppShell>
@@ -991,6 +1001,9 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
   // T-58: the member whose sessions are about to be ended everywhere.
   const [ending, setEnding] = useState<{ id: string; name: string } | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
+  // §6.26: resending an invitation that never arrived or expired.
+  const [resending, setResending] = useState<string | null>(null);
+  const [resent, setResent] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1017,12 +1030,34 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
     setVersion((n) => n + 1);
   }
 
+  async function resend(member: { id: string; fullName: string; email: string }) {
+    setEnded(null);
+    setResent(null);
+    setResending(member.id);
+    const result = await resendStaffInvitation(session.csrfToken, member.id, fetchImpl);
+    setResending(null);
+    if (result.kind === 'ok') {
+      setResent({
+        tone: 'success',
+        text: `A new invitation was sent to ${member.email}. It works for 24 hours, and earlier links no longer work. Outside production, email only reaches addresses on the allow-list.`,
+      });
+    } else if (result.kind === 'throttled') {
+      setResent({ tone: 'danger', text: `Too many invitations resent. Try again in ${describeWait(result.retryAfterSeconds)}.` });
+    } else if (result.kind === 'rejected' && result.code === 'not_invited') {
+      setResent({ tone: 'danger', text: `${member.fullName} has already finished setting up or is no longer invited.` });
+      setVersion((n) => n + 1);
+    } else {
+      setResent({ tone: 'danger', text: 'The invitation could not be resent. Try again.' });
+    }
+  }
+
   const names = new Map(list !== 'loading' && list.kind === 'ok' ? list.staff.map((m) => [m.id, m.fullName]) : []);
 
   return (
     <>
       <Card title="Staff">
         {ended && <Alert tone="success">{ended}</Alert>}
+        {resent && <Alert tone={resent.tone}>{resent.text}</Alert>}
         {ending && (
           <ConfirmWithCode
             key={ending.id}
@@ -1076,6 +1111,11 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
                           }}
                         >
                           Sign out everywhere
+                        </Button>
+                      )}
+                      {member.status === 'invited' && (
+                        <Button size="sm" variant="secondary" disabled={resending !== null} onClick={() => void resend(member)}>
+                          {resending === member.id ? 'Sending…' : 'Resend invitation'}
                         </Button>
                       )}
                     </td>

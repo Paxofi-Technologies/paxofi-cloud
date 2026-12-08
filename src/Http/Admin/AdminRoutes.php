@@ -10,15 +10,19 @@ use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuditLogController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCodeSignInController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainCostsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 
 /**
  * Every admin API route and its one access rule (§6.18, T-32). The router is
@@ -40,9 +44,13 @@ final class AdminRoutes
      * @param \Closure(): AdminSpaceshipPriceCheckController $spaceship
      * @param \Closure(): AdminDomainExtensionsController $extensions
      * @param \Closure(): AdminTaxRatesController $taxRates
+     * @param \Closure(): AdminDomainSearchController $domainSearch
+     * @param \Closure(): AdminCatalogueSettingsController $catalogueSettings
+     * @param \Closure(): AdminPaymentFeesController $paymentFees
+     * @param \Closure(): AdminOrdersController $orders
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -51,6 +59,7 @@ final class AdminRoutes
         $catalogueView = AdminAccess::permission(Permission::CatalogueView);
         $catalogueManage = AdminAccess::permission(Permission::CatalogueManage);
         $auditView = AdminAccess::permission(Permission::AuditView);
+        $customerView = AdminAccess::permission(Permission::CustomerView);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -76,6 +85,8 @@ final class AdminRoutes
 
             new AdminRoute('GET', '/admin-api/v1/staff', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/invitations', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->invite($r, $c)),
+            // A fresh link to the stored address of a member who never finished setting up (§6.26).
+            new AdminRoute('POST', '/admin-api/v1/staff/invitations/resend', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->resendInvitation($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/roles/grant', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->grant($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/roles/approve', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/roles/revoke', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->revoke($r, $c)),
@@ -96,9 +107,30 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/domain-extensions/settings', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $extensions()->saveExtension($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domain-pricing-settings', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $extensions()->savePricing($r, $c)),
 
+            // Domain search: search extensions, name ideas and per-extension lookups; a new WHOIS server also needs a fresh code (DS-21).
+            new AdminRoute('GET', '/admin-api/v1/domain-search', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domain-search/settings', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->saveSettings($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domain-search/lookup', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->saveLookup($r, $c)),
+            // Lookup coverage and health, and "Test a lookup" through the provider worker (DS-28 to DS-31).
+            new AdminRoute('GET', '/admin-api/v1/domain-search/coverage', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->coverage($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domain-search/test', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->startTest($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/domain-search/test', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $domainSearch()->testResult($r, $c)),
+
+            // Catalogue settings file: both need catalogue.manage (the file holds margins); import also a fresh code (DX-15).
+            new AdminRoute('GET', '/admin-api/v1/catalogue-settings/export', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $catalogueSettings()->export($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/catalogue-settings/import', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $catalogueSettings()->import($r, $c)),
+
             // Tax rates: a change adds a row from now or a future date and also needs a fresh code (CD-28).
             new AdminRoute('GET', '/admin-api/v1/tax-rates', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/tax-rates', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->change($r, $c)),
+
+            // Payment processing fee (PY-20): a change also needs a fresh code and is audited with old and new values.
+            new AdminRoute('GET', '/admin-api/v1/payment-fees', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/payment-fees', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->change($r, $c)),
+
+            // Orders: read-only for staff with customer.view; searches and views are audited (PY-21).
+            new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/orders/detail', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->detail($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),

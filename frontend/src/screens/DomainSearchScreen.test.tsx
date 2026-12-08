@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { confirmWithRegistrar, DomainSearchScreen, mergeAnswers, type SearchResult } from './DomainSearchScreen';
+import { availableIdeas, confirmWithRegistrar, DomainSearchScreen, MAX_IDEAS_SHOWN, mergeAnswers, type NameIdea, type SearchResult } from './DomainSearchScreen';
 
 function api(status: number, body: unknown, headers: Record<string, string> = {}) {
   return vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }))) as unknown as typeof fetch &
@@ -145,5 +145,151 @@ describe('registrar confirmation (DS-13)', () => {
     const answers = await confirmWithRegistrar(['a.ng'], fetchImpl, () => Promise.resolve());
     expect(answers).toEqual([{ domain: 'a.ng', status: 'available', premium: false, register: null }]);
     expect(polls).toBe(2);
+  });
+});
+
+describe('name ideas (DS-23)', () => {
+  const idea = (domain: string): NameIdea => ({
+    domain,
+    tld: domain.slice(domain.indexOf('.') + 1),
+    label: 'none',
+    register: { usd: 1250, ngn: 1875000 },
+    renew: { usd: 1375, ngn: 2065000 },
+  });
+
+  it('shows only ideas confirmed available, never premium ones without a price, at most twenty', () => {
+    const ideas = [idea('getacme.com'), idea('acmehq.ng'), idea('acme.xyz'), idea('acme.io'), idea('tryacme.com')];
+    const shown = availableIdeas(ideas, [
+      {
+        domain: 'getacme.com',
+        status: 'available',
+        premium: false,
+        register: null,
+      },
+      { domain: 'acmehq.ng', status: 'taken', premium: false, register: null },
+      { domain: 'acme.xyz', status: 'unknown', premium: false, register: null },
+      { domain: 'acme.io', status: 'available', premium: true, register: null },
+      {
+        domain: 'tryacme.com',
+        status: 'available',
+        premium: true,
+        register: { usd: 99900, ngn: 149_850_000 },
+      },
+    ]);
+    expect(shown.map((r) => r.domain)).toEqual(['getacme.com', 'tryacme.com']);
+    expect(shown[1]?.register).toEqual({ usd: 99900, ngn: 149_850_000 });
+    expect(shown[1]?.renew).toBeNull();
+
+    const many = Array.from({ length: 30 }, (_, i) => idea(`n${i}.com`));
+    const all = many.map((m) => ({ domain: m.domain, status: 'available' as const, premium: false, register: null }));
+    expect(availableIdeas(many, all)).toHaveLength(20);
+    expect(availableIdeas(many, all, 5)).toHaveLength(5);
+    expect(availableIdeas(many, all, 99)).toHaveLength(MAX_IDEAS_SHOWN);
+  });
+
+  it('sends the ideas with the searched names in one job', async () => {
+    const posted: unknown[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posted.push(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: 'a'.repeat(32) }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      }
+      expect(path).toBe(`/api/v1/domains/check?id=${'a'.repeat(32)}`);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            status: 'done',
+            results: [
+              {
+                domain: 'getacme.com',
+                status: 'available',
+                premium: false,
+                register: null,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    }) as unknown as typeof fetch;
+
+    const answers = await confirmWithRegistrar(['acme.ng'], fetchImpl, () => Promise.resolve(), ['getacme.com']);
+
+    expect(posted).toEqual([{ domains: ['acme.ng'], ideas: ['getacme.com'] }]);
+    expect(answers).toEqual([
+      {
+        domain: 'getacme.com',
+        status: 'available',
+        premium: false,
+        register: null,
+      },
+    ]);
+  });
+
+  it('shows a More ideas card with the available ideas after a search', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      const json = (body: unknown, status = 200) =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      if (path === '/api/v1/cart') return json({ lines: [], total: { usd: 0, ngn: 0 } });
+      if (path.startsWith('/api/v1/domains/prices'))
+        return json({
+          featured: [],
+          categories: {},
+          total: 0,
+          page: 1,
+          page_size: 25,
+          rows: [],
+        });
+      if (path.startsWith('/api/v1/domains/search'))
+        return json({
+          name: 'acme',
+          results: [result('acme.ng', 'available')],
+          ideas: [idea('getacme.com'), idea('acmehq.ng')],
+        });
+      if (init?.method === 'POST') return json({ id: 'b'.repeat(32) }, 202);
+      return json({
+        status: 'done',
+        results: [
+          {
+            domain: 'acme.ng',
+            status: 'available',
+            premium: false,
+            register: null,
+          },
+          {
+            domain: 'getacme.com',
+            status: 'available',
+            premium: false,
+            register: null,
+          },
+          {
+            domain: 'acmehq.ng',
+            status: 'taken',
+            premium: false,
+            register: null,
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    render(<DomainSearchScreen fetchImpl={fetchImpl} csrfToken="t" />);
+    await user.type(screen.getByLabelText('Domain name'), 'acme');
+    await user.click(screen.getByRole('button', { name: /search/i }));
+
+    const card = await screen.findByText('More ideas', {}, { timeout: 4000 });
+    const section = card.closest('section') ?? card.parentElement?.parentElement ?? document.body;
+    expect(within(section as HTMLElement).getByText('getacme.com')).toBeTruthy();
+    expect(screen.queryByText('acmehq.ng')).toBeNull();
   });
 });

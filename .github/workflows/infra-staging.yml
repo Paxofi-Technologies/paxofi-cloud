@@ -64,9 +64,9 @@ jobs:
       - name: Validate (no backend, no credentials)
         working-directory: infra/staging
         env:
-          # Placeholders only: validation never contacts Vultr, Cloudflare or the state bucket.
+          # Placeholders only: validation never contacts Hetzner, Cloudflare or the state bucket.
           TF_VAR_state_passphrase: validate-only-placeholder
-          TF_VAR_vultr_api_key: validate-only-placeholder
+          TF_VAR_hcloud_token: validate-only-placeholder
         run: |
           tofu init -backend=false -lockfile=readonly
           tofu validate
@@ -81,7 +81,7 @@ jobs:
     # approval before this job starts.
     environment: staging
     env:
-      TF_VAR_vultr_api_key: ${{ secrets.VULTR_API_KEY }}
+      TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
       AWS_ACCESS_KEY_ID: ${{ secrets.STATE_S3_ACCESS_KEY_ID }}
@@ -89,8 +89,9 @@ jobs:
       TF_VAR_admin_ssh_public_key: ${{ vars.STAGING_ADMIN_SSH_PUBLIC_KEY }}
       TF_VAR_deploy_ssh_public_key: ${{ vars.STAGING_DEPLOY_SSH_PUBLIC_KEY }}
       TF_VAR_staging_allowed_emails: ${{ secrets.STAGING_ALLOWED_EMAILS }}
-      # Optional: overrides the default Vultr plan when a size sells out in the region.
-      STAGING_VULTR_PLAN: ${{ vars.STAGING_VULTR_PLAN }}
+      # Optional: override the Hetzner server type or location when a type is out of stock.
+      STAGING_SERVER_TYPE: ${{ vars.STAGING_SERVER_TYPE }}
+      STAGING_LOCATION: ${{ vars.STAGING_LOCATION }}
       STATE_BUCKET: ${{ vars.STATE_BUCKET }}
       # A secret (not a variable) so the account-specific endpoint is masked in
       # this public repository's logs.
@@ -116,24 +117,33 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for name in TF_VAR_vultr_api_key CLOUDFLARE_API_TOKEN TF_VAR_state_passphrase \
+          for name in TF_VAR_hcloud_token CLOUDFLARE_API_TOKEN TF_VAR_state_passphrase \
                       AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_VAR_admin_ssh_public_key TF_VAR_deploy_ssh_public_key TF_VAR_staging_allowed_emails \
                       STATE_BUCKET STATE_S3_ENDPOINT; do
             if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the staging environment"; missing=1; fi
           done
           exit "$missing"
 
-      - name: Apply optional plan override
-        if: env.STAGING_VULTR_PLAN != ''
+      - name: Apply optional server type and location overrides
         shell: bash
         run: |
           set -euo pipefail
-          if ! [[ "$STAGING_VULTR_PLAN" =~ ^[a-z0-9.-]+$ ]]; then
-            echo "::error::STAGING_VULTR_PLAN must be a Vultr plan ID such as vhp-2c-4gb-amd"
-            exit 1
+          if [ -n "${STAGING_SERVER_TYPE:-}" ]; then
+            if ! [[ "$STAGING_SERVER_TYPE" =~ ^[a-z]{2,4}[0-9]{2,3}$ ]]; then
+              echo "::error::STAGING_SERVER_TYPE must be a Hetzner server type such as cpx22 or cx23"
+              exit 1
+            fi
+            echo "TF_VAR_server_type=$STAGING_SERVER_TYPE" >> "$GITHUB_ENV"
+            echo "Server type override: $STAGING_SERVER_TYPE"
           fi
-          echo "TF_VAR_plan=$STAGING_VULTR_PLAN" >> "$GITHUB_ENV"
-          echo "Vultr plan override: $STAGING_VULTR_PLAN"
+          if [ -n "${STAGING_LOCATION:-}" ]; then
+            if ! [[ "$STAGING_LOCATION" =~ ^[a-z]{3}[0-9]$ ]]; then
+              echo "::error::STAGING_LOCATION must be a Hetzner location such as nbg1, fsn1 or hel1"
+              exit 1
+            fi
+            echo "TF_VAR_location=$STAGING_LOCATION" >> "$GITHUB_ENV"
+            echo "Location override: $STAGING_LOCATION"
+          fi
 
       - name: Confirm destroy
         if: inputs.action == 'destroy'
@@ -154,6 +164,22 @@ jobs:
           umask 077
           printf 'bucket = "%s"\nendpoints = { s3 = "%s" }\n' "$STATE_BUCKET" "$STATE_S3_ENDPOINT" > backend.hcl
           tofu init -backend-config=backend.hcl -lockfile=readonly
+
+      # One-time move from Vultr to Hetzner (Dec 2026). The Vultr account has no
+      # credit, so its API cannot be called; the old entries are dropped from the
+      # state without contacting Vultr. A no-op once they are gone.
+      - name: Forget the old Vultr host
+        working-directory: infra/staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          state="$(tofu state list)"
+          for addr in vultr_instance.staging vultr_firewall_group.staging vultr_ssh_key.admin; do
+            if grep -qxF "$addr" <<<"$state"; then
+              tofu state rm -lock-timeout=5m "$addr" >/dev/null
+              echo "Forgot $addr"
+            fi
+          done
 
       # This repository is public, so its Actions logs are public too. Full
       # plan/apply output would publish the origin IP and provider resource

@@ -15,11 +15,18 @@ final class GatewayUnavailable extends \RuntimeException
         'credential_missing', 'credential_invalid', 'key_mode_mismatch', 'below_minimum', 'unexpected_checkout_url',
     ];
 
-    public function __construct(public readonly string $reason)
+    /** A DNS host name; nothing else (path, query, token) is ever kept. */
+    private const string HOST = '/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/D';
+
+    /** For unexpected_checkout_url only: the refused link's host, so staff can tell which host the gateway used. */
+    public readonly ?string $host;
+
+    public function __construct(public readonly string $reason, ?string $host = null)
     {
         if (!in_array($reason, self::REASONS, true)) {
             throw new \InvalidArgumentException('Unknown gateway failure reason.');
         }
+        $this->host = $reason === 'unexpected_checkout_url' && $host !== null && preg_match(self::HOST, $host) === 1 ? $host : null;
         parent::__construct('Payment gateway unavailable: ' . $reason);
     }
 

@@ -184,6 +184,10 @@ export const addPasskeyOptions = (csrfToken: string, code: string, fetchImpl: ty
 export const addPasskey = (csrfToken: string, ceremonyId: string, credential: unknown, label: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/passkeys`, { ceremony_id: ceremonyId, credential, label }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** §6.26: a fresh invitation link to the address stored for an invited member; earlier links stop working. */
+export const resendStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations/resend`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 export const inviteStaff = (csrfToken: string, invitation: { email: string; fullName: string; role: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/staff/invitations`, { email: invitation.email, full_name: invitation.fullName, role: invitation.role }, fetchImpl, {
     'X-CSRF-Token': csrfToken,
@@ -800,3 +804,558 @@ export const saveTaxRate = (
   body: { country: string; tax_name: string; rate_bp: number; starts: string; code: string },
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/tax-rates`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One gateway and currency on the Payment fees page (THREAT-MODEL-PAYMENTS.md PY-20). */
+export interface PaymentFeeSetting {
+  gateway: string;
+  gatewayLabel: string;
+  currency: 'NGN' | 'USD';
+  enabled: boolean;
+  percentBp: number;
+  flatMinor: number;
+  flatWaivedBelowMinor: number | null;
+  capMinor: number | null;
+  updatedAt: string | null;
+  examples: { amount: number; fee: number }[];
+}
+
+export interface PaymentFees {
+  canManage: boolean;
+  limits: { maxPercentBp: number; maxFlatMinor: number; maxWaivedBelowMinor: number; maxCapMinor: number };
+  settings: PaymentFeeSetting[];
+}
+
+export async function fetchPaymentFees(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: PaymentFees } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/payment-fees`, fetchImpl);
+  const body = obj(result?.data);
+  const limits = obj(body?.limits);
+  if (result === null || result.status !== 200 || !body || !limits || !Array.isArray(body.settings)) return { kind: 'failed' };
+  const settings: PaymentFeeSetting[] = [];
+  for (const raw of body.settings) {
+    const s = obj(raw);
+    const percentBp = minor(s?.percent_bp);
+    const flatMinor = minor(s?.flat_minor);
+    if (!s || typeof s.gateway !== 'string' || (s.currency !== 'NGN' && s.currency !== 'USD') || percentBp === null || flatMinor === null) continue;
+    const examples: PaymentFeeSetting['examples'] = [];
+    for (const e of Array.isArray(s.examples) ? s.examples : []) {
+      const amount = minor(obj(e)?.amount);
+      const fee = minor(obj(e)?.fee);
+      if (amount !== null && fee !== null) examples.push({ amount, fee });
+    }
+    settings.push({
+      gateway: s.gateway,
+      gatewayLabel: typeof s.gateway_label === 'string' ? s.gateway_label : s.gateway,
+      currency: s.currency,
+      enabled: s.enabled === true,
+      percentBp,
+      flatMinor,
+      flatWaivedBelowMinor: minor(s.flat_waived_below_minor),
+      capMinor: minor(s.cap_minor),
+      updatedAt: typeof s.updated_at === 'string' ? s.updated_at : null,
+      examples,
+    });
+  }
+  return {
+    kind: 'ok',
+    data: {
+      canManage: body.can_manage === true,
+      limits: {
+        maxPercentBp: minor(limits.max_percent_bp) ?? 0,
+        maxFlatMinor: minor(limits.max_flat_minor) ?? 0,
+        maxWaivedBelowMinor: minor(limits.max_waived_below_minor) ?? 0,
+        maxCapMinor: minor(limits.max_cap_minor) ?? 0,
+      },
+      settings,
+    },
+  };
+}
+
+export const savePaymentFee = (
+  csrfToken: string,
+  body: {
+    gateway: string;
+    currency: string;
+    enabled: boolean;
+    percent_bp: number;
+    flat_minor: number;
+    flat_waived_below_minor: number | null;
+    cap_minor: number | null;
+    code: string;
+  },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/payment-fees`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** The Domain search page (THREAT-MODEL-DOMAIN-SEARCH.md DS-21 to DS-23). */
+export interface DomainSearchLookup {
+  tld: string;
+  onSale: boolean;
+  inSearch: boolean;
+  featured: boolean;
+  mode: string;
+  whoisServer: string | null;
+  whoisPhrase: string | null;
+}
+
+export interface DomainSearchAdminView {
+  canManage: boolean;
+  chosen: boolean;
+  onSale: number;
+  settings: { searchTlds: string[]; maxIdeas: number; prefixes: string[]; suffixes: string[] };
+  limits: { searchTlds: number; perSearch: number; maxIdeas: number; words: number };
+  modes: string[];
+  extensions: DomainSearchLookup[];
+}
+
+export async function fetchDomainSearchAdmin(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: DomainSearchAdminView } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/domain-search`, fetchImpl);
+  const body = obj(result?.data);
+  const settings = obj(body?.settings);
+  const limits = obj(body?.limits);
+  if (result === null || result.status !== 200 || !body || !settings || !limits || !Array.isArray(body.extensions)) return { kind: 'failed' };
+  const extensions: DomainSearchLookup[] = [];
+  for (const raw of body.extensions) {
+    const e = obj(raw);
+    if (!e || typeof e.tld !== 'string' || typeof e.mode !== 'string') continue;
+    extensions.push({
+      tld: e.tld,
+      onSale: e.on_sale === true,
+      inSearch: e.in_search === true,
+      featured: e.featured === true,
+      mode: e.mode,
+      whoisServer: typeof e.whois_server === 'string' ? e.whois_server : null,
+      whoisPhrase: typeof e.whois_phrase === 'string' ? e.whois_phrase : null,
+    });
+  }
+  const num = (v: unknown, fallback: number) => minor(v) ?? fallback;
+  return {
+    kind: 'ok',
+    data: {
+      canManage: body.can_manage === true,
+      chosen: body.chosen === true,
+      onSale: num(body.on_sale, 0),
+      settings: { searchTlds: strings(settings.search_tlds), maxIdeas: num(settings.max_ideas, 20), prefixes: strings(settings.prefixes), suffixes: strings(settings.suffixes) },
+      limits: { searchTlds: num(limits.search_tlds, 20), perSearch: num(limits.per_search, 12), maxIdeas: num(limits.max_ideas, 30), words: num(limits.words, 12) },
+      modes: strings(body.modes),
+      extensions,
+    },
+  };
+}
+
+export const saveDomainSearchSettings = (
+  csrfToken: string,
+  body: { search_tlds: string[]; max_ideas: number; prefixes: string[]; suffixes: string[] },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/domain-search/settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const saveDomainLookup = (
+  csrfToken: string,
+  body: { tld: string; mode: string; whois_server: string | null; whois_phrase: string | null; code?: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/domain-search/lookup`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One source's answer in "Test a lookup" (THREAT-MODEL-DOMAIN-SEARCH.md DS-28). */
+export interface LookupTestSource {
+  source: string;
+  status: string;
+  server: string | null;
+  reason: string | null;
+  ms: number;
+  reply: string | null;
+}
+
+export type LookupTestResult =
+  | { kind: 'pending' }
+  | { kind: 'expired' }
+  | { kind: 'done'; domain: string; mode: string; sources: LookupTestSource[] }
+  | { kind: 'failed' };
+
+export const startLookupTest = (csrfToken: string, domain: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domain-search/test`, { domain }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export async function fetchLookupTest(id: string, fetchImpl: typeof fetch = fetch): Promise<LookupTestResult> {
+  const result = await getJson(`${ADMIN_API}/domain-search/test?id=${encodeURIComponent(id)}`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
+  if (body.status === 'pending') return { kind: 'pending' };
+  if (body.status !== 'done') return { kind: 'expired' };
+  const sources: LookupTestSource[] = [];
+  for (const raw of Array.isArray(body.sources) ? body.sources : []) {
+    const r = obj(raw);
+    if (!r || typeof r.source !== 'string' || typeof r.status !== 'string') continue;
+    sources.push({
+      source: r.source,
+      status: r.status,
+      server: nullableString(r.server),
+      reason: nullableString(r.reason),
+      ms: minor(r.ms) ?? 0,
+      reply: nullableString(r.reply),
+    });
+  }
+  return { kind: 'done', domain: typeof body.domain === 'string' ? body.domain : '', mode: typeof body.mode === 'string' ? body.mode : 'auto', sources };
+}
+
+/** Lookup coverage and health (DS-29 to DS-31). */
+export interface SelfTestVerdict {
+  verdict: string;
+  reason: string | null;
+  server: string | null;
+}
+
+export interface LookupCoverageRow {
+  tld: string;
+  onSale: boolean;
+  mode: string;
+  rdapServer: string | null;
+  whoisServer: string | null;
+  whoisAsked: boolean;
+  registrar: boolean;
+  dnsOnly: boolean;
+  last: { source: string; server: string | null; at: string } | null;
+  selfTest: { at: string; sources: Record<string, SelfTestVerdict> } | null;
+}
+
+export interface LookupHealthRow {
+  source: string;
+  server: string | null;
+  answered: number;
+  unknown: number;
+  failed: number;
+  lastFailure: string | null;
+  lastFailureAt: string | null;
+}
+
+export interface LookupCoverageView {
+  extensions: LookupCoverageRow[];
+  health: LookupHealthRow[];
+  registrar: { outcome: string; asked: number; answered: number; at: string } | null;
+  selfTest: { startedAt: string; total: number; pending: number } | null;
+}
+
+export async function fetchLookupCoverage(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: LookupCoverageView } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/domain-search/coverage`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.extensions)) return { kind: 'failed' };
+  const extensions: LookupCoverageRow[] = [];
+  for (const raw of body.extensions) {
+    const e = obj(raw);
+    if (!e || typeof e.tld !== 'string') continue;
+    const last = obj(e.last);
+    const self = obj(e.self_test);
+    const verdicts: Record<string, SelfTestVerdict> = {};
+    for (const [source, rawVerdict] of Object.entries(obj(self?.sources) ?? {})) {
+      const v = obj(rawVerdict);
+      if (v && typeof v.verdict === 'string') verdicts[source] = { verdict: v.verdict, reason: nullableString(v.reason), server: nullableString(v.server) };
+    }
+    extensions.push({
+      tld: e.tld,
+      onSale: e.on_sale === true,
+      mode: typeof e.mode === 'string' ? e.mode : 'auto',
+      rdapServer: nullableString(e.rdap_server),
+      whoisServer: nullableString(e.whois_server),
+      whoisAsked: e.whois_asked === true,
+      registrar: e.registrar === true,
+      dnsOnly: e.dns_only === true,
+      last: last && typeof last.source === 'string' && typeof last.at === 'string' ? { source: last.source, server: nullableString(last.server), at: last.at } : null,
+      selfTest: self && typeof self.at === 'string' ? { at: self.at, sources: verdicts } : null,
+    });
+  }
+  const health: LookupHealthRow[] = [];
+  for (const raw of Array.isArray(body.health) ? body.health : []) {
+    const h = obj(raw);
+    if (!h || typeof h.source !== 'string') continue;
+    health.push({
+      source: h.source,
+      server: nullableString(h.server),
+      answered: minor(h.answered) ?? 0,
+      unknown: minor(h.unknown) ?? 0,
+      failed: minor(h.failed) ?? 0,
+      lastFailure: nullableString(h.last_failure),
+      lastFailureAt: nullableString(h.last_failure_at),
+    });
+  }
+  const registrar = obj(body.registrar);
+  const selfTest = obj(body.self_test);
+  return {
+    kind: 'ok',
+    data: {
+      extensions,
+      health,
+      registrar:
+        registrar && typeof registrar.outcome === 'string' && typeof registrar.at === 'string'
+          ? { outcome: registrar.outcome, asked: minor(registrar.asked) ?? 0, answered: minor(registrar.answered) ?? 0, at: registrar.at }
+          : null,
+      selfTest:
+        selfTest && typeof selfTest.started_at === 'string'
+          ? { startedAt: selfTest.started_at, total: minor(selfTest.total) ?? 0, pending: minor(selfTest.pending) ?? 0 }
+          : null,
+    },
+  };
+}
+
+/** Catalogue settings file (THREAT-MODEL-DOMAIN-PRICING.md DX-15): the export as JSON text, or null when it failed. */
+export async function exportCatalogueSettings(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const result = await getJson(`${ADMIN_API}/catalogue-settings/export`, fetchImpl);
+  if (result === null || result.status !== 200 || !obj(result.data)) return null;
+  return JSON.stringify(result.data, null, 2);
+}
+
+export interface CatalogueImportSummary {
+  pricing: boolean;
+  extensionsSaved: number;
+  extensionsSkipped: { tld: string; reason: string }[];
+  search: boolean;
+  lookupsSaved: number;
+}
+
+export function readImportSummary(data: unknown): CatalogueImportSummary | null {
+  const d = obj(data);
+  if (!d) return null;
+  const skipped: CatalogueImportSummary['extensionsSkipped'] = [];
+  for (const raw of Array.isArray(d.extensions_skipped) ? d.extensions_skipped : []) {
+    const r = obj(raw);
+    if (r && typeof r.tld === 'string' && typeof r.reason === 'string') skipped.push({ tld: r.tld, reason: r.reason });
+  }
+  return {
+    pricing: d.pricing === true,
+    extensionsSaved: minor(d.extensions_saved) ?? 0,
+    extensionsSkipped: skipped,
+    search: d.search === true,
+    lookupsSaved: minor(d.lookups_saved) ?? 0,
+  };
+}
+
+export const importCatalogueSettings = (csrfToken: string, settings: unknown, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/catalogue-settings/import`, { settings, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One order in the staff Orders list (payments threat model PY-21). */
+export interface AdminOrderRow {
+  id: string;
+  number: string;
+  status: string;
+  currency: 'NGN' | 'USD';
+  totalMinor: number;
+  placedAt: string;
+  flagged: boolean;
+  accountId: string;
+  invoiceNumber: string | null;
+  invoiceStatus: string | null;
+  attempts: number;
+  lastAttemptState: string | null;
+  ownerName: string | null;
+  ownerEmail: string | null;
+}
+
+export interface AdminOrderFilters {
+  status: string;
+  attention: boolean;
+  q: string;
+  before: string | null;
+}
+
+export type AdminOrdersResult =
+  | { kind: 'loaded'; statuses: string[]; nextBefore: string | null; orders: AdminOrderRow[] }
+  | { kind: 'invalid_filter' }
+  | { kind: 'forbidden' }
+  | { kind: 'throttled' }
+  | { kind: 'failed' };
+
+function currency(value: unknown): 'NGN' | 'USD' | null {
+  return value === 'NGN' || value === 'USD' ? value : null;
+}
+
+function orderRow(raw: unknown): AdminOrderRow | null {
+  const o = obj(raw);
+  const totalMinor = minor(o?.total_minor);
+  const cur = currency(o?.currency);
+  if (!o || typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof o.account_id !== 'string' || totalMinor === null || cur === null) return null;
+  return {
+    id: o.id,
+    number: o.number,
+    status: o.status,
+    currency: cur,
+    totalMinor,
+    placedAt: o.placed_at,
+    flagged: o.flagged_for_review === true,
+    accountId: o.account_id,
+    invoiceNumber: nullableString(o.invoice_number),
+    invoiceStatus: nullableString(o.invoice_status),
+    attempts: minor(o.attempts) ?? 0,
+    lastAttemptState: nullableString(o.last_attempt_state),
+    ownerName: nullableString(o.owner_name),
+    ownerEmail: nullableString(o.owner_email),
+  };
+}
+
+export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: typeof fetch = fetch): Promise<AdminOrdersResult> {
+  const query = new URLSearchParams();
+  if (filters.status) query.set('status', filters.status);
+  if (filters.attention) query.set('attention', '1');
+  if (filters.q) query.set('q', filters.q);
+  if (filters.before) query.set('before', filters.before);
+  const qs = query.toString();
+  const result = await getJson(`${ADMIN_API}/orders${qs === '' ? '' : `?${qs}`}`, fetchImpl);
+  if (result?.status === 422) return { kind: 'invalid_filter' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.orders)) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    statuses: strings(body.statuses),
+    nextBefore: nullableString(body.next_before),
+    orders: body.orders.map(orderRow).filter((o): o is AdminOrderRow => o !== null),
+  };
+}
+
+export interface AdminOrderLine {
+  domain: string;
+  years: number;
+  priceMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  registrar: string;
+}
+
+export interface AdminPaymentAttempt {
+  reference: string;
+  gateway: string;
+  state: string;
+  currency: 'NGN' | 'USD';
+  amountMinor: number;
+  surchargeMinor: number;
+  paidMinor: number | null;
+  paidCurrency: 'NGN' | 'USD' | null;
+  gatewayFeeMinor: number | null;
+  gatewayTransactionId: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  stateChangedAt: string;
+}
+
+export interface AdminOrderDetail {
+  order: {
+    id: string;
+    number: string;
+    status: string;
+    currency: 'NGN' | 'USD';
+    subtotalMinor: number;
+    taxMinor: number;
+    totalMinor: number;
+    taxName: string;
+    taxRateBp: number;
+    taxCountry: string;
+    billingCountry: string;
+    visitorCountry: string | null;
+    flagged: boolean;
+    placedAt: string;
+    expiresAt: string;
+    statusChangedAt: string;
+  };
+  lines: AdminOrderLine[];
+  invoice: {
+    number: string;
+    status: string;
+    totalMinor: number;
+    billToName: string;
+    billToCompany: string | null;
+    billToCountry: string;
+    issuedAt: string;
+    dueAt: string;
+  } | null;
+  attempts: AdminPaymentAttempt[];
+  customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
+}
+
+export type AdminOrderResult = { kind: 'loaded'; detail: AdminOrderDetail } | { kind: 'not_found' } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
+
+function attemptRow(raw: unknown): AdminPaymentAttempt | null {
+  const a = obj(raw);
+  const amountMinor = minor(a?.amount_minor);
+  const cur = currency(a?.currency);
+  if (!a || typeof a.reference !== 'string' || typeof a.gateway !== 'string' || typeof a.state !== 'string' || typeof a.created_at !== 'string' || typeof a.state_changed_at !== 'string' || amountMinor === null || cur === null) return null;
+  return {
+    reference: a.reference,
+    gateway: a.gateway,
+    state: a.state,
+    currency: cur,
+    amountMinor,
+    surchargeMinor: minor(a.surcharge_minor) ?? 0,
+    paidMinor: minor(a.paid_minor),
+    paidCurrency: currency(a.paid_currency),
+    gatewayFeeMinor: minor(a.gateway_fee_minor),
+    gatewayTransactionId: nullableString(a.gateway_transaction_id),
+    failureReason: nullableString(a.failure_reason),
+    createdAt: a.created_at,
+    paidAt: nullableString(a.paid_at),
+    stateChangedAt: a.state_changed_at,
+  };
+}
+
+export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetch): Promise<AdminOrderResult> {
+  const result = await getJson(`${ADMIN_API}/orders/detail?${new URLSearchParams({ id }).toString()}`, fetchImpl);
+  if (result?.status === 404 || result?.status === 422) return { kind: 'not_found' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  const o = obj(body?.order);
+  const c = obj(body?.customer);
+  const cur = currency(o?.currency);
+  const subtotal = minor(o?.subtotal_minor);
+  const tax = minor(o?.tax_minor);
+  const total = minor(o?.total_minor);
+  if (result === null || result.status !== 200 || !o || !c || cur === null || subtotal === null || tax === null || total === null) return { kind: 'failed' };
+  if (typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof c.account_id !== 'string') return { kind: 'failed' };
+  const lines: AdminOrderLine[] = [];
+  for (const raw of Array.isArray(body?.lines) ? body.lines : []) {
+    const l = obj(raw);
+    const price = minor(l?.price_minor);
+    const lineTax = minor(l?.tax_minor);
+    const lineTotal = minor(l?.total_minor);
+    if (l && typeof l.domain === 'string' && price !== null && lineTax !== null && lineTotal !== null) {
+      lines.push({ domain: l.domain, years: minor(l.years) ?? 1, priceMinor: price, taxMinor: lineTax, totalMinor: lineTotal, registrar: typeof l.registrar === 'string' ? l.registrar : '' });
+    }
+  }
+  const i = obj(body?.invoice);
+  const invoiceTotal = minor(i?.total_minor);
+  const invoice =
+    i && typeof i.number === 'string' && typeof i.status === 'string' && invoiceTotal !== null
+      ? {
+          number: i.number,
+          status: i.status,
+          totalMinor: invoiceTotal,
+          billToName: typeof i.bill_to_name === 'string' ? i.bill_to_name : '',
+          billToCompany: nullableString(i.bill_to_company),
+          billToCountry: typeof i.bill_to_country === 'string' ? i.bill_to_country : '',
+          issuedAt: typeof i.issued_at === 'string' ? i.issued_at : '',
+          dueAt: typeof i.due_at === 'string' ? i.due_at : '',
+        }
+      : null;
+  return {
+    kind: 'loaded',
+    detail: {
+      order: {
+        id: o.id,
+        number: o.number,
+        status: o.status,
+        currency: cur,
+        subtotalMinor: subtotal,
+        taxMinor: tax,
+        totalMinor: total,
+        taxName: typeof o.tax_name === 'string' ? o.tax_name : 'Tax',
+        taxRateBp: minor(o.tax_rate_bp) ?? 0,
+        taxCountry: typeof o.tax_country === 'string' ? o.tax_country : '',
+        billingCountry: typeof o.billing_country === 'string' ? o.billing_country : '',
+        visitorCountry: nullableString(o.visitor_country),
+        flagged: o.flagged_for_review === true,
+        placedAt: o.placed_at,
+        expiresAt: typeof o.expires_at === 'string' ? o.expires_at : '',
+        statusChangedAt: typeof o.status_changed_at === 'string' ? o.status_changed_at : o.placed_at,
+      },
+      lines,
+      invoice,
+      attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
+      customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
+    },
+  };
+}

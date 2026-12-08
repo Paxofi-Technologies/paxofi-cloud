@@ -27,6 +27,7 @@ use PaxofiCloud\Application\Staff\FounderBootstrap;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Contracts\StaffPasskeyStore;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Infrastructure\Time\SystemClock;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -67,6 +68,8 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
     private StaffAuthorizer $authorizer;
     private ClientContext $client;
 
+    private StaffPasskeyStore $passkeyStore;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -81,6 +84,7 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         (new Migrator(Resolve::get($app->container(), Connection::class), $repository, new MysqlAdvisoryLock($repository)))
             ->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
         $this->invitations = Resolve::get($app->container(), StaffInvitations::class);
+        $this->passkeyStore = Resolve::get($app->container(), StaffPasskeyStore::class);
         $this->founder = new FounderBootstrap(
             Resolve::get($app->container(), StaffDirectory::class),
             Resolve::get($app->container(), TransactionManager::class),
@@ -195,7 +199,11 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         self::assertSame('1', $this->scalar('SELECT COUNT(*) FROM staff_members', []));
         self::assertSame('1', $this->scalar('SELECT COUNT(*) FROM staff_invitations WHERE used_at IS NULL', []), 'only the newest link is open');
         self::assertSame(hash('sha256', $second), $this->scalar('SELECT token_hash FROM staff_invitations WHERE staff_id = ?', [$staffId]));
+        // §6.26: the resend reads the stored address and name of a member who is still invited, and nobody else.
+        self::assertSame(['email' => 'ada@example.test', 'full_name' => 'Ada'], $this->passkeyStore->invitedMemberForUpdate($staffId));
+        self::assertNull($this->passkeyStore->invitedMemberForUpdate(str_repeat('0', 32)));
         $this->activate($second, $staffId);
+        self::assertNull($this->passkeyStore->invitedMemberForUpdate($staffId), 'an active member is not an open invitation');
     }
 
     public function testRedisTicketsAndRecoveryCodesWorkOnce(): void

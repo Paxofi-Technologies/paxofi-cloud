@@ -961,8 +961,10 @@ describe('Admin navigation', () => {
       '/api-providers/server-providers',
       '/api-providers/payment-gateways',
       '/domain-extensions',
+      '/domain-search',
       '/domain-costs',
       '/tax-rates',
+      '/payment-fees',
     ]);
     expect(adminPageForPath('/domain-extensions', ['catalogue.view'])).toBe('domain-extensions');
     expect(adminPageForPath('/domain-extensions', ['ticket.reply'])).toBe('overview');
@@ -971,6 +973,8 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/domain-costs', ['catalogue.view'])).toBe('domain-costs');
     expect(adminPageForPath('/domain-costs', ['ticket.reply'])).toBe('overview');
     expect(adminPageForPath('/nope', ['catalogue.view'])).toBe('overview');
+    expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/orders']);
+    expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
   });
 
   it('shows a sidebar menu, gives each page its own address and follows back/forward', async () => {
@@ -1253,5 +1257,51 @@ describe('Staff sessions (identity threat model §6.25)', () => {
     expect(await screen.findByText('Bob Smith is signed out everywhere (2 sessions ended).')).toBeInTheDocument();
     const [init] = calls(fetchImpl, 'POST /admin-api/v1/staff/sessions/end');
     expect(JSON.parse(String(init?.body))).toEqual({ staff_id: 'c'.repeat(32), code: '123456' });
+  });
+
+  it('resends an invitation only for invited members, naming the stored address (§6.26)', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: security },
+      'GET /admin-api/v1/staff': {
+        status: 200,
+        body: {
+          staff: [
+            { id: manager.staff.id, full_name: 'Ada Lovelace', email: 'ada@example.ng', status: 'active', roles: ['security_admin'] },
+            { id: 'd'.repeat(32), full_name: 'Cy Invited', email: 'cy@example.ng', status: 'invited', roles: ['finance'] },
+          ],
+          pending_grants: [],
+        },
+      },
+      'POST /admin-api/v1/staff/invitations/resend': { status: 200, body: { status: 'sent' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await screen.findByText('Cy Invited');
+    const buttons = screen.getAllByRole('button', { name: 'Resend invitation' });
+    expect(buttons).toHaveLength(1);
+    await user.click(buttons[0] as HTMLElement);
+
+    expect(await screen.findByText(/A new invitation was sent to cy@example.ng/)).toHaveTextContent('earlier links no longer work');
+    const [init] = calls(fetchImpl, 'POST /admin-api/v1/staff/invitations/resend');
+    expect(JSON.parse(String(init?.body))).toEqual({ staff_id: 'd'.repeat(32) });
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe(manager.csrf_token);
+  });
+
+  it('explains a throttled resend', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: security },
+      'GET /admin-api/v1/staff': {
+        status: 200,
+        body: { staff: [{ id: 'd'.repeat(32), full_name: 'Cy Invited', email: 'cy@example.ng', status: 'invited', roles: ['finance'] }], pending_grants: [] },
+      },
+      'POST /admin-api/v1/staff/invitations/resend': { status: 429, body: { code: 'throttled' }, headers: { 'retry-after': '3600' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Resend invitation' }));
+
+    expect(await screen.findByText(/Too many invitations resent/)).toBeInTheDocument();
   });
 });

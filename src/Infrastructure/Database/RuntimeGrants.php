@@ -36,6 +36,8 @@ final readonly class RuntimeGrants
         'gateway_events' => ['SELECT', 'INSERT'],
         // Payment attempts (payments PY-5, PY-6, PY-9): amounts and references are written once; only state and settlement columns move.
         'payment_attempts' => ['SELECT', 'INSERT', 'UPDATE (state, checkout_url, failure_reason, claimed_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency, fee_minor, paid_at, checks, next_check_at)'],
+        // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.
+        'payment_fee_settings' => ['SELECT', 'INSERT', 'UPDATE (enabled, percent_bp, flat_minor, flat_waived_below_minor, cap_minor, updated_by, updated_at)'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.
         'ledger_accounts' => ['SELECT'],
         'journal_entries' => ['SELECT', 'INSERT'],
@@ -70,6 +72,9 @@ final readonly class RuntimeGrants
         // Domain pricing settings and per-extension settings (DX-5, DX-9, DX-10): edited in place, every change audited.
         'domain_pricing_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         'domain_extension_settings' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Domain search and per-extension lookup settings (DS-21 to DS-23): edited in place, every change audited.
+        'domain_search_settings' => ['SELECT', 'INSERT', 'UPDATE'],
+        'domain_lookup_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // Spaceship price checks (SP-7): written once, never edited.
         'spaceship_price_checks' => ['SELECT', 'INSERT'],
         'spaceship_price_check_items' => ['SELECT', 'INSERT'],

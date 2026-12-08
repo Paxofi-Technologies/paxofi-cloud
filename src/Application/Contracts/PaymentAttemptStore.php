@@ -17,7 +17,7 @@ use PaxofiCloud\Domain\Payments\PaymentAttemptState;
  * read is scoped by account in the query; state changes are conditional on
  * the current state, so a second worker or a replay changes nothing.
  *
- * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, currency: string, invoice_number: string, order_id: string, checkout_url: ?string, failure_reason: ?string, created_at: string}
+ * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, fee: int, currency: string, invoice_number: string, order_id: string, checkout_url: ?string, failure_reason: ?string, created_at: string}
  */
 interface PaymentAttemptStore
 {
@@ -39,8 +39,14 @@ interface PaymentAttemptStore
     /** @return array{id: string, request_hash: string}|null */
     public function findByIdempotencyKey(string $accountId, string $key): ?array;
 
-    /** @throws DuplicateIdempotencyKey when a concurrent request already used the key */
-    public function create(NewPaymentAttempt $attempt): void;
+    /**
+     * Inserts the attempt only while its invoice is still unpaid, so a cancel
+     * or expiry that commits after the caller's check cannot be followed by a
+     * new checkout (PT-23). False when the invoice is no longer unpaid.
+     *
+     * @throws DuplicateIdempotencyKey when a concurrent request already used the key
+     */
+    public function create(NewPaymentAttempt $attempt): bool;
 
     /** @return AttemptRow|null */
     public function find(string $accountId, string $attemptId): ?array;
@@ -105,4 +111,14 @@ interface PaymentAttemptStore
      * invoice is untouched. False when the attempt was already settled.
      */
     public function recordMismatch(string $attemptId, GatewayVerification $verification, \DateTimeImmutable $now): bool;
+
+    /**
+     * For the PY-12 payment emails (PT-25): the invoice's number and the
+     * account owner's address and name. The address is null when the owner
+     * is not an active identity, so no email goes to a suspended or
+     * unverified one. Null when the attempt does not exist.
+     *
+     * @return array{invoice_number: string, owner_email: ?string, owner_name: string}|null
+     */
+    public function noticeDetails(string $attemptId): ?array;
 }

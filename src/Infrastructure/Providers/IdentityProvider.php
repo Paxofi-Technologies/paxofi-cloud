@@ -28,6 +28,7 @@ use PaxofiCloud\Application\Identity\SignIn\SignIn;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
 use PaxofiCloud\Application\Staff\Session\StaffSessionControl;
 use PaxofiCloud\Application\Staff\Session\StaffSessions;
@@ -93,9 +94,24 @@ use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheckAdmin;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
+use PaxofiCloud\Application\Extensions\CatalogueSettingsTransfer;
+use PaxofiCloud\Application\Domains\DomainLookupTest;
+use PaxofiCloud\Application\Domains\DomainSearchAdmin;
+use PaxofiCloud\Application\Domains\LookupCoverage;
+use PaxofiCloud\Application\Domains\LookupHealth;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
+use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
+use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
+use PaxofiCloud\Application\Orders\AdminOrders;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
+use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Billing\MysqlTaxRateStore;
+use PaxofiCloud\Application\Extensions\ExtensionQuotes;
 use PaxofiCloud\Application\Extensions\ExtensionsAdmin;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
@@ -404,6 +420,15 @@ final class IdentityProvider implements Provider
             Resolve::get($c, StaffDirectory::class),
             Resolve::get($c, StaffInvitations::class),
             Resolve::get($c, StaffRoles::class),
+            new StaffInvitationResender(
+                Resolve::get($c, StaffPasskeyStore::class),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, TransactionManager::class),
+                Resolve::get($c, EmailOutbox::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ),
         ));
         // Provider connections (THREAT-MODEL-PROVIDER-CONNECTIONS.md): the web tier gets the
         // intake PUBLIC key only, so it can seal a credential but never open one (PC-1).
@@ -493,6 +518,65 @@ final class IdentityProvider implements Provider
             ));
         });
 
+        // Catalogue settings export and import (DX-15): pricing, extensions, search and lookups in one file.
+        $container->singleton(AdminCatalogueSettingsController::class, static function (Container $c): AdminCatalogueSettingsController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $secondFactor = self::staffSecondFactor($c);
+            $extensionsController = Resolve::get($c, AdminDomainExtensionsController::class);
+
+            return new AdminCatalogueSettingsController(new CatalogueSettingsTransfer(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlExtensionSettingsStore($connection, $repository),
+                new MysqlDomainSearchSettingsStore($connection, $repository),
+                $extensionsController->admin(),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Domain search (DS-21 to DS-23): search extensions, name ideas and per-extension lookups.
+        $container->singleton(AdminDomainSearchController::class, static function (Container $c): AdminDomainSearchController {
+            $secondFactor = self::staffSecondFactor($c);
+
+            $settings = new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+            $redis = Resolve::get($c, RedisClient::class);
+
+            return new AdminDomainSearchController(
+                new DomainSearchAdmin(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    $settings,
+                    Resolve::get($c, ExtensionQuotes::class),
+                    new RedisRateLimiter($redis),
+                    static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                // Test a lookup (DS-28): queued for the provider worker; the web tier opens no port 43 and no registrar key.
+                new DomainLookupTest(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    Resolve::get($c, ExtensionQuotes::class),
+                    $settings,
+                    $redis,
+                    new RedisRateLimiter($redis),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                new LookupCoverage(
+                    Resolve::get($c, StaffAuthorizer::class),
+                    Resolve::get($c, ExtensionQuotes::class),
+                    $settings,
+                    CommerceProvider::rdapDirectory($redis),
+                    $redis,
+                    new LookupHealth($redis),
+                    new RegistrarCheckHealth($redis),
+                    new SystemClock(),
+                    DomainNameApiClient::PROVIDER,
+                ),
+            );
+        });
+
         // Tax rates (CD-28): a change adds a row from now or a future date; needs catalogue.manage and a fresh code.
         $container->singleton(AdminTaxRatesController::class, static function (Container $c): AdminTaxRatesController {
             $secondFactor = self::staffSecondFactor($c);
@@ -503,6 +587,30 @@ final class IdentityProvider implements Provider
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
                 new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Payment processing fee (payments PY-20, PT-28): catalogue.manage and a fresh code to change; audited.
+        $container->singleton(AdminPaymentFeesController::class, static function (Container $c): AdminPaymentFeesController {
+            $secondFactor = self::staffSecondFactor($c);
+
+            return new AdminPaymentFeesController(new PaymentFeesAdmin(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Orders screen (payments PY-21): read-only, customer.view; searches and views audited.
+        $container->singleton(AdminOrdersController::class, static function (Container $c): AdminOrdersController {
+            return new AdminOrdersController(new AdminOrders(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlAdminOrderSearch(Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
             ));
         });

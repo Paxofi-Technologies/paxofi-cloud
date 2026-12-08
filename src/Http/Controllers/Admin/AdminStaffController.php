@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationRefused;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Application\Staff\StaffRoleChangeRefused;
@@ -19,10 +20,10 @@ use PaxofiCloud\Http\ProblemDetails;
 use PaxofiCloud\Http\RequestClient;
 use PaxofiCloud\Http\RequestId;
 
-/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, grant, approve, revoke. */
+/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend an invitation, grant, approve, revoke. */
 final readonly class AdminStaffController
 {
-    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoles $roles)
+    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoles $roles, private StaffInvitationResender $resender)
     {
     }
 
@@ -63,6 +64,27 @@ final readonly class AdminStaffController
         }
 
         return AdminJson::ok(['staff_id' => $staffId, 'status' => 'invited'], 201);
+    }
+
+    /** §6.26: a fresh link to the address stored at invitation; the request names only the member. */
+    public function resendInvitation(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        $staffId = $data === null ? null : AdminJson::string($data, 'staff_id', 64);
+        if ($staffId === null) {
+            return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
+        }
+        try {
+            $this->resender->resend($context->staffId(), $staffId, RequestClient::of($request));
+        } catch (StaffInvitationRefused $e) {
+            return $e->reason === StaffInvitationRefused::THROTTLED
+                ? ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter])
+                : ProblemDetails::response(409, $e->reason, RequestId::of($request));
+        } catch (StaffPermissionDenied) {
+            return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
+        }
+
+        return AdminJson::ok(['status' => 'sent']);
     }
 
     public function grant(HttpRequest $request, AdminContext $context): HttpResponse

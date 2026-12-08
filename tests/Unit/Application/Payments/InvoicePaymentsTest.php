@@ -17,6 +17,9 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentAttemptStore;
+use PaxofiCloud\Tests\Support\InMemoryPaymentFeeSettingsStore;
+use PaxofiCloud\Domain\Payments\PaymentFeeRule;
+use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
@@ -40,6 +43,7 @@ final class InvoicePaymentsTest extends TestCase
     private InMemoryAuditLog $audit;
     private ScriptedRateLimiter $limiter;
     private MutableClock $clock;
+    private InMemoryPaymentFeeSettingsStore $fees;
 
     protected function setUp(): void
     {
@@ -50,6 +54,7 @@ final class InvoicePaymentsTest extends TestCase
         $this->audit = new InMemoryAuditLog();
         $this->limiter = new ScriptedRateLimiter();
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-10-31T10:00:00Z'));
+        $this->fees = new InMemoryPaymentFeeSettingsStore();
         $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'));
     }
 
@@ -60,7 +65,7 @@ final class InvoicePaymentsTest extends TestCase
 
     private function payments(): InvoicePayments
     {
-        return new InvoicePayments($this->attempts, $this->billing, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, 'staging');
+        return new InvoicePayments($this->attempts, $this->billing, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, 'staging', $this->fees);
     }
 
     /** @return array{payment_id: string, replayed: bool} */
@@ -146,6 +151,16 @@ final class InvoicePaymentsTest extends TestCase
         self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal(fn () => $this->start(key: 'pay-key-00000000002')));
     }
 
+    /** PT-23: a cancel that commits between the check and the insert wins; no attempt, no checkout. */
+    public function testACancelThatLandsJustBeforeTheInsertWins(): void
+    {
+        $this->attempts->closedBeforeCreate = true;
+
+        self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal(fn () => $this->start()));
+        self::assertSame([], $this->attempts->attempts);
+        self::assertSame([], $this->audit->types());
+    }
+
     public function testAnExpiredInvoiceIsNotPayable(): void
     {
         $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'), '2026-10-31T10:00:00Z');
@@ -221,7 +236,55 @@ final class InvoicePaymentsTest extends TestCase
             'currency' => 'NGN',
             'payable' => true,
             'gateways' => ['flutterwave', 'paystack'],
+            'fees' => [['gateway' => 'flutterwave', 'fee' => 0, 'total' => 1_234_500], ['gateway' => 'paystack', 'fee' => 0, 'total' => 1_234_500]],
         ], $this->payments()->options(self::ALICE, self::ORDER));
+    }
+
+    /** PY-20: the pay screen shows each gateway's fee and total before the customer chooses. */
+    public function testOptionsShowEachGatewaysProcessingFee(): void
+    {
+        $this->fees->save(Gateway::Paystack, Currency::NGN, new PaymentFeeRule(true, 150, 10_000, 250_000, 200_000), 'staff', $this->clock->now());
+
+        self::assertSame(
+            [['gateway' => 'flutterwave', 'fee' => 0, 'total' => 1_234_500], ['gateway' => 'paystack', 'fee' => 28_952, 'total' => 1_263_452]],
+            $this->payments()->options(self::ALICE, self::ORDER)['fees'],
+        );
+    }
+
+    /** PY-20, PT-27: the attempt's amount is the invoice balance plus the server's fee, never a number from the request. */
+    public function testStartAddsTheProcessingFeeToTheAttempt(): void
+    {
+        $this->fees->save(Gateway::Paystack, Currency::NGN, new PaymentFeeRule(true, 150, 10_000, 250_000, 200_000), 'staff', $this->clock->now());
+
+        $id = $this->start()['payment_id'];
+
+        $attempt = $this->attempts->attempts[$id]['attempt'];
+        self::assertSame(1_263_452, $attempt->amount->minorUnits);
+        self::assertSame(28_952, $attempt->surchargeMinor);
+        self::assertSame(28_952, $this->audit->events[0]->details['fee_minor']);
+        self::assertSame(28_952, $this->payments()->status(self::ALICE, $id)['fee']);
+    }
+
+    /** PT-29: the fee is taken from the settings at the click, not from what an earlier screen showed. */
+    public function testTheFeeComesFromTheSettingsAtTheClick(): void
+    {
+        $before = $this->payments()->options(self::ALICE, self::ORDER)['fees'][1]['fee'];
+        $this->fees->save(Gateway::Paystack, Currency::NGN, new PaymentFeeRule(true, 100, 0, null, null), 'staff', $this->clock->now());
+
+        $id = $this->start()['payment_id'];
+
+        self::assertSame(0, $before);
+        self::assertSame(12_470, $this->attempts->attempts[$id]['attempt']->surchargeMinor);
+    }
+
+    public function testADisabledRuleAddsNothing(): void
+    {
+        $this->fees->save(Gateway::Paystack, Currency::NGN, new PaymentFeeRule(false, 150, 10_000, null, null), 'staff', $this->clock->now());
+
+        $id = $this->start()['payment_id'];
+
+        self::assertSame(1_234_500, $this->attempts->attempts[$id]['attempt']->amount->minorUnits);
+        self::assertSame(0, $this->attempts->attempts[$id]['attempt']->surchargeMinor);
     }
 
     public function testStatusIsScopedToTheAccount(): void

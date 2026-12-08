@@ -40,8 +40,10 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
 final readonly class FlutterwaveClient implements PaymentGateway
 {
     public const string BASE_URL = 'https://api.flutterwave.com/v3';
-    /** R-2: the test-mode checkout host is confirmed on staging; an unknown host fails closed. */
-    public const array CHECKOUT_HOSTS = ['checkout.flutterwave.com', 'checkout-testing.flutterwave.com'];
+    /** PY-6, PT-38: the only checkout host accepted with live keys. */
+    public const array LIVE_CHECKOUT_HOSTS = ['checkout.flutterwave.com'];
+    /** PY-6, PT-38: test keys only; `checkout-v2.dev-flutterwave.com` seen on staging 2026-12-08. Anything else fails closed. */
+    public const array TEST_CHECKOUT_HOSTS = ['checkout.flutterwave.com', 'checkout-testing.flutterwave.com', 'checkout-v2.dev-flutterwave.com'];
 
     public function __construct(
         private ProviderTransport $transport,
@@ -79,7 +81,7 @@ final readonly class FlutterwaveClient implements PaymentGateway
         }
         $data = $document['data'] ?? null;
 
-        return new HostedCheckout($request->reference, GatewayResponses::checkoutUrl(is_array($data) ? ($data['link'] ?? null) : null, self::CHECKOUT_HOSTS));
+        return new HostedCheckout($request->reference, GatewayResponses::checkoutUrl(is_array($data) ? ($data['link'] ?? null) : null, $this->mode === GatewayMode::Live ? self::LIVE_CHECKOUT_HOSTS : self::TEST_CHECKOUT_HOSTS));
     }
 
     public function verify(PaymentReference $reference): GatewayVerification

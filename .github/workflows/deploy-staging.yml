@@ -41,7 +41,7 @@ jobs:
     # Approval by the environment's required reviewer gates every deploy (P-3).
     environment: staging
     env:
-      TF_VAR_vultr_api_key: ${{ secrets.VULTR_API_KEY }}
+      TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
       AWS_ACCESS_KEY_ID: ${{ secrets.STATE_S3_ACCESS_KEY_ID }}
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           missing=0
           for name in PCF_READ_TOKEN DEPLOY_KEY TF_VAR_state_passphrase AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
-                      CLOUDFLARE_API_TOKEN TF_VAR_vultr_api_key STATE_BUCKET STATE_S3_ENDPOINT TF_VAR_deploy_ssh_public_key; do
+                      CLOUDFLARE_API_TOKEN TF_VAR_hcloud_token STATE_BUCKET STATE_S3_ENDPOINT TF_VAR_deploy_ssh_public_key; do
             if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the staging environment"; missing=1; fi
           done
           exit "$missing"

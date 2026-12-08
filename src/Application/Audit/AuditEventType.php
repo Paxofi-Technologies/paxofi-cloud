@@ -36,6 +36,8 @@ final class AuditEventType
     public const string STAFF_INVITED = 'staff.invited';
     public const string STAFF_BOOTSTRAP_INVITED = 'staff.bootstrap_invited';
     public const string STAFF_INVITATION_REFUSED = 'staff.invitation_refused';
+    // §6.26, T-59: a fresh link to the stored address; actor and subject only, never the token.
+    public const string STAFF_INVITATION_RESENT = 'staff.invitation_resent';
     public const string STAFF_PASSKEY_REGISTERED = 'staff.passkey.registered';
     public const string STAFF_PASSKEY_REJECTED = 'staff.passkey.rejected';
     public const string STAFF_ACTIVATED = 'staff.activated';
@@ -71,6 +73,12 @@ final class AuditEventType
     public const string STAFF_SESSION_CHANGE_REFUSED = 'staff.session_change.refused';
     public const string BILLING_DETAILS_SAVED = 'billing.details_saved';
     public const string ORDER_PLACED = 'order.placed';
+    public const string ORDER_EXPIRED = 'order.expired';
+    public const string ORDER_CANCELLED = 'order.cancelled';
+    public const string ORDER_CANCEL_REFUSED = 'order.cancel_refused';
+    // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
+    public const string ORDER_SEARCHED = 'order.searched';
+    public const string ORDER_VIEWED = 'order.viewed';
     // Payment attempts (payments threat model PY-5, PY-6): references, states and fixed codes only.
     public const string PAYMENT_STARTED = 'payment.started';
     public const string PAYMENT_CHECKOUT_READY = 'payment.checkout_ready';
@@ -81,7 +89,18 @@ final class AuditEventType
     public const string PAYMENT_ABANDONED = 'payment.abandoned';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';
     public const string TAX_RATE_CHANGED = 'tax_rate.changed';
+    public const string DOMAIN_SEARCH_SETTINGS_CHANGED = 'domain_search.settings_changed';
+    public const string EXTENSION_LOOKUP_CHANGED = 'domain_search.lookup_changed';
+    public const string DOMAIN_SEARCH_CHANGE_REFUSED = 'domain_search.change_refused';
+    // Staff "Test a lookup" (DS-28): actor, extension and mode only, never the name.
+    public const string DOMAIN_LOOKUP_TESTED = 'domain_search.lookup_tested';
+    public const string CATALOGUE_SETTINGS_EXPORTED = 'catalogue_settings.exported';
+    public const string CATALOGUE_SETTINGS_IMPORTED = 'catalogue_settings.imported';
+    public const string CATALOGUE_SETTINGS_IMPORT_REFUSED = 'catalogue_settings.import_refused';
     public const string TAX_RATE_CHANGE_REFUSED = 'tax_rate.change_refused';
+    // Payment processing fee settings (payments PY-20, PT-28): old and new values, never anything else.
+    public const string PAYMENT_FEE_CHANGED = 'payment_fee.changed';
+    public const string PAYMENT_FEE_CHANGE_REFUSED = 'payment_fee.change_refused';
 
     private function __construct()
     {

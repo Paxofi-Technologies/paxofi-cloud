@@ -2,6 +2,12 @@ terraform {
   required_version = ">= 1.10.0"
 
   required_providers {
+    hcloud = {
+      source  = "hetznercloud/hcloud"
+      version = "~> 1.68"
+    }
+    # Kept only until the old Vultr entries are out of the state (the infra
+    # workflow's "Forget the old Vultr host" step); no Vultr resource is managed.
     vultr = {
       source  = "vultr/vultr"
       version = "~> 2.32"
@@ -12,8 +18,7 @@ terraform {
     }
   }
 
-  # Remote state lives in an S3-compatible bucket (Cloudflare R2 or Vultr Object
-  # Storage). Endpoint, bucket and credentials are supplied at `tofu init` time by
+  # Remote state lives in an S3-compatible bucket (Cloudflare R2). Endpoint, bucket and credentials are supplied at `tofu init` time by
   # the deploy workflow (-backend-config), never committed.
   backend "s3" {
     key                         = "paxoficloud/staging/terraform.tfstate"
@@ -47,10 +52,14 @@ terraform {
   }
 }
 
+provider "hcloud" {
+  token = var.hcloud_token
+}
+
+# No Vultr resources are managed; the placeholder is never sent to Vultr, because
+# the old entries are removed from state before any plan.
 provider "vultr" {
-  api_key     = var.vultr_api_key
-  rate_limit  = 700
-  retry_limit = 3
+  api_key = "unused-vultr-resources-are-only-forgotten"
 }
 
 provider "cloudflare" {

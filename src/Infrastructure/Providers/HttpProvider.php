@@ -48,7 +48,11 @@ use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
 use PaxofiCloud\Http\Middleware\ApiWriteGuardMiddleware;
@@ -112,6 +116,7 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/orders', static fn (HttpRequest $r): HttpResponse => $orders()->list($r));
             $router->get('/api/v1/orders/detail', static fn (HttpRequest $r): HttpResponse => $orders()->detail($r));
             $router->get('/api/v1/orders/invoice', static fn (HttpRequest $r): HttpResponse => $orders()->invoice($r));
+            $router->post('/api/v1/orders/cancel', static fn (HttpRequest $r): HttpResponse => $orders()->cancel($r));
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));
@@ -170,6 +175,10 @@ final class HttpProvider implements Provider
             static fn (): AdminSpaceshipPriceCheckController => Resolve::get($c, AdminSpaceshipPriceCheckController::class),
             static fn (): AdminDomainExtensionsController => Resolve::get($c, AdminDomainExtensionsController::class),
             static fn (): AdminTaxRatesController => Resolve::get($c, AdminTaxRatesController::class),
+            static fn (): AdminDomainSearchController => Resolve::get($c, AdminDomainSearchController::class),
+            static fn (): AdminCatalogueSettingsController => Resolve::get($c, AdminCatalogueSettingsController::class),
+            static fn (): AdminPaymentFeesController => Resolve::get($c, AdminPaymentFeesController::class),
+            static fn (): AdminOrdersController => Resolve::get($c, AdminOrdersController::class),
         );
     }
 

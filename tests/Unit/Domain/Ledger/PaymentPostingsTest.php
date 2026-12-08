@@ -43,6 +43,29 @@ final class PaymentPostingsTest extends TestCase
         ], self::lines($entry));
     }
 
+    public function testAProcessingFeeIsIncomeNotPartOfTheInvoice(): void
+    {
+        $entry = Postings::payment(self::ENTRY, self::ATTEMPT, self::CUSTOMER, Gateway::Paystack, Money::of(1_263_452, 'NGN'), self::at(), 28_952);
+
+        self::assertSame([
+            ['clearing_paystack', null, 1_263_452, 0],
+            ['receivable', self::CUSTOMER, 0, 1_234_500],
+            ['payment_surcharges', null, 0, 28_952],
+        ], self::lines($entry));
+    }
+
+    public function testAProcessingFeeCannotBeTheWholePayment(): void
+    {
+        foreach ([-1, 500, 501] as $fee) {
+            try {
+                Postings::payment(self::ENTRY, self::ATTEMPT, self::CUSTOMER, Gateway::Paystack, Money::of(500, 'NGN'), self::at(), $fee);
+                self::fail("fee {$fee} must be refused");
+            } catch (LedgerRuleBroken) {
+            }
+        }
+        $this->addToAssertionCount(1);
+    }
+
     public function testEachGatewayHasItsOwnClearingAccount(): void
     {
         $entry = Postings::payment(self::ENTRY, self::ATTEMPT, self::CUSTOMER, Gateway::Flutterwave, Money::of(500, 'NGN'), self::at());

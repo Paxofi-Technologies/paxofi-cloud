@@ -40,6 +40,9 @@ use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Payments\InvoicePayments;
+use PaxofiCloud\Application\Payments\OrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -54,6 +57,8 @@ use PaxofiCloud\Http\Controllers\DomainSearchController;
 use PaxofiCloud\Application\Domains\DomainPriceList;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
 use PaxofiCloud\Application\Domains\DomainSearch;
+use PaxofiCloud\Application\Domains\RdapAvailability;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
 use PaxofiCloud\Infrastructure\Domains\CachedRdapDirectory;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
@@ -81,30 +86,15 @@ final class CommerceProvider implements Provider
             new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
         ));
         // Customer domain search (THREAT-MODEL-DOMAIN-SEARCH.md): RDAP pre-check and our selling prices; no registrar call, no key.
-        $container->singleton(ExtensionQuotes::class, static function (Container $c): ExtensionQuotes {
-            $repository = Resolve::get($c, Repository::class);
-
-            return new ExtensionQuotes(
-                [
-                    DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
-                    NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                    DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                ],
-                new MysqlDomainCostStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
-                new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
-                Resolve::get($c, FxRateStore::class),
-                new SystemClock(),
-            );
-        });
+        $container->singleton(ExtensionQuotes::class, static fn (Container $c): ExtensionQuotes => self::extensionQuotes($c));
         $container->singleton(DomainSearchController::class, static function (Container $c): DomainSearchController {
             $redis = Resolve::get($c, RedisClient::class);
 
             return new DomainSearchController(new DomainSearch(
                 Resolve::get($c, ExtensionQuotes::class),
-                new CachedRdapDirectory($redis, new RdapBootstrap(new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES))),
-                new RdapLookup(),
-                $redis,
+                self::rdapAvailability($redis),
                 new RedisRateLimiter($redis),
+                new MysqlDomainSearchSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ));
         });
         // Registrar availability check (DS-13): the web tier only queues names; the provider worker answers.
@@ -162,10 +152,23 @@ final class CommerceProvider implements Provider
                 is_string($terms) ? $terms : '',
             ), Resolve::get($c, Sessions::class));
         });
-        $container->singleton(OrdersController::class, static fn (Container $c): OrdersController => new OrdersController(
-            Resolve::get($c, MysqlOrderStore::class),
-            Resolve::get($c, Sessions::class),
-        ));
+        // Orders, and the owner's cancel of an unpaid order (payments PY-16, PT-23, PT-24).
+        $container->singleton(OrdersController::class, static function (Container $c): OrdersController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+
+            return new OrdersController(
+                Resolve::get($c, MysqlOrderStore::class),
+                Resolve::get($c, Sessions::class),
+                new OrderCancellation(
+                    new MysqlInvoiceExpiryStore($connection, $repository, Resolve::get($c, TransactionManager::class), Resolve::get($c, MysqlLedger::class)),
+                    new MysqlBillingStore($connection, $repository),
+                    new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                    Resolve::get($c, AuditTrail::class),
+                    new SystemClock(),
+                ),
+            );
+        });
         // Paying invoices (payments PY-5, PY-6, PY-17): the web tier records attempts; the payments worker starts checkouts.
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
@@ -182,6 +185,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 ProviderConnection::environmentFor(is_string($env) ? $env : ''),
+                new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class));
         });
         // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, the one web process with the payments key ring.
@@ -224,6 +228,44 @@ final class CommerceProvider implements Provider
             new SystemClock(),
             Resolve::get($c, Logger::class),
         ));
+    }
+
+    /** The RDAP pre-check (DS-2, DS-3), shared by the web search and the provider worker. */
+    public static function rdapAvailability(RedisClient $redis): RdapAvailability
+    {
+        return new RdapAvailability(
+            self::rdapDirectory($redis),
+            new RdapLookup(),
+            $redis,
+            new RedisRateLimiter($redis),
+        );
+    }
+
+    /**
+     * A fresh quote engine. It loads prices once and keeps them, so a
+     * long-running worker builds a new one each time instead of the singleton.
+     */
+    public static function extensionQuotes(Container $c): ExtensionQuotes
+    {
+        $repository = Resolve::get($c, Repository::class);
+
+        return new ExtensionQuotes(
+            [
+                DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
+                NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+                DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+            ],
+            new MysqlDomainCostStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
+            new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
+            Resolve::get($c, FxRateStore::class),
+            new SystemClock(),
+        );
+    }
+
+    /** Which RDAP server answers for an extension: IANA's bootstrap file, cached in Redis (DS-2). */
+    public static function rdapDirectory(RedisClient $redis): CachedRdapDirectory
+    {
+        return new CachedRdapDirectory($redis, new RdapBootstrap(new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES)));
     }
 
     public function boot(Application $application): void

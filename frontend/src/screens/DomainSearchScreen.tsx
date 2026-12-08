@@ -20,7 +20,19 @@ export interface SearchResult {
   renew: { usd: number; ngn: number | null } | null;
 }
 
-type SearchOutcome = { kind: 'ok'; results: SearchResult[] } | { kind: 'error'; message: string };
+/** A priced name idea (DS-23); shown only once the worker confirms it is available. */
+export interface NameIdea {
+  domain: string;
+  tld: string;
+  label: string;
+  register: { usd: number; ngn: number };
+  renew: { usd: number; ngn: number | null } | null;
+}
+
+type SearchOutcome = { kind: 'ok'; results: SearchResult[]; ideas: NameIdea[]; ideasShown: number } | { kind: 'error'; message: string };
+
+/** At most this many ideas are shown (DS-23); staff may set fewer. */
+export const MAX_IDEAS_SHOWN = 30;
 
 const isMinor = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
@@ -30,11 +42,17 @@ export async function searchDomains(name: string, fetchImpl: typeof fetch = fetc
   try {
     response = await fetchImpl(`/api/v1/domains/search?name=${encodeURIComponent(name)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
   } catch {
-    return { kind: 'error', message: 'We could not reach PaxofiCloud. Check your connection and try again.' };
+    return {
+      kind: 'error',
+      message: 'We could not reach PaxofiCloud. Check your connection and try again.',
+    };
   }
   if (response.status === 429) {
     const wait = Number(response.headers.get('retry-after') ?? '60');
-    return { kind: 'error', message: `Too many searches. Try again ${describeWait(Number.isFinite(wait) ? wait : 60)}.` };
+    return {
+      kind: 'error',
+      message: `Too many searches. Try again ${describeWait(Number.isFinite(wait) ? wait : 60)}.`,
+    };
   }
   if (response.status === 422 || response.status === 400) {
     let code = '';
@@ -52,8 +70,15 @@ export async function searchDomains(name: string, fetchImpl: typeof fetch = fetc
           : 'Use letters, numbers and hyphens only, like yourbusiness or yourbusiness.ng.',
     };
   }
-  if (!response.ok) return { kind: 'error', message: 'Search is not available right now. Please try again in a moment.' };
-  const body = (await response.json()) as { results?: unknown };
+  if (!response.ok)
+    return {
+      kind: 'error',
+      message: 'Search is not available right now. Please try again in a moment.',
+    };
+  const body = (await response.json()) as {
+    results?: unknown;
+    ideas?: unknown;
+  };
   const results: SearchResult[] = [];
   for (const raw of Array.isArray(body.results) ? body.results : []) {
     const r = raw as Record<string, unknown>;
@@ -78,29 +103,55 @@ export async function searchDomains(name: string, fetchImpl: typeof fetch = fetc
       renew: renew && isMinor(renew.usd) ? { usd: renew.usd, ngn: isMinor(renew.ngn) ? renew.ngn : null } : null,
     });
   }
-  return { kind: 'ok', results };
+  const ideas: NameIdea[] = [];
+  for (const raw of Array.isArray(body.ideas) ? body.ideas.slice(0, 30) : []) {
+    const r = raw as Record<string, unknown>;
+    const register = r.register as Record<string, unknown> | undefined;
+    const renew = r.renew as Record<string, unknown> | null | undefined;
+    if (typeof r.domain !== 'string' || typeof r.tld !== 'string' || !register || !isMinor(register.usd) || !isMinor(register.ngn)) continue;
+    ideas.push({
+      domain: r.domain,
+      tld: r.tld,
+      label: typeof r.label === 'string' ? r.label : 'none',
+      register: { usd: register.usd, ngn: register.ngn },
+      renew: renew && isMinor(renew.usd) ? { usd: renew.usd, ngn: isMinor(renew.ngn) ? renew.ngn : null } : null,
+    });
+  }
+  const shown = (body as { ideas_shown?: unknown }).ideas_shown;
+  const ideasShown = typeof shown === 'number' && Number.isInteger(shown) && shown >= 0 ? Math.min(shown, MAX_IDEAS_SHOWN) : 20;
+  return { kind: 'ok', results, ideas, ideasShown };
 }
 
-type RegistrarAnswer = { domain: string; status: SearchResult['status']; premium: boolean; register: { usd: number; ngn: number } | null };
+type RegistrarAnswer = {
+  domain: string;
+  status: SearchResult['status'];
+  premium: boolean;
+  register: { usd: number; ngn: number } | null;
+};
 
 /**
- * Asks the registrar itself (through the provider worker, DS-13) about the names
- * RDAP could not rule out, and waits up to ~15 s for the answer.
+ * Asks the provider worker (DS-13, DS-14) about the names the first check could
+ * not rule out, plus the name ideas (DS-23), and waits up to ~20 s for the answer.
  */
 export async function confirmWithRegistrar(
   domains: string[],
   fetchImpl: typeof fetch = fetch,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => window.setTimeout(r, ms)),
+  ideas: string[] = [],
 ): Promise<RegistrarAnswer[]> {
   if (domains.length === 0) return [];
-  const queued = await postJson('/api/v1/domains/check', { domains: domains.slice(0, 6) }, fetchImpl);
+  const payload = ideas.length > 0 ? { domains: domains.slice(0, 13), ideas: ideas.slice(0, 30) } : { domains: domains.slice(0, 13) };
+  const queued = await postJson('/api/v1/domains/check', payload, fetchImpl);
   const id = queued.kind === 'ok' ? (queued.data as { id?: unknown } | null)?.id : undefined;
   if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) return [];
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     await wait(1000);
     let body: { status?: unknown; results?: unknown };
     try {
-      const response = await fetchImpl(`/api/v1/domains/check?id=${id}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      const response = await fetchImpl(`/api/v1/domains/check?id=${id}`, {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+      });
       if (!response.ok) return [];
       body = (await response.json()) as typeof body;
     } catch {
@@ -125,13 +176,39 @@ export async function confirmWithRegistrar(
   return [];
 }
 
+/** Ideas confirmed available (and not premium without a price), at most `limit`, in the server's order. */
+export function availableIdeas(ideas: readonly NameIdea[], answers: readonly RegistrarAnswer[], limit = 20): SearchResult[] {
+  const byDomain = new Map(answers.map((a) => [a.domain, a]));
+  const out: SearchResult[] = [];
+  for (const idea of ideas) {
+    const a = byDomain.get(idea.domain);
+    if (!a || a.status !== 'available' || (a.premium && !a.register)) continue;
+    out.push({
+      ...idea,
+      status: 'available',
+      confirmed: true,
+      premium: a.premium,
+      featured: false,
+      register: a.premium && a.register ? a.register : idea.register,
+      renew: a.premium ? null : idea.renew,
+    });
+    if (out.length >= Math.min(limit, MAX_IDEAS_SHOWN)) break;
+  }
+  return out;
+}
+
 /** The registrar's answer wins over RDAP; "unknown" from the registrar keeps the RDAP result. */
 export function mergeAnswers(results: readonly SearchResult[], answers: readonly RegistrarAnswer[]): SearchResult[] {
   const byDomain = new Map(answers.map((a) => [a.domain, a]));
   return results.map((r) => {
     const a = byDomain.get(r.domain);
     if (!a || a.status === 'unknown') return r;
-    const next: SearchResult = { ...r, status: a.status, confirmed: true, premium: a.premium };
+    const next: SearchResult = {
+      ...r,
+      status: a.status,
+      confirmed: true,
+      premium: a.premium,
+    };
     if (a.premium && a.register) next.register = a.register;
     if (a.premium && !a.register && a.status === 'available') next.status = 'unavailable';
     if (a.premium) next.renew = null;
@@ -160,6 +237,7 @@ export function DomainSearchScreen({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [results, setResults] = useState<readonly SearchResult[] | null>(null);
+  const [ideas, setIdeas] = useState<readonly SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [cart, setCart] = useState<Cart | null>(null);
@@ -208,12 +286,17 @@ export function DomainSearchScreen({
       return;
     }
     setResults(outcome.results);
+    setIdeas([]);
     const toConfirm = outcome.results.filter((r) => r.status !== 'taken').map((r) => r.domain);
+    const ideaNames = outcome.ideas.map((i) => i.domain);
     if (toConfirm.length > 0) {
       setConfirming(true);
-      const answers = await confirmWithRegistrar(toConfirm, fetchImpl);
+      const answers = await confirmWithRegistrar(toConfirm, fetchImpl, undefined, ideaNames);
       setConfirming(false);
-      if (answers.length > 0) setResults((current) => (current ? mergeAnswers(current, answers) : current));
+      if (answers.length > 0) {
+        setResults((current) => (current ? mergeAnswers(current, answers) : current));
+        setIdeas(availableIdeas(outcome.ideas, answers, outcome.ideasShown));
+      }
     }
   }
 
@@ -231,6 +314,70 @@ export function DomainSearchScreen({
   }
 
   const lines = cart?.lines ?? [];
+
+  /** One result row: exact match, other extension or name idea. */
+  function row(r: SearchResult, exact: boolean) {
+    const chosen = inCart.has(r.domain);
+    return (
+      <li key={r.domain} className={`pc-result${exact ? ' pc-result--exact' : ''}`}>
+        <div className="pc-result__name">
+          <span className="pc-result__domain">{r.domain}</span>
+          {r.status === 'available' && <Badge tone="success">Available</Badge>}
+          {r.status === 'taken' && <Badge tone="neutral">Taken</Badge>}
+          {r.status === 'unknown' && <Badge tone="warning">{confirming ? 'Checking…' : "Couldn't check"}</Badge>}
+          {r.status === 'unavailable' && <Badge tone="neutral">Not available</Badge>}
+          {r.premium && <Badge tone="accent">Premium</Badge>}
+          <PromoLabel label={r.label} />
+          {(r.tld === 'ng' || r.tld.endsWith('.ng')) && <Badge tone="info">Nigeria</Badge>}
+        </div>
+        {r.status === 'available' ? (
+          <div className="pc-result__buy">
+            <span className="pc-result__price">
+              {formatMoney({ minor: r.register.ngn, currency: 'NGN' })}
+              <span className="pc-muted pc-small">/yr</span>
+              <br />
+              <span className="pc-muted pc-small">
+                {formatMoney({ minor: r.register.usd, currency: 'USD' })}
+                {r.renew && r.renew.ngn !== null && r.renew.ngn !== r.register.ngn
+                  ? ` · renews at ${formatMoney({ minor: r.renew.ngn, currency: 'NGN' })}`
+                  : ''}
+              </span>
+            </span>
+            <Button
+              size="sm"
+              variant={chosen ? 'secondary' : 'primary'}
+              aria-pressed={chosen}
+              aria-label={`${chosen ? 'Remove' : 'Choose'} ${r.domain}`}
+              loading={busy === r.domain}
+              disabled={!csrfToken || (busy !== null && busy !== r.domain)}
+              onClick={() => void toggle(r)}
+            >
+              {chosen ? (
+                <>
+                  <CheckIcon />
+                  Chosen
+                </>
+              ) : (
+                'Choose'
+              )}
+            </Button>
+          </div>
+        ) : (
+          <span className="pc-small pc-muted">
+            {r.status === 'taken'
+              ? 'Already registered'
+              : r.status === 'unavailable'
+                ? r.premium
+                  ? 'Premium name: contact us for the price'
+                  : 'Reserved by the registry'
+                : confirming
+                  ? 'Asking the registry…'
+                  : 'Try again in a minute'}
+          </span>
+        )}
+      </li>
+    );
+  }
 
   return (
     <div className="pc-stack" ref={top}>
@@ -265,71 +412,14 @@ export function DomainSearchScreen({
             {results.length === 0 ? (
               <p className="pc-muted">No extensions are on sale yet. Please check back soon.</p>
             ) : (
-              <ul className="pc-results">
-                {results.map((r, i) => {
-                  const chosen = inCart.has(r.domain);
-                  return (
-                    <li key={r.domain} className={`pc-result${i === 0 ? ' pc-result--exact' : ''}`}>
-                      <div className="pc-result__name">
-                        <span className="pc-result__domain">{r.domain}</span>
-                        {r.status === 'available' && <Badge tone="success">Available</Badge>}
-                        {r.status === 'taken' && <Badge tone="neutral">Taken</Badge>}
-                        {r.status === 'unknown' && <Badge tone="warning">{confirming ? 'Checking…' : "Couldn't check"}</Badge>}
-                        {r.status === 'unavailable' && <Badge tone="neutral">Not available</Badge>}
-                        {r.premium && <Badge tone="accent">Premium</Badge>}
-                        <PromoLabel label={r.label} />
-                        {(r.tld === 'ng' || r.tld.endsWith('.ng')) && <Badge tone="info">Nigeria</Badge>}
-                      </div>
-                      {r.status === 'available' ? (
-                        <div className="pc-result__buy">
-                          <span className="pc-result__price">
-                            {formatMoney({ minor: r.register.ngn, currency: 'NGN' })}
-                            <span className="pc-muted pc-small">/yr</span>
-                            <br />
-                            <span className="pc-muted pc-small">
-                              {formatMoney({ minor: r.register.usd, currency: 'USD' })}
-                              {r.renew && r.renew.ngn !== null && r.renew.ngn !== r.register.ngn
-                                ? ` · renews at ${formatMoney({ minor: r.renew.ngn, currency: 'NGN' })}`
-                                : ''}
-                            </span>
-                          </span>
-                          <Button
-                            size="sm"
-                            variant={chosen ? 'secondary' : 'primary'}
-                            aria-pressed={chosen}
-                            aria-label={`${chosen ? 'Remove' : 'Choose'} ${r.domain}`}
-                            loading={busy === r.domain}
-                            disabled={!csrfToken || (busy !== null && busy !== r.domain)}
-                            onClick={() => void toggle(r)}
-                          >
-                            {chosen ? (
-                              <>
-                                <CheckIcon />
-                                Chosen
-                              </>
-                            ) : (
-                              'Choose'
-                            )}
-                          </Button>
-                        </div>
-                      ) : (
-                        <span className="pc-small pc-muted">
-                          {r.status === 'taken'
-                            ? 'Already registered'
-                            : r.status === 'unavailable'
-                              ? r.premium
-                                ? 'Premium name: contact us for the price'
-                                : 'Reserved by the registry'
-                              : confirming
-                                ? 'Asking the registry…'
-                                : 'Try again in a minute'}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <ul className="pc-results">{results.map((r, i) => row(r, i === 0))}</ul>
             )}
+          </Card>
+        )}
+
+        {ideas.length > 0 && (
+          <Card title="More ideas" actions={<span className="pc-small pc-muted">Available right now; confirmed again at checkout.</span>}>
+            <ul className="pc-results">{ideas.map((r) => row(r, false))}</ul>
           </Card>
         )}
 
@@ -341,7 +431,10 @@ export function DomainSearchScreen({
               <strong>
                 {cart?.total.ngn !== null && cart?.total.ngn !== undefined
                   ? formatMoney({ minor: cart.total.ngn, currency: 'NGN' })
-                  : formatMoney({ minor: cart?.total.usd ?? 0, currency: 'USD' })}
+                  : formatMoney({
+                      minor: cart?.total.usd ?? 0,
+                      currency: 'USD',
+                    })}
               </strong>{' '}
               before VAT
             </span>

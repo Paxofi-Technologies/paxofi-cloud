@@ -1,7 +1,7 @@
 #cloud-config
 # PaxofiCloud staging host (docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md).
 # Rendered by OpenTofu; contains the tunnel token, so the rendered file only
-# ever exists in Vultr user data and the encrypted state.
+# ever exists in Hetzner user data and the encrypted state.
 
 package_update: true
 package_upgrade: true
@@ -44,11 +44,6 @@ write_files:
     owner: root:root
     content: |
       ${indent(6, deploy_agent)}
-  - path: /opt/paxoficloud/compose.yaml
-    permissions: "0644"
-    owner: root:root
-    content: |
-      ${indent(6, compose_file)}
   - path: /etc/cloudflared/tunnel.env
     permissions: "0600"
     owner: root:root

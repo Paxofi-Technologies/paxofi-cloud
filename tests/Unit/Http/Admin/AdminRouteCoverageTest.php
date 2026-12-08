@@ -24,8 +24,12 @@ use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\StaffSessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
@@ -73,6 +77,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/account/sessions/revoke-others' => 'signed-in',
         'GET /admin-api/v1/staff' => 'staff.manage',
         'POST /admin-api/v1/staff/invitations' => 'staff.manage',
+        'POST /admin-api/v1/staff/invitations/resend' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/grant' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/approve' => 'staff.manage',
         'POST /admin-api/v1/staff/roles/revoke' => 'staff.manage',
@@ -86,8 +91,20 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/domain-extensions' => 'catalogue.view',
         'POST /admin-api/v1/domain-extensions/settings' => 'catalogue.manage',
         'POST /admin-api/v1/domain-pricing-settings' => 'catalogue.manage',
+        'GET /admin-api/v1/domain-search' => 'catalogue.view',
+        'POST /admin-api/v1/domain-search/settings' => 'catalogue.manage',
+        'POST /admin-api/v1/domain-search/lookup' => 'catalogue.manage',
+        'GET /admin-api/v1/domain-search/coverage' => 'catalogue.view',
+        'POST /admin-api/v1/domain-search/test' => 'catalogue.manage',
+        'GET /admin-api/v1/domain-search/test' => 'catalogue.manage',
+        'GET /admin-api/v1/catalogue-settings/export' => 'catalogue.manage',
+        'POST /admin-api/v1/catalogue-settings/import' => 'catalogue.manage',
         'GET /admin-api/v1/tax-rates' => 'catalogue.view',
         'POST /admin-api/v1/tax-rates' => 'catalogue.manage',
+        'GET /admin-api/v1/payment-fees' => 'catalogue.view',
+        'POST /admin-api/v1/payment-fees' => 'catalogue.manage',
+        'GET /admin-api/v1/orders' => 'customer.view',
+        'GET /admin-api/v1/orders/detail' => 'customer.view',
         'GET /admin-api/v1/audit-events' => 'audit.view',
     ];
 
@@ -234,6 +251,10 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminSpaceshipPriceCheckController => throw new ReachedController(),
             static fn (): AdminDomainExtensionsController => throw new ReachedController(),
             static fn (): AdminTaxRatesController => throw new ReachedController(),
+            static fn (): AdminDomainSearchController => throw new ReachedController(),
+            static fn (): AdminCatalogueSettingsController => throw new ReachedController(),
+            static fn (): AdminPaymentFeesController => throw new ReachedController(),
+            static fn (): AdminOrdersController => throw new ReachedController(),
         );
     }
 }
