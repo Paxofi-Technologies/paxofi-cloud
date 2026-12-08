@@ -1,0 +1,189 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { OrdersPage } from './Orders';
+
+function api(routes: Record<string, { status: number; body: unknown }>) {
+  return vi.fn((path: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${path.split('?')[0]}`;
+    const reply = routes[key];
+    if (!reply) return Promise.reject(new Error(`unexpected ${key}`));
+    return Promise.resolve(new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'content-type': 'application/json' } }));
+  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+}
+
+const ORDER_ID = 'e0000000000000000000000000000002';
+
+const row = {
+  id: ORDER_ID,
+  number: 'PXO-2026-000002',
+  status: 'pending_payment',
+  currency: 'NGN',
+  total_minor: 1_773_750,
+  placed_at: '2026-10-31T12:00:00+00:00',
+  flagged_for_review: true,
+  account_id: 'd1000000000000000000000000000001',
+  invoice_number: 'PXC-2026-000002',
+  invoice_status: 'unpaid',
+  attempts: 2,
+  last_attempt_state: 'amount_mismatch',
+  owner_name: 'Alice',
+  owner_email: 'alice@example.test',
+};
+
+const list = (nextBefore: string | null = null) => ({ statuses: ['pending_payment', 'paid'], next_before: nextBefore, orders: [row] });
+
+const detail = {
+  order: {
+    id: ORDER_ID,
+    number: 'PXO-2026-000002',
+    status: 'pending_payment',
+    currency: 'NGN',
+    subtotal_minor: 1_650_000,
+    tax_minor: 123_750,
+    total_minor: 1_773_750,
+    tax_country: 'NG',
+    tax_name: 'VAT',
+    tax_rate_bp: 750,
+    billing_country: 'NG',
+    visitor_country: 'GB',
+    flagged_for_review: true,
+    placed_at: '2026-10-31T12:00:00+00:00',
+    expires_at: '2026-11-03T12:00:00+00:00',
+    status_changed_at: '2026-10-31T12:00:00+00:00',
+  },
+  lines: [{ domain: 'paxofi-2.com', years: 1, price_minor: 1_650_000, tax_minor: 123_750, total_minor: 1_773_750, registrar: 'domainnameapi' }],
+  invoice: {
+    number: 'PXC-2026-000002',
+    status: 'unpaid',
+    currency: 'NGN',
+    subtotal_minor: 1_650_000,
+    tax_minor: 123_750,
+    total_minor: 1_773_750,
+    bill_to_name: 'Alice Test',
+    bill_to_company: null,
+    bill_to_country: 'NG',
+    issued_at: '2026-10-31T12:00:00+00:00',
+    due_at: '2026-11-03T12:00:00+00:00',
+    expires_at: '2026-11-03T12:00:00+00:00',
+    status_changed_at: '2026-10-31T12:00:00+00:00',
+  },
+  attempts: [
+    {
+      reference: 'PXC-01JEXAMP00000000000000000Z',
+      gateway: 'paystack',
+      state: 'amount_mismatch',
+      currency: 'NGN',
+      amount_minor: 1_972_625,
+      surcharge_minor: 198_875,
+      paid_minor: 2_012_818,
+      paid_currency: 'NGN',
+      gateway_fee_minor: 40_193,
+      gateway_transaction_id: '4099260516',
+      failure_reason: null,
+      created_at: '2026-10-31T12:05:00+00:00',
+      paid_at: '2026-10-31T12:06:00+00:00',
+      state_changed_at: '2026-10-31T12:06:00+00:00',
+    },
+  ],
+  customer: { account_id: 'd1000000000000000000000000000001', owner_name: 'Alice', owner_email: 'alice@example.test' },
+};
+
+describe('OrdersPage (PY-21)', () => {
+  it('lists orders newest first with the customer, total and payment state', async () => {
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() } })} />);
+
+    const table = await screen.findByRole('table', { name: 'Orders, newest first' });
+    const cells = within(table).getAllByRole('row')[1];
+    expect(cells).toHaveTextContent('PXO-2026-000002');
+    expect(cells).toHaveTextContent('Flagged');
+    expect(cells).toHaveTextContent('Alice');
+    expect(cells).toHaveTextContent('alice@example.test');
+    expect(cells).toHaveTextContent('17,737.50');
+    expect(cells).toHaveTextContent('Awaiting payment');
+    expect(cells).toHaveTextContent('Amount mismatch');
+    expect(cells).toHaveTextContent('2 tries');
+    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled();
+  });
+
+  it('sends the search, status and attention filters and pages with the cursor', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = api({ 'GET /admin-api/v1/orders': { status: 200, body: list('2026-10-31T12:00:00.000000_' + ORDER_ID) } });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+    await screen.findByRole('table', { name: 'Orders, newest first' });
+
+    await user.type(screen.getByLabelText(/Search/), '  alice@example.test ');
+    await user.selectOptions(screen.getByLabelText('Status'), 'pending_payment');
+    await user.click(screen.getByLabelText('Needs attention only'));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByRole('table', { name: 'Orders, newest first' });
+
+    const searched = new URL(String(fetchImpl.mock.calls.at(-1)?.[0]), 'https://admin.example.test');
+    expect(searched.searchParams.get('q')).toBe('alice@example.test');
+    expect(searched.searchParams.get('status')).toBe('pending_payment');
+    expect(searched.searchParams.get('attention')).toBe('1');
+
+    await user.click(screen.getByRole('button', { name: 'Older' }));
+    await screen.findByRole('table', { name: 'Orders, newest first' });
+    const paged = new URL(String(fetchImpl.mock.calls.at(-1)?.[0]), 'https://admin.example.test');
+    expect(paged.searchParams.get('before')).toBe('2026-10-31T12:00:00.000000_' + ORDER_ID);
+    expect(screen.getByRole('button', { name: 'Newer' })).toBeEnabled();
+  });
+
+  it('explains that search needs a whole value', async () => {
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 422, body: { code: 'invalid_filter' } } })} />);
+
+    expect(await screen.findByText(/Search needs a whole value/)).toBeInTheDocument();
+  });
+
+  it('says so when the role does not include orders', async () => {
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 403, body: { code: 'permission_denied' } } })} />);
+
+    expect(await screen.findByText('Your roles do not include customer orders.')).toBeInTheDocument();
+  });
+
+  it('opens an order with its items, invoice and payment attempts, and goes back to the list', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = api({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: detail },
+    });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByRole('heading', { name: /Order PXO-2026-000002/ })).toBeInTheDocument();
+    expect(new URL(String(fetchImpl.mock.calls.at(-1)?.[0]), 'https://admin.example.test').searchParams.get('id')).toBe(ORDER_ID);
+    expect(screen.getByText(/flagged for review/)).toHaveTextContent('visitor country GB');
+    expect(screen.getByText(/different amount than the invoice/)).toBeInTheDocument();
+    expect(screen.getByText('paxofi-2.com')).toBeInTheDocument();
+    expect(screen.getByText('domainnameapi')).toBeInTheDocument();
+    const attempts = screen.getByRole('table', { name: 'Payment attempts, newest first' });
+    expect(attempts).toHaveTextContent('PXC-01JEXAMP00000000000000000Z');
+    expect(attempts).toHaveTextContent('Paystack');
+    expect(attempts).toHaveTextContent('Gateway transaction 4099260516');
+    expect(attempts).toHaveTextContent('includes ₦1,988.75 processing fee');
+    expect(attempts).toHaveTextContent('20,128.18');
+    expect(attempts).toHaveTextContent('gateway fee ₦401.93');
+    expect(screen.getByText('d1000000000000000000000000000001')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back to orders' }));
+    expect(await screen.findByRole('heading', { name: 'Orders', level: 1 })).toBeInTheDocument();
+  });
+
+  it('says when an order does not exist', async () => {
+    const user = userEvent.setup();
+    render(
+      <OrdersPage
+        fetchImpl={api({
+          'GET /admin-api/v1/orders': { status: 200, body: list() },
+          'GET /admin-api/v1/orders/detail': { status: 404, body: { code: 'not_found' } },
+        })}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByText('That order does not exist.')).toBeInTheDocument();
+  });
+});

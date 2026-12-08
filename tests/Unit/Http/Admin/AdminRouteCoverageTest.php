@@ -29,6 +29,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\StaffSessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
@@ -101,6 +102,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/tax-rates' => 'catalogue.manage',
         'GET /admin-api/v1/payment-fees' => 'catalogue.view',
         'POST /admin-api/v1/payment-fees' => 'catalogue.manage',
+        'GET /admin-api/v1/orders' => 'customer.view',
+        'GET /admin-api/v1/orders/detail' => 'customer.view',
         'GET /admin-api/v1/audit-events' => 'audit.view',
     ];
 
@@ -250,6 +253,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminDomainSearchController => throw new ReachedController(),
             static fn (): AdminCatalogueSettingsController => throw new ReachedController(),
             static fn (): AdminPaymentFeesController => throw new ReachedController(),
+            static fn (): AdminOrdersController => throw new ReachedController(),
         );
     }
 }

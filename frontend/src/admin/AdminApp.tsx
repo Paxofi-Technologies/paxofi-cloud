@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { GlobeIcon, HomeIcon, KeyIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -55,6 +55,7 @@ import { ConfirmWithCode, StaffDevices } from './StaffDevices';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { PaymentFeesPage } from './PaymentFees';
+import { OrdersPage } from './Orders';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
 
@@ -601,7 +602,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -631,6 +632,7 @@ const ADMIN_PATH_ALIASES: Record<string, string> = {
 const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null },
+  { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view' },
   { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
   {
     id: 'providers-domains',
@@ -764,6 +766,7 @@ function Dashboard({
         {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
         {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
         {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
+        {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
         {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
       </div>
     </AppShell>

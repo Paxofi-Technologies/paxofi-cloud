@@ -1122,3 +1122,236 @@ export function readImportSummary(data: unknown): CatalogueImportSummary | null 
 
 export const importCatalogueSettings = (csrfToken: string, settings: unknown, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/catalogue-settings/import`, { settings, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One order in the staff Orders list (payments threat model PY-21). */
+export interface AdminOrderRow {
+  id: string;
+  number: string;
+  status: string;
+  currency: 'NGN' | 'USD';
+  totalMinor: number;
+  placedAt: string;
+  flagged: boolean;
+  accountId: string;
+  invoiceNumber: string | null;
+  invoiceStatus: string | null;
+  attempts: number;
+  lastAttemptState: string | null;
+  ownerName: string | null;
+  ownerEmail: string | null;
+}
+
+export interface AdminOrderFilters {
+  status: string;
+  attention: boolean;
+  q: string;
+  before: string | null;
+}
+
+export type AdminOrdersResult =
+  | { kind: 'loaded'; statuses: string[]; nextBefore: string | null; orders: AdminOrderRow[] }
+  | { kind: 'invalid_filter' }
+  | { kind: 'forbidden' }
+  | { kind: 'throttled' }
+  | { kind: 'failed' };
+
+function currency(value: unknown): 'NGN' | 'USD' | null {
+  return value === 'NGN' || value === 'USD' ? value : null;
+}
+
+function orderRow(raw: unknown): AdminOrderRow | null {
+  const o = obj(raw);
+  const totalMinor = minor(o?.total_minor);
+  const cur = currency(o?.currency);
+  if (!o || typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof o.account_id !== 'string' || totalMinor === null || cur === null) return null;
+  return {
+    id: o.id,
+    number: o.number,
+    status: o.status,
+    currency: cur,
+    totalMinor,
+    placedAt: o.placed_at,
+    flagged: o.flagged_for_review === true,
+    accountId: o.account_id,
+    invoiceNumber: nullableString(o.invoice_number),
+    invoiceStatus: nullableString(o.invoice_status),
+    attempts: minor(o.attempts) ?? 0,
+    lastAttemptState: nullableString(o.last_attempt_state),
+    ownerName: nullableString(o.owner_name),
+    ownerEmail: nullableString(o.owner_email),
+  };
+}
+
+export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: typeof fetch = fetch): Promise<AdminOrdersResult> {
+  const query = new URLSearchParams();
+  if (filters.status) query.set('status', filters.status);
+  if (filters.attention) query.set('attention', '1');
+  if (filters.q) query.set('q', filters.q);
+  if (filters.before) query.set('before', filters.before);
+  const qs = query.toString();
+  const result = await getJson(`${ADMIN_API}/orders${qs === '' ? '' : `?${qs}`}`, fetchImpl);
+  if (result?.status === 422) return { kind: 'invalid_filter' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.orders)) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    statuses: strings(body.statuses),
+    nextBefore: nullableString(body.next_before),
+    orders: body.orders.map(orderRow).filter((o): o is AdminOrderRow => o !== null),
+  };
+}
+
+export interface AdminOrderLine {
+  domain: string;
+  years: number;
+  priceMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  registrar: string;
+}
+
+export interface AdminPaymentAttempt {
+  reference: string;
+  gateway: string;
+  state: string;
+  currency: 'NGN' | 'USD';
+  amountMinor: number;
+  surchargeMinor: number;
+  paidMinor: number | null;
+  paidCurrency: 'NGN' | 'USD' | null;
+  gatewayFeeMinor: number | null;
+  gatewayTransactionId: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  stateChangedAt: string;
+}
+
+export interface AdminOrderDetail {
+  order: {
+    id: string;
+    number: string;
+    status: string;
+    currency: 'NGN' | 'USD';
+    subtotalMinor: number;
+    taxMinor: number;
+    totalMinor: number;
+    taxName: string;
+    taxRateBp: number;
+    taxCountry: string;
+    billingCountry: string;
+    visitorCountry: string | null;
+    flagged: boolean;
+    placedAt: string;
+    expiresAt: string;
+    statusChangedAt: string;
+  };
+  lines: AdminOrderLine[];
+  invoice: {
+    number: string;
+    status: string;
+    totalMinor: number;
+    billToName: string;
+    billToCompany: string | null;
+    billToCountry: string;
+    issuedAt: string;
+    dueAt: string;
+  } | null;
+  attempts: AdminPaymentAttempt[];
+  customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
+}
+
+export type AdminOrderResult = { kind: 'loaded'; detail: AdminOrderDetail } | { kind: 'not_found' } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
+
+function attemptRow(raw: unknown): AdminPaymentAttempt | null {
+  const a = obj(raw);
+  const amountMinor = minor(a?.amount_minor);
+  const cur = currency(a?.currency);
+  if (!a || typeof a.reference !== 'string' || typeof a.gateway !== 'string' || typeof a.state !== 'string' || typeof a.created_at !== 'string' || typeof a.state_changed_at !== 'string' || amountMinor === null || cur === null) return null;
+  return {
+    reference: a.reference,
+    gateway: a.gateway,
+    state: a.state,
+    currency: cur,
+    amountMinor,
+    surchargeMinor: minor(a.surcharge_minor) ?? 0,
+    paidMinor: minor(a.paid_minor),
+    paidCurrency: currency(a.paid_currency),
+    gatewayFeeMinor: minor(a.gateway_fee_minor),
+    gatewayTransactionId: nullableString(a.gateway_transaction_id),
+    failureReason: nullableString(a.failure_reason),
+    createdAt: a.created_at,
+    paidAt: nullableString(a.paid_at),
+    stateChangedAt: a.state_changed_at,
+  };
+}
+
+export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetch): Promise<AdminOrderResult> {
+  const result = await getJson(`${ADMIN_API}/orders/detail?${new URLSearchParams({ id }).toString()}`, fetchImpl);
+  if (result?.status === 404 || result?.status === 422) return { kind: 'not_found' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  const o = obj(body?.order);
+  const c = obj(body?.customer);
+  const cur = currency(o?.currency);
+  const subtotal = minor(o?.subtotal_minor);
+  const tax = minor(o?.tax_minor);
+  const total = minor(o?.total_minor);
+  if (result === null || result.status !== 200 || !o || !c || cur === null || subtotal === null || tax === null || total === null) return { kind: 'failed' };
+  if (typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof c.account_id !== 'string') return { kind: 'failed' };
+  const lines: AdminOrderLine[] = [];
+  for (const raw of Array.isArray(body?.lines) ? body.lines : []) {
+    const l = obj(raw);
+    const price = minor(l?.price_minor);
+    const lineTax = minor(l?.tax_minor);
+    const lineTotal = minor(l?.total_minor);
+    if (l && typeof l.domain === 'string' && price !== null && lineTax !== null && lineTotal !== null) {
+      lines.push({ domain: l.domain, years: minor(l.years) ?? 1, priceMinor: price, taxMinor: lineTax, totalMinor: lineTotal, registrar: typeof l.registrar === 'string' ? l.registrar : '' });
+    }
+  }
+  const i = obj(body?.invoice);
+  const invoiceTotal = minor(i?.total_minor);
+  const invoice =
+    i && typeof i.number === 'string' && typeof i.status === 'string' && invoiceTotal !== null
+      ? {
+          number: i.number,
+          status: i.status,
+          totalMinor: invoiceTotal,
+          billToName: typeof i.bill_to_name === 'string' ? i.bill_to_name : '',
+          billToCompany: nullableString(i.bill_to_company),
+          billToCountry: typeof i.bill_to_country === 'string' ? i.bill_to_country : '',
+          issuedAt: typeof i.issued_at === 'string' ? i.issued_at : '',
+          dueAt: typeof i.due_at === 'string' ? i.due_at : '',
+        }
+      : null;
+  return {
+    kind: 'loaded',
+    detail: {
+      order: {
+        id: o.id,
+        number: o.number,
+        status: o.status,
+        currency: cur,
+        subtotalMinor: subtotal,
+        taxMinor: tax,
+        totalMinor: total,
+        taxName: typeof o.tax_name === 'string' ? o.tax_name : 'Tax',
+        taxRateBp: minor(o.tax_rate_bp) ?? 0,
+        taxCountry: typeof o.tax_country === 'string' ? o.tax_country : '',
+        billingCountry: typeof o.billing_country === 'string' ? o.billing_country : '',
+        visitorCountry: nullableString(o.visitor_country),
+        flagged: o.flagged_for_review === true,
+        placedAt: o.placed_at,
+        expiresAt: typeof o.expires_at === 'string' ? o.expires_at : '',
+        statusChangedAt: typeof o.status_changed_at === 'string' ? o.status_changed_at : o.placed_at,
+      },
+      lines,
+      invoice,
+      attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
+      customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
+    },
+  };
+}
