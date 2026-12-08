@@ -52,6 +52,10 @@ final class AuditEventType
     public const string STAFF_EMAIL_CODE_SENT = 'staff.sign_in.email_code_sent';
     public const string STAFF_SIGN_IN_SET_UP = 'staff.sign_in.set_up';
     public const string STAFF_SIGN_IN_SETUP_REFUSED = 'staff.sign_in.setup_refused';
+    // §6.28, T-61/T-62: subject, fixed codes and counts only, never a code.
+    public const string STAFF_RECOVERY_CODE_USED = 'staff.recovery_code_used';
+    public const string STAFF_RECOVERY_CODES_REGENERATED = 'staff.recovery_codes_regenerated';
+    public const string STAFF_RECOVERY_CODES_REFUSED = 'staff.recovery_codes_refused';
     // Provider connections (threat model PC-7): IDs and fixed codes only, never a value.
     public const string PROVIDER_CREDENTIAL_SUBMITTED = 'provider_credential.submitted';
     public const string PROVIDER_CREDENTIAL_REFUSED = 'provider_credential.refused';

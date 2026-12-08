@@ -111,6 +111,35 @@ final readonly class MysqlStaffCredentialStore implements StaffCredentialStore
         $this->connection->execute('UPDATE staff_members SET password_hash = :hash WHERE id = :id AND password_hash IS NOT NULL', ['id' => $staffId, 'hash' => $passwordHash]);
     }
 
+    public function passwordHash(string $staffId): ?string
+    {
+        $hash = $this->repository->fetchAll('SELECT password_hash FROM staff_members WHERE id = :id', ['id' => $staffId])[0]['password_hash'] ?? null;
+
+        return is_string($hash) && $hash !== '' ? $hash : null;
+    }
+
+    public function recoveryCodesLeft(string $staffId): int
+    {
+        $rows = $this->repository->fetchAll('SELECT COUNT(*) AS n FROM staff_recovery_codes WHERE staff_id = :id AND used_at IS NULL', ['id' => $staffId]);
+
+        return $rows === [] ? 0 : Row::int($rows[0], 'n');
+    }
+
+    public function replaceRecoveryCodes(string $staffId, array $recoveryCodeHashes): bool
+    {
+        // Lock the confirmed authenticator row so two requests cannot interleave their sets.
+        $confirmed = $this->repository->fetchAll('SELECT staff_id FROM staff_totp WHERE staff_id = :id AND confirmed_at IS NOT NULL FOR UPDATE', ['id' => $staffId]);
+        if ($confirmed === []) {
+            return false;
+        }
+        $this->connection->execute('DELETE FROM staff_recovery_codes WHERE staff_id = :id', ['id' => $staffId]);
+        foreach ($recoveryCodeHashes as $hash) {
+            $this->connection->execute('INSERT INTO staff_recovery_codes (code_hash, staff_id) VALUES (:hash, :id)', ['hash' => $hash, 'id' => $staffId]);
+        }
+
+        return true;
+    }
+
     private static function time(\DateTimeImmutable $time): string
     {
         return $time->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME);

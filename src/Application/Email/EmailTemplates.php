@@ -68,6 +68,8 @@ final readonly class EmailTemplates
         'session_revoked' => 'A device was signed out of your admin account',
         'other_sessions_revoked' => 'All other devices were signed out of your admin account',
         'sessions_ended_by_manager' => 'A security administrator signed your admin account out on every device',
+        'recovery_code_used' => 'One of your admin recovery codes was used to confirm a change',
+        'recovery_codes_regenerated' => 'New admin recovery codes were created; the old ones no longer work',
     ];
 
     private const string DISPLAY_TIMEZONE = 'Africa/Lagos';

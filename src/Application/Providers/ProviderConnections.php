@@ -98,7 +98,7 @@ final readonly class ProviderConnections
         if ($provider === null) {
             $this->refuse(ProviderConnectionRefused::UNKNOWN_PROVIDER, $client, $staffId, null);
         }
-        if ($this->secondFactor === null || preg_match('/^\d{6}$/', $code) !== 1 || !$this->secondFactor->verifyCode($staffId, $code)) {
+        if ($this->secondFactor === null || !$this->secondFactor->verifyStepUp($staffId, $code, $client)) {
             $this->refuse(ProviderConnectionRefused::STEP_UP, $client, $staffId, $provider->value);
         }
         try {

@@ -29,7 +29,7 @@ final readonly class DomainSearchAdmin
     private const int STEP_UP_ATTEMPTS = 5;
     private const int STEP_UP_WINDOW = 900;
 
-    /** @param \Closure(string, string): bool $verifyCode staff ID, authenticator code */
+    /** @param \Closure(string, string, ClientContext): bool $verifyCode staff ID, authenticator or recovery code, client (§6.28) */
     public function __construct(
         private StaffAuthorizer $authorizer,
         private DomainSearchSettingsStore $store,
@@ -188,7 +188,7 @@ final readonly class DomainSearchAdmin
                 throw new DomainSearchChangeRefused(DomainSearchChangeRefused::THROTTLED, $retry);
             }
             $code = $input['code'] ?? null;
-            if (!is_string($code) || preg_match('/^\d{6}$/', $code) !== 1 || !($this->verifyCode)($staffId, $code)) {
+            if (!is_string($code) || !($this->verifyCode)($staffId, $code, $client)) {
                 $this->audit->record(AuditEventType::DOMAIN_SEARCH_CHANGE_REFUSED, AuditEvent::FAILURE, $client, details: ['actor' => $staffId, 'tld' => $next->tld, 'reason' => DomainSearchChangeRefused::STEP_UP]);
 
                 throw new DomainSearchChangeRefused(DomainSearchChangeRefused::STEP_UP);

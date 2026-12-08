@@ -9,6 +9,9 @@ import {
   INVITABLE_ROLES,
   addPasskey,
   addPasskeyOptions,
+  fetchRecoveryCodeStatus,
+  requestNewRecoveryCodes,
+  type RecoveryCodeStatus,
   approveGrant,
   ceremony,
   endStaffMemberSessions,
@@ -57,6 +60,7 @@ import {
   type StaffSessionState,
 } from './adminApi';
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { PaymentFeesPage } from './PaymentFees';
@@ -821,7 +825,8 @@ type MethodsState =
   | { kind: 'idle' }
   | { kind: 'setup'; setup: SignInSetup }
   | { kind: 'codes'; codes: string[] }
-  | { kind: 'passkey' };
+  | { kind: 'passkey' }
+  | { kind: 'newCodes' };
 
 /** §6.20: the member's own sign-in methods: password + authenticator once, and optional passkeys. */
 function SignInMethods({
@@ -838,6 +843,19 @@ function SignInMethods({
   const [state, setState] = useState<MethodsState>({ kind: 'idle' });
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [recovery, setRecovery] = useState<RecoveryCodeStatus | null>(null);
+  const [recoveryVersion, setRecoveryVersion] = useState(0);
+
+  useEffect(() => {
+    if (!session.signIn.password) return;
+    let active = true;
+    void fetchRecoveryCodeStatus(fetchImpl).then((next) => {
+      if (active) setRecovery(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl, session.signIn.password, recoveryVersion]);
 
   async function startSetup() {
     setMessage(null);
@@ -866,8 +884,16 @@ function SignInMethods({
           fileName="paxoficloud-admin-recovery-codes.txt"
           onDone={() => {
             setState({ kind: 'idle' });
+            setRecoveryVersion((n) => n + 1);
             onChanged();
           }}
+        />
+      )}
+      {state.kind === 'newCodes' && (
+        <NewRecoveryCodesForm
+          submit={(password, code) => requestNewRecoveryCodes(session.csrfToken, password, code, fetchImpl)}
+          onCancel={() => setState({ kind: 'idle' })}
+          onFinished={(codes) => setState({ kind: 'codes', codes })}
         />
       )}
       {state.kind === 'passkey' && (
@@ -908,9 +934,88 @@ function SignInMethods({
               Add a passkey
             </Button>
           </div>
+          <h3>Recovery codes</h3>
+          {recovery === null ? (
+            <p className="pc-muted">Loading your recovery codes…</p>
+          ) : recovery.left <= 3 ? (
+            <Alert tone="warning">
+              You have {recovery.left} recovery code{recovery.left === 1 ? '' : 's'} left. Get a new set so you are not locked out if you lose your phone.
+            </Alert>
+          ) : (
+            <p className="pc-muted">
+              {recovery.left} unused recovery codes. Each one works once, in place of a code from your app, when your phone is not with you.
+            </p>
+          )}
+          <div>
+            <Button variant="secondary" onClick={() => setState({ kind: 'newCodes' })}>
+              Get new recovery codes
+            </Button>
+          </div>
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * §6.28, T-62: a new set of 10 recovery codes replaces the old one. Needs the
+ * password and a current authenticator code or an unused recovery code. The
+ * new codes are shown once, with Copy and Download.
+ */
+function NewRecoveryCodesForm({
+  submit,
+  onCancel,
+  onFinished,
+}: {
+  submit: (password: string, code: string) => Promise<ApiResult>;
+  onCancel: () => void;
+  onFinished: (codes: string[]) => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [errors, setErrors] = useState<{ password?: string | undefined; code?: string | undefined }>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const next: { password?: string; code?: string } = {};
+    if (password === '') next.password = 'Enter your password.';
+    if (!isStepUpCode(code)) next.code = STEP_UP_CODE_MISSING;
+    setErrors(next);
+    setProblem(null);
+    if (Object.keys(next).length > 0) return;
+
+    setLoading(true);
+    const result = await submit(password, code);
+    setLoading(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      const codes = readRecoveryCodes(result.data);
+      if (codes) onFinished(codes);
+      else setProblem('Something went wrong. Please try again.');
+      return;
+    }
+    if (result.kind === 'rejected' && result.code === 'step_up_failed') setProblem('That password or code is not right, or that recovery code was already used.');
+    else setProblem(problemText(result, 'New recovery codes could not be created. Please try again.'));
+  }
+
+  return (
+    <form className="pc-stack" onSubmit={onSubmit} noValidate aria-label="Get new recovery codes">
+      <h2>Get new recovery codes</h2>
+      <p className="pc-muted">Your current recovery codes will stop working. Confirm with your password and a code from your app, or one of your current recovery codes.</p>
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
+      <StepUpCodeField label="Code from your app" hint="The current code for PaxofiCloud Admin." value={code} onChange={setCode} error={errors.code} />
+      <div className="pc-row">
+        <Button type="submit" loading={loading}>
+          Get new codes
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -935,8 +1040,8 @@ function AddPasskeyForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your app.');
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
       return;
     }
     setError(undefined);
@@ -947,7 +1052,7 @@ function AddPasskeyForm({
       setCode('');
       const begun = ceremony(started);
       if (begun === null) {
-        if (started.kind === 'rejected' && started.code === 'code_invalid') setError(CODE_WRONG);
+        if (started.kind === 'rejected' && started.code === 'code_invalid') setError(STEP_UP_CODE_WRONG);
         else if (started.kind === 'rejected' && started.code === 'passkey_limit_reached') setProblem('You already have the maximum of 5 passkeys.');
         else setProblem(problemText(started, 'Passkey setup could not start. Please try again.'));
         return;
@@ -972,18 +1077,9 @@ function AddPasskeyForm({
   return (
     <form className="pc-stack" onSubmit={submit} noValidate>
       <h2>Add a passkey</h2>
-      <p className="pc-muted">To confirm it is you, enter the current code from your authenticator app. Your browser will then ask you to create the passkey.</p>
+      <p className="pc-muted">To confirm it is you, enter the current code from your authenticator app, or one of your recovery codes. Your browser will then ask you to create the passkey.</p>
       {problem && <Alert tone="danger">{problem}</Alert>}
-      <TextField
-        label="Code from your app"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-        error={error}
-        required
-      />
+      <StepUpCodeField label="Code from your app" hint="The current code for PaxofiCloud Admin." value={code} onChange={setCode} error={error} />
       <TextField label="Name for this passkey (optional)" hint="For example: Work laptop, YubiKey" maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />
       <div className="pc-row">
         <Button type="submit" loading={loading}>
@@ -1378,7 +1474,7 @@ function connectionStatus(provider: ProviderConnectionStatus): string {
 }
 
 const CREDENTIAL_ERRORS: Record<string, string> = {
-  code_invalid: CODE_WRONG,
+  code_invalid: STEP_UP_CODE_WRONG,
   unknown_provider: 'This provider is not supported.',
   intake_unavailable: 'Credentials cannot be saved on this server yet. Ask the engineering team to finish the provider worker setup.',
   // The admin gate's own refusals: without these the form showed only "could not be saved".
@@ -1414,7 +1510,7 @@ function CredentialForm({
     for (const field of provider.fields) {
       if ((values[field.name] ?? '') === '') next[field.name] = `Enter the ${field.label.toLowerCase()}.`;
     }
-    if (!/^\d{6}$/.test(code)) next.code = 'Enter the 6-digit code from your authenticator app.';
+    if (!isStepUpCode(code)) next.code = STEP_UP_CODE_MISSING;
     setErrors(next);
     setProblem(null);
     if (Object.keys(next).length > 0) return;
@@ -1458,16 +1554,7 @@ function CredentialForm({
           error={errors[field.name]}
         />
       ))}
-      <TextField
-        label="Authenticator code"
-        hint="A fresh code from your authenticator app confirms it is you."
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-        error={errors.code}
-      />
+      <StepUpCodeField hint="A fresh code from your authenticator app confirms it is you." value={code} onChange={setCode} error={errors.code} />
       <div className="pc-admin__row">
         <Button type="submit" loading={loading}>
           Save credential

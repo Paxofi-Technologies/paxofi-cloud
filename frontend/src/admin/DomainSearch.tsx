@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { LookupCoverageCard, TestLookupCard } from './LookupTools';
 import {
@@ -20,7 +21,7 @@ const MODES: Record<string, string> = {
 
 function failure(result: ApiResult): string {
   if (result.kind === 'throttled') return `Too many attempts. Try again ${describeWait(result.retryAfterSeconds)}.`;
-  if (result.kind === 'rejected' && result.code === 'step_up_failed') return 'That authenticator code is not right. Use the newest code from your app.';
+  if (result.kind === 'rejected' && result.code === 'step_up_failed') return STEP_UP_CODE_WRONG;
   if (result.kind === 'rejected' && result.code === 'not_on_sale') return 'One of those extensions is not on sale. Sync domain costs first, or remove it.';
   if (result.kind === 'rejected' && result.code === 'invalid') return 'Some values are not valid. Check them and try again.';
   return 'The change could not be saved. Try again.';
@@ -315,8 +316,8 @@ function LookupForm({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (serverChanged && !/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your authenticator app.');
+    if (serverChanged && !isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
       return;
     }
     setBusy(true);
@@ -370,14 +371,7 @@ function LookupForm({
         onChange={(e) => setPhrase(e.target.value)}
       />
       {serverChanged && (
-        <TextField
-          label="Authenticator code"
-          hint="Needed to set a new WHOIS server."
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
+        <StepUpCodeField hint="Needed to set a new WHOIS server." value={code} onChange={setCode} />
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="pc-row">

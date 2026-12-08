@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Alert, Button, Card, TextField } from '../components';
+import { Alert, Button, Card } from '../components';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { exportCatalogueSettings, importCatalogueSettings, readImportSummary, type CatalogueImportSummary, type StaffSession } from './adminApi';
 
@@ -7,7 +8,7 @@ const MAX_FILE_BYTES = 900 * 1024;
 
 function failure(result: ApiResult): string {
   if (result.kind === 'throttled') return `Too many attempts. Try again ${describeWait(result.retryAfterSeconds)}.`;
-  if (result.kind === 'rejected' && result.code === 'step_up_failed') return 'That authenticator code is not right. Use the newest code from your app.';
+  if (result.kind === 'rejected' && result.code === 'step_up_failed') return STEP_UP_CODE_WRONG;
   if (result.kind === 'rejected' && result.code === 'invalid') return 'That file is not a PaxofiCloud catalogue settings file, or part of it is not valid. Nothing was changed.';
   return 'The settings could not be imported. Nothing was changed.';
 }
@@ -53,8 +54,8 @@ export function CatalogueBackupCard({ session, fetchImpl, onImported }: { sessio
       setError('That file is too large to be a catalogue settings file.');
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your authenticator app.');
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
       return;
     }
     let settings: unknown;
@@ -103,13 +104,11 @@ export function CatalogueBackupCard({ session, fetchImpl, onImported }: { sessio
             }}
           />
         </div>
-        <TextField
+        <StepUpCodeField
           label="Authenticator code to load the file"
           hint="Loading replaces the pricing settings and the listed extensions' settings."
-          autoComplete="one-time-code"
-          inputMode="numeric"
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={setCode}
         />
         {error && <Alert tone="danger">{error}</Alert>}
         {summary && (

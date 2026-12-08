@@ -11,6 +11,8 @@ use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Setup\InvalidStaffSetup;
 use PaxofiCloud\Application\Staff\Setup\StaffSetupRefused;
 use PaxofiCloud\Application\Staff\Setup\StaffSignInSetup;
+use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodes;
+use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodesRefused;
 use PaxofiCloud\Http\Admin\AdminContext;
 use PaxofiCloud\Http\JsonBody;
 use PaxofiCloud\Http\ProblemDetails;
@@ -20,12 +22,41 @@ use PaxofiCloud\Http\RequestId;
 /**
  * The signed-in member's own sign-in methods (§6.20): set up password and
  * authenticator once (members who enrolled with passkeys only), and add an
- * optional passkey with a current authenticator code.
+ * optional passkey with a current authenticator code. Their own recovery
+ * codes (§6.28): how many are left, and a new set.
  */
 final readonly class AdminAccountController
 {
-    public function __construct(private StaffSignInSetup $setup, private StaffPasskeyRegistration $passkeys)
+    public function __construct(private StaffSignInSetup $setup, private StaffPasskeyRegistration $passkeys, private StaffRecoveryCodes $recoveryCodes)
     {
+    }
+
+    public function recoveryCodeStatus(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return AdminJson::ok($this->recoveryCodes->status($context->staffId()));
+    }
+
+    /** A new set of 10 recovery codes, in this response only (no-store). */
+    public function newRecoveryCodes(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        $password = $data === null ? null : AdminJson::string($data, 'password', 1024);
+        $code = $data === null ? null : AdminJson::string($data, 'code', 32);
+        if ($data === null || $password === null || $code === null || array_diff(array_keys($data), ['password', 'code']) !== []) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            return AdminJson::ok(['recovery_codes' => $this->recoveryCodes->regenerate($context->staffId(), $password, $code, RequestClient::of($request))]);
+        } catch (StaffRecoveryCodesRefused $e) {
+            $id = RequestId::of($request);
+
+            return match ($e->reason) {
+                StaffRecoveryCodesRefused::THROTTLED => ProblemDetails::response(429, $e->reason, $id, headers: ['retry-after' => (string) max(1, $e->retryAfter)]),
+                StaffRecoveryCodesRefused::STEP_UP => ProblemDetails::response(401, $e->reason, $id),
+                StaffRecoveryCodesRefused::UNAVAILABLE => ProblemDetails::response(503, $e->reason, $id),
+                default => ProblemDetails::response(409, $e->reason, $id),
+            };
+        }
     }
 
     public function startSetup(HttpRequest $request, AdminContext $context): HttpResponse

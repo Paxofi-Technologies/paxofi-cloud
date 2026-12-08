@@ -104,4 +104,31 @@ final class InMemoryStaffCredentialStore implements StaffCredentialStore
             $this->passwords[$staffId] = $passwordHash;
         }
     }
+
+    public function passwordHash(string $staffId): ?string
+    {
+        return $this->passwords[$staffId] ?? null;
+    }
+
+    public function recoveryCodesLeft(string $staffId): int
+    {
+        return count(array_filter($this->recoveryCodes, static fn (array $r): bool => $r['staff_id'] === $staffId && !$r['used']));
+    }
+
+    public function replaceRecoveryCodes(string $staffId, array $recoveryCodeHashes): bool
+    {
+        if (($this->totp[$staffId]['confirmed'] ?? false) !== true) {
+            return false;
+        }
+        foreach ($this->recoveryCodes as $hash => $row) {
+            if ($row['staff_id'] === $staffId) {
+                unset($this->recoveryCodes[$hash]);
+            }
+        }
+        foreach ($recoveryCodeHashes as $hash) {
+            $this->recoveryCodes[$hash] = ['staff_id' => $staffId, 'used' => false];
+        }
+
+        return true;
+    }
 }

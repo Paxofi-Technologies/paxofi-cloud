@@ -33,7 +33,7 @@ final readonly class PaymentFeesAdmin
     private const int STEP_UP_WINDOW = 900;
     private const array FIELDS = ['gateway', 'currency', 'enabled', 'percent_bp', 'flat_minor', 'flat_waived_below_minor', 'cap_minor', 'code'];
 
-    /** @param \Closure(string, string): bool $verifyCode staff ID, authenticator code */
+    /** @param \Closure(string, string, ClientContext): bool $verifyCode staff ID, authenticator or recovery code, client (§6.28) */
     public function __construct(
         private StaffAuthorizer $authorizer,
         private PaymentFeeSettingsStore $settings,
@@ -109,7 +109,7 @@ final readonly class PaymentFeesAdmin
             throw new PaymentFeeChangeRefused(PaymentFeeChangeRefused::THROTTLED, $retry);
         }
         $code = $input['code'] ?? null;
-        if (!is_string($code) || preg_match('/^\d{6}$/', $code) !== 1 || !($this->verifyCode)($staffId, $code)) {
+        if (!is_string($code) || !($this->verifyCode)($staffId, $code, $client)) {
             $this->audit->record(AuditEventType::PAYMENT_FEE_CHANGE_REFUSED, AuditEvent::FAILURE, $client, details: ['actor' => $staffId, 'reason' => PaymentFeeChangeRefused::STEP_UP]);
 
             throw new PaymentFeeChangeRefused(PaymentFeeChangeRefused::STEP_UP);
