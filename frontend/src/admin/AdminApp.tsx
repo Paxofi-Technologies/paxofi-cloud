@@ -34,6 +34,7 @@ import {
   finishSignIn,
   inviteStaff,
   resendStaffInvitation,
+  cancelStaffInvitation,
   readSetup,
   resendEmailCode,
   roleLabel,
@@ -1003,7 +1004,11 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
   const [ended, setEnded] = useState<string | null>(null);
   // §6.26: resending an invitation that never arrived or expired.
   const [resending, setResending] = useState<string | null>(null);
-  const [resent, setResent] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  // §6.27: the invitation waiting for "Yes, cancel invitation", and whether that request is running.
+  const [confirmCancel, setConfirmCancel] = useState<{ id: string; fullName: string; email: string } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  // The outcome of the last resend or cancel.
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1032,22 +1037,42 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
 
   async function resend(member: { id: string; fullName: string; email: string }) {
     setEnded(null);
-    setResent(null);
+    setNotice(null);
     setResending(member.id);
     const result = await resendStaffInvitation(session.csrfToken, member.id, fetchImpl);
     setResending(null);
     if (result.kind === 'ok') {
-      setResent({
+      setNotice({
         tone: 'success',
         text: `A new invitation was sent to ${member.email}. It works for 24 hours, and earlier links no longer work. Outside production, email only reaches addresses on the allow-list.`,
       });
     } else if (result.kind === 'throttled') {
-      setResent({ tone: 'danger', text: `Too many invitations resent. Try again in ${describeWait(result.retryAfterSeconds)}.` });
+      setNotice({ tone: 'danger', text: `Too many invitations resent. Try again in ${describeWait(result.retryAfterSeconds)}.` });
     } else if (result.kind === 'rejected' && result.code === 'not_invited') {
-      setResent({ tone: 'danger', text: `${member.fullName} has already finished setting up or is no longer invited.` });
+      setNotice({ tone: 'danger', text: `${member.fullName} has already finished setting up or is no longer invited.` });
       setVersion((n) => n + 1);
     } else {
-      setResent({ tone: 'danger', text: 'The invitation could not be resent. Try again.' });
+      setNotice({ tone: 'danger', text: 'The invitation could not be resent. Try again.' });
+    }
+  }
+
+  async function cancelInvitation(member: { id: string; fullName: string; email: string }) {
+    setEnded(null);
+    setNotice(null);
+    setCancelling(true);
+    const result = await cancelStaffInvitation(session.csrfToken, member.id, fetchImpl);
+    setCancelling(false);
+    setConfirmCancel(null);
+    if (result.kind === 'ok') {
+      setNotice({ tone: 'success', text: `${member.fullName}'s invitation was cancelled. Their link no longer works.` });
+      setVersion((n) => n + 1);
+    } else if (result.kind === 'throttled') {
+      setNotice({ tone: 'danger', text: `Too many invitations cancelled. Try again in ${describeWait(result.retryAfterSeconds)}.` });
+    } else if (result.kind === 'rejected' && result.code === 'not_invited') {
+      setNotice({ tone: 'danger', text: `${member.fullName} has already finished setting up or is no longer invited.` });
+      setVersion((n) => n + 1);
+    } else {
+      setNotice({ tone: 'danger', text: 'The invitation could not be cancelled. Try again.' });
     }
   }
 
@@ -1057,7 +1082,25 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
     <>
       <Card title="Staff">
         {ended && <Alert tone="success">{ended}</Alert>}
-        {resent && <Alert tone={resent.tone}>{resent.text}</Alert>}
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        {confirmCancel && (
+          <Alert
+            tone="warning"
+            title={`Cancel ${confirmCancel.fullName}'s invitation?`}
+            action={
+              <>
+                <Button size="sm" variant="danger" loading={cancelling} onClick={() => void cancelInvitation(confirmCancel)}>
+                  Yes, cancel invitation
+                </Button>{' '}
+                <Button size="sm" variant="secondary" disabled={cancelling} onClick={() => setConfirmCancel(null)}>
+                  Keep invitation
+                </Button>
+              </>
+            }
+          >
+            The link sent to {confirmCancel.email} stops working at once, and that address cannot be invited again.
+          </Alert>
+        )}
         {ending && (
           <ConfirmWithCode
             key={ending.id}
@@ -1114,9 +1157,22 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
                         </Button>
                       )}
                       {member.status === 'invited' && (
-                        <Button size="sm" variant="secondary" disabled={resending !== null} onClick={() => void resend(member)}>
-                          {resending === member.id ? 'Sending…' : 'Resend invitation'}
-                        </Button>
+                        <>
+                          <Button size="sm" variant="secondary" disabled={resending !== null || cancelling} onClick={() => void resend(member)}>
+                            {resending === member.id ? 'Sending…' : 'Resend invitation'}
+                          </Button>{' '}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={resending !== null || cancelling}
+                            onClick={() => {
+                              setNotice(null);
+                              setConfirmCancel(member);
+                            }}
+                          >
+                            Cancel invitation
+                          </Button>
+                        </>
                       )}
                     </td>
                   </tr>
