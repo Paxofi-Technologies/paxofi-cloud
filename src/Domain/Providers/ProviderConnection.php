@@ -17,12 +17,16 @@ enum ProviderConnection: string
     case Namecheap = 'namecheap';
     case Dynadot = 'dynadot';
     case Spaceship = 'spaceship';
+    case Go54 = 'go54';
     case Hetzner = 'hetzner';
     case Vultr = 'vultr';
     case Paystack = 'paystack';
     case Flutterwave = 'flutterwave';
 
     public const int SECRET_MAX_BYTES = 2048;
+    /** GO-2: the go54 reseller account email (sent as the `username` header, so no control characters or spaces). */
+    public const string GO54_USERNAME_FORMAT = '/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/D';
+    public const string GO54_KEY_FORMAT = '/^[\x21-\x7E]{8,256}$/D';
     /** How the admin console groups connections under "API providers", in display order. */
     public const array CATEGORIES = ['domains' => 'Domain registrars', 'servers' => 'Server providers', 'payments' => 'Payment gateways'];
 
@@ -33,6 +37,7 @@ enum ProviderConnection: string
             self::Namecheap => 'Namecheap (domain registrar)',
             self::Dynadot => 'Dynadot (domain registrar)',
             self::Spaceship => 'Spaceship (domain registrar)',
+            self::Go54 => 'go54, formerly Whogohost (domain registrar)',
             self::Hetzner => 'Hetzner Cloud (servers)',
             self::Vultr => 'Vultr (servers)',
             self::Paystack => 'Paystack (payments)',
@@ -44,7 +49,7 @@ enum ProviderConnection: string
     public function category(): string
     {
         return match ($this) {
-            self::DomainNameApi, self::Namecheap, self::Dynadot, self::Spaceship => 'domains',
+            self::DomainNameApi, self::Namecheap, self::Dynadot, self::Spaceship, self::Go54 => 'domains',
             self::Hetzner, self::Vultr => 'servers',
             self::Paystack, self::Flutterwave => 'payments',
         };
@@ -74,6 +79,11 @@ enum ProviderConnection: string
             self::Spaceship => [
                 new ConnectionField('api_key', 'API key', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Spaceship: API Manager → New API key. Give it only the domains:read scope (no write, billing or contacts access).'),
                 new ConnectionField('api_secret', 'API secret', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Shown once, when the key is created. Spaceship: copy it then.'),
+            ],
+            // GO-2: the email goes in the username header; the key only feeds the hourly token and is never sent.
+            self::Go54 => [
+                new ConnectionField('username', 'Reseller account email', false, 254, self::GO54_USERNAME_FORMAT, 'The email address you sign in to your go54 reseller account with.'),
+                new ConnectionField('api_key', 'API key', true, 256, self::GO54_KEY_FORMAT, 'Issued by the go54 team (it is not self-service). PaxofiCloud never sends it: it only signs an hourly token.'),
             ],
             self::Hetzner => [new ConnectionField('api_token', 'API token (read & write)', true, 256, null, 'Hetzner Cloud Console: your project → Security → API tokens → Generate (Read & Write).')],
             self::Vultr => [new ConnectionField('api_key', 'API key', true, 256, null, 'Vultr: Account → API. Use a sub-user key with only the access PaxofiCloud needs.')],

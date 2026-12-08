@@ -7,6 +7,8 @@ namespace PaxofiCloud\Tests\Unit\Domain\Providers;
 use PaxofiCloud\Domain\Providers\InvalidConnectionFields;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PaxofiCloud\Integration\Provider\ProviderCredential;
+use PaxofiCloud\Integration\Registrar\Go54\Go54Credential;
 use PHPUnit\Framework\TestCase;
 
 /** Provider connections PC-4, PC-T5: only declared fields, server-derived IDs. */
@@ -83,6 +85,25 @@ final class ProviderConnectionCatalogueTest extends TestCase
         }
     }
 
+    public function testGo54TakesTheAccountEmailAndAKeyThatTheCredentialReaderAccepts(): void
+    {
+        $values = ['username' => 'reseller@example.test', 'api_key' => implode('-', ['go54', 'fake', str_repeat('7', 12)])];
+        $stored = ProviderConnection::Go54->secretFrom($values);
+        self::assertSame($values, json_decode($stored, true));
+        self::assertSame(['username', 'token'], array_keys(Go54Credential::from(new ProviderCredential('go54-dev', $stored))->headers(new \DateTimeImmutable())), 'GO-2: intake and the adapter agree on the format');
+        self::assertSame('domains', ProviderConnection::Go54->category());
+        self::assertFalse(ProviderConnection::Go54->isPaymentGateway());
+
+        foreach ([['username', 'reseller'], ['username', ' reseller@example.test'], ['username', 'a b@example.test'], ['api_key', 'short'], ['api_key', 'has a space in it']] as [$field, $bad]) {
+            try {
+                ProviderConnection::Go54->secretFrom([$field => $bad] + $values);
+                self::fail($field . ' accepted ' . $bad);
+            } catch (InvalidConnectionFields $e) {
+                self::assertSame($field, $e->getMessage());
+            }
+        }
+    }
+
     public function testEveryFieldTellsStaffWhereToFindTheValue(): void
     {
         foreach (ProviderConnection::cases() as $provider) {
@@ -111,7 +132,7 @@ final class ProviderConnectionCatalogueTest extends TestCase
     {
         $lane = array_map(static fn (ProviderConnection $p): bool => $p->isPaymentGateway(), ProviderConnection::cases());
         self::assertSame(['paystack', 'flutterwave'], array_values(array_map(static fn (ProviderConnection $p): string => $p->value, array_filter(ProviderConnection::cases(), static fn (ProviderConnection $p): bool => $p->isPaymentGateway()))));
-        self::assertCount(8, $lane);
+        self::assertCount(9, $lane);
     }
 
     public function testGatewaySecretsAreAlwaysJsonAndOnlySecretKeysAreAccepted(): void
