@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Payments;
 
-/** Why a customer could not start a payment; the reason is a fixed code the portal maps to text. */
+/** Why a customer could not start a payment or cancel an order; the reason is a fixed code the portal maps to text. */
 final class PaymentRefused extends \RuntimeException
 {
     public const string KEY_INVALID = 'idempotency_key_invalid';
@@ -18,6 +18,9 @@ final class PaymentRefused extends \RuntimeException
     public const string TOO_MANY_OPEN = 'too_many_open_attempts';
     public const string TOO_MANY = 'too_many_attempts';
     public const string ATTEMPT_NOT_FOUND = 'payment_not_found';
+    public const string ORDER_NOT_FOUND = 'order_not_found';
+    public const string NOT_CANCELLABLE = 'order_not_cancellable';
+    public const string PAYMENT_IN_PROGRESS = 'payment_in_progress';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

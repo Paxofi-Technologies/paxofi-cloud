@@ -254,4 +254,77 @@ final class EmailTemplatesTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::PRICE_SYNC_PROBLEM, ['provider' => 'domainnameapi', 'problem' => '<script>'], 'k4');
     }
+
+    private const string REFERENCE = 'PXC-01JC0000000000000000000000';
+
+    /** PY-12, PT-25: the credit email names the amount, the invoice and our reference, and links only to the portal. */
+    public function testPaymentCreditedEmail(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::PAYMENT_CREDITED, [
+            'name' => 'Ada', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE, 'paid_minor' => '1234500', 'paid_currency' => 'NGN',
+            'expected_minor' => '1234500', 'expected_currency' => 'NGN',
+        ], 'k1');
+
+        self::assertSame('Your payment was added to your account credit', $message->subject);
+        self::assertStringContainsString('NGN 12,345.00', $message->textBody);
+        self::assertStringContainsString('PXC-2026-000042', $message->htmlBody);
+        self::assertStringContainsString(self::REFERENCE, $message->textBody);
+        self::assertStringContainsString('https://cloud.paxofi.com/billing', $message->textBody);
+        self::assertSame(EmailTemplates::PAYMENT_CREDITED, $message->tag);
+    }
+
+    public function testPaymentMismatchEmailShowsBothAmounts(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::PAYMENT_AMOUNT_MISMATCH, [
+            'name' => 'Ada', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE, 'paid_minor' => '1000005', 'paid_currency' => 'USD',
+            'expected_minor' => '1000000', 'expected_currency' => 'NGN',
+        ], 'k2');
+
+        self::assertSame('We need to check a payment', $message->subject);
+        self::assertStringContainsString('USD 10,000.05', $message->textBody);
+        self::assertStringContainsString('NGN 10,000.00', $message->textBody);
+    }
+
+    public function testBillingReviewEmailGoesToTheAdminConsole(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $message = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_PAYMENT_REVIEW, [
+            'name' => 'Bola', 'kind' => 'mismatch', 'gateway' => 'flutterwave', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE,
+            'paid_minor' => '5', 'paid_currency' => 'NGN', 'expected_minor' => '1234500', 'expected_currency' => 'NGN',
+        ], 'k3');
+
+        self::assertSame('Payment needs review: PXC-2026-000042', $message->subject);
+        self::assertStringContainsString('A Flutterwave payment did not match', $message->textBody);
+        self::assertStringContainsString('NGN 0.05', $message->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/audit-log', $message->textBody);
+        self::assertStringNotContainsString('cloud.paxofi.com', $message->htmlBody);
+    }
+
+    /** PT-25: nothing that is not a strict invoice number, reference, amount, currency or fixed code is ever printed. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedPaymentParameters')]
+    public function testMalformedPaymentParametersAreRefused(string $template, string $field, string $value): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $parameters = [
+            'name' => 'Ada', 'kind' => 'credited', 'gateway' => 'paystack', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE,
+            'paid_minor' => '100', 'paid_currency' => 'NGN', 'expected_minor' => '100', 'expected_currency' => 'NGN',
+        ];
+        $parameters[$field] = $value;
+
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render(new EmailAddress('ada@example.ng'), $template, $parameters, 'k9');
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function malformedPaymentParameters(): iterable
+    {
+        yield 'invoice markup' => [EmailTemplates::PAYMENT_CREDITED, 'invoice', '<a href="https://evil.example">PXC</a>'];
+        yield 'reference link' => [EmailTemplates::PAYMENT_CREDITED, 'reference', 'evil.example'];
+        yield 'negative amount' => [EmailTemplates::PAYMENT_AMOUNT_MISMATCH, 'paid_minor', '-5'];
+        yield 'decimal amount' => [EmailTemplates::PAYMENT_AMOUNT_MISMATCH, 'expected_minor', '12.50'];
+        yield 'unknown currency' => [EmailTemplates::PAYMENT_CREDITED, 'paid_currency', 'GBP'];
+        yield 'unknown kind' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'kind', 'refund'];
+        yield 'unknown gateway' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'gateway', 'stripe'];
+    }
 }

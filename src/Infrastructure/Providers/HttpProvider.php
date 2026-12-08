@@ -114,6 +114,7 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/orders', static fn (HttpRequest $r): HttpResponse => $orders()->list($r));
             $router->get('/api/v1/orders/detail', static fn (HttpRequest $r): HttpResponse => $orders()->detail($r));
             $router->get('/api/v1/orders/invoice', static fn (HttpRequest $r): HttpResponse => $orders()->invoice($r));
+            $router->post('/api/v1/orders/cancel', static fn (HttpRequest $r): HttpResponse => $orders()->cancel($r));
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));

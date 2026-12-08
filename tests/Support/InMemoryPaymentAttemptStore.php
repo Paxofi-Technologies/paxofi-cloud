@@ -30,6 +30,10 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
     public bool $failNextRecord = false;
     /** @var array<string, string> identity ID => email */
     public array $emails = [];
+    /** @var array<string, array{invoice_number: string, owner_email: ?string, owner_name: string}> attempt ID => what noticeDetails() answers */
+    public array $notices = [];
+    /** Simulates a cancel or expiry that commits just before the insert. */
+    public bool $closedBeforeCreate = false;
     /** Simulates a concurrent request that inserts the same key first. */
     public bool $raceOnCreate = false;
 
@@ -69,7 +73,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
         return null;
     }
 
-    public function create(NewPaymentAttempt $attempt): void
+    public function create(NewPaymentAttempt $attempt): bool
     {
         if ($this->raceOnCreate) {
             $this->raceOnCreate = false;
@@ -82,7 +86,15 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
         if ($this->findByIdempotencyKey($attempt->accountId, $attempt->idempotencyKey) !== null) {
             throw new DuplicateIdempotencyKey('Idempotency key already used.');
         }
+        if ($this->closedBeforeCreate) {
+            // A cancel or expiry committed between the caller's check and the insert (PT-23).
+            $this->closedBeforeCreate = false;
+
+            return false;
+        }
         $this->attempts[$attempt->id] = ['attempt' => $attempt, 'state' => 'initiated', 'url' => null, 'reason' => null, 'claimed' => null, 'checks' => 0, 'next' => null, 'paid' => null];
+
+        return true;
     }
 
     public function find(string $accountId, string $attemptId): ?array
@@ -267,6 +279,11 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
         }
 
         return true;
+    }
+
+    public function noticeDetails(string $attemptId): ?array
+    {
+        return $this->notices[$attemptId] ?? null;
     }
 
     private function settle(string $attemptId, string $state, GatewayVerification $verification): bool

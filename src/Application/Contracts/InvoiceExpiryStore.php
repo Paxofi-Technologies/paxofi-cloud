@@ -9,7 +9,8 @@ namespace PaxofiCloud\Application\Contracts;
  * CRT-006, ORD-006). An invoice with a payment attempt still open
  * (initiated, pending or unknown) is never expired: the payments worker's
  * scheduled checks settle the attempt first, so a payment that is on its way
- * is never thrown away.
+ * is never thrown away. The customer's own cancel of an unpaid order follows
+ * the same rule (PY-16, PT-23).
  */
 interface InvoiceExpiryStore
 {
@@ -27,4 +28,14 @@ interface InvoiceExpiryStore
      * reversed in the ledger. False when another path got there first.
      */
     public function expire(string $invoiceId, \DateTimeImmutable $now): bool;
+
+    /**
+     * The customer cancels one of the account's orders (PY-16). One
+     * transaction: the invoice becomes cancelled only while it is unpaid,
+     * belongs to the account and has no open attempt; then the order goes
+     * pending_payment → cancelled and the issue entry is reversed.
+     *
+     * @return 'cancelled'|'not_found'|'not_cancellable'|'payment_in_progress'
+     */
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string;
 }

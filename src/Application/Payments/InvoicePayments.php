@@ -124,7 +124,10 @@ final readonly class InvoicePayments
             $now,
         );
         try {
-            $this->attempts->create($attempt);
+            if (!$this->attempts->create($attempt)) {
+                // Cancelled or expired after the check above (PT-23).
+                throw new PaymentRefused(PaymentRefused::NOT_PAYABLE);
+            }
         } catch (DuplicateIdempotencyKey) {
             // A concurrent request with the same key won the race: answer with its attempt.
             $previous = $this->attempts->findByIdempotencyKey($accountId, $idempotencyKey) ?? throw new PaymentRefused(PaymentRefused::KEY_REUSED);

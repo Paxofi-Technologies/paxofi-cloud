@@ -9,6 +9,8 @@ use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
 use PaxofiCloud\Application\Payments\PayableInvoice;
+use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Payments\PaymentNotices;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Domain\Money\Money;
@@ -19,7 +21,10 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryPaymentAttemptStore;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Domain\Staff\StaffRole;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PaxofiCloud\Tests\Support\ScriptedPaymentGateways;
 use PHPUnit\Framework\TestCase;
 
@@ -42,6 +47,8 @@ final class PaymentVerifierTest extends TestCase
     private RecordingLogger $logger;
     private MutableClock $clock;
     private \DateTimeImmutable $created;
+    private RecordingOutbox $outbox;
+    private InMemoryStaffDirectory $staff;
 
     protected function setUp(): void
     {
@@ -52,6 +59,10 @@ final class PaymentVerifierTest extends TestCase
         $this->logger = new RecordingLogger();
         $this->created = new \DateTimeImmutable('2026-10-31T10:00:00Z');
         $this->clock = new MutableClock($this->created);
+        $this->outbox = new RecordingOutbox();
+        $this->staff = new InMemoryStaffDirectory();
+        $this->staff->add('b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0', 'active', StaffRole::Billing);
+        $this->staff->profiles['b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'] = ['email' => 'billing@paxofi.com', 'full_name' => 'Bola Billing'];
         $this->pending(self::ATTEMPT);
         $this->clock->advance('+2 minutes');
     }
@@ -63,11 +74,19 @@ final class PaymentVerifierTest extends TestCase
             Money::of(1_234_500, 'NGN'), 'pay-key-' . substr($id, 0, 12), str_repeat('0', 64), $this->created,
         ));
         $this->attempts->markCheckoutReady($id, 'https://checkout.paystack.com/x', $this->created, $this->created->modify('+120 seconds'));
+        $this->attempts->notices[$id] = ['invoice_number' => 'PXC-2026-000042', 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
     }
 
     private function verifier(): PaymentVerifier
     {
-        return new PaymentVerifier($this->attempts, $this->gateways, AuditFixtures::trail($this->audit), $this->clock, $this->logger);
+        return new PaymentVerifier(
+            $this->attempts,
+            $this->gateways,
+            AuditFixtures::trail($this->audit),
+            $this->clock,
+            $this->logger,
+            new PaymentNotices($this->attempts, $this->staff, $this->outbox, $this->logger),
+        );
     }
 
     private function answer(PaymentOutcome $outcome, ?Money $amount = null, ?Money $fee = null): void
@@ -105,6 +124,7 @@ final class PaymentVerifierTest extends TestCase
             ['kind' => 'gateway_fee', 'payment' => self::ATTEMPT, 'minor' => 18_518, 'currency' => 'NGN'],
         ], $this->attempts->postings);
         self::assertSame([AuditEventType::PAYMENT_SUCCEEDED], $this->audit->types());
+        self::assertSame([], $this->outbox->queued, 'an ordinary payment sends no PY-12 email');
     }
 
     public function testASettledAttemptIsNeitherCheckedNorPostedAgain(): void
@@ -129,6 +149,13 @@ final class PaymentVerifierTest extends TestCase
         self::assertSame([['kind' => 'unallocated', 'payment' => self::ATTEMPT, 'minor' => 1_234_499, 'currency' => 'NGN']], $this->attempts->postings);
         self::assertSame([AuditEventType::PAYMENT_AMOUNT_MISMATCH], $this->audit->types());
         self::assertSame(1_234_499, $this->audit->events[0]->details['paid_minor']);
+        self::assertSame(
+            [['ada@example.ng', EmailTemplates::PAYMENT_AMOUNT_MISMATCH], ['billing@paxofi.com', EmailTemplates::BILLING_PAYMENT_REVIEW]],
+            array_map(static fn (array $q): array => [$q['to'], $q['template']], $this->outbox->queued),
+        );
+        self::assertSame('1234499', $this->outbox->queued[0]['parameters']['paid_minor']);
+        self::assertSame('1234500', $this->outbox->queued[0]['parameters']['expected_minor']);
+        self::assertSame('mismatch', $this->outbox->queued[1]['parameters']['kind']);
     }
 
     public function testTheSameNumberInAnotherCurrencyIsAMismatch(): void
@@ -153,6 +180,17 @@ final class PaymentVerifierTest extends TestCase
         self::assertSame('succeeded', $this->state(self::SECOND));
         self::assertSame(['payment', 'overpayment'], array_column($this->attempts->postings, 'kind'), 'PT-07: never paid twice');
         self::assertSame([AuditEventType::PAYMENT_SUCCEEDED, AuditEventType::PAYMENT_CREDITED], $this->audit->types());
+        self::assertSame(
+            [['ada@example.ng', EmailTemplates::PAYMENT_CREDITED], ['billing@paxofi.com', EmailTemplates::BILLING_PAYMENT_REVIEW]],
+            array_map(static fn (array $q): array => [$q['to'], $q['template']], $this->outbox->queued),
+            'PY-12: the customer and Billing are told, once',
+        );
+        self::assertSame('Ada Obi', $this->outbox->queued[0]['parameters']['name']);
+        self::assertSame('flutterwave', $this->outbox->queued[1]['parameters']['gateway']);
+
+        $this->clock->advance('+1 day');
+        $this->verifier()->runOnce();
+        self::assertCount(2, $this->outbox->queued);
     }
 
     public function testAnOpenPaymentIsCheckedAgainOnTheSchedule(): void
