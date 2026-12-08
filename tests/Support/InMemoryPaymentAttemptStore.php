@@ -79,7 +79,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
             $this->raceOnCreate = false;
             $this->attempts[str_repeat('e', 32)] = ['attempt' => new NewPaymentAttempt(
                 str_repeat('e', 32), $attempt->reference, $attempt->accountId, $attempt->invoiceId, $attempt->initiatedBy,
-                $attempt->gateway, $attempt->amount, $attempt->idempotencyKey, $attempt->requestHash, $attempt->createdAt,
+                $attempt->gateway, $attempt->amount, $attempt->idempotencyKey, $attempt->requestHash, $attempt->createdAt, $attempt->surchargeMinor,
             ), 'state' => 'initiated', 'url' => null, 'reason' => null, 'claimed' => null, 'checks' => 0, 'next' => null, 'paid' => null];
             throw new DuplicateIdempotencyKey('Idempotency key already used.');
         }
@@ -118,6 +118,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
             'gateway' => $a['attempt']->gateway->value,
             'state' => $a['state'],
             'amount' => $a['attempt']->amount->minorUnits,
+            'fee' => $a['attempt']->surchargeMinor,
             'currency' => $a['attempt']->amount->currency->value,
             'invoice_number' => $number,
             'order_id' => $order,

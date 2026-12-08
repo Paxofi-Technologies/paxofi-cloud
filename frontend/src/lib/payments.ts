@@ -22,6 +22,8 @@ export interface PaymentOptions {
   currency: Currency;
   payable: boolean;
   gateways: Gateway[];
+  /** The processing fee and total per gateway (PY-20); a gateway with no entry charges no fee. */
+  fees: Partial<Record<Gateway, { fee: number; total: number }>>;
 }
 
 export interface Payment {
@@ -29,6 +31,8 @@ export interface Payment {
   state: string;
   gateway: string;
   amount: number;
+  /** The processing fee included in amount (PY-20); 0 when none. */
+  fee: number;
   currency: Currency;
   invoiceNumber: string;
   orderId: string;
@@ -89,6 +93,7 @@ function readPayment(data: unknown): Payment | null {
     state: p.state,
     gateway: str(p.gateway),
     amount: int(p.amount),
+    fee: int(p.fee),
     currency: code,
     invoiceNumber: str(p.invoice_number),
     orderId: str(p.order_id),
@@ -104,7 +109,17 @@ export async function fetchPaymentOptions(orderId: string, fetchImpl: typeof fet
     const o = rec(await response.json());
     const gateways = (Array.isArray(o.gateways) ? o.gateways : []).filter((g): g is Gateway => g === 'paystack' || g === 'flutterwave');
     const code = currency(o.currency);
-    return code === null ? null : { invoiceNumber: str(o.invoice_number), status: str(o.status), amount: int(o.amount), currency: code, payable: o.payable === true, gateways };
+    if (code === null) return null;
+    const amount = int(o.amount);
+    const fees: PaymentOptions['fees'] = {};
+    for (const entry of Array.isArray(o.fees) ? o.fees : []) {
+      const f = rec(entry);
+      const fee = int(f.fee);
+      const total = int(f.total);
+      // Only a consistent, positive fee for an offered gateway is shown; anything else is ignored.
+      if (gateways.includes(f.gateway as Gateway) && fee > 0 && total === amount + fee) fees[f.gateway as Gateway] = { fee, total };
+    }
+    return { invoiceNumber: str(o.invoice_number), status: str(o.status), amount, currency: code, payable: o.payable === true, gateways, fees };
   } catch {
     return null;
   }

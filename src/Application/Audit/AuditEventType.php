@@ -93,6 +93,9 @@ final class AuditEventType
     public const string CATALOGUE_SETTINGS_IMPORTED = 'catalogue_settings.imported';
     public const string CATALOGUE_SETTINGS_IMPORT_REFUSED = 'catalogue_settings.import_refused';
     public const string TAX_RATE_CHANGE_REFUSED = 'tax_rate.change_refused';
+    // Payment processing fee settings (payments PY-20, PT-28): old and new values, never anything else.
+    public const string PAYMENT_FEE_CHANGED = 'payment_fee.changed';
+    public const string PAYMENT_FEE_CHANGE_REFUSED = 'payment_fee.change_refused';
 
     private function __construct()
     {

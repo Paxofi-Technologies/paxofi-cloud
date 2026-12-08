@@ -21,6 +21,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 
 /**
  * Every admin API route and its one access rule (§6.18, T-32). The router is
@@ -44,9 +45,10 @@ final class AdminRoutes
      * @param \Closure(): AdminTaxRatesController $taxRates
      * @param \Closure(): AdminDomainSearchController $domainSearch
      * @param \Closure(): AdminCatalogueSettingsController $catalogueSettings
+     * @param \Closure(): AdminPaymentFeesController $paymentFees
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -116,6 +118,10 @@ final class AdminRoutes
             // Tax rates: a change adds a row from now or a future date and also needs a fresh code (CD-28).
             new AdminRoute('GET', '/admin-api/v1/tax-rates', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/tax-rates', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->change($r, $c)),
+
+            // Payment processing fee (PY-20): a change also needs a fresh code and is audited with old and new values.
+            new AdminRoute('GET', '/admin-api/v1/payment-fees', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/payment-fees', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->change($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),

@@ -17,7 +17,7 @@ use PaxofiCloud\Domain\Payments\PaymentAttemptState;
  * read is scoped by account in the query; state changes are conditional on
  * the current state, so a second worker or a replay changes nothing.
  *
- * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, currency: string, invoice_number: string, order_id: string, checkout_url: ?string, failure_reason: ?string, created_at: string}
+ * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, fee: int, currency: string, invoice_number: string, order_id: string, checkout_url: ?string, failure_reason: ?string, created_at: string}
  */
 interface PaymentAttemptStore
 {

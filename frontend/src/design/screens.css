@@ -170,6 +170,8 @@
 /* Pay an invoice (PY-6): the gateway buttons wrap on phones; never printed. */
 .pc-pay { display: grid; gap: var(--pc-space-3); padding: var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); }
 .pc-pay__actions { display: flex; flex-wrap: wrap; gap: var(--pc-space-3); }
+.pc-pay__option { display: flex; flex-direction: column; gap: var(--pc-space-1); }
+.pc-pay__option p { margin: 0; }
 @media print {
   body * { visibility: hidden; }
   .pc-invoice, .pc-invoice * { visibility: visible; }

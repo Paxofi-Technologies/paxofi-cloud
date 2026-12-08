@@ -42,6 +42,7 @@ use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Payments\InvoicePayments;
 use PaxofiCloud\Application\Payments\OrderCancellation;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -184,6 +185,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 ProviderConnection::environmentFor(is_string($env) ? $env : ''),
+                new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class));
         });
         // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, the one web process with the payments key ring.

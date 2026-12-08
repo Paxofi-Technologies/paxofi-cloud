@@ -46,6 +46,25 @@ describe('PayPanel (PY-5, PY-6, PY-17)', () => {
     expect(headers.get('Idempotency-Key')).toMatch(/^pay-[0-9a-f]{32}$/);
   });
 
+  it('shows each gateway’s processing fee and total before the customer chooses (PY-20)', async () => {
+    const opts = options({ fees: [{ gateway: 'paystack', fee: 36_710, total: 1_810_460 }, { gateway: 'flutterwave', fee: 0, total: 1_773_750 }] });
+    const { fetchImpl } = api([], opts);
+    render(<PayPanel orderId={ORDER} csrfToken="csrf-1" fetchImpl={fetchImpl} navigate={vi.fn()} pollMs={1} />);
+
+    expect(await screen.findByRole('heading', { name: /Invoice balance ₦17,737\.50/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay ₦18,104.60 with Paystack' })).toBeInTheDocument();
+    expect(screen.getByText('Includes a ₦367.10 payment processing fee.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay with Flutterwave' })).toBeInTheDocument();
+  });
+
+  it('ignores a fee whose total does not add up', async () => {
+    const { fetchImpl } = api([], options({ fees: [{ gateway: 'paystack', fee: 100, total: 5 }] }));
+    render(<PayPanel orderId={ORDER} csrfToken="csrf-1" fetchImpl={fetchImpl} navigate={vi.fn()} pollMs={1} />);
+
+    expect(await screen.findByRole('button', { name: 'Pay with Paystack' })).toBeInTheDocument();
+    expect(screen.queryByText(/processing fee/)).not.toBeInTheDocument();
+  });
+
   it('never leaves the site for a page that is not the gateway’s checkout host', async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
