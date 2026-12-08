@@ -431,17 +431,64 @@ describe('Staff recovery codes (identity threat model §6.28)', () => {
     expect(field).toHaveAttribute('maxlength', '24');
     await user.type(field, 'abcd');
     await user.click(screen.getByRole('button', { name: 'Create passkey' }));
-    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes, or confirm with a passkey.')).toBeInTheDocument();
     expect(calls(fetchImpl, 'POST /admin-api/v1/account/passkeys/options')).toHaveLength(0);
 
     await user.clear(field);
     await user.type(field, 'abcd-efgh-ijkl-mnop');
     await user.click(screen.getByRole('button', { name: 'Create passkey' }));
-    await screen.findByText(/That code is not right, or that recovery code was already used/);
+    await screen.findByText(/That code is not right, that recovery code was already used/);
     expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/account/passkeys/options')[0]?.body))).toEqual({ code: 'abcd-efgh-ijkl-mnop' });
 
     await user.click(screen.getByRole('button', { name: 'Use a code from my app instead' }));
     expect(screen.getByLabelText('Code from your app')).toHaveValue('');
+  });
+  it('offers a passkey only to members who have one (§6.29)', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: signedIn },
+      'GET /admin-api/v1/account/recovery-codes': { status: 200, body: { totp_enabled: true, recovery_codes_left: 10 } },
+    });
+    render(<AdminApp path="/account" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add a passkey' }));
+    expect(screen.queryByRole('button', { name: 'Use a passkey instead' })).not.toBeInTheDocument();
+  });
+
+  it('confirms a step-up with a passkey: the single-use token goes in the code field (§6.29)', async () => {
+    const user = userEvent.setup();
+    const stepUpToken = 'T'.repeat(43);
+    const credentials = authenticator();
+    const withPasskey = { ...signedIn, staff: { ...signedIn.staff, sign_in: { password: true, passkeys: 1 } } };
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: withPasskey },
+      'GET /admin-api/v1/account/recovery-codes': { status: 200, body: { totp_enabled: true, recovery_codes_left: 10 } },
+      'POST /admin-api/v1/account/step-up/passkey/options': { status: 200, body: { ceremony_id: 'c'.repeat(43), options: requestOptions } },
+      'POST /admin-api/v1/account/step-up/passkey': [
+        { status: 400, body: { code: 'passkey_rejected' } },
+        { status: 200, body: { step_up_token: stepUpToken } },
+      ],
+      'POST /admin-api/v1/account/passkeys/options': { status: 200, body: { ceremony_id: 'd'.repeat(43), options: creationOptions } },
+      'POST /admin-api/v1/account/passkeys': { status: 200, body: { passkeys: 2 } },
+    });
+    render(<AdminApp path="/account" fetchImpl={fetchImpl} credentials={credentials} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add a passkey' }));
+    await user.click(screen.getByRole('button', { name: 'Use a passkey instead' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm with passkey' }));
+    expect(await screen.findByText(/That passkey could not confirm it is you/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Confirm with passkey' }));
+    await screen.findByText(/Passkey confirmed\. Finish within 2 minutes/);
+    const options = calls(fetchImpl, 'POST /admin-api/v1/account/step-up/passkey/options');
+    expect((options[0]?.headers as Record<string, string>)['X-CSRF-Token']).toBe(manager.csrf_token);
+    expect(JSON.parse(String(options[0]?.body))).toEqual({});
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/account/step-up/passkey')[1]?.body))).toMatchObject({ ceremony_id: 'c'.repeat(43) });
+
+    await user.click(screen.getByRole('button', { name: 'Create passkey' }));
+    await waitFor(() => expect(calls(fetchImpl, 'POST /admin-api/v1/account/passkeys/options')).toHaveLength(1));
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/account/passkeys/options')[0]?.body))).toEqual({ code: stepUpToken });
+    expect(credentials.get).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -667,7 +714,7 @@ describe('API providers (THREAT-MODEL-PROVIDER-CONNECTIONS.md)', () => {
     await user.click(screen.getByRole('button', { name: 'Save credential' }));
 
     expect(screen.getByText('Enter the reseller id.')).toBeInTheDocument();
-    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes, or confirm with a passkey.')).toBeInTheDocument();
     expect(calls(fetchImpl, 'POST /admin-api/v1/provider-connections')).toHaveLength(0);
   });
 
@@ -1361,12 +1408,12 @@ describe('Staff sessions (identity threat model §6.25)', () => {
 
     const form = screen.getByRole('form', { name: 'Sign out Safari 17 on iOS (mobile)' });
     await user.click(within(form).getByRole('button', { name: 'Sign out device' }));
-    expect(within(form).getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes.')).toBeInTheDocument();
+    expect(within(form).getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes, or confirm with a passkey.')).toBeInTheDocument();
     expect(calls(fetchImpl, 'POST /admin-api/v1/account/sessions/revoke')).toHaveLength(0);
 
     await user.type(within(form).getByLabelText('Authenticator code'), '111111');
     await user.click(within(form).getByRole('button', { name: 'Sign out device' }));
-    expect(await screen.findByText(/That code is not right, or that recovery code was already used/)).toBeInTheDocument();
+    expect(await screen.findByText(/That code is not right, that recovery code was already used/)).toBeInTheDocument();
 
     await user.type(within(form).getByLabelText('Authenticator code'), '222222');
     await user.click(within(form).getByRole('button', { name: 'Sign out device' }));

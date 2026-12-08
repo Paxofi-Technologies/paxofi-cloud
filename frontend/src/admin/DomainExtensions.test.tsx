@@ -168,7 +168,7 @@ describe('DomainExtensionsPage', () => {
     await user.clear(screen.getByLabelText('Minimum margin (%)'));
     await user.type(screen.getByLabelText('Minimum margin (%)'), '10');
     await user.click(screen.getByRole('button', { name: 'Save pricing settings' }));
-    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the 6-digit code from your authenticator app, or one of your recovery codes, or confirm with a passkey.')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Authenticator code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Save pricing settings' }));

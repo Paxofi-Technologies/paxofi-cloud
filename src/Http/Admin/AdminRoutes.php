@@ -83,6 +83,9 @@ final class AdminRoutes
             // Own recovery codes (§6.28): codes left, and a new set with password and a current code.
             new AdminRoute('GET', '/admin-api/v1/account/recovery-codes', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->recoveryCodeStatus($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/recovery-codes', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->newRecoveryCodes($r, $c)),
+            // §6.29: a passkey in place of the authenticator code at step-up.
+            new AdminRoute('POST', '/admin-api/v1/account/step-up/passkey/options', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->stepUpPasskeyOptions($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/account/step-up/passkey', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->stepUpPasskey($r, $c)),
             // Own sessions: list, and sign-out with a fresh authenticator code (§6.25).
             new AdminRoute('GET', '/admin-api/v1/account/sessions', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/sessions/revoke', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->revoke($r, $c)),

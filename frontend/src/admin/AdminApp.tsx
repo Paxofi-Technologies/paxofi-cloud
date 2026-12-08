@@ -60,7 +60,7 @@ import {
   type StaffSessionState,
 } from './adminApi';
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
-import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField, StepUpPasskeyProvider } from './StepUpCode';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { PaymentFeesPage } from './PaymentFees';
@@ -758,26 +758,28 @@ function Dashboard({
       onSignOut={() => void signOut()}
       envLabel="Staff console"
     >
-      <div className="pc-stack">
-        {page === 'overview' && <Overview session={session} pages={pages} onOpen={go} />}
-        {page === 'account' && (
-          <>
-            <SignInMethods session={session} fetchImpl={fetchImpl} credentials={credentials} onChanged={onChanged} />
-            <StaffDevices csrfToken={session.csrfToken} fetchImpl={fetchImpl} />
-          </>
-        )}
-        {page === 'staff' && <StaffManagement session={session} fetchImpl={fetchImpl} />}
-        {page === 'providers-domains' && <ProviderConnections category="domains" session={session} fetchImpl={fetchImpl} />}
-        {page === 'providers-servers' && <ProviderConnections category="servers" session={session} fetchImpl={fetchImpl} />}
-        {page === 'providers-payments' && <ProviderConnections category="payments" session={session} fetchImpl={fetchImpl} />}
-        {page === 'domain-extensions' && <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />}
-        {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
-        {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
-        {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
-        {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
-        {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
-        {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
-      </div>
+      <StepUpPasskeyProvider value={{ csrfToken: session.csrfToken, fetchImpl, credentials, hasPasskey: session.signIn.passkeys > 0 }}>
+        <div className="pc-stack">
+          {page === 'overview' && <Overview session={session} pages={pages} onOpen={go} />}
+          {page === 'account' && (
+            <>
+              <SignInMethods session={session} fetchImpl={fetchImpl} credentials={credentials} onChanged={onChanged} />
+              <StaffDevices csrfToken={session.csrfToken} fetchImpl={fetchImpl} />
+            </>
+          )}
+          {page === 'staff' && <StaffManagement session={session} fetchImpl={fetchImpl} />}
+          {page === 'providers-domains' && <ProviderConnections category="domains" session={session} fetchImpl={fetchImpl} />}
+          {page === 'providers-servers' && <ProviderConnections category="servers" session={session} fetchImpl={fetchImpl} />}
+          {page === 'providers-payments' && <ProviderConnections category="payments" session={session} fetchImpl={fetchImpl} />}
+          {page === 'domain-extensions' && <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
+          {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
+          {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
+        </div>
+      </StepUpPasskeyProvider>
     </AppShell>
   );
 }
@@ -1077,7 +1079,7 @@ function AddPasskeyForm({
   return (
     <form className="pc-stack" onSubmit={submit} noValidate>
       <h2>Add a passkey</h2>
-      <p className="pc-muted">To confirm it is you, enter the current code from your authenticator app, or one of your recovery codes. Your browser will then ask you to create the passkey.</p>
+      <p className="pc-muted">To confirm it is you, enter the current code from your authenticator app or one of your recovery codes, or use a passkey you already have. Your browser will then ask you to create the new passkey.</p>
       {problem && <Alert tone="danger">{problem}</Alert>}
       <StepUpCodeField label="Code from your app" hint="The current code for PaxofiCloud Admin." value={code} onChange={setCode} error={error} />
       <TextField label="Name for this passkey (optional)" hint="For example: Work laptop, YubiKey" maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />

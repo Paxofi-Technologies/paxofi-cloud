@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Identity\Mfa\MfaCrypto;
 use PaxofiCloud\Application\Identity\Mfa\RecoveryCodes;
 use PaxofiCloud\Application\Identity\Mfa\Totp;
+use PaxofiCloud\Application\Staff\Passkeys\StaffStepUpTokens;
 
 /**
  * A staff member's authenticator code (each time step once, T-13) or one of
@@ -18,7 +19,8 @@ use PaxofiCloud\Application\Identity\Mfa\Totp;
  *
  * At step-up (§6.28, T-61) either one is accepted in place of the other:
  * six digits are an authenticator code, anything else must be a well-formed
- * recovery code. A recovery code used there is audited and emailed.
+ * recovery code. A recovery code used there is audited and emailed. A
+ * passkey step-up token (§6.29, T-63) is also accepted, once.
  */
 final readonly class StaffSecondFactor
 {
@@ -27,17 +29,21 @@ final readonly class StaffSecondFactor
         private MfaCrypto $crypto,
         private Clock $clock,
         private ?StaffRecoveryCodeAlerts $alerts = null,
+        private ?StaffStepUpTokens $stepUpTokens = null,
     ) {
     }
 
     /**
      * The check behind every staff step-up: a current authenticator code or
-     * one unused recovery code (spent on success).
+     * one unused recovery code (spent on success), or a passkey step-up token.
      */
     public function verifyStepUp(string $staffId, #[\SensitiveParameter] string $code, ClientContext $client): bool
     {
         if (preg_match('/^\d{6}$/', $code) === 1) {
             return $this->verifyCode($staffId, $code);
+        }
+        if (StaffStepUpTokens::looksLikeToken($code)) {
+            return $this->stepUpTokens?->redeem($staffId, $code) ?? false;
         }
         if (strlen($code) > 64 || RecoveryCodes::normalise($code) === null || !$this->verifyRecoveryCode($staffId, $code)) {
             return false;

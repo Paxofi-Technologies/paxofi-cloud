@@ -75,6 +75,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/account/passkeys' => 'signed-in',
         'GET /admin-api/v1/account/recovery-codes' => 'signed-in',
         'POST /admin-api/v1/account/recovery-codes' => 'signed-in',
+        'POST /admin-api/v1/account/step-up/passkey/options' => 'signed-in',
+        'POST /admin-api/v1/account/step-up/passkey' => 'signed-in',
         'GET /admin-api/v1/account/sessions' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke-others' => 'signed-in',

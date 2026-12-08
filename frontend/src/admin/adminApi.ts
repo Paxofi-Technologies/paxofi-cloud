@@ -194,6 +194,20 @@ export async function fetchRecoveryCodeStatus(fetchImpl: typeof fetch = fetch): 
 export const requestNewRecoveryCodes = (csrfToken: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/recovery-codes`, { password, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** §6.29: a passkey in place of the authenticator code at step-up. */
+export const stepUpPasskeyOptions = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/step-up/passkey/options`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const finishStepUpPasskey = (csrfToken: string, ceremonyId: string, credential: unknown, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/step-up/passkey`, { ceremony_id: ceremonyId, credential }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** The single-use step-up token, or null. */
+export function readStepUpToken(result: ApiResult): string | null {
+  if (result.kind !== 'ok') return null;
+  const token = obj(result.data)?.step_up_token;
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+}
+
 /** Optional passkeys: a current authenticator code starts the ceremony. */
 export const addPasskeyOptions = (csrfToken: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/passkeys/options`, { code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
