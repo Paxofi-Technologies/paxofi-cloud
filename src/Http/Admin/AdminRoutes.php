@@ -22,6 +22,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 
 /**
  * Every admin API route and its one access rule (§6.18, T-32). The router is
@@ -46,9 +47,10 @@ final class AdminRoutes
      * @param \Closure(): AdminDomainSearchController $domainSearch
      * @param \Closure(): AdminCatalogueSettingsController $catalogueSettings
      * @param \Closure(): AdminPaymentFeesController $paymentFees
+     * @param \Closure(): AdminOrdersController $orders
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -57,6 +59,7 @@ final class AdminRoutes
         $catalogueView = AdminAccess::permission(Permission::CatalogueView);
         $catalogueManage = AdminAccess::permission(Permission::CatalogueManage);
         $auditView = AdminAccess::permission(Permission::AuditView);
+        $customerView = AdminAccess::permission(Permission::CustomerView);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -122,6 +125,10 @@ final class AdminRoutes
             // Payment processing fee (PY-20): a change also needs a fresh code and is audited with old and new values.
             new AdminRoute('GET', '/admin-api/v1/payment-fees', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/payment-fees', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->change($r, $c)),
+
+            // Orders: read-only for staff with customer.view; searches and views are audited (PY-21).
+            new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/orders/detail', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->detail($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),

@@ -74,6 +74,9 @@ final class AuditEventType
     public const string ORDER_EXPIRED = 'order.expired';
     public const string ORDER_CANCELLED = 'order.cancelled';
     public const string ORDER_CANCEL_REFUSED = 'order.cancel_refused';
+    // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
+    public const string ORDER_SEARCHED = 'order.searched';
+    public const string ORDER_VIEWED = 'order.viewed';
     // Payment attempts (payments threat model PY-5, PY-6): references, states and fixed codes only.
     public const string PAYMENT_STARTED = 'payment.started';
     public const string PAYMENT_CHECKOUT_READY = 'payment.checkout_ready';

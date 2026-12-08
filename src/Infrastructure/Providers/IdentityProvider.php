@@ -106,6 +106,9 @@ use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
+use PaxofiCloud\Application\Orders\AdminOrders;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
+use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Billing\MysqlTaxRateStore;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
 use PaxofiCloud\Application\Extensions\ExtensionsAdmin;
@@ -588,6 +591,16 @@ final class IdentityProvider implements Provider
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
                 new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Orders screen (payments PY-21): read-only, customer.view; searches and views audited.
+        $container->singleton(AdminOrdersController::class, static function (Container $c): AdminOrdersController {
+            return new AdminOrdersController(new AdminOrders(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlAdminOrderSearch(Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
             ));
         });

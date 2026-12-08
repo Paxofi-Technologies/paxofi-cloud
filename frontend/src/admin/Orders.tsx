@@ -1,0 +1,456 @@
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Alert, Badge, Button, Card, Checkbox, TextField } from '../components';
+import type { Tone } from '../components/Badge';
+import { formatWhen } from '../lib/activity';
+import { formatMoney } from '../lib/money';
+import { fetchAdminOrder, fetchAdminOrders, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { formatRate } from './TaxRates';
+
+export const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending_payment: 'Awaiting payment',
+  paid: 'Paid',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+  fraud_review: 'Under review',
+  fulfilling: 'Registering',
+  fulfilled: 'Completed',
+  partially_fulfilled: 'Partly completed',
+  failed: 'Failed',
+};
+
+const ORDER_STATUS_TONES: Record<string, Tone> = {
+  pending_payment: 'warning',
+  paid: 'info',
+  fraud_review: 'warning',
+  fulfilling: 'info',
+  fulfilled: 'success',
+  partially_fulfilled: 'warning',
+  failed: 'danger',
+};
+
+const INVOICE_STATUS_LABELS: Record<string, string> = {
+  draft: 'Draft',
+  unpaid: 'Unpaid',
+  paid: 'Paid',
+  partially_paid: 'Part paid',
+  cancelled: 'Cancelled',
+  refunded: 'Refunded',
+};
+
+export const ATTEMPT_STATE_LABELS: Record<string, string> = {
+  initiated: 'Starting',
+  pending: 'At checkout',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  abandoned: 'Abandoned',
+  unknown: 'Not confirmed',
+  amount_mismatch: 'Amount mismatch',
+  refunded: 'Refunded',
+  partially_refunded: 'Part refunded',
+};
+
+const ATTEMPT_STATE_TONES: Record<string, Tone> = {
+  succeeded: 'success',
+  failed: 'danger',
+  amount_mismatch: 'danger',
+  unknown: 'warning',
+  pending: 'info',
+};
+
+const GATEWAY_LABELS: Record<string, string> = { paystack: 'Paystack', flutterwave: 'Flutterwave' };
+
+function OrderStatus({ status }: { status: string }) {
+  return <Badge tone={ORDER_STATUS_TONES[status] ?? 'neutral'}>{ORDER_STATUS_LABELS[status] ?? status}</Badge>;
+}
+
+function AttemptState({ state }: { state: string }) {
+  return <Badge tone={ATTEMPT_STATE_TONES[state] ?? 'neutral'}>{ATTEMPT_STATE_LABELS[state] ?? state}</Badge>;
+}
+
+/**
+ * The staff Orders screen (THREAT-MODEL-PAYMENTS.md PY-21): read-only, for
+ * staff with `customer.view`. Search is exact-match only; searches and order
+ * views are recorded in the audit log. Everything is rendered as text.
+ */
+export function OrdersPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  // The list keeps its filters and page while an order is open.
+  const [status, setStatus] = useState('');
+  const [attention, setAttention] = useState(false);
+  const [q, setQ] = useState('');
+  const [applied, setApplied] = useState<Omit<AdminOrderFilters, 'before'>>({ status: '', attention: false, q: '' });
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const [result, setResult] = useState<AdminOrdersResult | 'loading'>('loading');
+  const statusId = useId();
+  const before = cursors[cursors.length - 1] ?? null;
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminOrders({ ...applied, before }, fetchImpl).then((next) => {
+      if (active) setResult(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl, applied, before]);
+
+  function search(event: FormEvent) {
+    event.preventDefault();
+    setResult('loading');
+    setApplied({ status, attention, q: q.trim() });
+    setCursors([null]);
+  }
+
+  function turnPage(next: (c: (string | null)[]) => (string | null)[]) {
+    setResult('loading');
+    setCursors(next);
+  }
+
+  if (selected !== null) return <OrderDetailView id={selected} fetchImpl={fetchImpl} onBack={() => setSelected(null)} />;
+
+  const loaded = result !== 'loading' && result.kind === 'loaded' ? result : null;
+
+  return (
+    <>
+      <div className="pc-page-header">
+        <div>
+          <h1>Orders</h1>
+          <p className="pc-muted">Every customer order, newest first. Read-only; your searches and the orders you open are recorded in the audit log.</p>
+        </div>
+      </div>
+      <Card title="Find orders">
+        <form className="pc-admin__filters" onSubmit={search}>
+          <TextField
+            label="Search"
+            hint="An order or invoice number, payment reference, order or account ID, or the customer’s full email address"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={254}
+          />
+          <div className="pc-field">
+            <label className="pc-field__label" htmlFor={statusId}>
+              Status
+            </label>
+            <select id={statusId} className="pc-input" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Any status</option>
+              {Object.entries(ORDER_STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Checkbox label="Needs attention only" checked={attention} onChange={(e) => setAttention(e.target.checked)} />
+          <Button type="submit">Search</Button>
+        </form>
+      </Card>
+      <Card title="Orders">
+        {result === 'loading' && <p className="pc-muted">Loading orders…</p>}
+        {result !== 'loading' && result.kind === 'invalid_filter' && (
+          <Alert tone="warning">Search needs a whole value: an order number like PXO-2026-000123, an invoice number, a payment reference, a 32-character ID or a full email address.</Alert>
+        )}
+        {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include customer orders.</Alert>}
+        {result !== 'loading' && result.kind === 'throttled' && <Alert tone="warning">Too many requests. Wait a minute and try again.</Alert>}
+        {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The orders could not be loaded. Try again shortly.</Alert>}
+        {loaded && (
+          <>
+            {loaded.orders.length === 0 ? (
+              <p className="pc-muted">No orders match.</p>
+            ) : (
+              <div className="pc-table-scroll">
+                <table className="pc-table">
+                  <caption className="pc-visually-hidden">Orders, newest first</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Order</th>
+                      <th scope="col">Placed</th>
+                      <th scope="col">Customer</th>
+                      <th scope="col">Total</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Payment</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loaded.orders.map((order) => (
+                      <tr key={order.id}>
+                        <td>
+                          <button type="button" className="pc-link-button" onClick={() => setSelected(order.id)}>
+                            {order.number}
+                          </button>
+                          {order.flagged && (
+                            <>
+                              {' '}
+                              <Badge tone="warning">Flagged</Badge>
+                            </>
+                          )}
+                        </td>
+                        <td>{formatWhen(order.placedAt)}</td>
+                        <td>
+                          <span className="pc-table__primary">{order.ownerName ?? 'No owner'}</span>
+                          {order.ownerEmail !== null && (
+                            <>
+                              <br />
+                              <span className="pc-muted">{order.ownerEmail}</span>
+                            </>
+                          )}
+                        </td>
+                        <td>{formatMoney({ minor: order.totalMinor, currency: order.currency })}</td>
+                        <td>
+                          <OrderStatus status={order.status} />
+                        </td>
+                        <td>
+                          {order.invoiceStatus !== null ? (INVOICE_STATUS_LABELS[order.invoiceStatus] ?? order.invoiceStatus) : 'No invoice'}
+                          {order.lastAttemptState !== null && (
+                            <>
+                              <br />
+                              <AttemptState state={order.lastAttemptState} />{' '}
+                              <span className="pc-muted">
+                                {order.attempts} {order.attempts === 1 ? 'try' : 'tries'}
+                              </span>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <nav className="pc-admin__row" aria-label="Order pages">
+              <Button variant="secondary" disabled={cursors.length <= 1} onClick={() => turnPage((c) => c.slice(0, -1))}>
+                Newer
+              </Button>
+              <Button variant="secondary" disabled={loaded.nextBefore === null} onClick={() => turnPage((c) => [...c, loaded.nextBefore])}>
+                Older
+              </Button>
+            </nav>
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
+
+function OrderDetailView({ id, fetchImpl, onBack }: { id: string; fetchImpl?: typeof fetch | undefined; onBack: () => void }) {
+  const [result, setResult] = useState<AdminOrderResult | 'loading'>('loading');
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminOrder(id, fetchImpl).then((next) => {
+      if (active) setResult(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl, id]);
+
+  const back = (
+    <Button variant="secondary" onClick={onBack}>
+      Back to orders
+    </Button>
+  );
+
+  if (result === 'loading') return <Card title="Order">Loading the order…</Card>;
+  if (result.kind !== 'loaded') {
+    const message =
+      result.kind === 'not_found'
+        ? 'That order does not exist.'
+        : result.kind === 'forbidden'
+          ? 'Your roles do not include customer orders.'
+          : result.kind === 'throttled'
+            ? 'Too many requests. Wait a minute and try again.'
+            : 'The order could not be loaded. Try again shortly.';
+    return (
+      <Card title="Order">
+        <Alert tone={result.kind === 'failed' || result.kind === 'forbidden' ? 'danger' : 'warning'}>{message}</Alert>
+        {back}
+      </Card>
+    );
+  }
+
+  return <OrderDetailBody detail={result.detail} back={back} />;
+}
+
+function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: ReactNode }) {
+  const { order, lines, invoice, attempts, customer } = detail;
+  const money = (minor: number) => formatMoney({ minor, currency: order.currency });
+  const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
+
+  return (
+    <>
+      <div className="pc-page-header">
+        <div>
+          <h1>
+            Order {order.number} <OrderStatus status={order.status} />
+          </h1>
+          <p className="pc-muted">
+            Placed {formatWhen(order.placedAt)} · last changed {formatWhen(order.statusChangedAt)}
+          </p>
+        </div>
+        {back}
+      </div>
+      {order.flagged && <Alert tone="warning">This order was flagged for review when it was placed (billing country {order.billingCountry}, visitor country {order.visitorCountry ?? 'unknown'}).</Alert>}
+      {mismatch && <Alert tone="danger">A payment arrived for a different amount than the invoice. The invoice stays unpaid and the money is held as unallocated until someone resolves it.</Alert>}
+
+      <Card title="Customer">
+        <dl className="pc-totals">
+          <dt>Owner</dt>
+          <dd>{customer.ownerName ?? 'No owner'}</dd>
+          <dt>Email</dt>
+          <dd>{customer.ownerEmail ?? '—'}</dd>
+          <dt>Account ID</dt>
+          <dd>
+            <code>{customer.accountId}</code>
+          </dd>
+        </dl>
+      </Card>
+
+      <Card title="Items">
+        <div className="pc-table-scroll">
+          <table className="pc-table">
+            <caption className="pc-visually-hidden">Order items</caption>
+            <thead>
+              <tr>
+                <th scope="col">Domain</th>
+                <th scope="col">Years</th>
+                <th scope="col">Price</th>
+                <th scope="col">{order.taxName}</th>
+                <th scope="col">Total</th>
+                <th scope="col">Registrar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => (
+                <tr key={line.domain}>
+                  <td className="pc-table__primary">{line.domain}</td>
+                  <td>{line.years}</td>
+                  <td>{money(line.priceMinor)}</td>
+                  <td>{money(line.taxMinor)}</td>
+                  <td>{money(line.totalMinor)}</td>
+                  <td>{line.registrar}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <dl className="pc-totals">
+          <dt>Subtotal</dt>
+          <dd>{money(order.subtotalMinor)}</dd>
+          <dt>
+            {order.taxName} {formatRate(order.taxRateBp)} ({order.taxCountry})
+          </dt>
+          <dd>{money(order.taxMinor)}</dd>
+          <dt>Total</dt>
+          <dd className="pc-table__primary">{money(order.totalMinor)}</dd>
+        </dl>
+      </Card>
+
+      <Card title="Invoice">
+        {invoice === null ? (
+          <p className="pc-muted">No invoice.</p>
+        ) : (
+          <dl className="pc-totals">
+            <dt>Number</dt>
+            <dd>{invoice.number}</dd>
+            <dt>Status</dt>
+            <dd>{INVOICE_STATUS_LABELS[invoice.status] ?? invoice.status}</dd>
+            <dt>Amount</dt>
+            <dd>{money(invoice.totalMinor)}</dd>
+            <dt>Billed to</dt>
+            <dd>
+              {invoice.billToName}
+              {invoice.billToCompany !== null && `, ${invoice.billToCompany}`} ({invoice.billToCountry})
+            </dd>
+            <dt>Issued</dt>
+            <dd>{formatWhen(invoice.issuedAt)}</dd>
+            <dt>Due</dt>
+            <dd>{formatWhen(invoice.dueAt)}</dd>
+          </dl>
+        )}
+      </Card>
+
+      <Card title="Payment attempts">
+        {attempts.length === 0 ? (
+          <p className="pc-muted">The customer has not tried to pay yet.</p>
+        ) : (
+          <div className="pc-table-scroll">
+            <table className="pc-table">
+              <caption className="pc-visually-hidden">Payment attempts, newest first</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Reference</th>
+                  <th scope="col">Gateway</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Charged</th>
+                  <th scope="col">Received</th>
+                  <th scope="col">When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attempts.map((attempt) => (
+                  <AttemptRow key={attempt.reference} attempt={attempt} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
+function AttemptRow({ attempt }: { attempt: AdminPaymentAttempt }) {
+  const money = (minor: number, currency = attempt.currency) => formatMoney({ minor, currency });
+  return (
+    <tr>
+      <td>
+        <code>{attempt.reference}</code>
+        {attempt.gatewayTransactionId !== null && (
+          <>
+            <br />
+            <span className="pc-muted">Gateway transaction {attempt.gatewayTransactionId}</span>
+          </>
+        )}
+      </td>
+      <td>{GATEWAY_LABELS[attempt.gateway] ?? attempt.gateway}</td>
+      <td>
+        <AttemptState state={attempt.state} />
+        {attempt.failureReason !== null && (
+          <>
+            <br />
+            <code className="pc-muted">{attempt.failureReason}</code>
+          </>
+        )}
+      </td>
+      <td>
+        {money(attempt.amountMinor)}
+        {attempt.surchargeMinor > 0 && (
+          <>
+            <br />
+            <span className="pc-muted">includes {money(attempt.surchargeMinor)} processing fee</span>
+          </>
+        )}
+      </td>
+      <td>
+        {attempt.paidMinor !== null ? money(attempt.paidMinor, attempt.paidCurrency ?? attempt.currency) : '—'}
+        {attempt.gatewayFeeMinor !== null && (
+          <>
+            <br />
+            <span className="pc-muted">gateway fee {money(attempt.gatewayFeeMinor, attempt.paidCurrency ?? attempt.currency)}</span>
+          </>
+        )}
+      </td>
+      <td>
+        {formatWhen(attempt.createdAt)}
+        {attempt.paidAt !== null && (
+          <>
+            <br />
+            <span className="pc-muted">paid {formatWhen(attempt.paidAt)}</span>
+          </>
+        )}
+      </td>
+    </tr>
+  );
+}
