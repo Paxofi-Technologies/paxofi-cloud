@@ -1,27 +1,25 @@
-import { postJson, type ApiResult } from "../lib/api";
+import { postJson, type ApiResult } from '../lib/api';
 
 /**
  * Client for the staff admin API (identity threat model §6.18). It answers
  * only on the admin host; the staff session cookie is HttpOnly and
  * SameSite=Strict, and the CSRF token is kept in memory only.
  */
-export const ADMIN_API = "/admin-api/v1";
+export const ADMIN_API = '/admin-api/v1';
 
 export const STAFF_ROLES = [
-  { value: "support", label: "Support" },
-  { value: "billing", label: "Billing" },
-  { value: "provisioning_operator", label: "Provisioning operator" },
-  { value: "abuse", label: "Abuse" },
-  { value: "catalogue", label: "Catalogue" },
-  { value: "finance", label: "Finance" },
-  { value: "security_admin", label: "Security admin" },
-  { value: "super_admin", label: "Super admin" },
+  { value: 'support', label: 'Support' },
+  { value: 'billing', label: 'Billing' },
+  { value: 'provisioning_operator', label: 'Provisioning operator' },
+  { value: 'abuse', label: 'Abuse' },
+  { value: 'catalogue', label: 'Catalogue' },
+  { value: 'finance', label: 'Finance' },
+  { value: 'security_admin', label: 'Security admin' },
+  { value: 'super_admin', label: 'Super admin' },
 ] as const;
 
 /** Super Admin is never an invitation's starting role (SEC-017: it needs a second approver). */
-export const INVITABLE_ROLES = STAFF_ROLES.filter(
-  (role) => role.value !== "super_admin",
-);
+export const INVITABLE_ROLES = STAFF_ROLES.filter((role) => role.value !== 'super_admin');
 
 export function roleLabel(value: string): string {
   return STAFF_ROLES.find((role) => role.value === value)?.label ?? value;
@@ -38,10 +36,7 @@ export interface StaffSession {
   csrfToken: string;
 }
 
-export type StaffSessionState =
-  | { kind: "signed_in"; session: StaffSession }
-  | { kind: "signed_out" }
-  | { kind: "unavailable" };
+export type StaffSessionState = { kind: 'signed_in'; session: StaffSession } | { kind: 'signed_out' } | { kind: 'unavailable' };
 
 export interface StaffMember {
   id: string;
@@ -58,178 +53,97 @@ export interface PendingGrant {
   grantedBy: string;
 }
 
-async function getJson(
-  path: string,
-  fetchImpl: typeof fetch,
-): Promise<{ status: number; data: unknown } | null> {
+async function getJson(path: string, fetchImpl: typeof fetch): Promise<{ status: number; data: unknown } | null> {
   try {
-    const response = await fetchImpl(path, {
-      method: "GET",
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
+    const response = await fetchImpl(path, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!response.ok) return { status: response.status, data: null };
-    return {
-      status: response.status,
-      data: (await response.json()) as unknown,
-    };
+    return { status: response.status, data: (await response.json()) as unknown };
   } catch {
     return null;
   }
 }
 
 function obj(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function strings(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((v): v is string => typeof v === "string")
-    : [];
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
 
-export async function fetchStaffSession(
-  fetchImpl: typeof fetch = fetch,
-): Promise<StaffSessionState> {
+export async function fetchStaffSession(fetchImpl: typeof fetch = fetch): Promise<StaffSessionState> {
   const result = await getJson(`${ADMIN_API}/auth/session`, fetchImpl);
-  if (result === null) return { kind: "unavailable" };
-  if (result.status === 401) return { kind: "signed_out" };
+  if (result === null) return { kind: 'unavailable' };
+  if (result.status === 401) return { kind: 'signed_out' };
   const body = obj(result.data);
   const staff = obj(body?.staff);
-  if (
-    !body ||
-    !staff ||
-    typeof staff.id !== "string" ||
-    typeof body.csrf_token !== "string"
-  )
-    return { kind: "unavailable" };
+  if (!body || !staff || typeof staff.id !== 'string' || typeof body.csrf_token !== 'string') return { kind: 'unavailable' };
 
   return {
-    kind: "signed_in",
+    kind: 'signed_in',
     session: {
       id: staff.id,
-      fullName: typeof staff.full_name === "string" ? staff.full_name : "",
-      email: typeof staff.email === "string" ? staff.email : "",
+      fullName: typeof staff.full_name === 'string' ? staff.full_name : '',
+      email: typeof staff.email === 'string' ? staff.email : '',
       roles: strings(staff.roles),
       permissions: strings(staff.permissions),
       signIn: {
         password: obj(staff.sign_in)?.password === true,
-        passkeys:
-          typeof obj(staff.sign_in)?.passkeys === "number"
-            ? (obj(staff.sign_in)?.passkeys as number)
-            : 0,
+        passkeys: typeof obj(staff.sign_in)?.passkeys === 'number' ? (obj(staff.sign_in)?.passkeys as number) : 0,
       },
       csrfToken: body.csrf_token,
     },
   };
 }
 
-export type StaffList =
-  | { kind: "ok"; staff: StaffMember[]; pendingGrants: PendingGrant[] }
-  | { kind: "failed" };
+export type StaffList = { kind: 'ok'; staff: StaffMember[]; pendingGrants: PendingGrant[] } | { kind: 'failed' };
 
-export async function fetchStaff(
-  fetchImpl: typeof fetch = fetch,
-): Promise<StaffList> {
+export async function fetchStaff(fetchImpl: typeof fetch = fetch): Promise<StaffList> {
   const result = await getJson(`${ADMIN_API}/staff`, fetchImpl);
   const body = obj(result?.data);
-  if (!body || !Array.isArray(body.staff)) return { kind: "failed" };
+  if (!body || !Array.isArray(body.staff)) return { kind: 'failed' };
   const staff: StaffMember[] = [];
   for (const entry of body.staff) {
     const m = obj(entry);
-    if (
-      m &&
-      typeof m.id === "string" &&
-      typeof m.full_name === "string" &&
-      typeof m.email === "string" &&
-      typeof m.status === "string"
-    ) {
-      staff.push({
-        id: m.id,
-        fullName: m.full_name,
-        email: m.email,
-        status: m.status,
-        roles: strings(m.roles),
-      });
+    if (m && typeof m.id === 'string' && typeof m.full_name === 'string' && typeof m.email === 'string' && typeof m.status === 'string') {
+      staff.push({ id: m.id, fullName: m.full_name, email: m.email, status: m.status, roles: strings(m.roles) });
     }
   }
   const pendingGrants: PendingGrant[] = [];
-  for (const entry of Array.isArray(body.pending_grants)
-    ? body.pending_grants
-    : []) {
+  for (const entry of Array.isArray(body.pending_grants) ? body.pending_grants : []) {
     const g = obj(entry);
-    if (
-      g &&
-      typeof g.grant_id === "string" &&
-      typeof g.staff_id === "string" &&
-      typeof g.role === "string" &&
-      typeof g.granted_by === "string"
-    ) {
-      pendingGrants.push({
-        grantId: g.grant_id,
-        staffId: g.staff_id,
-        role: g.role,
-        grantedBy: g.granted_by,
-      });
+    if (g && typeof g.grant_id === 'string' && typeof g.staff_id === 'string' && typeof g.role === 'string' && typeof g.granted_by === 'string') {
+      pendingGrants.push({ grantId: g.grant_id, staffId: g.staff_id, role: g.role, grantedBy: g.granted_by });
     }
   }
-  return { kind: "ok", staff, pendingGrants };
+  return { kind: 'ok', staff, pendingGrants };
 }
 
 /** A ceremony start: the one-time ceremony ID and the WebAuthn options. */
-export function ceremony(
-  result: ApiResult,
-): { ceremonyId: string; options: unknown } | null {
-  if (result.kind !== "ok") return null;
+export function ceremony(result: ApiResult): { ceremonyId: string; options: unknown } | null {
+  if (result.kind !== 'ok') return null;
   const body = obj(result.data);
-  if (
-    !body ||
-    typeof body.ceremony_id !== "string" ||
-    obj(body.options) === null
-  )
-    return null;
+  if (!body || typeof body.ceremony_id !== 'string' || obj(body.options) === null) return null;
   return { ceremonyId: body.ceremony_id, options: body.options };
 }
 
-export const signInOptions = (fetchImpl: typeof fetch = fetch) =>
-  postJson(`${ADMIN_API}/auth/passkey/options`, {}, fetchImpl);
+export const signInOptions = (fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/passkey/options`, {}, fetchImpl);
 
-export const finishSignIn = (
-  ceremonyId: string,
-  credential: unknown,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/auth/passkey`,
-    { ceremony_id: ceremonyId, credential },
-    fetchImpl,
-  );
+export const finishSignIn = (ceremonyId: string, credential: unknown, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/auth/passkey`, { ceremony_id: ceremonyId, credential }, fetchImpl);
 
 /*
  * Code sign-in (§6.20): password, then the authenticator code, then the code
  * sent by email. The ticket between steps is an HttpOnly cookie the page never sees.
  */
-export const signInWithPassword = (
-  email: string,
-  password: string,
-  fetchImpl: typeof fetch = fetch,
-) => postJson(`${ADMIN_API}/auth/password`, { email, password }, fetchImpl);
+export const signInWithPassword = (email: string, password: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/auth/password`, { email, password }, fetchImpl);
 
-export const submitAuthenticatorCode = (
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) => postJson(`${ADMIN_API}/auth/authenticator-code`, { code }, fetchImpl);
+export const submitAuthenticatorCode = (code: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/authenticator-code`, { code }, fetchImpl);
 
-export const submitEmailCode = (
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) => postJson(`${ADMIN_API}/auth/email-code`, { code }, fetchImpl);
+export const submitEmailCode = (code: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/email-code`, { code }, fetchImpl);
 
-export const resendEmailCode = (fetchImpl: typeof fetch = fetch) =>
-  postJson(`${ADMIN_API}/auth/email-code/resend`, {}, fetchImpl);
+export const resendEmailCode = (fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/email-code/resend`, {}, fetchImpl);
 
 /** A setup start: who is being set up and the new authenticator secret. */
 export interface SignInSetup {
@@ -240,56 +154,28 @@ export interface SignInSetup {
 }
 
 export function readSetup(result: ApiResult): SignInSetup | null {
-  if (result.kind !== "ok") return null;
+  if (result.kind !== 'ok') return null;
   const body = obj(result.data);
-  if (
-    !body ||
-    typeof body.secret !== "string" ||
-    typeof body.uri !== "string" ||
-    !body.uri.startsWith("otpauth://totp/")
-  )
-    return null;
+  if (!body || typeof body.secret !== 'string' || typeof body.uri !== 'string' || !body.uri.startsWith('otpauth://totp/')) return null;
   return {
-    fullName: typeof body.full_name === "string" ? body.full_name : "",
-    email: typeof body.email === "string" ? body.email : "",
+    fullName: typeof body.full_name === 'string' ? body.full_name : '',
+    email: typeof body.email === 'string' ? body.email : '',
     secret: body.secret,
     uri: body.uri,
   };
 }
 
-export const startEnrolment = (
-  token: string,
-  fetchImpl: typeof fetch = fetch,
-) => postJson(`${ADMIN_API}/enrolment/start`, { token }, fetchImpl);
+export const startEnrolment = (token: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/enrolment/start`, { token }, fetchImpl);
 
-export const finishEnrolment = (
-  token: string,
-  password: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) => postJson(`${ADMIN_API}/enrolment`, { token, password, code }, fetchImpl);
+export const finishEnrolment = (token: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/enrolment`, { token, password, code }, fetchImpl);
 
 /** For members who enrolled with passkeys before codes existed. */
-export const startMemberSetup = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/account/sign-in-setup/start`, {}, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const startMemberSetup = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/sign-in-setup/start`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const finishMemberSetup = (
-  csrfToken: string,
-  password: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/account/sign-in-setup`,
-    { password, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const finishMemberSetup = (csrfToken: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/sign-in-setup`, { password, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** §6.28: the member's own recovery codes: whether the authenticator is on, and how many unused codes are left. */
 export interface RecoveryCodeStatus {
@@ -297,156 +183,55 @@ export interface RecoveryCodeStatus {
   left: number;
 }
 
-export async function fetchRecoveryCodeStatus(
-  fetchImpl: typeof fetch = fetch,
-): Promise<RecoveryCodeStatus | null> {
-  const result = await getJson(
-    `${ADMIN_API}/account/recovery-codes`,
-    fetchImpl,
-  );
+export async function fetchRecoveryCodeStatus(fetchImpl: typeof fetch = fetch): Promise<RecoveryCodeStatus | null> {
+  const result = await getJson(`${ADMIN_API}/account/recovery-codes`, fetchImpl);
   const body = obj(result?.data);
   if (result === null || result.status !== 200 || !body) return null;
-  return {
-    totpEnabled: body.totp_enabled === true,
-    left:
-      typeof body.recovery_codes_left === "number"
-        ? body.recovery_codes_left
-        : 0,
-  };
+  return { totpEnabled: body.totp_enabled === true, left: typeof body.recovery_codes_left === 'number' ? body.recovery_codes_left : 0 };
 }
 
 /** A new set of 10 recovery codes: needs the password and a current authenticator code or an unused recovery code. */
-export const requestNewRecoveryCodes = (
-  csrfToken: string,
-  password: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/account/recovery-codes`,
-    { password, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const requestNewRecoveryCodes = (csrfToken: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/recovery-codes`, { password, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** §6.29: a passkey in place of the authenticator code at step-up. */
-export const stepUpPasskeyOptions = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/account/step-up/passkey/options`, {}, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const stepUpPasskeyOptions = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/step-up/passkey/options`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const finishStepUpPasskey = (
-  csrfToken: string,
-  ceremonyId: string,
-  credential: unknown,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/account/step-up/passkey`,
-    { ceremony_id: ceremonyId, credential },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const finishStepUpPasskey = (csrfToken: string, ceremonyId: string, credential: unknown, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/step-up/passkey`, { ceremony_id: ceremonyId, credential }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** The single-use step-up token, or null. */
 export function readStepUpToken(result: ApiResult): string | null {
-  if (result.kind !== "ok") return null;
+  if (result.kind !== 'ok') return null;
   const token = obj(result.data)?.step_up_token;
-  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)
-    ? token
-    : null;
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
 }
 
 /** Optional passkeys: a current authenticator code starts the ceremony. */
-export const addPasskeyOptions = (
-  csrfToken: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/account/passkeys/options`, { code }, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const addPasskeyOptions = (csrfToken: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/passkeys/options`, { code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const addPasskey = (
-  csrfToken: string,
-  ceremonyId: string,
-  credential: unknown,
-  label: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/account/passkeys`,
-    { ceremony_id: ceremonyId, credential, label },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const addPasskey = (csrfToken: string, ceremonyId: string, credential: unknown, label: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/passkeys`, { ceremony_id: ceremonyId, credential, label }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** §6.26: a fresh invitation link to the address stored for an invited member; earlier links stop working. */
-export const resendStaffInvitation = (
-  csrfToken: string,
-  staffId: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/staff/invitations/resend`,
-    { staff_id: staffId },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const resendStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations/resend`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** §6.27: withdraw an unfinished invitation; its links stop working and the member is kept as disabled. */
-export const cancelStaffInvitation = (
-  csrfToken: string,
-  staffId: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/staff/invitations/cancel`,
-    { staff_id: staffId },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const cancelStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations/cancel`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const inviteStaff = (
-  csrfToken: string,
-  invitation: { email: string; fullName: string; role: string },
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/staff/invitations`,
-    {
-      email: invitation.email,
-      full_name: invitation.fullName,
-      role: invitation.role,
-    },
-    fetchImpl,
-    {
-      "X-CSRF-Token": csrfToken,
-    },
-  );
-
-export const approveGrant = (
-  csrfToken: string,
-  grantId: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/staff/roles/approve`,
-    { grant_id: grantId },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
-
-export const signOutStaff = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/auth/sign-out`, {}, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
+export const inviteStaff = (csrfToken: string, invitation: { email: string; fullName: string; role: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations`, { email: invitation.email, full_name: invitation.fullName, role: invitation.role }, fetchImpl, {
+    'X-CSRF-Token': csrfToken,
   });
+
+export const approveGrant = (csrfToken: string, grantId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/roles/approve`, { grant_id: grantId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const signOutStaff = (csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/sign-out`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Provider connections (THREAT-MODEL-PROVIDER-CONNECTIONS.md): status only, never a secret (PC-2). */
 export interface ProviderConnectionField {
@@ -468,72 +253,39 @@ export interface ProviderConnectionStatus {
   pendingSince: string | null;
 }
 
-export type ProviderConnectionList =
-  | { kind: "ok"; providers: ProviderConnectionStatus[] }
-  | { kind: "failed" };
+export type ProviderConnectionList = { kind: 'ok'; providers: ProviderConnectionStatus[] } | { kind: 'failed' };
 
 function nullableString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
+  return typeof value === 'string' ? value : null;
 }
 
-export async function fetchProviderConnections(
-  fetchImpl: typeof fetch = fetch,
-): Promise<ProviderConnectionList> {
+export async function fetchProviderConnections(fetchImpl: typeof fetch = fetch): Promise<ProviderConnectionList> {
   const result = await getJson(`${ADMIN_API}/provider-connections`, fetchImpl);
   const list = obj(result?.data)?.providers;
-  if (result === null || result.status !== 200 || !Array.isArray(list))
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !Array.isArray(list)) return { kind: 'failed' };
   const providers: ProviderConnectionStatus[] = [];
   for (const item of list) {
     const p = obj(item);
-    if (
-      !p ||
-      typeof p.provider !== "string" ||
-      typeof p.label !== "string" ||
-      !Array.isArray(p.fields)
-    )
-      continue;
+    if (!p || typeof p.provider !== 'string' || typeof p.label !== 'string' || !Array.isArray(p.fields)) continue;
     const fields = p.fields
       .map(obj)
-      .filter(
-        (f): f is Record<string, unknown> =>
-          f !== null &&
-          typeof f.name === "string" &&
-          typeof f.label === "string" &&
-          typeof f.secret === "boolean",
-      )
-      .map((f) => ({
-        name: f.name as string,
-        label: f.label as string,
-        secret: f.secret as boolean,
-        hint: typeof f.hint === "string" ? f.hint : null,
-      }));
+      .filter((f): f is Record<string, unknown> => f !== null && typeof f.name === 'string' && typeof f.label === 'string' && typeof f.secret === 'boolean')
+      .map((f) => ({ name: f.name as string, label: f.label as string, secret: f.secret as boolean, hint: typeof f.hint === 'string' ? f.hint : null }));
     providers.push({
       provider: p.provider,
       label: p.label,
-      category: typeof p.category === "string" ? p.category : "other",
+      category: typeof p.category === 'string' ? p.category : 'other',
       fields,
       configuredAt: nullableString(p.configured_at),
       reviewDueOn: nullableString(p.review_due_on),
       pendingSince: nullableString(p.pending_since),
     });
   }
-  return { kind: "ok", providers };
+  return { kind: 'ok', providers };
 }
 
-export const submitProviderCredential = (
-  csrfToken: string,
-  provider: string,
-  fields: Record<string, string>,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/provider-connections`,
-    { provider, fields, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const submitProviderCredential = (csrfToken: string, provider: string, fields: Record<string, string>, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/provider-connections`, { provider, fields, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13): internal, integer minor units. */
 export interface DomainCostItem {
@@ -611,78 +363,34 @@ function availabilityCheck(value: unknown): AvailabilityCheck | null {
   const a = obj(value);
   const asked = minor(a?.asked);
   const answered = minor(a?.answered);
-  if (
-    !a ||
-    typeof a.outcome !== "string" ||
-    typeof a.at !== "string" ||
-    asked === null ||
-    answered === null
-  )
-    return null;
+  if (!a || typeof a.outcome !== 'string' || typeof a.at !== 'string' || asked === null || answered === null) return null;
   return { outcome: a.outcome, asked, answered, at: a.at };
 }
 
-export type DomainCostsResult =
-  | { kind: "ok"; costs: DomainCosts }
-  | { kind: "failed" };
+export type DomainCostsResult = { kind: 'ok'; costs: DomainCosts } | { kind: 'failed' };
 
 function minor(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : null;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function snapshot(value: unknown): CostSnapshot | null {
   const s = obj(value);
-  if (
-    !s ||
-    typeof s.status !== "string" ||
-    typeof s.fetched_at !== "string" ||
-    minor(s.items) === null ||
-    minor(s.refused) === null
-  )
-    return null;
-  return {
-    status: s.status,
-    reason: nullableString(s.reason),
-    items: s.items as number,
-    refused: s.refused as number,
-    fetchedAt: s.fetched_at,
-  };
+  if (!s || typeof s.status !== 'string' || typeof s.fetched_at !== 'string' || minor(s.items) === null || minor(s.refused) === null) return null;
+  return { status: s.status, reason: nullableString(s.reason), items: s.items as number, refused: s.refused as number, fetchedAt: s.fetched_at };
 }
 
-export async function fetchDomainCosts(
-  fetchImpl: typeof fetch = fetch,
-  provider?: string,
-): Promise<DomainCostsResult> {
-  const result = await getJson(
-    `${ADMIN_API}/domain-costs${provider ? `?provider=${encodeURIComponent(provider)}` : ""}`,
-    fetchImpl,
-  );
+export async function fetchDomainCosts(fetchImpl: typeof fetch = fetch, provider?: string): Promise<DomainCostsResult> {
+  const result = await getJson(`${ADMIN_API}/domain-costs${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`, fetchImpl);
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    typeof body.provider !== "string" ||
-    !Array.isArray(body.items) ||
-    !Array.isArray(body.runs)
-  ) {
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || typeof body.provider !== 'string' || !Array.isArray(body.items) || !Array.isArray(body.runs)) {
+    return { kind: 'failed' };
   }
   const items: DomainCostItem[] = [];
   for (const raw of body.items) {
     const i = obj(raw);
     const register = minor(i?.register);
     const renew = minor(i?.renew);
-    if (
-      !i ||
-      typeof i.tld !== "string" ||
-      typeof i.currency !== "string" ||
-      register === null ||
-      renew === null
-    )
-      continue;
+    if (!i || typeof i.tld !== 'string' || typeof i.currency !== 'string' || register === null || renew === null) continue;
     items.push({
       tld: i.tld,
       currency: i.currency,
@@ -692,63 +400,36 @@ export async function fetchDomainCosts(
       restore: minor(i.restore),
       minYears: minor(i.min_years) ?? 1,
       maxYears: minor(i.max_years) ?? 1,
-      status: typeof i.status === "string" ? i.status : "",
+      status: typeof i.status === 'string' ? i.status : '',
     });
   }
   const runs: CostSyncRun[] = [];
   for (const raw of body.runs) {
     const r = obj(raw);
-    if (
-      !r ||
-      typeof r.trigger !== "string" ||
-      typeof r.outcome !== "string" ||
-      typeof r.started_at !== "string" ||
-      typeof r.finished_at !== "string"
-    )
-      continue;
-    runs.push({
-      trigger: r.trigger,
-      outcome: r.outcome,
-      reason: nullableString(r.reason),
-      attempts: minor(r.attempts) ?? 1,
-      startedAt: r.started_at,
-      finishedAt: r.finished_at,
-    });
+    if (!r || typeof r.trigger !== 'string' || typeof r.outcome !== 'string' || typeof r.started_at !== 'string' || typeof r.finished_at !== 'string') continue;
+    runs.push({ trigger: r.trigger, outcome: r.outcome, reason: nullableString(r.reason), attempts: minor(r.attempts) ?? 1, startedAt: r.started_at, finishedAt: r.finished_at });
   }
   const skipped: SkippedExtension[] = [];
   for (const raw of Array.isArray(body.skipped) ? body.skipped : []) {
     const k = obj(raw);
-    if (!k || typeof k.reason !== "string") continue;
-    skipped.push({
-      name: nullableString(k.name),
-      reason: k.reason,
-      detail: nullableString(k.detail),
-    });
+    if (!k || typeof k.reason !== 'string') continue;
+    skipped.push({ name: nullableString(k.name), reason: k.reason, detail: nullableString(k.detail) });
   }
   const feedFields: FeedFieldSummary[] = [];
   for (const raw of Array.isArray(body.feed_fields) ? body.feed_fields : []) {
     const f = obj(raw);
     const count = minor(f?.items);
-    if (!f || typeof f.path !== "string" || count === null) continue;
-    feedFields.push({
-      path: f.path,
-      items: count,
-      kinds: strings(f.kinds),
-      min: minor(f.min),
-      max: minor(f.max),
-    });
+    if (!f || typeof f.path !== 'string' || count === null) continue;
+    feedFields.push({ path: f.path, items: count, kinds: strings(f.kinds), min: minor(f.min), max: minor(f.max) });
   }
   return {
-    kind: "ok",
+    kind: 'ok',
     costs: {
       provider: body.provider,
-      providers:
-        strings(body.providers).length > 0
-          ? strings(body.providers)
-          : [body.provider],
-      environment: typeof body.environment === "string" ? body.environment : "",
+      providers: strings(body.providers).length > 0 ? strings(body.providers) : [body.provider],
+      environment: typeof body.environment === 'string' ? body.environment : '',
       canSync: body.can_sync === true,
-      dailyAt: typeof body.daily_at === "string" ? body.daily_at : "",
+      dailyAt: typeof body.daily_at === 'string' ? body.daily_at : '',
       pendingSince: nullableString(body.pending_since),
       nextRequestAt: nullableString(body.next_request_at),
       latest: snapshot(body.latest),
@@ -762,17 +443,8 @@ export async function fetchDomainCosts(
   };
 }
 
-export const requestDomainCostSync = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-  provider?: string,
-) =>
-  postJson(
-    `${ADMIN_API}/domain-costs/sync`,
-    provider ? { provider } : {},
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const requestDomainCostSync = (csrfToken: string, fetchImpl: typeof fetch = fetch, provider?: string) =>
+  postJson(`${ADMIN_API}/domain-costs/sync`, provider ? { provider } : {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One extension in a Spaceship price check (SP-7): its test name's answer, never the name itself. */
 export interface PriceCheckItem {
@@ -803,32 +475,16 @@ export interface SpaceshipCheckState {
   latest: PriceCheck | null;
 }
 
-export type SpaceshipCheckResult =
-  | { kind: "ok"; state: SpaceshipCheckState }
-  | { kind: "failed" };
+export type SpaceshipCheckResult = { kind: 'ok'; state: SpaceshipCheckState } | { kind: 'failed' };
 
 function priceCheck(value: unknown): PriceCheck | null {
   const c = obj(value);
-  if (
-    !c ||
-    typeof c.checked_at !== "string" ||
-    typeof c.trigger !== "string" ||
-    typeof c.outcome !== "string" ||
-    !Array.isArray(c.items)
-  )
-    return null;
+  if (!c || typeof c.checked_at !== 'string' || typeof c.trigger !== 'string' || typeof c.outcome !== 'string' || !Array.isArray(c.items)) return null;
   const items: PriceCheckItem[] = [];
   for (const raw of c.items) {
     const i = obj(raw);
-    if (!i || typeof i.tld !== "string" || typeof i.result !== "string")
-      continue;
-    items.push({
-      tld: i.tld,
-      result: i.result,
-      register: minor(i.register),
-      currency: nullableString(i.currency),
-      otherPriced: strings(i.other_priced),
-    });
+    if (!i || typeof i.tld !== 'string' || typeof i.result !== 'string') continue;
+    items.push({ tld: i.tld, result: i.result, register: minor(i.register), currency: nullableString(i.currency), otherPriced: strings(i.other_priced) });
   }
   return {
     checkedAt: c.checked_at,
@@ -843,15 +499,12 @@ function priceCheck(value: unknown): PriceCheck | null {
 }
 
 /** The Spaceship price check (SP-3, SP-7): the newest result and whether a new one may be asked for. */
-export async function fetchSpaceshipCheck(
-  fetchImpl: typeof fetch = fetch,
-): Promise<SpaceshipCheckResult> {
+export async function fetchSpaceshipCheck(fetchImpl: typeof fetch = fetch): Promise<SpaceshipCheckResult> {
   const result = await getJson(`${ADMIN_API}/spaceship-price-check`, fetchImpl);
   const body = obj(result?.data);
-  if (result === null || result.status !== 200 || !body)
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
   return {
-    kind: "ok",
+    kind: 'ok',
     state: {
       connected: body.connected === true,
       canRun: body.can_run === true,
@@ -863,13 +516,8 @@ export async function fetchSpaceshipCheck(
   };
 }
 
-export const requestSpaceshipCheck = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/spaceship-price-check/run`, {}, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const requestSpaceshipCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/spaceship-price-check/run`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One read-only call of the go54 API check (GO-10): codes and a value-free shape, never a value. */
 export interface ApiCheckCall {
@@ -897,58 +545,27 @@ export interface ApiCheckState {
   latest: ApiCheck | null;
 }
 
-export type ApiCheckResult =
-  | { kind: "ok"; state: ApiCheckState }
-  | { kind: "failed" };
+export type ApiCheckResult = { kind: 'ok'; state: ApiCheckState } | { kind: 'failed' };
 
 function apiCheck(value: unknown): ApiCheck | null {
   const c = obj(value);
-  if (
-    !c ||
-    typeof c.checked_at !== "string" ||
-    typeof c.trigger !== "string" ||
-    typeof c.outcome !== "string" ||
-    !Array.isArray(c.calls)
-  )
-    return null;
+  if (!c || typeof c.checked_at !== 'string' || typeof c.trigger !== 'string' || typeof c.outcome !== 'string' || !Array.isArray(c.calls)) return null;
   const calls: ApiCheckCall[] = [];
   for (const raw of c.calls) {
     const i = obj(raw);
-    if (
-      !i ||
-      typeof i.operation !== "string" ||
-      typeof i.outcome !== "string" ||
-      typeof i.content !== "string"
-    )
-      continue;
-    calls.push({
-      operation: i.operation,
-      status: minor(i.status) ?? 0,
-      outcome: i.outcome,
-      content: i.content,
-      bytes: minor(i.bytes) ?? 0,
-      shape: nullableString(i.shape),
-    });
+    if (!i || typeof i.operation !== 'string' || typeof i.outcome !== 'string' || typeof i.content !== 'string') continue;
+    calls.push({ operation: i.operation, status: minor(i.status) ?? 0, outcome: i.outcome, content: i.content, bytes: minor(i.bytes) ?? 0, shape: nullableString(i.shape) });
   }
-  return {
-    checkedAt: c.checked_at,
-    trigger: c.trigger,
-    outcome: c.outcome,
-    reason: nullableString(c.reason),
-    calls,
-  };
+  return { checkedAt: c.checked_at, trigger: c.trigger, outcome: c.outcome, reason: nullableString(c.reason), calls };
 }
 
 /** The read-only go54 API check (GO-10): the newest result and whether a new one may be asked for. */
-export async function fetchGo54ApiCheck(
-  fetchImpl: typeof fetch = fetch,
-): Promise<ApiCheckResult> {
+export async function fetchGo54ApiCheck(fetchImpl: typeof fetch = fetch): Promise<ApiCheckResult> {
   const result = await getJson(`${ADMIN_API}/go54-api-check`, fetchImpl);
   const body = obj(result?.data);
-  if (result === null || result.status !== 200 || !body)
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
   return {
-    kind: "ok",
+    kind: 'ok',
     state: {
       connected: body.connected === true,
       canRun: body.can_run === true,
@@ -959,13 +576,8 @@ export async function fetchGo54ApiCheck(
   };
 }
 
-export const requestGo54ApiCheck = (
-  csrfToken: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/go54-api-check/run`, {}, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const requestGo54ApiCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/go54-api-check/run`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One extension on the Domain extensions page (DX-2 to DX-13). Prices are minor units; null = not sold online. */
 export interface ExtensionRow {
@@ -975,12 +587,7 @@ export interface ExtensionRow {
   pinnedRegistrar: string | null;
   pinUnavailable: boolean;
   chosenRegistrar: string | null;
-  offers: {
-    registrar: string;
-    register: number;
-    renew: number;
-    currency: string;
-  }[];
+  offers: { registrar: string; register: number; renew: number; currency: string }[];
   /** The chosen registrar's one-year cost in USD cents, shown before pricing settings exist. Admin only. */
   cost: Record<string, number | null> | null;
   usd: Record<string, number | null> | null;
@@ -993,10 +600,7 @@ export interface ExtensionRow {
   category: string | null;
   categoryShown: string;
   /** Staff prices per action in minor units (DX-14); null = markup price. */
-  overrides: {
-    usd: Record<string, number | null>;
-    ngn: Record<string, number | null>;
-  };
+  overrides: { usd: Record<string, number | null>; ngn: Record<string, number | null> };
   /** Staff prices not charged right now, e.g. "usd.renew" (below today's floor or not sold). */
   overridesIgnored: string[];
 }
@@ -1006,12 +610,7 @@ export interface DomainExtensions {
   registrars: string[];
   labels: string[];
   categories: string[];
-  pricing: {
-    markupBp: number;
-    minMarginBp: number;
-    usdStep: number;
-    ngnStep: number;
-  } | null;
+  pricing: { markupBp: number; minMarginBp: number; usdStep: number; ngnStep: number } | null;
   fx: { fetchedAt: string; source: string } | null;
   total: number;
   page: number;
@@ -1023,67 +622,44 @@ function priceMap(value: unknown): Record<string, number | null> | null {
   const m = obj(value);
   if (!m) return null;
   const out: Record<string, number | null> = {};
-  for (const action of ["register", "renew", "transfer", "restore"])
-    out[action] = minor(m[action]);
+  for (const action of ['register', 'renew', 'transfer', 'restore']) out[action] = minor(m[action]);
   return out;
 }
 
 function overrideMap(value: unknown): Record<string, number | null> {
   const m = obj(value);
   const out: Record<string, number | null> = {};
-  for (const action of ["register", "renew", "transfer"])
-    out[action] = minor(m?.[action]);
+  for (const action of ['register', 'renew', 'transfer']) out[action] = minor(m?.[action]);
   return out;
 }
 
 export async function fetchDomainExtensions(
   query: { q?: string; page?: number; featured?: boolean },
   fetchImpl: typeof fetch = fetch,
-): Promise<{ kind: "ok"; data: DomainExtensions } | { kind: "failed" }> {
+): Promise<{ kind: 'ok'; data: DomainExtensions } | { kind: 'failed' }> {
   const params = new URLSearchParams();
-  if (query.q) params.set("q", query.q);
-  if (query.page && query.page > 1) params.set("page", String(query.page));
-  if (query.featured) params.set("featured", "1");
+  if (query.q) params.set('q', query.q);
+  if (query.page && query.page > 1) params.set('page', String(query.page));
+  if (query.featured) params.set('featured', '1');
   const qs = params.toString();
-  const result = await getJson(
-    `${ADMIN_API}/domain-extensions${qs ? `?${qs}` : ""}`,
-    fetchImpl,
-  );
+  const result = await getJson(`${ADMIN_API}/domain-extensions${qs ? `?${qs}` : ''}`, fetchImpl);
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.rows)
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.rows)) return { kind: 'failed' };
   const rows: ExtensionRow[] = [];
   for (const raw of body.rows) {
     const r = obj(raw);
-    if (!r || typeof r.tld !== "string") continue;
-    const offers: ExtensionRow["offers"] = [];
+    if (!r || typeof r.tld !== 'string') continue;
+    const offers: ExtensionRow['offers'] = [];
     for (const o of Array.isArray(r.offers) ? r.offers : []) {
       const x = obj(o);
       const register = minor(x?.register);
       const renew = minor(x?.renew);
-      if (
-        x &&
-        typeof x.registrar === "string" &&
-        typeof x.currency === "string" &&
-        register !== null &&
-        renew !== null
-      )
-        offers.push({
-          registrar: x.registrar,
-          register,
-          renew,
-          currency: x.currency,
-        });
+      if (x && typeof x.registrar === 'string' && typeof x.currency === 'string' && register !== null && renew !== null) offers.push({ registrar: x.registrar, register, renew, currency: x.currency });
     }
     rows.push({
       tld: r.tld,
       featuredOrder: minor(r.featured_order),
-      label: typeof r.label === "string" ? r.label : "none",
+      label: typeof r.label === 'string' ? r.label : 'none',
       pinnedRegistrar: nullableString(r.pinned_registrar),
       pinUnavailable: r.pin_unavailable === true,
       chosenRegistrar: nullableString(r.chosen_registrar),
@@ -1096,19 +672,15 @@ export async function fetchDomainExtensions(
       redemptionDays: minor(r.redemption_days) ?? 30,
       redemptionFee: minor(r.redemption_fee),
       category: nullableString(r.category),
-      categoryShown:
-        typeof r.category_shown === "string" ? r.category_shown : "other",
-      overrides: {
-        usd: overrideMap(obj(r.overrides)?.usd),
-        ngn: overrideMap(obj(r.overrides)?.ngn),
-      },
+      categoryShown: typeof r.category_shown === 'string' ? r.category_shown : 'other',
+      overrides: { usd: overrideMap(obj(r.overrides)?.usd), ngn: overrideMap(obj(r.overrides)?.ngn) },
       overridesIgnored: strings(r.overrides_ignored),
     });
   }
   const p = obj(body.pricing);
   const fx = obj(body.fx);
   return {
-    kind: "ok",
+    kind: 'ok',
     data: {
       canManage: body.can_manage === true,
       registrars: strings(body.registrars),
@@ -1116,17 +688,9 @@ export async function fetchDomainExtensions(
       categories: strings(body.categories),
       pricing:
         p && minor(p.markup_bp) !== null
-          ? {
-              markupBp: minor(p.markup_bp) ?? 0,
-              minMarginBp: minor(p.min_margin_bp) ?? 0,
-              usdStep: minor(p.usd_step) ?? 1,
-              ngnStep: minor(p.ngn_step) ?? 1,
-            }
+          ? { markupBp: minor(p.markup_bp) ?? 0, minMarginBp: minor(p.min_margin_bp) ?? 0, usdStep: minor(p.usd_step) ?? 1, ngnStep: minor(p.ngn_step) ?? 1 }
           : null,
-      fx:
-        fx && typeof fx.fetched_at === "string" && typeof fx.source === "string"
-          ? { fetchedAt: fx.fetched_at, source: fx.source }
-          : null,
+      fx: fx && typeof fx.fetched_at === 'string' && typeof fx.source === 'string' ? { fetchedAt: fx.fetched_at, source: fx.source } : null,
       total: minor(body.total) ?? rows.length,
       page: minor(body.page) ?? 1,
       pageSize: minor(body.page_size) ?? 25,
@@ -1135,33 +699,18 @@ export async function fetchDomainExtensions(
   };
 }
 
-export type ExtensionPriceInput = {
-  usd: Record<string, number | null>;
-  ngn: Record<string, number | null>;
-};
+export type ExtensionPriceInput = { usd: Record<string, number | null>; ngn: Record<string, number | null> };
 
-export const saveExtensionSettings = (
-  csrfToken: string,
-  body: Record<string, string | number | null | ExtensionPriceInput>,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/domain-extensions/settings`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const saveExtensionSettings = (csrfToken: string, body: Record<string, string | number | null | ExtensionPriceInput>, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domain-extensions/settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const saveDomainPricing = (
-  csrfToken: string,
-  body: Record<string, string | number>,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/domain-pricing-settings`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const saveDomainPricing = (csrfToken: string, body: Record<string, string | number>, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domain-pricing-settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Formats integer minor units without floating point, e.g. 123456 USD → "USD 1,234.56". */
 export function formatMinor(amount: number, currency: string): string {
-  const whole = Math.trunc(amount / 100).toLocaleString("en-NG");
-  const cents = String(amount % 100).padStart(2, "0");
+  const whole = Math.trunc(amount / 100).toLocaleString('en-NG');
+  const cents = String(amount % 100).padStart(2, '0');
   return `${currency} ${whole}.${cents}`;
 }
 
@@ -1170,7 +719,7 @@ export interface AuditLogEvent {
   seq: number;
   occurredAt: string;
   type: string;
-  outcome: "success" | "failure";
+  outcome: 'success' | 'failure';
   identityId: string | null;
   accountId: string | null;
   details: Record<string, string | number | boolean>;
@@ -1185,52 +734,30 @@ export interface AuditLogEvent {
 }
 
 export interface AuditLogFilters {
-  outcome?: "" | "success" | "failure";
+  outcome?: '' | 'success' | 'failure';
   group?: string;
   subject?: string;
   before?: number | null;
 }
 
 export type AuditLogResult =
-  | {
-      kind: "loaded";
-      head: { seq: number; hash: string };
-      fullContext: boolean;
-      groups: string[];
-      nextBefore: number | null;
-      events: AuditLogEvent[];
-    }
-  | { kind: "invalid_filter" }
-  | { kind: "forbidden" }
-  | { kind: "failed" };
+  | { kind: 'loaded'; head: { seq: number; hash: string }; fullContext: boolean; groups: string[]; nextBefore: number | null; events: AuditLogEvent[] }
+  | { kind: 'invalid_filter' }
+  | { kind: 'forbidden' }
+  | { kind: 'failed' };
 
 function auditEvent(raw: unknown): AuditLogEvent | null {
   const e = obj(raw);
   const seq = minor(e?.seq);
-  if (
-    !e ||
-    seq === null ||
-    typeof e.occurred_at !== "string" ||
-    typeof e.type !== "string" ||
-    (e.outcome !== "success" && e.outcome !== "failure")
-  )
-    return null;
+  if (!e || seq === null || typeof e.occurred_at !== 'string' || typeof e.type !== 'string' || (e.outcome !== 'success' && e.outcome !== 'failure')) return null;
   const details: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(obj(e.details) ?? {})) {
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    )
-      details[key] = value;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') details[key] = value;
   }
   const d = obj(e.device);
   const device =
-    d &&
-    typeof d.browser === "string" &&
-    typeof d.os === "string" &&
-    typeof d.device_type === "string"
-      ? `${d.browser}${typeof d.browser_version === "string" && d.browser_version !== "" ? ` ${d.browser_version}` : ""} on ${d.os} (${d.device_type})`
+    d && typeof d.browser === 'string' && typeof d.os === 'string' && typeof d.device_type === 'string'
+      ? `${d.browser}${typeof d.browser_version === 'string' && d.browser_version !== '' ? ` ${d.browser_version}` : ''} on ${d.os} (${d.device_type})`
       : null;
   return {
     seq,
@@ -1250,43 +777,27 @@ function auditEvent(raw: unknown): AuditLogEvent | null {
   };
 }
 
-export async function fetchAuditLog(
-  filters: AuditLogFilters,
-  fetchImpl: typeof fetch = fetch,
-): Promise<AuditLogResult> {
+export async function fetchAuditLog(filters: AuditLogFilters, fetchImpl: typeof fetch = fetch): Promise<AuditLogResult> {
   const query = new URLSearchParams();
-  if (filters.outcome) query.set("outcome", filters.outcome);
-  if (filters.group) query.set("group", filters.group);
-  if (filters.subject) query.set("subject", filters.subject);
-  if (filters.before) query.set("before", String(filters.before));
+  if (filters.outcome) query.set('outcome', filters.outcome);
+  if (filters.group) query.set('group', filters.group);
+  if (filters.subject) query.set('subject', filters.subject);
+  if (filters.before) query.set('before', String(filters.before));
   const qs = query.toString();
-  const result = await getJson(
-    `${ADMIN_API}/audit-events${qs === "" ? "" : `?${qs}`}`,
-    fetchImpl,
-  );
-  if (result?.status === 422) return { kind: "invalid_filter" };
-  if (result?.status === 403) return { kind: "forbidden" };
+  const result = await getJson(`${ADMIN_API}/audit-events${qs === '' ? '' : `?${qs}`}`, fetchImpl);
+  if (result?.status === 422) return { kind: 'invalid_filter' };
+  if (result?.status === 403) return { kind: 'forbidden' };
   const body = obj(result?.data);
   const head = obj(body?.head);
   const headSeq = minor(head?.seq);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.events) ||
-    headSeq === null ||
-    typeof head?.hash !== "string"
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.events) || headSeq === null || typeof head?.hash !== 'string') return { kind: 'failed' };
   return {
-    kind: "loaded",
+    kind: 'loaded',
     head: { seq: headSeq, hash: head.hash },
     fullContext: body.full_context === true,
     groups: strings(body.groups),
     nextBefore: minor(body.next_before),
-    events: body.events
-      .map(auditEvent)
-      .filter((e): e is AuditLogEvent => e !== null),
+    events: body.events.map(auditEvent).filter((e): e is AuditLogEvent => e !== null),
   };
 }
 
@@ -1301,29 +812,14 @@ export interface StaffDeviceSession {
   lastActiveAt: string;
 }
 
-export async function fetchStaffSessions(
-  fetchImpl: typeof fetch = fetch,
-): Promise<StaffDeviceSession[] | null> {
+export async function fetchStaffSessions(fetchImpl: typeof fetch = fetch): Promise<StaffDeviceSession[] | null> {
   const result = await getJson(`${ADMIN_API}/account/sessions`, fetchImpl);
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.sessions)
-  )
-    return null;
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.sessions)) return null;
   const sessions: StaffDeviceSession[] = [];
   for (const raw of body.sessions) {
     const s = obj(raw);
-    if (
-      !s ||
-      typeof s.id !== "string" ||
-      typeof s.device !== "string" ||
-      typeof s.signed_in_at !== "string" ||
-      typeof s.last_active_at !== "string"
-    )
-      continue;
+    if (!s || typeof s.id !== 'string' || typeof s.device !== 'string' || typeof s.signed_in_at !== 'string' || typeof s.last_active_at !== 'string') continue;
     sessions.push({
       id: s.id,
       current: s.current === true,
@@ -1338,41 +834,15 @@ export async function fetchStaffSessions(
 }
 
 /** Each sign-out needs a fresh authenticator code (§6.25). */
-export const revokeStaffSession = (
-  csrfToken: string,
-  session: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/account/sessions/revoke`,
-    { session, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const revokeStaffSession = (csrfToken: string, session: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/sessions/revoke`, { session, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const revokeOtherStaffSessions = (
-  csrfToken: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/account/sessions/revoke-others`, { code }, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const revokeOtherStaffSessions = (csrfToken: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/sessions/revoke-others`, { code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** T-58: a staff manager signs another member out on every device. */
-export const endStaffMemberSessions = (
-  csrfToken: string,
-  staffId: string,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/staff/sessions/end`,
-    { staff_id: staffId, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const endStaffMemberSessions = (csrfToken: string, staffId: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/sessions/end`, { staff_id: staffId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One rate on the Tax rates page (commerce threat model CD-28). */
 export interface TaxRateEntry {
@@ -1383,12 +853,7 @@ export interface TaxRateEntry {
 
 export interface TaxRates {
   canManage: boolean;
-  countries: {
-    country: string;
-    countryName: string;
-    current: TaxRateEntry | null;
-    scheduled: TaxRateEntry[];
-  }[];
+  countries: { country: string; countryName: string; current: TaxRateEntry | null; scheduled: TaxRateEntry[] }[];
   history: (TaxRateEntry & { country: string; addedBy: string })[];
   countryOptions: { code: string; name: string }[];
 }
@@ -1396,95 +861,50 @@ export interface TaxRates {
 function taxEntry(value: unknown): TaxRateEntry | null {
   const e = obj(value);
   const rateBp = minor(e?.rate_bp);
-  if (
-    !e ||
-    typeof e.tax_name !== "string" ||
-    rateBp === null ||
-    typeof e.starts !== "string"
-  )
-    return null;
+  if (!e || typeof e.tax_name !== 'string' || rateBp === null || typeof e.starts !== 'string') return null;
   return { taxName: e.tax_name, rateBp, starts: e.starts };
 }
 
-export async function fetchTaxRates(
-  fetchImpl: typeof fetch = fetch,
-): Promise<{ kind: "ok"; data: TaxRates } | { kind: "failed" }> {
+export async function fetchTaxRates(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: TaxRates } | { kind: 'failed' }> {
   const result = await getJson(`${ADMIN_API}/tax-rates`, fetchImpl);
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.countries)
-  )
-    return { kind: "failed" };
-  const countries: TaxRates["countries"] = [];
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.countries)) return { kind: 'failed' };
+  const countries: TaxRates['countries'] = [];
   for (const raw of body.countries) {
     const c = obj(raw);
-    if (!c || typeof c.country !== "string") continue;
+    if (!c || typeof c.country !== 'string') continue;
     const scheduled: TaxRateEntry[] = [];
     for (const s of Array.isArray(c.scheduled) ? c.scheduled : []) {
       const entry = taxEntry(s);
       if (entry) scheduled.push(entry);
     }
-    countries.push({
-      country: c.country,
-      countryName:
-        typeof c.country_name === "string" ? c.country_name : c.country,
-      current: taxEntry(c.current),
-      scheduled,
-    });
+    countries.push({ country: c.country, countryName: typeof c.country_name === 'string' ? c.country_name : c.country, current: taxEntry(c.current), scheduled });
   }
-  const history: TaxRates["history"] = [];
+  const history: TaxRates['history'] = [];
   for (const raw of Array.isArray(body.history) ? body.history : []) {
     const h = obj(raw);
     const entry = taxEntry(raw);
-    if (h && entry && typeof h.country === "string")
-      history.push({
-        ...entry,
-        country: h.country,
-        addedBy: typeof h.added_by === "string" ? h.added_by : "",
-      });
+    if (h && entry && typeof h.country === 'string') history.push({ ...entry, country: h.country, addedBy: typeof h.added_by === 'string' ? h.added_by : '' });
   }
-  const countryOptions: TaxRates["countryOptions"] = [];
-  for (const raw of Array.isArray(body.country_options)
-    ? body.country_options
-    : []) {
+  const countryOptions: TaxRates['countryOptions'] = [];
+  for (const raw of Array.isArray(body.country_options) ? body.country_options : []) {
     const o = obj(raw);
-    if (o && typeof o.code === "string" && typeof o.name === "string")
-      countryOptions.push({ code: o.code, name: o.name });
+    if (o && typeof o.code === 'string' && typeof o.name === 'string') countryOptions.push({ code: o.code, name: o.name });
   }
-  return {
-    kind: "ok",
-    data: {
-      canManage: body.can_manage === true,
-      countries,
-      history,
-      countryOptions,
-    },
-  };
+  return { kind: 'ok', data: { canManage: body.can_manage === true, countries, history, countryOptions } };
 }
 
 export const saveTaxRate = (
   csrfToken: string,
-  body: {
-    country: string;
-    tax_name: string;
-    rate_bp: number;
-    starts: string;
-    code: string;
-  },
+  body: { country: string; tax_name: string; rate_bp: number; starts: string; code: string },
   fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/tax-rates`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+) => postJson(`${ADMIN_API}/tax-rates`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One gateway and currency on the Payment fees page (THREAT-MODEL-PAYMENTS.md PY-20). */
 export interface PaymentFeeSetting {
   gateway: string;
   gatewayLabel: string;
-  currency: "NGN" | "USD";
+  currency: 'NGN' | 'USD';
   enabled: boolean;
   percentBp: number;
   flatMinor: number;
@@ -1496,43 +916,22 @@ export interface PaymentFeeSetting {
 
 export interface PaymentFees {
   canManage: boolean;
-  limits: {
-    maxPercentBp: number;
-    maxFlatMinor: number;
-    maxWaivedBelowMinor: number;
-    maxCapMinor: number;
-  };
+  limits: { maxPercentBp: number; maxFlatMinor: number; maxWaivedBelowMinor: number; maxCapMinor: number };
   settings: PaymentFeeSetting[];
 }
 
-export async function fetchPaymentFees(
-  fetchImpl: typeof fetch = fetch,
-): Promise<{ kind: "ok"; data: PaymentFees } | { kind: "failed" }> {
+export async function fetchPaymentFees(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: PaymentFees } | { kind: 'failed' }> {
   const result = await getJson(`${ADMIN_API}/payment-fees`, fetchImpl);
   const body = obj(result?.data);
   const limits = obj(body?.limits);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !limits ||
-    !Array.isArray(body.settings)
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !limits || !Array.isArray(body.settings)) return { kind: 'failed' };
   const settings: PaymentFeeSetting[] = [];
   for (const raw of body.settings) {
     const s = obj(raw);
     const percentBp = minor(s?.percent_bp);
     const flatMinor = minor(s?.flat_minor);
-    if (
-      !s ||
-      typeof s.gateway !== "string" ||
-      (s.currency !== "NGN" && s.currency !== "USD") ||
-      percentBp === null ||
-      flatMinor === null
-    )
-      continue;
-    const examples: PaymentFeeSetting["examples"] = [];
+    if (!s || typeof s.gateway !== 'string' || (s.currency !== 'NGN' && s.currency !== 'USD') || percentBp === null || flatMinor === null) continue;
+    const examples: PaymentFeeSetting['examples'] = [];
     for (const e of Array.isArray(s.examples) ? s.examples : []) {
       const amount = minor(obj(e)?.amount);
       const fee = minor(obj(e)?.fee);
@@ -1540,20 +939,19 @@ export async function fetchPaymentFees(
     }
     settings.push({
       gateway: s.gateway,
-      gatewayLabel:
-        typeof s.gateway_label === "string" ? s.gateway_label : s.gateway,
+      gatewayLabel: typeof s.gateway_label === 'string' ? s.gateway_label : s.gateway,
       currency: s.currency,
       enabled: s.enabled === true,
       percentBp,
       flatMinor,
       flatWaivedBelowMinor: minor(s.flat_waived_below_minor),
       capMinor: minor(s.cap_minor),
-      updatedAt: typeof s.updated_at === "string" ? s.updated_at : null,
+      updatedAt: typeof s.updated_at === 'string' ? s.updated_at : null,
       examples,
     });
   }
   return {
-    kind: "ok",
+    kind: 'ok',
     data: {
       canManage: body.can_manage === true,
       limits: {
@@ -1580,10 +978,7 @@ export const savePaymentFee = (
     code: string;
   },
   fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/payment-fees`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+) => postJson(`${ADMIN_API}/payment-fees`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** The Domain search page (THREAT-MODEL-DOMAIN-SEARCH.md DS-21 to DS-23). */
 export interface DomainSearchLookup {
@@ -1600,71 +995,41 @@ export interface DomainSearchAdminView {
   canManage: boolean;
   chosen: boolean;
   onSale: number;
-  settings: {
-    searchTlds: string[];
-    maxIdeas: number;
-    prefixes: string[];
-    suffixes: string[];
-  };
-  limits: {
-    searchTlds: number;
-    perSearch: number;
-    maxIdeas: number;
-    words: number;
-  };
+  settings: { searchTlds: string[]; maxIdeas: number; prefixes: string[]; suffixes: string[] };
+  limits: { searchTlds: number; perSearch: number; maxIdeas: number; words: number };
   modes: string[];
   extensions: DomainSearchLookup[];
 }
 
-export async function fetchDomainSearchAdmin(
-  fetchImpl: typeof fetch = fetch,
-): Promise<{ kind: "ok"; data: DomainSearchAdminView } | { kind: "failed" }> {
+export async function fetchDomainSearchAdmin(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: DomainSearchAdminView } | { kind: 'failed' }> {
   const result = await getJson(`${ADMIN_API}/domain-search`, fetchImpl);
   const body = obj(result?.data);
   const settings = obj(body?.settings);
   const limits = obj(body?.limits);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !settings ||
-    !limits ||
-    !Array.isArray(body.extensions)
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !settings || !limits || !Array.isArray(body.extensions)) return { kind: 'failed' };
   const extensions: DomainSearchLookup[] = [];
   for (const raw of body.extensions) {
     const e = obj(raw);
-    if (!e || typeof e.tld !== "string" || typeof e.mode !== "string") continue;
+    if (!e || typeof e.tld !== 'string' || typeof e.mode !== 'string') continue;
     extensions.push({
       tld: e.tld,
       onSale: e.on_sale === true,
       inSearch: e.in_search === true,
       featured: e.featured === true,
       mode: e.mode,
-      whoisServer: typeof e.whois_server === "string" ? e.whois_server : null,
-      whoisPhrase: typeof e.whois_phrase === "string" ? e.whois_phrase : null,
+      whoisServer: typeof e.whois_server === 'string' ? e.whois_server : null,
+      whoisPhrase: typeof e.whois_phrase === 'string' ? e.whois_phrase : null,
     });
   }
   const num = (v: unknown, fallback: number) => minor(v) ?? fallback;
   return {
-    kind: "ok",
+    kind: 'ok',
     data: {
       canManage: body.can_manage === true,
       chosen: body.chosen === true,
       onSale: num(body.on_sale, 0),
-      settings: {
-        searchTlds: strings(settings.search_tlds),
-        maxIdeas: num(settings.max_ideas, 20),
-        prefixes: strings(settings.prefixes),
-        suffixes: strings(settings.suffixes),
-      },
-      limits: {
-        searchTlds: num(limits.search_tlds, 20),
-        perSearch: num(limits.per_search, 12),
-        maxIdeas: num(limits.max_ideas, 30),
-        words: num(limits.words, 12),
-      },
+      settings: { searchTlds: strings(settings.search_tlds), maxIdeas: num(settings.max_ideas, 20), prefixes: strings(settings.prefixes), suffixes: strings(settings.suffixes) },
+      limits: { searchTlds: num(limits.search_tlds, 20), perSearch: num(limits.per_search, 12), maxIdeas: num(limits.max_ideas, 30), words: num(limits.words, 12) },
       modes: strings(body.modes),
       extensions,
     },
@@ -1673,32 +1038,15 @@ export async function fetchDomainSearchAdmin(
 
 export const saveDomainSearchSettings = (
   csrfToken: string,
-  body: {
-    search_tlds: string[];
-    max_ideas: number;
-    prefixes: string[];
-    suffixes: string[];
-  },
+  body: { search_tlds: string[]; max_ideas: number; prefixes: string[]; suffixes: string[] },
   fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/domain-search/settings`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+) => postJson(`${ADMIN_API}/domain-search/settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const saveDomainLookup = (
   csrfToken: string,
-  body: {
-    tld: string;
-    mode: string;
-    whois_server: string | null;
-    whois_phrase: string | null;
-    code?: string;
-  },
+  body: { tld: string; mode: string; whois_server: string | null; whois_phrase: string | null; code?: string },
   fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/domain-search/lookup`, body, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+) => postJson(`${ADMIN_API}/domain-search/lookup`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One source's answer in "Test a lookup" (THREAT-MODEL-DOMAIN-SEARCH.md DS-28). */
 export interface LookupTestSource {
@@ -1711,38 +1059,24 @@ export interface LookupTestSource {
 }
 
 export type LookupTestResult =
-  | { kind: "pending" }
-  | { kind: "expired" }
-  | { kind: "done"; domain: string; mode: string; sources: LookupTestSource[] }
-  | { kind: "failed" };
+  | { kind: 'pending' }
+  | { kind: 'expired' }
+  | { kind: 'done'; domain: string; mode: string; sources: LookupTestSource[] }
+  | { kind: 'failed' };
 
-export const startLookupTest = (
-  csrfToken: string,
-  domain: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(`${ADMIN_API}/domain-search/test`, { domain }, fetchImpl, {
-    "X-CSRF-Token": csrfToken,
-  });
+export const startLookupTest = (csrfToken: string, domain: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domain-search/test`, { domain }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export async function fetchLookupTest(
-  id: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<LookupTestResult> {
-  const result = await getJson(
-    `${ADMIN_API}/domain-search/test?id=${encodeURIComponent(id)}`,
-    fetchImpl,
-  );
+export async function fetchLookupTest(id: string, fetchImpl: typeof fetch = fetch): Promise<LookupTestResult> {
+  const result = await getJson(`${ADMIN_API}/domain-search/test?id=${encodeURIComponent(id)}`, fetchImpl);
   const body = obj(result?.data);
-  if (result === null || result.status !== 200 || !body)
-    return { kind: "failed" };
-  if (body.status === "pending") return { kind: "pending" };
-  if (body.status !== "done") return { kind: "expired" };
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
+  if (body.status === 'pending') return { kind: 'pending' };
+  if (body.status !== 'done') return { kind: 'expired' };
   const sources: LookupTestSource[] = [];
   for (const raw of Array.isArray(body.sources) ? body.sources : []) {
     const r = obj(raw);
-    if (!r || typeof r.source !== "string" || typeof r.status !== "string")
-      continue;
+    if (!r || typeof r.source !== 'string' || typeof r.status !== 'string') continue;
     sources.push({
       source: r.source,
       status: r.status,
@@ -1752,12 +1086,7 @@ export async function fetchLookupTest(
       reply: nullableString(r.reply),
     });
   }
-  return {
-    kind: "done",
-    domain: typeof body.domain === "string" ? body.domain : "",
-    mode: typeof body.mode === "string" ? body.mode : "auto",
-    sources,
-  };
+  return { kind: 'done', domain: typeof body.domain === 'string' ? body.domain : '', mode: typeof body.mode === 'string' ? body.mode : 'auto', sources };
 }
 
 /** Lookup coverage and health (DS-29 to DS-31). */
@@ -1793,75 +1122,42 @@ export interface LookupHealthRow {
 export interface LookupCoverageView {
   extensions: LookupCoverageRow[];
   health: LookupHealthRow[];
-  registrar: {
-    outcome: string;
-    asked: number;
-    answered: number;
-    at: string;
-  } | null;
+  registrar: { outcome: string; asked: number; answered: number; at: string } | null;
   selfTest: { startedAt: string; total: number; pending: number } | null;
 }
 
-export async function fetchLookupCoverage(
-  fetchImpl: typeof fetch = fetch,
-): Promise<{ kind: "ok"; data: LookupCoverageView } | { kind: "failed" }> {
-  const result = await getJson(
-    `${ADMIN_API}/domain-search/coverage`,
-    fetchImpl,
-  );
+export async function fetchLookupCoverage(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: LookupCoverageView } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/domain-search/coverage`, fetchImpl);
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.extensions)
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.extensions)) return { kind: 'failed' };
   const extensions: LookupCoverageRow[] = [];
   for (const raw of body.extensions) {
     const e = obj(raw);
-    if (!e || typeof e.tld !== "string") continue;
+    if (!e || typeof e.tld !== 'string') continue;
     const last = obj(e.last);
     const self = obj(e.self_test);
     const verdicts: Record<string, SelfTestVerdict> = {};
-    for (const [source, rawVerdict] of Object.entries(
-      obj(self?.sources) ?? {},
-    )) {
+    for (const [source, rawVerdict] of Object.entries(obj(self?.sources) ?? {})) {
       const v = obj(rawVerdict);
-      if (v && typeof v.verdict === "string")
-        verdicts[source] = {
-          verdict: v.verdict,
-          reason: nullableString(v.reason),
-          server: nullableString(v.server),
-        };
+      if (v && typeof v.verdict === 'string') verdicts[source] = { verdict: v.verdict, reason: nullableString(v.reason), server: nullableString(v.server) };
     }
     extensions.push({
       tld: e.tld,
       onSale: e.on_sale === true,
-      mode: typeof e.mode === "string" ? e.mode : "auto",
+      mode: typeof e.mode === 'string' ? e.mode : 'auto',
       rdapServer: nullableString(e.rdap_server),
       whoisServer: nullableString(e.whois_server),
       whoisAsked: e.whois_asked === true,
       registrar: e.registrar === true,
       dnsOnly: e.dns_only === true,
-      last:
-        last && typeof last.source === "string" && typeof last.at === "string"
-          ? {
-              source: last.source,
-              server: nullableString(last.server),
-              at: last.at,
-            }
-          : null,
-      selfTest:
-        self && typeof self.at === "string"
-          ? { at: self.at, sources: verdicts }
-          : null,
+      last: last && typeof last.source === 'string' && typeof last.at === 'string' ? { source: last.source, server: nullableString(last.server), at: last.at } : null,
+      selfTest: self && typeof self.at === 'string' ? { at: self.at, sources: verdicts } : null,
     });
   }
   const health: LookupHealthRow[] = [];
   for (const raw of Array.isArray(body.health) ? body.health : []) {
     const h = obj(raw);
-    if (!h || typeof h.source !== "string") continue;
+    if (!h || typeof h.source !== 'string') continue;
     health.push({
       source: h.source,
       server: nullableString(h.server),
@@ -1875,43 +1171,26 @@ export async function fetchLookupCoverage(
   const registrar = obj(body.registrar);
   const selfTest = obj(body.self_test);
   return {
-    kind: "ok",
+    kind: 'ok',
     data: {
       extensions,
       health,
       registrar:
-        registrar &&
-        typeof registrar.outcome === "string" &&
-        typeof registrar.at === "string"
-          ? {
-              outcome: registrar.outcome,
-              asked: minor(registrar.asked) ?? 0,
-              answered: minor(registrar.answered) ?? 0,
-              at: registrar.at,
-            }
+        registrar && typeof registrar.outcome === 'string' && typeof registrar.at === 'string'
+          ? { outcome: registrar.outcome, asked: minor(registrar.asked) ?? 0, answered: minor(registrar.answered) ?? 0, at: registrar.at }
           : null,
       selfTest:
-        selfTest && typeof selfTest.started_at === "string"
-          ? {
-              startedAt: selfTest.started_at,
-              total: minor(selfTest.total) ?? 0,
-              pending: minor(selfTest.pending) ?? 0,
-            }
+        selfTest && typeof selfTest.started_at === 'string'
+          ? { startedAt: selfTest.started_at, total: minor(selfTest.total) ?? 0, pending: minor(selfTest.pending) ?? 0 }
           : null,
     },
   };
 }
 
 /** Catalogue settings file (THREAT-MODEL-DOMAIN-PRICING.md DX-15): the export as JSON text, or null when it failed. */
-export async function exportCatalogueSettings(
-  fetchImpl: typeof fetch = fetch,
-): Promise<string | null> {
-  const result = await getJson(
-    `${ADMIN_API}/catalogue-settings/export`,
-    fetchImpl,
-  );
-  if (result === null || result.status !== 200 || !obj(result.data))
-    return null;
+export async function exportCatalogueSettings(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const result = await getJson(`${ADMIN_API}/catalogue-settings/export`, fetchImpl);
+  if (result === null || result.status !== 200 || !obj(result.data)) return null;
   return JSON.stringify(result.data, null, 2);
 }
 
@@ -1923,18 +1202,13 @@ export interface CatalogueImportSummary {
   lookupsSaved: number;
 }
 
-export function readImportSummary(
-  data: unknown,
-): CatalogueImportSummary | null {
+export function readImportSummary(data: unknown): CatalogueImportSummary | null {
   const d = obj(data);
   if (!d) return null;
-  const skipped: CatalogueImportSummary["extensionsSkipped"] = [];
-  for (const raw of Array.isArray(d.extensions_skipped)
-    ? d.extensions_skipped
-    : []) {
+  const skipped: CatalogueImportSummary['extensionsSkipped'] = [];
+  for (const raw of Array.isArray(d.extensions_skipped) ? d.extensions_skipped : []) {
     const r = obj(raw);
-    if (r && typeof r.tld === "string" && typeof r.reason === "string")
-      skipped.push({ tld: r.tld, reason: r.reason });
+    if (r && typeof r.tld === 'string' && typeof r.reason === 'string') skipped.push({ tld: r.tld, reason: r.reason });
   }
   return {
     pricing: d.pricing === true,
@@ -1945,25 +1219,15 @@ export function readImportSummary(
   };
 }
 
-export const importCatalogueSettings = (
-  csrfToken: string,
-  settings: unknown,
-  code: string,
-  fetchImpl: typeof fetch = fetch,
-) =>
-  postJson(
-    `${ADMIN_API}/catalogue-settings/import`,
-    { settings, code },
-    fetchImpl,
-    { "X-CSRF-Token": csrfToken },
-  );
+export const importCatalogueSettings = (csrfToken: string, settings: unknown, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/catalogue-settings/import`, { settings, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One order in the staff Orders list (payments threat model PY-21). */
 export interface AdminOrderRow {
   id: string;
   number: string;
   status: string;
-  currency: "NGN" | "USD";
+  currency: 'NGN' | 'USD';
   totalMinor: number;
   placedAt: string;
   flagged: boolean;
@@ -1984,36 +1248,21 @@ export interface AdminOrderFilters {
 }
 
 export type AdminOrdersResult =
-  | {
-      kind: "loaded";
-      statuses: string[];
-      nextBefore: string | null;
-      orders: AdminOrderRow[];
-    }
-  | { kind: "invalid_filter" }
-  | { kind: "forbidden" }
-  | { kind: "throttled" }
-  | { kind: "failed" };
+  | { kind: 'loaded'; statuses: string[]; nextBefore: string | null; orders: AdminOrderRow[] }
+  | { kind: 'invalid_filter' }
+  | { kind: 'forbidden' }
+  | { kind: 'throttled' }
+  | { kind: 'failed' };
 
-function currency(value: unknown): "NGN" | "USD" | null {
-  return value === "NGN" || value === "USD" ? value : null;
+function currency(value: unknown): 'NGN' | 'USD' | null {
+  return value === 'NGN' || value === 'USD' ? value : null;
 }
 
 function orderRow(raw: unknown): AdminOrderRow | null {
   const o = obj(raw);
   const totalMinor = minor(o?.total_minor);
   const cur = currency(o?.currency);
-  if (
-    !o ||
-    typeof o.id !== "string" ||
-    typeof o.number !== "string" ||
-    typeof o.status !== "string" ||
-    typeof o.placed_at !== "string" ||
-    typeof o.account_id !== "string" ||
-    totalMinor === null ||
-    cur === null
-  )
-    return null;
+  if (!o || typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof o.account_id !== 'string' || totalMinor === null || cur === null) return null;
   return {
     id: o.id,
     number: o.number,
@@ -2032,38 +1281,24 @@ function orderRow(raw: unknown): AdminOrderRow | null {
   };
 }
 
-export async function fetchAdminOrders(
-  filters: AdminOrderFilters,
-  fetchImpl: typeof fetch = fetch,
-): Promise<AdminOrdersResult> {
+export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: typeof fetch = fetch): Promise<AdminOrdersResult> {
   const query = new URLSearchParams();
-  if (filters.status) query.set("status", filters.status);
-  if (filters.attention) query.set("attention", "1");
-  if (filters.q) query.set("q", filters.q);
-  if (filters.before) query.set("before", filters.before);
+  if (filters.status) query.set('status', filters.status);
+  if (filters.attention) query.set('attention', '1');
+  if (filters.q) query.set('q', filters.q);
+  if (filters.before) query.set('before', filters.before);
   const qs = query.toString();
-  const result = await getJson(
-    `${ADMIN_API}/orders${qs === "" ? "" : `?${qs}`}`,
-    fetchImpl,
-  );
-  if (result?.status === 422) return { kind: "invalid_filter" };
-  if (result?.status === 403) return { kind: "forbidden" };
-  if (result?.status === 429) return { kind: "throttled" };
+  const result = await getJson(`${ADMIN_API}/orders${qs === '' ? '' : `?${qs}`}`, fetchImpl);
+  if (result?.status === 422) return { kind: 'invalid_filter' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
   const body = obj(result?.data);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !body ||
-    !Array.isArray(body.orders)
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.orders)) return { kind: 'failed' };
   return {
-    kind: "loaded",
+    kind: 'loaded',
     statuses: strings(body.statuses),
     nextBefore: nullableString(body.next_before),
-    orders: body.orders
-      .map(orderRow)
-      .filter((o): o is AdminOrderRow => o !== null),
+    orders: body.orders.map(orderRow).filter((o): o is AdminOrderRow => o !== null),
   };
 }
 
@@ -2080,11 +1315,11 @@ export interface AdminPaymentAttempt {
   reference: string;
   gateway: string;
   state: string;
-  currency: "NGN" | "USD";
+  currency: 'NGN' | 'USD';
   amountMinor: number;
   surchargeMinor: number;
   paidMinor: number | null;
-  paidCurrency: "NGN" | "USD" | null;
+  paidCurrency: 'NGN' | 'USD' | null;
   gatewayFeeMinor: number | null;
   gatewayTransactionId: string | null;
   failureReason: string | null;
@@ -2098,7 +1333,7 @@ export interface AdminOrderDetail {
     id: string;
     number: string;
     status: string;
-    currency: "NGN" | "USD";
+    currency: 'NGN' | 'USD';
     subtotalMinor: number;
     taxMinor: number;
     totalMinor: number;
@@ -2124,35 +1359,16 @@ export interface AdminOrderDetail {
     dueAt: string;
   } | null;
   attempts: AdminPaymentAttempt[];
-  customer: {
-    accountId: string;
-    ownerName: string | null;
-    ownerEmail: string | null;
-  };
+  customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
 }
 
-export type AdminOrderResult =
-  | { kind: "loaded"; detail: AdminOrderDetail }
-  | { kind: "not_found" }
-  | { kind: "forbidden" }
-  | { kind: "throttled" }
-  | { kind: "failed" };
+export type AdminOrderResult = { kind: 'loaded'; detail: AdminOrderDetail } | { kind: 'not_found' } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
 
 function attemptRow(raw: unknown): AdminPaymentAttempt | null {
   const a = obj(raw);
   const amountMinor = minor(a?.amount_minor);
   const cur = currency(a?.currency);
-  if (
-    !a ||
-    typeof a.reference !== "string" ||
-    typeof a.gateway !== "string" ||
-    typeof a.state !== "string" ||
-    typeof a.created_at !== "string" ||
-    typeof a.state_changed_at !== "string" ||
-    amountMinor === null ||
-    cur === null
-  )
-    return null;
+  if (!a || typeof a.reference !== 'string' || typeof a.gateway !== 'string' || typeof a.state !== 'string' || typeof a.created_at !== 'string' || typeof a.state_changed_at !== 'string' || amountMinor === null || cur === null) return null;
   return {
     reference: a.reference,
     gateway: a.gateway,
@@ -2171,18 +1387,11 @@ function attemptRow(raw: unknown): AdminPaymentAttempt | null {
   };
 }
 
-export async function fetchAdminOrder(
-  id: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<AdminOrderResult> {
-  const result = await getJson(
-    `${ADMIN_API}/orders/detail?${new URLSearchParams({ id }).toString()}`,
-    fetchImpl,
-  );
-  if (result?.status === 404 || result?.status === 422)
-    return { kind: "not_found" };
-  if (result?.status === 403) return { kind: "forbidden" };
-  if (result?.status === 429) return { kind: "throttled" };
+export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetch): Promise<AdminOrderResult> {
+  const result = await getJson(`${ADMIN_API}/orders/detail?${new URLSearchParams({ id }).toString()}`, fetchImpl);
+  if (result?.status === 404 || result?.status === 422) return { kind: 'not_found' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
   const body = obj(result?.data);
   const o = obj(body?.order);
   const c = obj(body?.customer);
@@ -2190,69 +1399,35 @@ export async function fetchAdminOrder(
   const subtotal = minor(o?.subtotal_minor);
   const tax = minor(o?.tax_minor);
   const total = minor(o?.total_minor);
-  if (
-    result === null ||
-    result.status !== 200 ||
-    !o ||
-    !c ||
-    cur === null ||
-    subtotal === null ||
-    tax === null ||
-    total === null
-  )
-    return { kind: "failed" };
-  if (
-    typeof o.id !== "string" ||
-    typeof o.number !== "string" ||
-    typeof o.status !== "string" ||
-    typeof o.placed_at !== "string" ||
-    typeof c.account_id !== "string"
-  )
-    return { kind: "failed" };
+  if (result === null || result.status !== 200 || !o || !c || cur === null || subtotal === null || tax === null || total === null) return { kind: 'failed' };
+  if (typeof o.id !== 'string' || typeof o.number !== 'string' || typeof o.status !== 'string' || typeof o.placed_at !== 'string' || typeof c.account_id !== 'string') return { kind: 'failed' };
   const lines: AdminOrderLine[] = [];
   for (const raw of Array.isArray(body?.lines) ? body.lines : []) {
     const l = obj(raw);
     const price = minor(l?.price_minor);
     const lineTax = minor(l?.tax_minor);
     const lineTotal = minor(l?.total_minor);
-    if (
-      l &&
-      typeof l.domain === "string" &&
-      price !== null &&
-      lineTax !== null &&
-      lineTotal !== null
-    ) {
-      lines.push({
-        domain: l.domain,
-        years: minor(l.years) ?? 1,
-        priceMinor: price,
-        taxMinor: lineTax,
-        totalMinor: lineTotal,
-        registrar: typeof l.registrar === "string" ? l.registrar : "",
-      });
+    if (l && typeof l.domain === 'string' && price !== null && lineTax !== null && lineTotal !== null) {
+      lines.push({ domain: l.domain, years: minor(l.years) ?? 1, priceMinor: price, taxMinor: lineTax, totalMinor: lineTotal, registrar: typeof l.registrar === 'string' ? l.registrar : '' });
     }
   }
   const i = obj(body?.invoice);
   const invoiceTotal = minor(i?.total_minor);
   const invoice =
-    i &&
-    typeof i.number === "string" &&
-    typeof i.status === "string" &&
-    invoiceTotal !== null
+    i && typeof i.number === 'string' && typeof i.status === 'string' && invoiceTotal !== null
       ? {
           number: i.number,
           status: i.status,
           totalMinor: invoiceTotal,
-          billToName: typeof i.bill_to_name === "string" ? i.bill_to_name : "",
+          billToName: typeof i.bill_to_name === 'string' ? i.bill_to_name : '',
           billToCompany: nullableString(i.bill_to_company),
-          billToCountry:
-            typeof i.bill_to_country === "string" ? i.bill_to_country : "",
-          issuedAt: typeof i.issued_at === "string" ? i.issued_at : "",
-          dueAt: typeof i.due_at === "string" ? i.due_at : "",
+          billToCountry: typeof i.bill_to_country === 'string' ? i.bill_to_country : '',
+          issuedAt: typeof i.issued_at === 'string' ? i.issued_at : '',
+          dueAt: typeof i.due_at === 'string' ? i.due_at : '',
         }
       : null;
   return {
-    kind: "loaded",
+    kind: 'loaded',
     detail: {
       order: {
         id: o.id,
@@ -2262,30 +1437,20 @@ export async function fetchAdminOrder(
         subtotalMinor: subtotal,
         taxMinor: tax,
         totalMinor: total,
-        taxName: typeof o.tax_name === "string" ? o.tax_name : "Tax",
+        taxName: typeof o.tax_name === 'string' ? o.tax_name : 'Tax',
         taxRateBp: minor(o.tax_rate_bp) ?? 0,
-        taxCountry: typeof o.tax_country === "string" ? o.tax_country : "",
-        billingCountry:
-          typeof o.billing_country === "string" ? o.billing_country : "",
+        taxCountry: typeof o.tax_country === 'string' ? o.tax_country : '',
+        billingCountry: typeof o.billing_country === 'string' ? o.billing_country : '',
         visitorCountry: nullableString(o.visitor_country),
         flagged: o.flagged_for_review === true,
         placedAt: o.placed_at,
-        expiresAt: typeof o.expires_at === "string" ? o.expires_at : "",
-        statusChangedAt:
-          typeof o.status_changed_at === "string"
-            ? o.status_changed_at
-            : o.placed_at,
+        expiresAt: typeof o.expires_at === 'string' ? o.expires_at : '',
+        statusChangedAt: typeof o.status_changed_at === 'string' ? o.status_changed_at : o.placed_at,
       },
       lines,
       invoice,
-      attempts: (Array.isArray(body?.attempts) ? body.attempts : [])
-        .map(attemptRow)
-        .filter((a): a is AdminPaymentAttempt => a !== null),
-      customer: {
-        accountId: c.account_id,
-        ownerName: nullableString(c.owner_name),
-        ownerEmail: nullableString(c.owner_email),
-      },
+      attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
+      customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
     },
   };
 }
