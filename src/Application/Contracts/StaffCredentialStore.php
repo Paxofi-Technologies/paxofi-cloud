@@ -38,4 +38,19 @@ interface StaffCredentialStore
     public function useRecoveryCode(string $staffId, string $codeHash, \DateTimeImmutable $now): bool;
 
     public function replacePasswordHash(string $staffId, string $passwordHash): void;
+
+    /** The member's password hash, or null when they have none (§6.28 step-up for a new set of codes). */
+    public function passwordHash(string $staffId): ?string;
+
+    /** Unused recovery codes left (§6.28). */
+    public function recoveryCodesLeft(string $staffId): int;
+
+    /**
+     * Replaces every recovery code of a member whose authenticator is confirmed,
+     * in the caller's transaction (§6.28, T-62). False when there is no
+     * confirmed authenticator, so nothing changed.
+     *
+     * @param list<string> $recoveryCodeHashes
+     */
+    public function replaceRecoveryCodes(string $staffId, array $recoveryCodeHashes): bool;
 }

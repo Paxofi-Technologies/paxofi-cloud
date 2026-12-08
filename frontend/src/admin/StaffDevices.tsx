@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, TextField } from '../components';
+import { Alert, Badge, Button, Card } from '../components';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
 import { fetchStaffSessions, revokeOtherStaffSessions, revokeStaffSession, type StaffDeviceSession } from './adminApi';
@@ -10,7 +11,7 @@ type Message = { tone: 'success' | 'danger'; text: string };
 /** Plain words for a refused staff session change (§6.25). */
 export function sessionChangeProblem(result: ApiResult): string {
   if (result.kind === 'throttled') return `Too many attempts. Please try again in ${describeWait(result.retryAfterSeconds)}.`;
-  if (result.kind === 'rejected' && result.code === 'step_up_required') return 'That authenticator code is not right, or it was already used. Wait for the next code and try again.';
+  if (result.kind === 'rejected' && result.code === 'step_up_required') return STEP_UP_CODE_WRONG;
   if (result.kind === 'rejected' && (result.code === 'not_signed_in' || result.code === 'csrf_token_invalid')) return 'Your session has ended. Please sign in again.';
   if (result.kind === 'unavailable') return 'We could not reach PaxofiCloud. Check your connection and try again.';
   return 'That did not work. Reload the page and try again.';
@@ -137,7 +138,7 @@ export function StaffDevices({ csrfToken, fetchImpl }: { csrfToken: string; fetc
 }
 
 /**
- * Asks for a fresh 6-digit authenticator code, sends it with `submit`, and
+ * Asks for a fresh authenticator code or an unused recovery code (§6.28), sends it with `submit`, and
  * lets `onDone` decide whether the result finished the action.
  */
 export function ConfirmWithCode({
@@ -163,8 +164,8 @@ export function ConfirmWithCode({
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setProblem(null);
-    if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your app.');
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
       return;
     }
     setError(undefined);
@@ -180,16 +181,7 @@ export function ConfirmWithCode({
       <h3>{title}</h3>
       <p className="pc-muted">{lead}</p>
       {problem && <Alert tone="danger">{problem}</Alert>}
-      <TextField
-        label="Authenticator code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-        error={error}
-        required
-      />
+      <StepUpCodeField value={code} onChange={setCode} error={error} />
       <div className="pc-row">
         <Button type="submit" loading={loading}>
           {action}

@@ -127,7 +127,7 @@ describe('PaymentFeesPage (PY-20)', () => {
     await user.clear(percent);
     await user.type(percent, '1.5');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText(/authenticator code is not right/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/code is not right/)).toBeInTheDocument();
   });
 
   it('shows no change buttons to staff who may only read', async () => {

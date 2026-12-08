@@ -177,6 +177,23 @@ export const startMemberSetup = (csrfToken: string, fetchImpl: typeof fetch = fe
 export const finishMemberSetup = (csrfToken: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/sign-in-setup`, { password, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** §6.28: the member's own recovery codes: whether the authenticator is on, and how many unused codes are left. */
+export interface RecoveryCodeStatus {
+  totpEnabled: boolean;
+  left: number;
+}
+
+export async function fetchRecoveryCodeStatus(fetchImpl: typeof fetch = fetch): Promise<RecoveryCodeStatus | null> {
+  const result = await getJson(`${ADMIN_API}/account/recovery-codes`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body) return null;
+  return { totpEnabled: body.totp_enabled === true, left: typeof body.recovery_codes_left === 'number' ? body.recovery_codes_left : 0 };
+}
+
+/** A new set of 10 recovery codes: needs the password and a current authenticator code or an unused recovery code. */
+export const requestNewRecoveryCodes = (csrfToken: string, password: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/account/recovery-codes`, { password, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** Optional passkeys: a current authenticator code starts the ceremony. */
 export const addPasskeyOptions = (csrfToken: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/passkeys/options`, { code }, fetchImpl, { 'X-CSRF-Token': csrfToken });

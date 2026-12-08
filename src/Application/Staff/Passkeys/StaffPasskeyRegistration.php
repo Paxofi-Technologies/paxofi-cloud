@@ -47,7 +47,7 @@ final readonly class StaffPasskeyRegistration
     public function begin(string $staffId, #[\SensitiveParameter] string $code, ClientContext $client): array
     {
         $this->throttle($client);
-        if ($this->secondFactor === null || preg_match('/^\d{6}$/', $code) !== 1 || !$this->secondFactor->verifyCode($staffId, $code)) {
+        if ($this->secondFactor === null || !$this->secondFactor->verifyStepUp($staffId, $code, $client)) {
             $this->reject(PasskeyRejected::STEP_UP, $client, $staffId);
         }
         $member = $this->store->activeMemberForPasskeys($staffId);

@@ -26,6 +26,7 @@ use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Contracts\StaffPasskeyStore;
 use PaxofiCloud\Domain\Staff\StaffRole;
@@ -242,6 +243,31 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
 
         $again = $this->codes->password('ada@example.test', self::PASSWORD, $this->client);
         $this->expectRefused(StaffSignInRefused::CODE_INVALID, fn () => $this->codes->authenticatorCode($again->ticket, $recovery[0], $this->client));
+    }
+
+    /** §6.28, T-61/T-62 on MySQL: codes left, a recovery code at step-up spent once, a new set replaces the old. */
+    public function testRecoveryCodesAtStepUpAndANewSetOnMysql(): void
+    {
+        $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);
+        $staffId = $this->scalar('SELECT id FROM staff_members', []);
+        $recovery = $this->activate($this->invitationToken(), $staffId);
+        $app = AppFactory::create(self::basePath());
+        $store = Resolve::get($app->container(), StaffCredentialStore::class);
+        $secondFactor = Resolve::get($app->container(), StaffSecondFactor::class);
+        self::assertSame(10, $store->recoveryCodesLeft($staffId));
+        self::assertNotNull($store->passwordHash($staffId));
+
+        self::assertTrue($secondFactor->verifyStepUp($staffId, $recovery[0], $this->client));
+        self::assertFalse($secondFactor->verifyStepUp($staffId, $recovery[0], $this->client));
+        self::assertSame(9, $store->recoveryCodesLeft($staffId));
+        self::assertSame('1', $this->scalar('SELECT COUNT(*) FROM audit_events WHERE event_type = ?', [AuditEventType::STAFF_RECOVERY_CODE_USED]));
+
+        $hashes = [str_repeat('1', 64), str_repeat('2', 64)];
+        $transactions = Resolve::get($app->container(), TransactionManager::class);
+        self::assertTrue($transactions->transaction(fn (): bool => $store->replaceRecoveryCodes($staffId, $hashes)));
+        self::assertSame(2, $store->recoveryCodesLeft($staffId));
+        self::assertFalse($secondFactor->verifyStepUp($staffId, $recovery[1], $this->client), 'the old set stops working');
+        self::assertFalse($transactions->transaction(fn (): bool => $store->replaceRecoveryCodes(str_repeat('f', 32), $hashes)), 'no confirmed authenticator');
     }
 
     public function testDatabaseRefusesANonArgon2idStaffPassword(): void

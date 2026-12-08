@@ -116,7 +116,7 @@ final readonly class StaffSessionControl
         if ($retry > 0) {
             $this->refuse(StaffSessionRefused::THROTTLED, $client, $staffId, $action, $target, $retry);
         }
-        if ($this->secondFactor === null || preg_match('/^\d{6}$/', $code) !== 1 || !$this->secondFactor->verifyCode($staffId, $code)) {
+        if ($this->secondFactor === null || !$this->secondFactor->verifyStepUp($staffId, $code, $client)) {
             $this->refuse(StaffSessionRefused::STEP_UP, $client, $staffId, $action, $target);
         }
     }

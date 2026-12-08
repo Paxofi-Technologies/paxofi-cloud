@@ -4,20 +4,47 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Staff\SignIn;
 
+use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Identity\Mfa\MfaCrypto;
+use PaxofiCloud\Application\Identity\Mfa\RecoveryCodes;
 use PaxofiCloud\Application\Identity\Mfa\Totp;
 
 /**
  * A staff member's authenticator code (each time step once, T-13) or one of
  * their recovery codes (§6.20). The secret is bound to the staff ID, so a
  * customer's envelope can never decrypt as a staff secret.
+ *
+ * At step-up (§6.28, T-61) either one is accepted in place of the other:
+ * six digits are an authenticator code, anything else must be a well-formed
+ * recovery code. A recovery code used there is audited and emailed.
  */
 final readonly class StaffSecondFactor
 {
-    public function __construct(private StaffCredentialStore $store, private MfaCrypto $crypto, private Clock $clock)
+    public function __construct(
+        private StaffCredentialStore $store,
+        private MfaCrypto $crypto,
+        private Clock $clock,
+        private ?StaffRecoveryCodeAlerts $alerts = null,
+    ) {
+    }
+
+    /**
+     * The check behind every staff step-up: a current authenticator code or
+     * one unused recovery code (spent on success).
+     */
+    public function verifyStepUp(string $staffId, #[\SensitiveParameter] string $code, ClientContext $client): bool
     {
+        if (preg_match('/^\d{6}$/', $code) === 1) {
+            return $this->verifyCode($staffId, $code);
+        }
+        if (strlen($code) > 64 || RecoveryCodes::normalise($code) === null || !$this->verifyRecoveryCode($staffId, $code)) {
+            return false;
+        }
+        $this->alerts?->used($staffId, $client);
+
+        return true;
     }
 
     public static function associatedData(string $staffId): string

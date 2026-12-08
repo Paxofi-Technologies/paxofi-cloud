@@ -1,6 +1,7 @@
 import { CatalogueBackupCard } from './CatalogueBackup';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, PROMO_LABELS, PromoLabel, TextField } from '../components';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
 import {
@@ -54,7 +55,7 @@ const minorToAmount = (minor: number): string => `${Math.trunc(minor / 100)}${mi
 
 function failure(result: ApiResult, fallback: string): string {
   if (result.kind === 'throttled') return `Too many attempts. Try again ${describeWait(result.retryAfterSeconds)}.`;
-  if (result.kind === 'rejected' && result.code === 'step_up_failed') return 'That authenticator code is not right. Use the newest code from your app.';
+  if (result.kind === 'rejected' && result.code === 'step_up_failed') return STEP_UP_CODE_WRONG;
   if (result.kind === 'rejected' && result.code === 'invalid') return 'Some values are out of range. Check them and try again.';
   if (result.kind === 'rejected' && result.code === 'below_floor')
     return 'One of your prices is below the registrar cost plus your minimum margin, or that action is not sold for this extension. Raise it or leave it empty.';
@@ -560,8 +561,8 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
       setError('The minimum margin cannot be higher than the markup.');
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your authenticator app.');
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
       return;
     }
     setSaving(true);
@@ -633,7 +634,7 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
           )}
           <fieldset className="pc-form-section">
             <legend>Confirm</legend>
-            <TextField label="Authenticator code" hint="From your authenticator app." autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} />
+            <StepUpCodeField value={code} onChange={setCode} />
           </fieldset>
           {error && <Alert tone="danger">{error}</Alert>}
           <div className="pc-modal__actions">

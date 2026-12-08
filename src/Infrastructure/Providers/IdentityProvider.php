@@ -6,6 +6,7 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Audit\AuditLogViewer;
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\AuditLog;
 use PaxofiCloud\Application\Contracts\AuditLogSearch;
 use PaxofiCloud\Application\Contracts\BreachedPasswordCheck;
@@ -39,6 +40,8 @@ use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Staff\Setup\StaffSignInSetup;
 use PaxofiCloud\Application\Staff\SignIn\StaffCodeSignIn;
 use PaxofiCloud\Application\Staff\SignIn\StaffSecondFactor;
+use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodeAlerts;
+use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodes;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Infrastructure\Staff\MysqlStaffCredentialStore;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
@@ -327,7 +330,16 @@ final class IdentityProvider implements Provider
         $container->singleton(StaffSecondFactor::class, static function (Container $c): StaffSecondFactor {
             $crypto = self::mfaCrypto($c) ?? throw new \InvalidArgumentException('MFA keys must be set for staff sign-in codes.');
 
-            return new StaffSecondFactor(Resolve::get($c, StaffCredentialStore::class), $crypto, new SystemClock());
+            $credentials = Resolve::get($c, StaffCredentialStore::class);
+
+            // §6.28: a recovery code used at step-up is audited and emailed to the member.
+            return new StaffSecondFactor($credentials, $crypto, new SystemClock(), new StaffRecoveryCodeAlerts(
+                $credentials,
+                Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, EmailOutbox::class),
+                new SystemClock(),
+                Resolve::get($c, Logger::class),
+            ));
         });
         $container->singleton(StaffCodeSignIn::class, static function (Container $c): StaffCodeSignIn {
             $hasher = new Argon2idPasswordHasher();
@@ -407,6 +419,23 @@ final class IdentityProvider implements Provider
         $container->singleton(AdminAccountController::class, static fn (Container $c): AdminAccountController => new AdminAccountController(
             Resolve::get($c, StaffSignInSetup::class),
             Resolve::get($c, StaffPasskeyRegistration::class),
+            // §6.28: the member's own recovery codes: codes left, and a new set with password and a current code.
+            new StaffRecoveryCodes(
+                Resolve::get($c, StaffCredentialStore::class),
+                self::mfaCrypto($c),
+                self::staffSecondFactor($c),
+                new Argon2idPasswordHasher(),
+                Resolve::get($c, TransactionManager::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new StaffRecoveryCodeAlerts(
+                    Resolve::get($c, StaffCredentialStore::class),
+                    Resolve::get($c, AuditTrail::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    new SystemClock(),
+                    Resolve::get($c, Logger::class),
+                ),
+            ),
         ));
         // Staff session list and sign-out (§6.25): a fresh authenticator code for every change.
         $container->singleton(AdminSessionsController::class, static fn (Container $c): AdminSessionsController => new AdminSessionsController(new StaffSessionControl(
@@ -525,7 +554,7 @@ final class IdentityProvider implements Provider
                 new MysqlExtensionSettingsStore($connection, $repository),
                 Resolve::get($c, FxRateStore::class),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));
@@ -544,7 +573,7 @@ final class IdentityProvider implements Provider
                 new MysqlDomainSearchSettingsStore($connection, $repository),
                 $extensionsController->admin(),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));
@@ -563,7 +592,7 @@ final class IdentityProvider implements Provider
                     $settings,
                     Resolve::get($c, ExtensionQuotes::class),
                     new RedisRateLimiter($redis),
-                    static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                    static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                     new SystemClock(),
                     Resolve::get($c, AuditTrail::class),
                 ),
@@ -598,7 +627,7 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlTaxRateStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));
@@ -612,7 +641,7 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code): bool => $secondFactor !== null && $secondFactor->verifyCode($staffId, $code),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));

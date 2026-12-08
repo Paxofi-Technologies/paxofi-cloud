@@ -32,7 +32,7 @@ final readonly class TaxRatesAdmin
     private const int STEP_UP_ATTEMPTS = 5;
     private const int STEP_UP_WINDOW = 900;
 
-    /** @param \Closure(string, string): bool $verifyCode staff ID, authenticator code */
+    /** @param \Closure(string, string, ClientContext): bool $verifyCode staff ID, authenticator or recovery code, client (§6.28) */
     public function __construct(
         private StaffAuthorizer $authorizer,
         private TaxRateStore $rates,
@@ -96,7 +96,7 @@ final readonly class TaxRatesAdmin
             throw new TaxRateChangeRefused(TaxRateChangeRefused::THROTTLED, $retry);
         }
         $code = $input['code'] ?? null;
-        if (!is_string($code) || preg_match('/^\d{6}$/', $code) !== 1 || !($this->verifyCode)($staffId, $code)) {
+        if (!is_string($code) || !($this->verifyCode)($staffId, $code, $client)) {
             $this->audit->record(AuditEventType::TAX_RATE_CHANGE_REFUSED, AuditEvent::FAILURE, $client, details: ['actor' => $staffId, 'reason' => TaxRateChangeRefused::STEP_UP]);
 
             throw new TaxRateChangeRefused(TaxRateChangeRefused::STEP_UP);

@@ -25,6 +25,8 @@ final class ProviderConnectionsTest extends TestCase
     private const string PASSWORD = 'reseller-pass-Zq7!';
 
     private StaffPasskeyFixtures $f;
+    /** @var list<string> */
+    private array $recoveryCodes = [];
     private string $staffId;
     private InMemoryCredentialIntake $intake;
     /** @var array{public: string, secret: string} */
@@ -39,7 +41,7 @@ final class ProviderConnectionsTest extends TestCase
     {
         $this->f = new StaffPasskeyFixtures();
         $this->staffId = $this->f->invitations->bootstrap('ada@example.test', 'Ada Lovelace', AuditFixtures::client());
-        $this->f->activate($this->f->lastToken());
+        $this->recoveryCodes = $this->f->activate($this->f->lastToken());
         $this->f->audit->events = [];
         $this->intake = new InMemoryCredentialIntake();
         $this->keys = SealedBox::generateKeyPair();
@@ -115,6 +117,15 @@ final class ProviderConnectionsTest extends TestCase
         $this->connections->submit($this->staffId, 'hetzner', ['api_token' => 't'], $code, AuditFixtures::client());
         $this->expectRefused(ProviderConnectionRefused::STEP_UP, fn () => $this->connections->submit($this->staffId, 'hetzner', ['api_token' => 't2'], $code, AuditFixtures::client()));
         self::assertCount(1, $this->intake->rows);
+    }
+
+    public function testAnUnusedRecoveryCodeStandsInForTheAuthenticatorCodeOnce(): void
+    {
+        // §6.28, T-61: a member away from their phone can still save a key, once per recovery code.
+        $this->connections->submit($this->staffId, 'hetzner', ['api_token' => 't'], $this->recoveryCodes[0], AuditFixtures::client());
+        self::assertCount(1, $this->intake->rows);
+        $this->expectRefused(ProviderConnectionRefused::STEP_UP, fn () => $this->connections->submit($this->staffId, 'hetzner', ['api_token' => 't2'], $this->recoveryCodes[0], AuditFixtures::client()));
+        self::assertSame(9, $this->f->credentials->recoveryCodesLeft($this->staffId));
     }
 
     public function testWithoutStaffSecondFactorsNothingCanBeSubmitted(): void
