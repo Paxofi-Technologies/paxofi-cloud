@@ -19,48 +19,54 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
     {
     }
 
+    /**
+     * One fixed statement (SEC-011): each optional filter is switched off by
+     * a bound flag, so the SQL text never depends on input.
+     */
+    private const string LIST = "SELECT o.id, o.number, o.status, o.currency, o.total_minor, o.placed_at, o.flagged_for_review, o.account_id,
+                i.number AS invoice_number, i.status AS invoice_status,
+                (SELECT COUNT(*) FROM payment_attempts pa WHERE pa.invoice_id = i.id) AS attempts,
+                (SELECT pa.state FROM payment_attempts pa WHERE pa.invoice_id = i.id ORDER BY pa.created_at DESC, pa.id DESC LIMIT 1) AS last_attempt_state
+         FROM orders o LEFT JOIN invoices i ON i.order_id = o.id
+         WHERE (:any_status = 1 OR o.status = :status)
+           AND (:any_attention = 1 OR o.flagged_for_review = 1
+                OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch'))
+           AND (:search_kind = ''
+                OR (:k_order = 'order_number' AND o.number = :q_order)
+                OR (:k_invoice = 'invoice_number' AND i.number = :q_invoice)
+                OR (:k_reference = 'payment_reference' AND i.id IN (SELECT pa.invoice_id FROM payment_attempts pa WHERE pa.reference = :q_reference))
+                OR (:k_id = 'id' AND (o.id = :q_id OR o.account_id = :q_account))
+                OR (:k_email = 'email' AND o.account_id IN (
+                    SELECT m.account_id FROM account_members m JOIN identities idn ON idn.id = m.identity_id WHERE idn.email_lookup = :q_email)))
+           AND (:from_start = 1 OR o.placed_at < :before_at OR (o.placed_at = :before_at2 AND o.id < :before_id))
+         ORDER BY o.placed_at DESC, o.id DESC
+         LIMIT " . (AdminOrderQuery::PAGE_SIZE + 1);
+
     public function search(AdminOrderQuery $query, int $limit): array
     {
-        $where = [];
-        $params = [];
-        if ($query->status !== null) {
-            $where[] = 'o.status = :status';
-            $params['status'] = $query->status->value;
-        }
-        if ($query->attention) {
-            $where[] = "(o.flagged_for_review = 1 OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch'))";
-        }
-        if ($query->searchKind !== null && $query->searchValue !== null) {
-            $where[] = match ($query->searchKind) {
-                AdminOrderQuery::SEARCH_ORDER_NUMBER => 'o.number = :q',
-                AdminOrderQuery::SEARCH_INVOICE_NUMBER => 'i.number = :q',
-                AdminOrderQuery::SEARCH_PAYMENT_REFERENCE => 'i.id IN (SELECT pa.invoice_id FROM payment_attempts pa WHERE pa.reference = :q)',
-                AdminOrderQuery::SEARCH_ID => '(o.id = :q OR o.account_id = :q2)',
-                AdminOrderQuery::SEARCH_EMAIL => 'o.account_id IN (SELECT m.account_id FROM account_members m JOIN identities idn ON idn.id = m.identity_id WHERE idn.email_lookup = :q)',
-                default => throw new \LogicException('search kind'),
-            };
-            $params['q'] = $query->searchValue;
-            if ($query->searchKind === AdminOrderQuery::SEARCH_ID) {
-                $params['q2'] = $query->searchValue;
-            }
-        }
-        if ($query->beforePlacedAt !== null && $query->beforeId !== null) {
-            $where[] = '(o.placed_at < :before_at OR (o.placed_at = :before_at2 AND o.id < :before_id))';
-            $params['before_at'] = $query->beforePlacedAt;
-            $params['before_at2'] = $query->beforePlacedAt;
-            $params['before_id'] = $query->beforeId;
-        }
-
-        $rows = $this->repository->fetchAll(
-            'SELECT o.id, o.number, o.status, o.currency, o.total_minor, o.placed_at, o.flagged_for_review, o.account_id,
-                    i.number AS invoice_number, i.status AS invoice_status,
-                    (SELECT COUNT(*) FROM payment_attempts pa WHERE pa.invoice_id = i.id) AS attempts,
-                    (SELECT pa.state FROM payment_attempts pa WHERE pa.invoice_id = i.id ORDER BY pa.created_at DESC, pa.id DESC LIMIT 1) AS last_attempt_state
-             FROM orders o LEFT JOIN invoices i ON i.order_id = o.id'
-            . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where))
-            . ' ORDER BY o.placed_at DESC, o.id DESC LIMIT ' . max(1, min(AdminOrderQuery::PAGE_SIZE + 1, $limit)),
-            $params,
-        );
+        $kind = $query->searchKind ?? '';
+        $term = $query->searchValue ?? '';
+        $rows = array_slice($this->repository->fetchAll(self::LIST, [
+            'any_status' => $query->status === null ? 1 : 0,
+            'status' => $query->status->value ?? '',
+            'any_attention' => $query->attention ? 0 : 1,
+            'search_kind' => $kind,
+            'k_order' => $kind,
+            'q_order' => $term,
+            'k_invoice' => $kind,
+            'q_invoice' => $term,
+            'k_reference' => $kind,
+            'q_reference' => $term,
+            'k_id' => $kind,
+            'q_id' => $term,
+            'q_account' => $term,
+            'k_email' => $kind,
+            'q_email' => $term,
+            'from_start' => $query->beforePlacedAt === null ? 1 : 0,
+            'before_at' => $query->beforePlacedAt ?? '1970-01-01 00:00:00.000000',
+            'before_at2' => $query->beforePlacedAt ?? '1970-01-01 00:00:00.000000',
+            'before_id' => $query->beforeId ?? '',
+        ]), 0, max(1, $limit));
 
         $owners = $this->owners(array_values(array_unique(array_map(static fn (array $r): string => Row::string($r, 'account_id'), $rows))));
 

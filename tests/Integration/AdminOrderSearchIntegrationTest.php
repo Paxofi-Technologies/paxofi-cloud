@@ -162,7 +162,7 @@ final class AdminOrderSearchIntegrationTest extends IntegrationTestCase
     {
         [, $two] = array_keys($this->placed);
         $this->mismatch($this->placed[$two]);
-        self::pdo()->exec("UPDATE orders SET status = 'cancelled' WHERE id = '" . $this->placed[array_key_first($this->placed)] . "'");
+        self::pdo()->prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?")->execute([$this->placed[array_key_first($this->placed)]]);
 
         self::assertSame([array_key_first($this->placed)], $this->numbers(['status' => 'cancelled']));
         self::assertSame([array_key_last($this->placed), $two], $this->numbers(['attention' => '1']), 'flagged, or with a mismatched payment');
