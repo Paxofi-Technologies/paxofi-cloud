@@ -53,6 +53,32 @@ final class InMemoryStaffPasskeyStore implements StaffPasskeyStore
         return $profile !== null && ($this->directory->members[$staffId] ?? null) === 'invited' ? ['email' => $profile['email'], 'full_name' => $profile['name']] : null;
     }
 
+    public function activeMemberWithEmailForUpdate(string $emailLookup): ?array
+    {
+        foreach ($this->profiles as $staffId => $profile) {
+            if ($profile['lookup'] === $emailLookup && ($this->directory->members[$staffId] ?? null) === 'active') {
+                return ['staff_id' => $staffId, 'email' => $profile['email'], 'full_name' => $profile['name']];
+            }
+        }
+
+        return null;
+    }
+
+    public function returnToInvited(string $staffId, \DateTimeImmutable $now): bool
+    {
+        if (($this->directory->members[$staffId] ?? null) !== 'active') {
+            return false;
+        }
+        $this->directory->members[$staffId] = 'invited';
+        foreach ($this->passkeys as $id => $row) {
+            if ($row['staff_id'] === $staffId && $row['disabled'] === null) {
+                $this->passkeys[$id]['disabled'] = 'sign_in_reset';
+            }
+        }
+
+        return true;
+    }
+
     public function cancelOpenInvitations(string $staffId): void
     {
         $this->invitations = array_filter($this->invitations, static fn (array $i): bool => $i['staff_id'] !== $staffId || $i['used']);

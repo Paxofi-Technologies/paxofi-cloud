@@ -53,4 +53,7 @@ interface StaffCredentialStore
      * @param list<string> $recoveryCodeHashes
      */
     public function replaceRecoveryCodes(string $staffId, array $recoveryCodeHashes): bool;
+
+    /** Operator reset (§6.30, T-64): removes the password, the authenticator and every recovery code, in the caller's transaction. */
+    public function clearSignIn(string $staffId): void;
 }

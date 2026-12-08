@@ -110,6 +110,7 @@ database is kept. It accepts exactly these verbs:
 | `mail-secrets` | Reads `NAME=value` lines from stdin (max 8 KiB). Accepts only `POSTMARK_SERVER_TOKEN`, `RESEND_API_KEY`, `SMTP_HOST`, `SMTP_PORT` (465/587), `SMTP_USERNAME`, `SMTP_PASSWORD` (stored base64-encoded as `SMTP_PASSWORD_B64`), `SMTP_TLS_NAME` (optional; must be `SMTP_HOST` or a parent domain of it), `EMAIL_PROVIDER` and `EMAIL_RECIPIENT_ALLOWLIST`, each format-checked; any bad line rejects the whole update. Writes `mail-providers.env` atomically (0600) and logs names only. |
 | `web-secrets` | Reads `NAME=value` lines from stdin (max 4 KiB). Accepts only `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (8–128 of `A-Z a-z 0-9 _ -`, or empty to turn the challenge off); any bad line rejects the whole update. Writes `web.env` atomically (0600) and logs names only. Hosts installed before this verb existed answer exit 64; the workflow then warns and deploys with the challenge off until an infra apply replaces the host. |
 | `staff-bootstrap` | Reads `EMAIL=` and `NAME=` from stdin (max 1 KiB; fixed formats, no shell metacharacters) and runs `bin/paxoficloud staff:bootstrap` in the running release with them as arguments (no shell). Logs neither value. Once a staff manager exists, the same command adds the founder roles to the sole active Security Admin with that email (§6.23). Exit 2 when the app refuses (another staff member is active, the address is not the founder's, or it is already staff). Used by the workflow action `staff-bootstrap`. |
+| `staff-reset-sign-in` | Reads one `EMAIL=` line from stdin (max 512 bytes; fixed format) and runs `bin/paxoficloud staff:reset-sign-in` in the running release with it as an argument (no shell). Logs no address. For an **active** member only: password, authenticator and recovery codes removed, passkeys disabled, all sessions ended, roles kept, and a fresh 24-hour setup link emailed to the stored address (identity threat model §6.30). Exit 2 when refused. Used by the workflow action `staff-reset-sign-in`. |
 | `status` | Prints the current and previous release SHAs, the containers, and a mail summary: worker enabled or disabled, `EMAIL_PROVIDER`, the number of allow-list entries, the names (never values) of the mail settings that are set, and `mail:status` (outbox counts plus the latest delivery problems with their fixed failure reason, e.g. `suppressed-not-allowlisted`). The deploy workflow runs it after every deploy; run the workflow with `action: status` to print it without deploying. |
 
 Every run is appended to `/var/log/paxoficloud/deploy.log` (time, verb, SHA,
@@ -135,6 +136,22 @@ the smoke test.
    then the authenticator code, then the 6-digit code emailed to you. From
    "Your sign-in" you can add an optional passkey. Invite further staff from
    the console. The bootstrap action no longer invites anyone from now on.
+
+### Lost phone, no recovery codes, no passkey (identity threat model §6.30)
+
+A staff member who cannot get an authenticator code, has used every recovery
+code and has no passkey can have their sign-in reset by an operator:
+
+1. In the `staging` environment set the secret `STAGING_SIGN_IN_RESET_EMAIL` to
+   their staff address (it must also be in `STAGING_ALLOWED_EMAILS`).
+2. Run **PaxofiCloud Staging Deploy** with `action: staff-reset-sign-in`.
+3. They get a "sign-in was reset" email: follow the link within 24 hours, choose
+   a password, add an authenticator app and save the new recovery codes. Their
+   roles are unchanged. Their old password, codes and passkeys no longer work.
+4. Delete the secret again.
+
+Hosts installed before this verb existed answer exit 64: run Infra Staging plan
++ apply (replaces the server) and deploy first.
 
 ### Founder roles (identity threat model §6.23)
 

@@ -131,4 +131,10 @@ final class InMemoryStaffCredentialStore implements StaffCredentialStore
 
         return true;
     }
+
+    public function clearSignIn(string $staffId): void
+    {
+        unset($this->passwords[$staffId], $this->totp[$staffId]);
+        $this->recoveryCodes = array_filter($this->recoveryCodes, static fn (array $row): bool => $row['staff_id'] !== $staffId);
+    }
 }

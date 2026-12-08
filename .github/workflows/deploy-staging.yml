@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release this commit; status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable)"
+        description: "deploy = build and release this commit; status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in and email a fresh setup link (STAGING_SIGN_IN_RESET_EMAIL secret)"
         type: choice
-        options: [deploy, status, staff-bootstrap]
+        options: [deploy, status, staff-bootstrap, staff-reset-sign-in]
         default: deploy
 
 permissions:
@@ -269,6 +269,30 @@ jobs:
             0) echo "Invitation queued. Open the email on a device with your passkeys and follow the link within 24 hours." ;;
             2) echo "::error::Refused: an active staff manager already exists or the address is already staff. Invite further staff from the console."; exit 2 ;;
             64) echo "::error::This staging host's deploy agent predates staff-bootstrap. Run Infra Staging plan + apply (replaces the server), deploy, then try again."; exit 64 ;;
+            *) exit "$rc" ;;
+          esac
+
+      # Operator reset of an active staff member's sign-in (identity threat model
+      # §6.30, T-64): for a member with no phone, no recovery code and no
+      # passkey. The address is a secret (masked, never printed; the agent does
+      # not log it). The setup link goes only to the member's stored address.
+      - name: Reset a staff member's sign-in
+        if: inputs.action == 'staff-reset-sign-in'
+        shell: bash
+        env:
+          RESET_EMAIL: ${{ secrets.STAGING_SIGN_IN_RESET_EMAIL }}
+        run: |
+          set -uo pipefail
+          if [ -z "$RESET_EMAIL" ]; then
+            echo "::error::Set the STAGING_SIGN_IN_RESET_EMAIL secret in the staging environment to the staff member's address."
+            exit 1
+          fi
+          printf 'EMAIL=%s\n' "$RESET_EMAIL" | ssh -F "$RUNNER_TEMP/ssh_config" staging staff-reset-sign-in
+          rc=$?
+          case "$rc" in
+            0) echo "Sign-in reset. All their sessions ended; a setup link (valid 24 hours) went to their stored address. Remove the secret now." ;;
+            2) echo "::error::Refused: no active staff member has that address."; exit 2 ;;
+            64) echo "::error::This staging host's deploy agent predates staff-reset-sign-in. Run Infra Staging plan + apply (replaces the server), deploy, then try again."; exit 64 ;;
             *) exit "$rc" ;;
           esac
 

@@ -36,7 +36,7 @@ trap cleanup EXIT
 for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$BASE_TAG" "$repo:$A"; done
 
 echo "== refused commands"
-for bad in "" "rm -rf /" "release" "release ../../etc/passwd" "release $A extra" "status now" "staff-bootstrap now"; do
+for bad in "" "rm -rf /" "release" "release ../../etc/passwd" "release $A extra" "status now" "staff-bootstrap now" "staff-reset-sign-in now"; do
   if run "$bad" 2>/dev/null; then fail "accepted: '$bad'"; fi
 done
 
@@ -161,6 +161,16 @@ staff_ids="$(grep -o 'staff_id=[0-9a-f]*' "$root/var/log/paxoficloud/deploy.log"
 grep -qF 'first-admin@example.invalid' <<<"$reissue_out" && fail "the re-issued bootstrap printed the email address"
 grep -qF 'first-admin@example.invalid' <<<"$bootstrap_out" && fail "staff-bootstrap printed the email address"
 grep -qF 'first-admin@example.invalid' "$root/var/log/paxoficloud/deploy.log" && fail "the email address reached the deploy log"
+
+echo "== staff sign-in reset (§6.30)"
+printf 'EMAIL=not-an-email\n' | run staff-reset-sign-in 2>/dev/null && fail "staff-reset-sign-in accepted a malformed email"
+printf 'EMAIL=ada@example.invalid\nNAME=Ada\n' | run staff-reset-sign-in 2>/dev/null && fail "staff-reset-sign-in accepted an unknown setting"
+printf '' | run staff-reset-sign-in 2>/dev/null && fail "staff-reset-sign-in ran without an email"
+# The first admin has not finished setup (still invited), so the app refuses: exit 2.
+reset_rc=0; reset_out="$(printf 'EMAIL=first-admin@example.invalid\n' | run staff-reset-sign-in 2>&1)" || reset_rc=$?
+[ "$reset_rc" = 2 ] || fail "staff-reset-sign-in did not refuse a member who is not active (exit $reset_rc)"
+grep -qF 'first-admin@example.invalid' <<<"$reset_out" && fail "staff-reset-sign-in printed the email address"
+grep -qF 'first-admin@example.invalid' "$root/var/log/paxoficloud/deploy.log" && fail "the reset address reached the deploy log"
 
 echo "== second release and pruning"
 for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$A" "$repo:$C"; done

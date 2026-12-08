@@ -158,6 +158,21 @@ final class EmailTemplatesTest extends TestCase
         (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_INVITATION, ['name' => 'Ada', 'token' => self::TOKEN], 'k2');
     }
 
+    /** §6.30: the reset email says it was a reset and links to the admin origin with the token in the fragment. */
+    public function testStaffSignInResetSaysItWasAResetAndLinksToSetup(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com/');
+        $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => 'Ada Lovelace', 'token' => self::TOKEN], 'k1');
+
+        self::assertSame('Your PaxofiCloud admin sign-in was reset', $message->subject);
+        self::assertStringContainsString('https://admin.paxofi.com/enrol#token=' . self::TOKEN, $message->textBody);
+        self::assertStringContainsString('If you did not ask for this reset, tell the security team now.', $message->textBody);
+        self::assertStringContainsString('Hi Ada Lovelace,', $message->textBody);
+
+        $this->expectException(\InvalidArgumentException::class);
+        (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => 'Ada', 'token' => self::TOKEN], 'k2');
+    }
+
     public function testAdminUrlMustBeHttpsToo(): void
     {
         $this->expectException(\InvalidArgumentException::class);

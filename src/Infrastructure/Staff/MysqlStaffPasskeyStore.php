@@ -35,6 +35,29 @@ final readonly class MysqlStaffPasskeyStore implements StaffPasskeyStore
         return isset($rows[0]) ? ['staff_id' => Row::string($rows[0], 'id'), 'email' => Row::string($rows[0], 'email')] : null;
     }
 
+    public function activeMemberWithEmailForUpdate(string $emailLookup): ?array
+    {
+        $rows = $this->repository->fetchAll(
+            "SELECT id, email, full_name FROM staff_members WHERE email_lookup = :lookup AND status = 'active' FOR UPDATE",
+            ['lookup' => $emailLookup],
+        );
+
+        return isset($rows[0]) ? ['staff_id' => Row::string($rows[0], 'id'), 'email' => Row::string($rows[0], 'email'), 'full_name' => Row::string($rows[0], 'full_name')] : null;
+    }
+
+    public function returnToInvited(string $staffId, \DateTimeImmutable $now): bool
+    {
+        if ($this->connection->execute("UPDATE staff_members SET status = 'invited' WHERE id = :id AND status = 'active'", ['id' => $staffId]) !== 1) {
+            return false;
+        }
+        $this->connection->execute(
+            "UPDATE staff_passkeys SET disabled_at = :now, disabled_reason = 'sign_in_reset' WHERE staff_id = :id AND disabled_at IS NULL",
+            ['now' => self::time($now), 'id' => $staffId],
+        );
+
+        return true;
+    }
+
     public function invitedMemberForUpdate(string $staffId): ?array
     {
         $rows = $this->repository->fetchAll(

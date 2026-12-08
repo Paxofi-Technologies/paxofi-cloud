@@ -26,6 +26,20 @@ interface StaffPasskeyStore
      */
     public function invitedMemberForUpdate(string $staffId): ?array;
 
+    /**
+     * The active member with this address; locked for the transaction (operator reset, §6.30).
+     *
+     * @return array{staff_id: string, email: string, full_name: string}|null the stored address and name
+     */
+    public function activeMemberWithEmailForUpdate(string $emailLookup): ?array;
+
+    /**
+     * Operator reset (§6.30, T-64): an active member goes back to invited and every
+     * passkey of theirs is disabled, in the caller's transaction. False when the
+     * member was not active, so nothing changed.
+     */
+    public function returnToInvited(string $staffId, \DateTimeImmutable $now): bool;
+
     /** Cancels every unused invitation of this member, so only the newest link works. */
     public function cancelOpenInvitations(string $staffId): void;
 

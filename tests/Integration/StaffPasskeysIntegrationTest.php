@@ -23,6 +23,8 @@ use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyStepUp;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInReset;
+use PaxofiCloud\Application\Staff\Session\StaffSessions;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -296,6 +298,44 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         self::assertSame('2', $this->scalar('SELECT COUNT(*) FROM audit_events WHERE event_type = ?', [AuditEventType::STAFF_PASSKEY_STEP_UP]));
     }
 
+    /** §6.30, T-64: the operator reset on MySQL, then setting up again with the emailed link. */
+    public function testOperatorResetAndSetUpAgainOnMysql(): void
+    {
+        $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);
+        $staffId = $this->scalar('SELECT id FROM staff_members', []);
+        $recovery = $this->activate($this->invitationToken(), $staffId);
+        $key = new SoftwareAuthenticator(self::ORIGIN);
+        $begun = $this->registration->begin($staffId, $this->nextTotp($staffId), $this->client);
+        $this->registration->finish($staffId, $begun['ceremony_id'], $key->register($begun['options']), '', $this->client);
+        $app = AppFactory::create(self::basePath());
+        $sessions = Resolve::get($app->container(), StaffSessions::class);
+        $sessions->issue($staffId);
+        $reset = new StaffSignInReset(
+            Resolve::get($app->container(), StaffPasskeyStore::class),
+            Resolve::get($app->container(), StaffCredentialStore::class),
+            $sessions,
+            Resolve::get($app->container(), TransactionManager::class),
+            Resolve::get($app->container(), EmailOutbox::class),
+            new SystemClock(),
+            Resolve::get($app->container(), AuditTrail::class),
+        );
+
+        self::assertSame($staffId, $reset->reset('ADA@example.test', $this->client));
+
+        self::assertSame('invited', $this->scalar('SELECT status FROM staff_members WHERE id = ?', [$staffId]));
+        self::assertSame('0', $this->scalar('SELECT COUNT(*) FROM staff_members WHERE password_hash IS NOT NULL', []));
+        self::assertSame('0', $this->scalar('SELECT COUNT(*) FROM staff_totp', []));
+        self::assertSame('0', $this->scalar('SELECT COUNT(*) FROM staff_recovery_codes', []));
+        self::assertSame('sign_in_reset', $this->scalar('SELECT disabled_reason FROM staff_passkeys WHERE staff_id = ?', [$staffId]));
+        self::assertSame([], $sessions->listFor($staffId));
+        self::assertSame('1', $this->scalar('SELECT COUNT(*) FROM audit_events WHERE event_type = ?', [AuditEventType::STAFF_SIGN_IN_RESET]));
+
+        $fresh = $this->activate($this->invitationToken('staff-sign-in-reset'), $staffId);
+        self::assertSame('active', $this->scalar('SELECT status FROM staff_members WHERE id = ?', [$staffId]));
+        self::assertCount(10, $fresh);
+        self::assertNotSame($recovery, $fresh);
+    }
+
     public function testDatabaseRefusesANonArgon2idStaffPassword(): void
     {
         $this->invitations->bootstrap('ada@example.test', 'Ada', $this->client);
@@ -417,9 +457,9 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
         return $this->signIn->finish($begun['ceremony_id'], $authenticator->assert($begun['options'], $handle), $this->client);
     }
 
-    private function invitationToken(): string
+    private function invitationToken(string $template = 'staff-invitation'): string
     {
-        $sealed = $this->scalar("SELECT payload FROM email_outbox WHERE template = 'staff-invitation' ORDER BY created_at DESC LIMIT 1", []);
+        $sealed = $this->scalar('SELECT payload FROM email_outbox WHERE template = ? ORDER BY created_at DESC LIMIT 1', [$template]);
         $payload = json_decode($this->opener->open($sealed), true, 8, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         $parameters = $payload['parameters'] ?? null;
