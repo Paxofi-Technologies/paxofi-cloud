@@ -12,8 +12,8 @@ export type Gateway = 'paystack' | 'flutterwave';
 
 export const GATEWAY_LABELS: Record<Gateway, string> = { paystack: 'Paystack', flutterwave: 'Flutterwave' };
 
-/** The gateways' own checkout hosts (PY-6, PT-11). The server checks too; this is a second look before leaving the site. */
-export const CHECKOUT_HOSTS: readonly string[] = ['checkout.paystack.com', 'checkout.flutterwave.com', 'checkout-testing.flutterwave.com'];
+/** The gateways' own checkout hosts (PY-6, PT-11, PT-38). The server checks too, and accepts test hosts only with test keys; this is a second look before leaving the site. */
+export const CHECKOUT_HOSTS: readonly string[] = ['checkout.paystack.com', 'checkout.flutterwave.com', 'checkout-testing.flutterwave.com', 'checkout-v2.dev-flutterwave.com'];
 
 export interface PaymentOptions {
   invoiceNumber: string;

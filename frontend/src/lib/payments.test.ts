@@ -5,6 +5,8 @@ describe('payments helpers (PY-6, PY-10, PT-11)', () => {
   it('leaves the site only for a gateway checkout host over https', () => {
     expect(isCheckoutUrl('https://checkout.paystack.com/abc123')).toBe(true);
     expect(isCheckoutUrl('https://checkout.flutterwave.com/v3/hosted/pay/abc')).toBe(true);
+    expect(isCheckoutUrl('https://checkout-v2.dev-flutterwave.com/v3/hosted/pay/abc')).toBe(true);
+    expect(isCheckoutUrl('https://checkout-v9.dev-flutterwave.com/v3/hosted/pay/abc')).toBe(false);
     expect(isCheckoutUrl('https://checkout-testing.flutterwave.com/v3/hosted/pay/abc')).toBe(true);
     for (const bad of ['http://checkout.paystack.com/x', 'https://checkout.paystack.com.evil.example/x', 'https://evil.example/?checkout.paystack.com', 'https://user:pw@checkout.paystack.com/x', 'javascript:alert(1)', '']) {
       expect(isCheckoutUrl(bad)).toBe(false);
