@@ -28,6 +28,7 @@ use PaxofiCloud\Application\Identity\SignIn\SignIn;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeyRegistration;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffPasskeySignIn;
 use PaxofiCloud\Application\Staff\Session\StaffSessionControl;
@@ -425,6 +426,15 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, StaffAuthorizer::class),
                 Resolve::get($c, TransactionManager::class),
                 Resolve::get($c, EmailOutbox::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ),
+            new StaffInvitationCanceller(
+                Resolve::get($c, StaffPasskeyStore::class),
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, TransactionManager::class),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),

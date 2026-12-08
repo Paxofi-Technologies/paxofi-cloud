@@ -188,6 +188,10 @@ export const addPasskey = (csrfToken: string, ceremonyId: string, credential: un
 export const resendStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/staff/invitations/resend`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** §6.27: withdraw an unfinished invitation; its links stop working and the member is kept as disabled. */
+export const cancelStaffInvitation = (csrfToken: string, staffId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/invitations/cancel`, { staff_id: staffId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 export const inviteStaff = (csrfToken: string, invitation: { email: string; fullName: string; role: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/staff/invitations`, { email: invitation.email, full_name: invitation.fullName, role: invitation.role }, fetchImpl, {
     'X-CSRF-Token': csrfToken,

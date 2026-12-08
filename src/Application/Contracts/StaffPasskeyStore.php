@@ -29,6 +29,9 @@ interface StaffPasskeyStore
     /** Cancels every unused invitation of this member, so only the newest link works. */
     public function cancelOpenInvitations(string $staffId): void;
 
+    /** §6.27: an invited member whose invitation was cancelled becomes `disabled`; false if they were no longer invited. */
+    public function disableInvitedMember(string $staffId): bool;
+
     public function createInvitedMember(string $staffId, string $email, string $emailLookup, string $fullName, string $userHandle, \DateTimeImmutable $now): void;
 
     public function addInvitation(string $tokenHash, string $staffId, ?string $invitedBy, \DateTimeImmutable $now, \DateTimeImmutable $expiresAt): void;
