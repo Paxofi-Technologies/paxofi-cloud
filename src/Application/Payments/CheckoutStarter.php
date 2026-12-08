@@ -82,7 +82,7 @@ final readonly class CheckoutStarter
         try {
             $checkout = $this->gateways->for($attempt->gateway)->initialise($request);
         } catch (GatewayUnavailable $e) {
-            $this->fail($attempt, $e->reason);
+            $this->fail($attempt, $e->reason, $e->host);
 
             return;
         } catch (\Throwable $e) {
@@ -106,15 +106,17 @@ final readonly class CheckoutStarter
         }
     }
 
-    private function fail(AttemptToStart $attempt, string $reason): void
+    /** @param ?string $host the refused checkout link's host name (unexpected_checkout_url only, already validated) */
+    private function fail(AttemptToStart $attempt, string $reason, ?string $host = null): void
     {
         if ($this->attempts->markFailed($attempt->id, $reason, $this->clock->now())) {
-            $this->logger->warning('payments.initialise_failed', ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value, 'reason' => $reason]);
+            $extra = $host === null ? [] : ['host' => $host];
+            $this->logger->warning('payments.initialise_failed', ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value, 'reason' => $reason] + $extra);
             $this->audit->record(AuditEventType::PAYMENT_FAILED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $attempt->accountId, details: [
                 'payment' => $attempt->id,
                 'gateway' => $attempt->gateway->value,
                 'reason' => $reason,
-            ]);
+            ] + $extra);
         }
     }
 }
