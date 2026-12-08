@@ -34,6 +34,8 @@ final readonly class EmailTemplates
     public const string SIGN_IN_ATTEMPTS_ALERT = 'sign-in-attempts-alert';
     public const string SECURITY_CHANGE = 'security-change';
     public const string STAFF_INVITATION = 'staff-invitation';
+    /** §6.30: an operator reset the member's sign-in; a fresh setup link. */
+    public const string STAFF_SIGN_IN_RESET = 'staff-sign-in-reset';
     public const string STAFF_ACTIVATED = 'staff-activated';
     public const string STAFF_ROLES_ADDED = 'staff-roles-added';
     public const string STAFF_SIGN_IN_CODE = 'staff-sign-in-code';
@@ -88,7 +90,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW];
     }
 
     /** @param array<string, string> $parameters */
@@ -100,6 +102,7 @@ final readonly class EmailTemplates
             self::VERIFY_EMAIL => $this->verifyEmail($to, $name, self::token($parameters), $idempotencyKey),
             self::ACCOUNT_EXISTS => $this->accountExists($to, $name, $idempotencyKey),
             self::STAFF_INVITATION => $this->staffInvitation($to, $name, self::token($parameters), $idempotencyKey),
+            self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_ACTIVATED => $this->staffActivated($to, $name, self::personName($parameters['staff_name'] ?? ''), $idempotencyKey),
             self::STAFF_ROLES_ADDED => $this->staffRolesAdded($to, $name, $parameters['roles'] ?? '', $idempotencyKey),
             self::STAFF_SIGN_IN_CODE => $this->staffSignInCode($to, $name, $parameters, $idempotencyKey),
@@ -137,6 +140,34 @@ final readonly class EmailTemplates
             $link,
             'This link works once and expires in 24 hours. If you did not create an account, ignore this email.',
         ), self::VERIFY_EMAIL, $key);
+    }
+
+    private function staffSignInReset(EmailAddress $to, string $name, string $token, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff sign-in reset links cannot be sent.');
+        }
+        $link = $this->adminUrl . '/enrol#token=' . $token;
+        $text = <<<TXT
+            Hi {$name},
+
+            An operator reset your {$this->productName} admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app:
+
+            {$link}
+
+            This link expires in 24 hours. If you did not ask for this reset, tell the security team now.
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, "Your {$this->productName} admin sign-in was reset", $text, $this->html(
+            "Your {$this->productName} admin sign-in was reset",
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('An operator reset your %s admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app.', self::e($this->productName)),
+            'Set up sign-in',
+            $link,
+            'This link expires in 24 hours. If you did not ask for this reset, tell the security team now.',
+        ), self::STAFF_SIGN_IN_RESET, $key);
     }
 
     private function staffInvitation(EmailAddress $to, string $name, string $token, string $key): EmailMessage

@@ -48,6 +48,9 @@ final class AuditEventType
     public const string STAFF_PASSKEY_CLONE_SUSPECTED = 'staff.passkey.clone_suspected';
     /** §6.29: a passkey confirmed a step-up; a step-up token was issued. */
     public const string STAFF_PASSKEY_STEP_UP = 'staff.passkey.step_up';
+    /** §6.30: an operator reset a member's sign-in, or refused to. */
+    public const string STAFF_SIGN_IN_RESET = 'staff.sign_in_reset';
+    public const string STAFF_SIGN_IN_RESET_REFUSED = 'staff.sign_in_reset_refused';
     public const string STAFF_PASSKEY_STEP_UP_FAILED = 'staff.passkey.step_up_failed';
     public const string STAFF_SIGNED_OUT = 'staff.signed_out';
     public const string STAFF_PASSWORD_ACCEPTED = 'staff.sign_in.password_accepted';

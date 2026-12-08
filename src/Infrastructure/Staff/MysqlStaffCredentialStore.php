@@ -140,6 +140,13 @@ final readonly class MysqlStaffCredentialStore implements StaffCredentialStore
         return true;
     }
 
+    public function clearSignIn(string $staffId): void
+    {
+        $this->connection->execute('UPDATE staff_members SET password_hash = NULL WHERE id = :id', ['id' => $staffId]);
+        $this->connection->execute('DELETE FROM staff_recovery_codes WHERE staff_id = :id', ['id' => $staffId]);
+        $this->connection->execute('DELETE FROM staff_totp WHERE staff_id = :id', ['id' => $staffId]);
+    }
+
     private static function time(\DateTimeImmutable $time): string
     {
         return $time->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME);

@@ -17,6 +17,10 @@
 #                      the app once an active staff manager exists, except
 #                      that the sole active Security Admin gets the founder
 #                      roles (identity threat model §6.23)
+#   staff-reset-sign-in
+#                      stdin: one EMAIL= line; resets that ACTIVE staff
+#                      member's sign-in and emails them a fresh setup link
+#                      (identity threat model §6.30). Exit 2 when refused
 #   status             current/previous version and container health
 #
 # Runtime secrets (DB/Redis passwords, the email outbox key pair, the MFA keys) are generated
@@ -268,6 +272,33 @@ cmd_staff_bootstrap() {
   esac
 }
 
+cmd_staff_reset_sign_in() {
+  # stdin: exactly one EMAIL= line (§6.30, T-64). The address is never logged:
+  # this output reaches the public Actions log. The setup link goes only to the
+  # member's stored address, by email; the app refuses anyone not active.
+  local input line name value email="" current status=0
+  local LC_ALL=C
+  input="$(head -c 512)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    name="${line%%=*}"; value="${line#*=}"
+    case "$name" in
+      EMAIL) [[ "$value" =~ ^[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}$ ]] || die "staff-reset-sign-in: EMAIL has an unexpected format"; email="$value" ;;
+      *) die "staff-reset-sign-in: refused name" ;;
+    esac
+  done <<<"$input"
+  [ -n "$email" ] || die "staff-reset-sign-in: EMAIL is required"
+  current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
+  [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "staff-reset-sign-in: no release is running"
+  # The address goes to the CLI as argv (no shell); its output (staff ID) stays in the host log.
+  compose "$current" exec -T php bin/paxoficloud staff:reset-sign-in "$email" >>"$LOG_FILE" 2>&1 || status=$?
+  case "$status" in
+    0) log "staff-reset-sign-in: done: sign-in reset, sessions ended, setup link sent by email (valid 24 hours)" ;;
+    2) log "staff-reset-sign-in: refused (no active staff member has that address)"; exit 2 ;;
+    *) die "staff-reset-sign-in: failed (exit $status)" ;;
+  esac
+}
+
 image_exists() { docker image inspect "$1" >/dev/null 2>&1; }
 
 healthy() {
@@ -377,6 +408,7 @@ case "${args[0]:-}:${#args[@]}" in
   web-secrets:1)  install -d -m 0700 "$ENV_DIR"; cmd_web_secrets ;;
   release:2) cmd_release "${args[1]}" ;;
   staff-bootstrap:1) cmd_staff_bootstrap ;;
+  staff-reset-sign-in:1) cmd_staff_reset_sign_in ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | status" >&2; exit 64 ;;
 esac

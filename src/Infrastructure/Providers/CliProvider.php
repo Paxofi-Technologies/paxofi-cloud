@@ -33,7 +33,10 @@ use PaxofiCloud\Cli\AuditVerifyCommand;
 use PaxofiCloud\Cli\LedgerVerifyCommand;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Cli\StaffBootstrapCommand;
+use PaxofiCloud\Cli\StaffResetSignInCommand;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Session\StaffSessions;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInReset;
 use PaxofiCloud\Cli\Console;
 use PaxofiCloud\Cli\DbGrantsCommand;
 use PaxofiCloud\Cli\FxStatusCommand;
@@ -75,7 +78,9 @@ use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapEnvironment;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Contracts\StaffPasskeyStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
@@ -432,6 +437,19 @@ final readonly class CliProvider implements Provider
                     Resolve::get($c, AuditTrail::class),
                     Resolve::get($c, EmailOutbox::class),
                 ),
+            ));
+            // §6.30: operator reset of a staff member's sign-in.
+            $registry->register(new StaffResetSignInCommand(
+                static fn (): StaffSignInReset => new StaffSignInReset(
+                    Resolve::get($c, StaffPasskeyStore::class),
+                    Resolve::get($c, StaffCredentialStore::class),
+                    Resolve::get($c, StaffSessions::class),
+                    Resolve::get($c, TransactionManager::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                $console,
             ));
 
             return $registry;
