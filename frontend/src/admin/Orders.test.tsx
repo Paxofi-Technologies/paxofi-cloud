@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './Orders';
+import type { StaffSession } from './adminApi';
 
 function api(routes: Record<string, { status: number; body: unknown }>) {
   return vi.fn((path: string, init?: RequestInit) => {
@@ -235,5 +236,64 @@ describe('OrdersPage (PY-21)', () => {
     await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
 
     expect(await screen.findByText('That order does not exist.')).toBeInTheDocument();
+  });
+  describe('Refund this payment', () => {
+    const refundable = { ...detail, attempts: [{ ...detail.attempts[0], state: 'succeeded', refundable_minor: 2_012_818 }], refunds: [] };
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const refundsSetup = {
+      can_approve: false,
+      threshold_minor: { NGN: 50_000_000, USD: 50_000 },
+      reasons: [{ code: 'customer_request', label: 'Customer request' }],
+      refunds: [],
+    };
+
+    it('is offered only to members with refund access, on a payment with money left to refund', async () => {
+      const user = userEvent.setup();
+      const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: refundable } };
+      const { unmount } = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: /Refund payment/ })).toBeNull();
+      unmount();
+
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: { ...refundable, attempts: [{ ...refundable.attempts[0], refundable_minor: 0 }] } } })} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: /Refund payment/ })).toBeNull();
+    });
+
+    it('opens the request form for that payment, keeps the amount within what is left, and reloads the order', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: refundable },
+        'GET /admin-api/v1/refunds': { status: 200, body: refundsSetup },
+        'POST /admin-api/v1/refunds': { status: 200, body: { refund_id: 'a0000000000000000000000000000001', state: 'approved' } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+      await user.click(await screen.findByRole('button', { name: 'Refund payment PXC-01JEXAMP00000000000000000Z' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByLabelText('Payment reference')).toHaveValue('PXC-01JEXAMP00000000000000000Z');
+      expect(within(dialog).getByLabelText('Payment reference')).toHaveAttribute('readonly');
+      expect(within(dialog).getByLabelText('Amount (NGN)')).toHaveValue('20128.18');
+
+      await user.clear(within(dialog).getByLabelText('Amount (NGN)'));
+      await user.type(within(dialog).getByLabelText('Amount (NGN)'), '20128.19');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Request refund' }));
+      expect(within(dialog).getByText(/Enter at most ₦20,128\.18/)).toBeInTheDocument();
+
+      await user.clear(within(dialog).getByLabelText('Amount (NGN)'));
+      await user.type(within(dialog).getByLabelText('Amount (NGN)'), '5000');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Request refund' }));
+
+      expect(await screen.findByText(/sends it to the gateway within a few minutes/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toMatchObject({ payment_reference: 'PXC-01JEXAMP00000000000000000Z', amount_minor: 500_000, destination: 'gateway' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
   });
 });

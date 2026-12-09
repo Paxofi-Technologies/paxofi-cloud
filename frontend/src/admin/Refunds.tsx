@@ -339,21 +339,32 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
   );
 }
 
-function RequestForm({
+/** A payment the form starts from (the order detail's "Refund this payment"): its reference is fixed and the amount starts at what is left. */
+export interface RefundStart {
+  reference: string;
+  refundableMinor: number;
+  currency: 'NGN' | 'USD';
+}
+
+const minorToText = (minor: number): string => `${Math.trunc(minor / 100)}${minor % 100 === 0 ? '' : `.${String(minor % 100).padStart(2, '0')}`}`;
+
+export function RequestForm({
   data,
   session,
   fetchImpl,
+  start,
   onCancel,
   onDone,
 }: {
   data: AdminRefunds;
   session: StaffSession;
   fetchImpl?: typeof fetch | undefined;
+  start?: RefundStart | undefined;
   onCancel: () => void;
   onDone: (message: string) => void;
 }) {
-  const [reference, setReference] = useState('');
-  const [amount, setAmount] = useState('');
+  const [reference, setReference] = useState(start?.reference ?? '');
+  const [amount, setAmount] = useState(start ? minorToText(start.refundableMinor) : '');
   const [destination, setDestination] = useState<'gateway' | 'credit'>('gateway');
   const [reason, setReason] = useState(data.reasons[0]?.code ?? '');
   const [note, setNote] = useState('');
@@ -374,6 +385,10 @@ function RequestForm({
     const minor = amountToMinor(amount);
     if (minor === null || minor === 0) {
       setError('Enter the amount to refund, like 10750 or 10750.50, in the payment’s currency.');
+      return;
+    }
+    if (start && minor > start.refundableMinor) {
+      setError(`Enter at most ${formatMoney({ minor: start.refundableMinor, currency: start.currency })}, what is left to refund on this payment.`);
       return;
     }
     if (note.trim().length > 500) {
@@ -413,14 +428,25 @@ function RequestForm({
         <legend>Refund</legend>
         <TextField
           label="Payment reference"
-          hint="From the order’s payment attempts, like PXC-01J…"
+          hint={start ? 'The payment you chose on the order.' : 'From the order’s payment attempts, like PXC-01J…'}
           value={reference}
           onChange={(e) => setReference(e.target.value)}
+          readOnly={start !== undefined}
           autoComplete="off"
           spellCheck={false}
           maxLength={30}
         />
-        <TextField label="Amount" hint="In the payment’s currency. At most what is left to refund on the payment." inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <TextField
+          label={start ? `Amount (${start.currency})` : 'Amount'}
+          hint={
+            start
+              ? `At most ${formatMoney({ minor: start.refundableMinor, currency: start.currency })}, what is left to refund on this payment. Lower it for a part refund.`
+              : 'In the payment’s currency. At most what is left to refund on the payment.'
+          }
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
         <div className="pc-field" role="radiogroup" aria-label="Refund to">
           <span className="pc-field__label">Refund to</span>
           {(['gateway', 'credit'] as const).map((d) => (
