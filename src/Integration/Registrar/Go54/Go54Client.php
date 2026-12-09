@@ -73,7 +73,7 @@ final readonly class Go54Client implements RegistrarApiProbe
         try {
             $response = $this->transport->send(
                 self::BASE_URL,
-                new ProviderRequest($method, $path, [], null, ['username' => $headers['username']], $op->form()),
+                new ProviderRequest($method, $path, [], null, ['username' => $headers['username']]),
                 new ProviderCredential($this->credentialId, $headers['token']),
             );
         } catch (TransportFailure) {
