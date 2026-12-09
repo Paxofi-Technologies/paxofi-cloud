@@ -436,7 +436,8 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $at = $this->now->modify('+5 minutes');
 
         // ER-1: a refund webhook schedules one check per payment; a repeat or a second event keeps one row.
-        self::assertSame([], $store->dueChecks($at, 10));
+        $none = $store->dueChecks($at, 10);
+        self::assertSame([], $none);
         self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.pending', $payment, null), str_repeat('a', 64), $at));
         self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', $payment, null), str_repeat('b', 64), $at));
         self::assertSame(1, self::rowCount('SELECT COUNT(*) FROM external_refund_checks'));
