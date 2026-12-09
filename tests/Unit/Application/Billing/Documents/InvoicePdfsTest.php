@@ -19,6 +19,7 @@ use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\InMemorySellerDetailsStore;
 use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\PdfInspector;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
@@ -36,6 +37,7 @@ final class InvoicePdfsTest extends TestCase
     private InMemoryAuditLog $log;
     private ScriptedRateLimiter $limiter;
     private FakeDocumentStore $store;
+    private InMemorySellerDetailsStore $sellerStore;
 
     protected function setUp(): void
     {
@@ -126,6 +128,25 @@ final class InvoicePdfsTest extends TestCase
         self::assertSame([], $this->store->asked);
     }
 
+    public function testAStoredRowThatFailsValidationCountsAsMissing(): void
+    {
+        // PT-69: checked again on every read, not only when saved.
+        $pdfs = $this->pdfs();
+        $this->sellerStore->row = ['name' => "Paxofi\x07", 'address' => 'Lagos', 'rc' => '', 'tin' => '1', 'vat' => '', 'email' => '', 'updated_at' => new \DateTimeImmutable()];
+
+        self::assertFalse($pdfs->available());
+        $this->expectRefusal(InvoicePdfRefused::UNAVAILABLE, fn () => $pdfs->customerInvoice(self::ACCOUNT, self::ORDER));
+    }
+
+    public function testAChangeToTheSellerDetailsAppliesToTheNextDownload(): void
+    {
+        $pdfs = $this->pdfs(seller: false);
+        self::assertFalse($pdfs->available());
+        $this->sellerStore->save(['name' => 'Paxofi Technologies Ltd', 'address' => 'Lagos', 'rc' => '', 'tin' => '1', 'vat' => '', 'email' => ''], 'staff', new \DateTimeImmutable());
+
+        self::assertTrue($pdfs->available());
+    }
+
     public function testCustomersAreLimitedToThirtyDownloadsPerTenMinutes(): void
     {
         $pdfs = $this->pdfs();
@@ -188,15 +209,18 @@ final class InvoicePdfsTest extends TestCase
         $directory->add(self::CATALOGUE, 'active', StaffRole::Catalogue);
         $trail = AuditFixtures::trail($this->log);
 
-        return new InvoicePdfs(
-            $this->store,
-            $seller ? SellerDetails::fromSettings([
+        $this->sellerStore = new InMemorySellerDetailsStore($seller ? [
                 'name' => 'Paxofi Technologies Ltd',
                 'address' => '12 Example Street|Lagos',
                 'rc' => '1234567',
                 'tin' => '12345678-0001',
+                'vat' => '',
                 'email' => 'billing@example.test',
-            ]) : null,
+            ] : null);
+
+        return new InvoicePdfs(
+            $this->store,
+            $this->sellerStore,
             $this->limiter,
             new StaffAuthorizer($directory, $trail),
             $trail,

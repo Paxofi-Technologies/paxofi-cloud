@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\InvoiceDocumentStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Application\Contracts\SellerDetailsStore;
 use PaxofiCloud\Application\Orders\AdminOrders;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Domain\Staff\Permission;
@@ -30,7 +31,7 @@ final readonly class InvoicePdfs
 
     public function __construct(
         private InvoiceDocumentStore $documents,
-        private ?SellerDetails $seller,
+        private SellerDetailsStore $seller,
         private RateLimiter $limiter,
         private StaffAuthorizer $authorizer,
         private AuditTrail $audit,
@@ -84,7 +85,19 @@ final readonly class InvoicePdfs
     /** Whether the seller's details are set, so the screens can offer the downloads. */
     public function available(): bool
     {
-        return $this->seller !== null;
+        return $this->seller() !== null;
+    }
+
+    /** The stored details, validated on every read (PD-4, PT-69); null when unset or invalid. */
+    private function seller(): ?SellerDetails
+    {
+        $stored = $this->seller->current();
+        if ($stored === null) {
+            return null;
+        }
+        unset($stored['updated_at']);
+
+        return SellerDetails::fromSettings($stored);
     }
 
     private function customerChecks(string $accountId, string $id): SellerDetails
@@ -111,14 +124,15 @@ final readonly class InvoicePdfs
 
     private function ready(string $id): SellerDetails
     {
-        if ($this->seller === null) {
+        $seller = $this->seller();
+        if ($seller === null) {
             throw new InvoicePdfRefused(InvoicePdfRefused::UNAVAILABLE);
         }
         if (preg_match(self::ID, $id) !== 1) {
             throw new InvoicePdfRefused(InvoicePdfRefused::NOT_FOUND);
         }
 
-        return $this->seller;
+        return $seller;
     }
 
     private function recordStaff(string $type, string $staffId, string $kind, string $documentId, ClientContext $client): void

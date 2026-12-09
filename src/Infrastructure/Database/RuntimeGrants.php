@@ -37,6 +37,8 @@ final readonly class RuntimeGrants
         // Payment attempts (payments PY-5, PY-6, PY-9): amounts and references are written once; only state and settlement columns move.
         'payment_attempts' => ['SELECT', 'INSERT', 'UPDATE (state, checkout_url, failure_reason, claimed_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency, fee_minor, paid_at, checks, next_check_at)'],
         // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.
+        // Seller details on invoices (PD-4, PD-10): one row; values change, the row is never removed.
+        'seller_details' => ['SELECT', 'INSERT', 'UPDATE (legal_name, address, rc_number, tin, vat_number, email, updated_by, updated_at)'],
         'payment_fee_settings' => ['SELECT', 'INSERT', 'UPDATE (enabled, percent_bp, flat_minor, flat_waived_below_minor, cap_minor, updated_by, updated_at)'],
         // Refunds (payments PY-22 to PY-25): amount, destination and requester are written once; only the state and decision columns move.
         'refunds' => ['SELECT', 'INSERT', 'UPDATE (state, approved_by, approved_at, closed_by, closed_at, gateway_refund_id, submitted_at, checks, next_check_at, payout_tries, failure_reason, completed_at, state_changed_at)'],

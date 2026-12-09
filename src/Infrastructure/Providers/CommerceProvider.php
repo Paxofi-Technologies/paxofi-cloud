@@ -31,7 +31,7 @@ use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
-use PaxofiCloud\Application\Billing\Documents\SellerDetails;
+use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Infrastructure\Billing\MysqlInvoiceDocumentStore;
 use PaxofiCloud\Http\Controllers\PaymentsController;
@@ -176,17 +176,9 @@ final class CommerceProvider implements Provider
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {
-            $seller = Resolve::get($c, Configuration::class)->get('invoice.seller', []);
-            $settings = [];
-            foreach (is_array($seller) ? $seller : [] as $key => $value) {
-                if (in_array($key, ['name', 'address', 'rc', 'tin', 'vat', 'email'], true) && is_string($value)) {
-                    $settings[$key] = $value;
-                }
-            }
-
             return new InvoicePdfs(
                 new MysqlInvoiceDocumentStore(Resolve::get($c, Repository::class)),
-                SellerDetails::fromSettings($settings),
+                new MysqlSellerDetailsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, StaffAuthorizer::class),
                 Resolve::get($c, AuditTrail::class),

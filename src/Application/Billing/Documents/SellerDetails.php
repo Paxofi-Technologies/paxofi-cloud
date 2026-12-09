@@ -6,9 +6,9 @@ namespace PaxofiCloud\Application\Billing\Documents;
 
 /**
  * Paxofi's own details on invoices and credit notes (payments threat model
- * PD-4), from the server's INVOICE_SELLER_* settings, never from the
- * repository. Name, address and TIN are required: without them no PDF is
- * produced (PT-58).
+ * PD-4), entered on the staff console's Seller details page (PD-10) and
+ * never in the repository. Name, address and TIN are required: without them
+ * no PDF is produced (PT-58). Checked on save and on every read (PT-69).
  */
 final readonly class SellerDetails
 {

@@ -980,6 +980,43 @@ export const savePaymentFee = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/payment-fees`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** The Seller details page (THREAT-MODEL-PAYMENTS.md PD-4, PD-10): printed on every invoice and credit note. */
+export interface SellerDetailsValues {
+  name: string;
+  addressLines: string[];
+  rc: string;
+  tin: string;
+  vat: string;
+  email: string;
+}
+
+export interface SellerDetailsView {
+  canManage: boolean;
+  complete: boolean;
+  details: SellerDetailsValues | null;
+  updatedAt: string | null;
+}
+
+export async function fetchSellerDetails(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: SellerDetailsView } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/seller-details`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || typeof body.can_manage !== 'boolean' || typeof body.complete !== 'boolean') return { kind: 'failed' };
+  const d = obj(body.details);
+  let details: SellerDetailsValues | null = null;
+  if (d) {
+    const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const lines = Array.isArray(d.address_lines) ? d.address_lines.filter((l): l is string => typeof l === 'string') : [];
+    details = { name: text(d.name), addressLines: lines, rc: text(d.rc), tin: text(d.tin), vat: text(d.vat), email: text(d.email) };
+  }
+  return { kind: 'ok', data: { canManage: body.can_manage, complete: body.complete, details, updatedAt: nullableString(body.updated_at) } };
+}
+
+export const saveSellerDetails = (
+  csrfToken: string,
+  body: { name: string; address_lines: string[]; rc: string; tin: string; vat: string; email: string; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/seller-details`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** The Domain search page (THREAT-MODEL-DOMAIN-SEARCH.md DS-21 to DS-23). */
 export interface DomainSearchLookup {
   tld: string;

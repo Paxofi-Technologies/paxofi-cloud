@@ -114,6 +114,9 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
+use PaxofiCloud\Application\Billing\Documents\SellerDetailsAdmin;
+use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
+use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
@@ -660,6 +663,20 @@ final class IdentityProvider implements Provider
             return new AdminPaymentFeesController(new PaymentFeesAdmin(
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Seller details on invoices (payments PD-10): manage plus a fresh code to change; audited.
+        $container->singleton(AdminSellerDetailsController::class, static function (Container $c): AdminSellerDetailsController {
+            $secondFactor = self::staffSecondFactor($c);
+
+            return new AdminSellerDetailsController(new SellerDetailsAdmin(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlSellerDetailsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),

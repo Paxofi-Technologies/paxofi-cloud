@@ -54,6 +54,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo = self::pdo();
         $pdo->exec('DROP TABLE IF EXISTS registrar_api_check_items');
         $pdo->exec('DROP TABLE IF EXISTS registrar_api_checks');
+        $pdo->exec('DROP TABLE IF EXISTS seller_details');
         $pdo->exec('DROP TABLE IF EXISTS payment_fee_settings');
         $pdo->exec('DROP TABLE IF EXISTS credit_notes');
         $pdo->exec('DROP TABLE IF EXISTS refunds');
