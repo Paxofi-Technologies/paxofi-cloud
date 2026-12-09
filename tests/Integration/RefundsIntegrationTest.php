@@ -33,6 +33,7 @@ use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
@@ -433,6 +434,52 @@ final class RefundsIntegrationTest extends IntegrationTestCase
                 self::assertSame(3819, $e->errorInfo[1] ?? null, $sql);
             }
         }
+    }
+
+    public function testTheOrderDetailShowsRefundsAndWhatIsLeftToRefund(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $small = $this->request($payment, 10_750_000);
+        $failed = $this->request($payment, 1_000_000);
+        self::assertNotNull($this->refunds->claim($failed->refundId, $this->now, $this->now));
+        self::assertNotNull($this->refunds->fail($failed->refundId, 'gateway_refused', $this->now));
+        $cancelled = $this->request($payment, self::TOTAL - 11_750_000);
+        $this->refunds->cancel($cancelled->refundId, self::BOLA, false, $this->now);
+        $search = new MysqlAdminOrderSearch(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+
+        $detail = $search->detail($this->orderId);
+
+        self::assertIsArray($detail);
+        self::assertIsArray($detail['attempts']);
+        $attempt = $detail['attempts'][0] ?? null;
+        self::assertIsArray($attempt);
+        self::assertSame(self::TOTAL - 11_750_000, $attempt['refundable_minor'], 'failed counts, cancelled does not');
+        self::assertIsArray($detail['refunds']);
+        self::assertCount(3, $detail['refunds']);
+        $byId = [];
+        foreach ($detail['refunds'] as $row) {
+            self::assertIsArray($row);
+            self::assertIsString($row['id']);
+            $byId[$row['id']] = $row;
+        }
+        self::assertSame(['approved', 'CN-2026-000001'], [$byId[$small->refundId]['state'], $byId[$small->refundId]['credit_note_number']]);
+        self::assertSame(['failed', 'gateway_refused'], [$byId[$failed->refundId]['state'], $byId[$failed->refundId]['failure_reason']]);
+        self::assertSame('cancelled', $byId[$cancelled->refundId]['state']);
+        self::assertSame(
+            ['id', 'payment_reference', 'state', 'destination', 'reason', 'amount_minor', 'currency', 'credit_note_number', 'failure_reason', 'requested_at', 'completed_at'],
+            array_keys($byId[$small->refundId]),
+            'an allow-list: never the internal note',
+        );
+    }
+
+    public function testAnUnpaidPaymentHasNothingToRefund(): void
+    {
+        $search = new MysqlAdminOrderSearch(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        $detail = $search->detail($this->orderId);
+
+        self::assertIsArray($detail);
+        self::assertSame([], $detail['refunds']);
+        self::assertSame([], $detail['attempts']);
     }
 
     private static function column(string $sql): mixed

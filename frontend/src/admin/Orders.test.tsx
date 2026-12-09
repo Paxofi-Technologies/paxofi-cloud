@@ -166,9 +166,59 @@ describe('OrdersPage (PY-21)', () => {
     expect(attempts).toHaveTextContent('20,128.18');
     expect(attempts).toHaveTextContent('gateway fee ₦401.93');
     expect(screen.getByText('d1000000000000000000000000000001')).toBeInTheDocument();
+    expect(screen.getByText(/No refunds on this order/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Back to orders' }));
     expect(await screen.findByRole('heading', { name: 'Orders', level: 1 })).toBeInTheDocument();
+  });
+
+  it('shows what is left to refund on each payment and the order’s refunds, without the internal note', async () => {
+    const paid = {
+      ...detail,
+      attempts: [{ ...detail.attempts[0], state: 'partially_refunded', refundable_minor: 1_000_000 }],
+      refunds: [
+        {
+          id: 'a0000000000000000000000000000001',
+          payment_reference: 'PXC-01JEXAMP00000000000000000Z',
+          state: 'completed',
+          destination: 'gateway',
+          reason: 'customer_request',
+          amount_minor: 1_012_818,
+          currency: 'NGN',
+          credit_note_number: 'CN-2026-000001',
+          failure_reason: null,
+          requested_at: '2026-12-09T10:00:00+00:00',
+          completed_at: '2026-12-09T10:12:00+00:00',
+        },
+        {
+          id: 'a0000000000000000000000000000002',
+          payment_reference: 'PXC-01JEXAMP00000000000000000Z',
+          state: 'failed',
+          destination: 'gateway',
+          reason: 'other',
+          amount_minor: 1_000,
+          currency: 'NGN',
+          credit_note_number: 'CN-2026-000002',
+          failure_reason: 'gateway_refused',
+          requested_at: '2026-12-09T11:00:00+00:00',
+          completed_at: null,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: paid } })} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    const attempts = await screen.findByRole('table', { name: 'Payment attempts, newest first' });
+    expect(attempts).toHaveTextContent('₦10,000.00');
+    expect(attempts).toHaveTextContent('Part refunded');
+    const refunds = screen.getByRole('table', { name: 'Refunds on this order, newest first' });
+    expect(refunds).toHaveTextContent('₦10,128.18');
+    expect(refunds).toHaveTextContent('Completed');
+    expect(refunds).toHaveTextContent('CN-2026-000001');
+    expect(refunds).toHaveTextContent('The gateway refused the refund.');
+    expect(refunds).not.toHaveTextContent('Internal note');
   });
 
   it('says when an order does not exist', async () => {

@@ -65,6 +65,7 @@ import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { PaymentFeesPage } from './PaymentFees';
 import { OrdersPage } from './Orders';
+import { RefundsPage } from './Refunds';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
 
@@ -611,7 +612,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -642,6 +643,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view' },
+  { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue' },
   { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
   {
     id: 'providers-domains',
@@ -777,6 +779,7 @@ function Dashboard({
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
+          {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
         </div>
       </StepUpPasskeyProvider>

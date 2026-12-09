@@ -1,0 +1,557 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import type { Tone } from '../components/Badge';
+import { formatWhen } from '../lib/activity';
+import { describeWait, type ApiResult } from '../lib/api';
+import { formatMoney } from '../lib/money';
+import { cancelRefund, decideRefund, fetchAdminRefunds, requestRefund, type AdminRefund, type AdminRefunds, type AdminRefundsResult, type StaffSession } from './adminApi';
+import { amountToMinor } from './DomainExtensions';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
+
+export const REFUND_STATE_LABELS: Record<string, string> = {
+  pending_approval: 'Waiting for approval',
+  approved: 'Approved',
+  submitted: 'Sent to gateway',
+  completed: 'Completed',
+  failed: 'Failed',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+};
+
+const REFUND_STATE_TONES: Record<string, Tone> = {
+  pending_approval: 'warning',
+  approved: 'info',
+  submitted: 'info',
+  completed: 'success',
+  failed: 'danger',
+};
+
+export const REFUND_FAILURE_LABELS: Record<string, string> = {
+  gateway_refused: 'The gateway refused the refund.',
+  gateway_failed: 'The gateway reported the refund as failed.',
+  gateway_mismatch: 'The gateway’s answer did not match this refund (amount or payment), so it was not treated as paid.',
+  unconfirmed: 'The gateway never confirmed the refund. Check the gateway dashboard before retrying: it may have been paid.',
+  credential: 'The gateway connection is missing or its key was refused. Nothing was sent.',
+  no_transaction: 'The payment has no gateway transaction ID, so there was nothing to refund against.',
+};
+
+export const REFUND_DESTINATION_LABELS: Record<string, string> = { gateway: 'Back to the card or bank', credit: 'Account credit' };
+
+const MAX_PAYOUT_TRIES_NOTE = 'A failed payout can be sent again at most 3 times in all.';
+
+export function RefundState({ state }: { state: string }) {
+  return <Badge tone={REFUND_STATE_TONES[state] ?? 'neutral'}>{REFUND_STATE_LABELS[state] ?? state}</Badge>;
+}
+
+/** The message for a refused refund write; every code the API returns has one. */
+export function refundFailure(result: ApiResult): string {
+  if (result.kind === 'throttled') return `Too many attempts. Try again in ${describeWait(result.retryAfterSeconds)}.`;
+  if (result.kind !== 'rejected') return 'The refund could not be saved. Try again shortly.';
+  switch (result.code) {
+    case 'step_up_failed':
+      return STEP_UP_CODE_WRONG;
+    case 'own_refund':
+      return 'You requested this refund, so another staff member must approve or reject it.';
+    case 'not_yours':
+      return 'Only the member who requested this refund, or someone who may approve refunds, can cancel it.';
+    case 'not_found':
+      return 'No payment or refund matches. Check the payment reference.';
+    case 'not_pending':
+      return 'This refund has already been decided. Refresh the list.';
+    case 'not_retryable':
+      return 'Only a failed refund back to the card or bank can be sent again. Refresh the list.';
+    case 'tries_exhausted':
+      return 'This payout has failed 3 times and cannot be sent again. It stays as the customer’s credit; settle it in the gateway dashboard.';
+    case 'not_refundable':
+      return 'This payment cannot be refunded: it did not succeed, or it has been refunded in full.';
+    case 'exceeds_refundable':
+      return 'The amount is more than is left to refund on this payment (failed payouts still count).';
+    case 'credit_not_allowed':
+      return 'This payment went to account credit, not to its invoice, so it can only be refunded back to the card or bank.';
+    case 'invalid':
+      return 'Some values are not valid. Check them and try again.';
+    case 'permission_denied':
+      return 'Your roles do not allow this.';
+    default:
+      return 'The refund could not be saved. Try again shortly.';
+  }
+}
+
+type Decision = { refund: AdminRefund; action: 'approve' | 'reject' | 'retry' };
+
+/**
+ * Staff refunds (THREAT-MODEL-PAYMENTS.md PY-22 to PY-31). Members with
+ * `billing.refund.issue` see the list and request refunds; members with
+ * `billing.refund.approve` also approve or reject other members' requests and
+ * send a failed payout again. Every request, decision and retry needs the
+ * member's own fresh code; the server checks the money and the rules again.
+ * The internal note is shown here and nowhere else.
+ */
+export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
+  const [state, setState] = useState('');
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState<AdminRefundsResult | 'loading'>('loading');
+  const [requesting, setRequesting] = useState(false);
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const stateId = useId();
+
+  useEffect(() => {
+    let live = true;
+    void fetchAdminRefunds(state, fetchImpl).then((next) => {
+      if (live) setResult(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [fetchImpl, state, version]);
+
+  function reload(message: string) {
+    setNotice(message);
+    setResult('loading');
+    setVersion((v) => v + 1);
+  }
+
+  async function cancel(refund: AdminRefund) {
+    setCancelError(null);
+    const outcome = await cancelRefund(session.csrfToken, refund.id, fetchImpl);
+    if (outcome.kind === 'ok') reload(`The refund of ${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${refund.orderNumber} was cancelled.`);
+    else setCancelError(refundFailure(outcome));
+  }
+
+  const data = result !== 'loading' && result.kind === 'loaded' ? result.data : null;
+
+  return (
+    <>
+      <div className="pc-page-header">
+        <div>
+          <h1>Refunds</h1>
+          <p className="pc-muted">
+            Refund requests and payouts, newest first. A refund above {data ? `${formatMoney({ minor: data.thresholdMinor.NGN, currency: 'NGN' })} or ${formatMoney({ minor: data.thresholdMinor.USD, currency: 'USD' })}` : 'the limit'}{' '}
+            on one payment (counting earlier refunds) needs a second staff member to approve it. Every step asks for your own code and is recorded in the audit log.
+          </p>
+        </div>
+        <Button onClick={() => setRequesting(true)} disabled={data === null}>
+          Request a refund
+        </Button>
+      </div>
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {cancelError && <Alert tone="danger">{cancelError}</Alert>}
+      <Card title="Refunds">
+        <div className="pc-admin__filters">
+          <div className="pc-field">
+            <label className="pc-field__label" htmlFor={stateId}>
+              State
+            </label>
+            <select
+              id={stateId}
+              className="pc-input"
+              value={state}
+              onChange={(e) => {
+                setResult('loading');
+                setState(e.target.value);
+              }}
+            >
+              <option value="">Any state</option>
+              {Object.entries(REFUND_STATE_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {result === 'loading' && <p className="pc-muted">Loading refunds…</p>}
+        {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include refunds.</Alert>}
+        {result !== 'loading' && result.kind === 'throttled' && <Alert tone="warning">Too many requests. Wait a minute and try again.</Alert>}
+        {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The refunds could not be loaded. Try again shortly.</Alert>}
+        {data &&
+          (data.refunds.length === 0 ? (
+            <p className="pc-muted">No refunds{state === '' ? ' yet' : ' in this state'}.</p>
+          ) : (
+            <div className="pc-table-scroll">
+              <table className="pc-table">
+                <caption className="pc-visually-hidden">Refunds, newest first</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Requested</th>
+                    <th scope="col">Order</th>
+                    <th scope="col">Amount</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">State</th>
+                    <th scope="col">
+                      <span className="pc-visually-hidden">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.refunds.map((refund) => (
+                    <RefundRow
+                      key={refund.id}
+                      refund={refund}
+                      data={data}
+                      onDecide={(action) => {
+                        setNotice(null);
+                        setDecision({ refund, action });
+                      }}
+                      onCancel={() => void cancel(refund)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+      </Card>
+      {data && (
+        <Modal open={requesting} title="Request a refund" description="The server checks the payment, the amount left to refund and the approval rule again." onClose={() => setRequesting(false)}>
+          {requesting && (
+            <RequestForm
+              data={data}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setRequesting(false)}
+              onDone={(message) => {
+                setRequesting(false);
+                reload(message);
+              }}
+            />
+          )}
+        </Modal>
+      )}
+      <Modal open={decision !== null} title={decision ? DECISION_TITLES[decision.action] : 'Refund'} onClose={() => setDecision(null)}>
+        {decision !== null && (
+          <DecisionForm
+            key={`${decision.refund.id}-${decision.action}`}
+            decision={decision}
+            session={session}
+            fetchImpl={fetchImpl}
+            onCancel={() => setDecision(null)}
+            onDone={(message) => {
+              setDecision(null);
+              reload(message);
+            }}
+          />
+        )}
+      </Modal>
+    </>
+  );
+}
+
+const DECISION_TITLES: Record<Decision['action'], string> = { approve: 'Approve refund', reject: 'Reject refund', retry: 'Send the payout again' };
+
+function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; data: AdminRefunds; onDecide: (action: Decision['action']) => void; onCancel: () => void }) {
+  const reason = data.reasons.find((r) => r.code === refund.reason)?.label ?? refund.reason;
+  const pending = refund.state === 'pending_approval';
+  const canDecide = pending && data.canApprove && !refund.mine;
+  const canCancel = pending && (refund.mine || data.canApprove);
+  const canRetry = refund.state === 'failed' && refund.destination === 'gateway' && data.canApprove;
+  const label = `${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${refund.orderNumber}`;
+
+  return (
+    <tr>
+      <td>
+        {formatWhen(refund.requestedAt)}
+        <br />
+        <span className="pc-muted">by {refund.mine ? 'you' : refund.requestedByName}</span>
+      </td>
+      <td>
+        <span className="pc-table__primary">{refund.orderNumber}</span>
+        <br />
+        <span className="pc-muted">
+          {refund.invoiceNumber} · <code>{refund.paymentReference}</code>
+        </span>
+      </td>
+      <td>
+        {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
+        <br />
+        <span className="pc-muted">{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</span>
+      </td>
+      <td>
+        {reason}
+        {refund.note !== null && (
+          <>
+            <br />
+            <span className="pc-muted pc-small">Internal note: {refund.note}</span>
+          </>
+        )}
+      </td>
+      <td>
+        <RefundState state={refund.state} />
+        {refund.needsApproval && pending && (
+          <>
+            <br />
+            <span className="pc-muted pc-small">Needs a second approver</span>
+          </>
+        )}
+        {refund.approvedByName !== null && (
+          <>
+            <br />
+            <span className="pc-muted pc-small">Approved by {refund.approvedByName}</span>
+          </>
+        )}
+        {refund.closedByName !== null && (
+          <>
+            <br />
+            <span className="pc-muted pc-small">
+              {refund.state === 'rejected' ? 'Rejected' : 'Closed'} by {refund.closedByName}
+            </span>
+          </>
+        )}
+        {refund.creditNoteNumber !== null && (
+          <>
+            <br />
+            <span className="pc-muted pc-small">Credit note {refund.creditNoteNumber}</span>
+          </>
+        )}
+        {refund.failureReason !== null && (
+          <>
+            <br />
+            <span className="pc-small">{REFUND_FAILURE_LABELS[refund.failureReason] ?? refund.failureReason}</span>
+          </>
+        )}
+      </td>
+      <td>
+        <div className="pc-row">
+          {canDecide && (
+            <>
+              <Button onClick={() => onDecide('approve')} aria-label={`Approve the refund of ${label}`}>
+                Approve
+              </Button>
+              <Button variant="secondary" onClick={() => onDecide('reject')} aria-label={`Reject the refund of ${label}`}>
+                Reject
+              </Button>
+            </>
+          )}
+          {canCancel && (
+            <Button variant="secondary" onClick={onCancel} aria-label={`Cancel the refund of ${label}`}>
+              Cancel
+            </Button>
+          )}
+          {canRetry && (
+            <Button variant="secondary" onClick={() => onDecide('retry')} aria-label={`Send the payout of ${label} again`}>
+              Send again
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function RequestForm({
+  data,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  data: AdminRefunds;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [reference, setReference] = useState('');
+  const [amount, setAmount] = useState('');
+  const [destination, setDestination] = useState<'gateway' | 'credit'>('gateway');
+  const [reason, setReason] = useState(data.reasons[0]?.code ?? '');
+  const [note, setNote] = useState('');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const reasonId = useId();
+  const noteId = useId();
+  const destinationId = useId();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const ref = reference.trim().toUpperCase();
+    if (!/^PXC-[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(ref)) {
+      setError('Enter the payment reference from the order, like PXC-01J… (26 characters after PXC-).');
+      return;
+    }
+    const minor = amountToMinor(amount);
+    if (minor === null || minor === 0) {
+      setError('Enter the amount to refund, like 10750 or 10750.50, in the payment’s currency.');
+      return;
+    }
+    if (note.trim().length > 500) {
+      setError('Keep the internal note to 500 characters.');
+      return;
+    }
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await requestRefund(
+      session.csrfToken,
+      { payment_reference: ref, amount_minor: minor, destination, reason, note: note.trim() === '' ? null : note.trim(), code },
+      fetchImpl,
+    );
+    setSaving(false);
+    setCode('');
+    if (result.kind !== 'ok') {
+      setError(refundFailure(result));
+      return;
+    }
+    const state = (result.data as { state?: unknown } | null)?.state;
+    onDone(
+      state === 'pending_approval'
+        ? 'Refund requested. It is above the approval limit, so another staff member with refund approval must approve it.'
+        : destination === 'gateway'
+          ? 'Refund approved. The payments worker sends it to the gateway within a few minutes.'
+          : 'Refund approved and added to the customer’s account credit.',
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label="Request a refund">
+      <fieldset className="pc-form-section">
+        <legend>Refund</legend>
+        <TextField
+          label="Payment reference"
+          hint="From the order’s payment attempts, like PXC-01J…"
+          value={reference}
+          onChange={(e) => setReference(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={30}
+        />
+        <TextField label="Amount" hint="In the payment’s currency. At most what is left to refund on the payment." inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <div className="pc-field" role="radiogroup" aria-label="Refund to">
+          <span className="pc-field__label">Refund to</span>
+          {(['gateway', 'credit'] as const).map((d) => (
+            <div key={d} className="pc-check">
+              <input id={`${destinationId}-${d}`} type="radio" className="pc-check__input" name={destinationId} value={d} checked={destination === d} onChange={() => setDestination(d)} />
+              <label className="pc-check__label" htmlFor={`${destinationId}-${d}`}>
+                {REFUND_DESTINATION_LABELS[d]}
+              </label>
+            </div>
+          ))}
+          <span className="pc-field__hint">
+            {destination === 'gateway'
+              ? 'Paid back through the gateway the customer used. Card and bank refunds can take some days to arrive.'
+              : 'Kept as credit on the customer’s account. Credit cannot be spent on invoices yet.'}
+          </span>
+        </div>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={reasonId}>
+            Reason
+          </label>
+          <select id={reasonId} className="pc-input" value={reason} onChange={(e) => setReason(e.target.value)}>
+            {data.reasons.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={noteId}>
+            Internal note (optional)
+          </label>
+          <textarea id={noteId} className="pc-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+          <span className="pc-field__hint">Seen by staff on this page only. Never sent to the customer.</span>
+        </div>
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={saving}>
+          Request refund
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function DecisionForm({
+  decision,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  decision: Decision;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const { refund, action } = decision;
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const amount = formatMoney({ minor: refund.amountMinor, currency: refund.currency });
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await decideRefund(session.csrfToken, action, refund.id, code, fetchImpl);
+    setSaving(false);
+    setCode('');
+    if (result.kind !== 'ok') {
+      setError(refundFailure(result));
+      return;
+    }
+    onDone(
+      action === 'approve'
+        ? `The refund of ${amount} on ${refund.orderNumber} is approved.`
+        : action === 'reject'
+          ? `The refund of ${amount} on ${refund.orderNumber} was rejected.`
+          : `The payout of ${amount} on ${refund.orderNumber} goes to the gateway again within a few minutes.`,
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label={DECISION_TITLES[action]}>
+      <dl className="pc-totals">
+        <dt>Order</dt>
+        <dd>{refund.orderNumber}</dd>
+        <dt>Amount</dt>
+        <dd className="pc-table__primary">{amount}</dd>
+        <dt>Refund to</dt>
+        <dd>{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</dd>
+        <dt>Requested by</dt>
+        <dd>{refund.requestedByName}</dd>
+      </dl>
+      {action === 'approve' && <p>Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.</p>}
+      {action === 'reject' && <p>Rejecting closes the request. Nothing is paid and the amount can be requested again.</p>}
+      {action === 'retry' && (
+        <>
+          {refund.failureReason === 'unconfirmed' && (
+            <Alert tone="warning">The gateway never confirmed the last payout. Check the gateway dashboard first: if it was paid, do not send it again.</Alert>
+          )}
+          <p>The same amount and credit note go to the gateway again. {MAX_PAYOUT_TRIES_NOTE}</p>
+        </>
+      )}
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Back
+        </Button>
+        <Button type="submit" variant={action === 'reject' ? 'secondary' : 'primary'} loading={saving}>
+          {action === 'approve' ? 'Approve' : action === 'reject' ? 'Reject' : 'Send again'}
+        </Button>
+      </div>
+    </form>
+  );
+}

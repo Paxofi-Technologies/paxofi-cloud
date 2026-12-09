@@ -3,7 +3,8 @@ import { Alert, Badge, Button, Card, Checkbox, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
-import { fetchAdminOrder, fetchAdminOrders, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState } from './Refunds';
 import { formatRate } from './TaxRates';
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -274,7 +275,7 @@ function OrderDetailView({ id, fetchImpl, onBack }: { id: string; fetchImpl?: ty
 }
 
 function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: ReactNode }) {
-  const { order, lines, invoice, attempts, customer } = detail;
+  const { order, lines, invoice, attempts, refunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
 
@@ -385,6 +386,7 @@ function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: Rea
                   <th scope="col">State</th>
                   <th scope="col">Charged</th>
                   <th scope="col">Received</th>
+                  <th scope="col">Left to refund</th>
                   <th scope="col">When</th>
                 </tr>
               </thead>
@@ -397,7 +399,67 @@ function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: Rea
           </div>
         )}
       </Card>
+
+      <Card title="Refunds">
+        {refunds.length === 0 ? (
+          <p className="pc-muted">No refunds on this order. Staff with refund access request them on the Refunds page, using a payment reference above.</p>
+        ) : (
+          <div className="pc-table-scroll">
+            <table className="pc-table">
+              <caption className="pc-visually-hidden">Refunds on this order, newest first</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Payment</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Credit note</th>
+                  <th scope="col">When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {refunds.map((refund) => (
+                  <OrderRefundRow key={refund.id} refund={refund} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </>
+  );
+}
+
+function OrderRefundRow({ refund }: { refund: AdminOrderRefund }) {
+  return (
+    <tr>
+      <td>
+        <code>{refund.paymentReference}</code>
+      </td>
+      <td>
+        {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
+        <br />
+        <span className="pc-muted">{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</span>
+      </td>
+      <td>
+        <RefundState state={refund.state} />
+        {refund.failureReason !== null && (
+          <>
+            <br />
+            <span className="pc-small">{REFUND_FAILURE_LABELS[refund.failureReason] ?? refund.failureReason}</span>
+          </>
+        )}
+      </td>
+      <td>{refund.creditNoteNumber ?? '—'}</td>
+      <td>
+        {formatWhen(refund.requestedAt)}
+        {refund.completedAt !== null && (
+          <>
+            <br />
+            <span className="pc-muted">paid {formatWhen(refund.completedAt)}</span>
+          </>
+        )}
+      </td>
+    </tr>
   );
 }
 
@@ -442,6 +504,7 @@ function AttemptRow({ attempt }: { attempt: AdminPaymentAttempt }) {
           </>
         )}
       </td>
+      <td>{attempt.refundableMinor !== null ? money(attempt.refundableMinor, attempt.paidCurrency ?? attempt.currency) : '—'}</td>
       <td>
         {formatWhen(attempt.createdAt)}
         {attempt.paidAt !== null && (

@@ -7,6 +7,7 @@ namespace PaxofiCloud\Infrastructure\Orders;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Contracts\AdminOrderSearch;
 use PaxofiCloud\Application\Orders\AdminOrderQuery;
+use PaxofiCloud\Domain\Payments\RefundPolicy;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -128,6 +129,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
 
         $invoice = null;
         $attempts = [];
+        $refunds = [];
         if ($invoiceRow !== null) {
             $invoice = [
                 'number' => Row::string($invoiceRow, 'number'),
@@ -159,10 +161,36 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'created_at' => self::time(Row::string($a, 'created_at')),
                 'paid_at' => ($paidAt = self::nullableString($a, 'paid_at')) === null ? null : self::time($paidAt),
                 'state_changed_at' => self::time(Row::string($a, 'state_changed_at')),
+                // PY-26: what may still be refunded (PY-22, failed payouts included); null when the payment cannot be refunded.
+                'refundable_minor' => in_array(Row::string($a, 'state'), ['succeeded', 'partially_refunded'], true) && self::nullableInt($a, 'paid_minor') !== null
+                    ? RefundPolicy::refundable(Row::int($a, 'paid_minor'), Row::int($a, 'live_refunds_minor'))
+                    : null,
             ], $this->repository->fetchAll(
-                'SELECT reference, gateway, state, currency, amount_minor, surcharge_minor, paid_minor, paid_currency, fee_minor,
-                        gateway_transaction_id, failure_reason, created_at, paid_at, state_changed_at
-                 FROM payment_attempts WHERE invoice_id = :invoice ORDER BY created_at DESC, id DESC',
+                "SELECT a.reference, a.gateway, a.state, a.currency, a.amount_minor, a.surcharge_minor, a.paid_minor, a.paid_currency, a.fee_minor,
+                        a.gateway_transaction_id, a.failure_reason, a.created_at, a.paid_at, a.state_changed_at,
+                        (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r
+                         WHERE r.attempt_id = a.id AND r.state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed')) AS live_refunds_minor
+                 FROM payment_attempts a WHERE a.invoice_id = :invoice ORDER BY a.created_at DESC, a.id DESC",
+                ['invoice' => Row::string($invoiceRow, 'id')],
+            ));
+            // PY-26: the invoice's refunds and credit notes. Never the internal note, which stays on the Refunds screen.
+            $refunds = array_map(static fn (array $r): array => [
+                'id' => Row::string($r, 'id'),
+                'payment_reference' => Row::string($r, 'reference'),
+                'state' => Row::string($r, 'state'),
+                'destination' => Row::string($r, 'destination'),
+                'reason' => Row::string($r, 'reason'),
+                'amount_minor' => Row::int($r, 'amount_minor'),
+                'currency' => Row::string($r, 'currency'),
+                'credit_note_number' => self::nullableString($r, 'credit_note_number'),
+                'failure_reason' => self::nullableString($r, 'failure_reason'),
+                'requested_at' => self::time(Row::string($r, 'requested_at')),
+                'completed_at' => ($completedAt = self::nullableString($r, 'completed_at')) === null ? null : self::time($completedAt),
+            ], $this->repository->fetchAll(
+                'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.number AS credit_note_number,
+                        r.failure_reason, r.requested_at, r.completed_at
+                 FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
+                 WHERE r.invoice_id = :invoice ORDER BY r.requested_at DESC, r.id DESC LIMIT 100',
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));
         }
@@ -191,6 +219,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'lines' => $lines,
             'invoice' => $invoice,
             'attempts' => $attempts,
+            'refunds' => $refunds,
             'customer' => [
                 'account_id' => $account,
                 'owner_name' => $owner['name'] ?? null,

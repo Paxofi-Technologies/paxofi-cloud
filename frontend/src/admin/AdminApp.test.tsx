@@ -1175,6 +1175,8 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/nope', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/orders']);
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
+    expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/refunds']);
+    expect(adminPageForPath('/refunds', ['customer.view'])).toBe('overview');
   });
 
   it('shows a sidebar menu, gives each page its own address and follows back/forward', async () => {

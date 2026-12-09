@@ -27,7 +27,7 @@ final class RefundPolicy
     }
 
     /**
-     * @param int $liveRefundsMinor every refund already on the payment that is not rejected, cancelled or failed
+     * @param int $liveRefundsMinor every refund already on the payment that is not rejected or cancelled (failed ones still count, PY-31)
      * @param int $requestedMinor the new refund
      */
     public static function needsApproval(Currency $currency, int $liveRefundsMinor, int $requestedMinor): bool
