@@ -269,8 +269,8 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         }
 
         self::assertSame(['CN-2026-000001', 'CN-2026-000002', 'CN-2026-000003'], self::columnList('SELECT number FROM credit_notes ORDER BY number'));
-        self::assertSame((string) self::TOTAL, (string) self::column('SELECT SUM(total_minor) FROM credit_notes'));
-        self::assertSame('7500000', (string) self::column('SELECT SUM(tax_minor) FROM credit_notes'));
+        self::assertEquals(self::TOTAL, self::column('SELECT SUM(total_minor) FROM credit_notes'));
+        self::assertEquals(7_500_000, self::column('SELECT SUM(tax_minor) FROM credit_notes'));
         self::assertSame('refunded', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
         self::assertSame([], $this->ledger->verify()->problems);
     }
@@ -334,6 +334,6 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $statement = self::pdo()->query($sql);
         self::assertNotFalse($statement);
 
-        return $statement->fetchAll(\PDO::FETCH_COLUMN);
+        return array_values($statement->fetchAll(\PDO::FETCH_COLUMN));
     }
 }

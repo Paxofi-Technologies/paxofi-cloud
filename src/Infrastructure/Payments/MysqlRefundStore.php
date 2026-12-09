@@ -39,7 +39,6 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 final readonly class MysqlRefundStore implements RefundStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
-    private const string LIVE_STATES = "'pending_approval', 'approved', 'submitted', 'completed'";
 
     public function __construct(
         private Connection $connection,
@@ -140,8 +139,6 @@ final readonly class MysqlRefundStore implements RefundStore
 
     public function list(?RefundState $state, int $limit): array
     {
-        $where = $state === null ? '' : 'WHERE r.state = :state';
-        $params = $state === null ? [] : ['state' => $state->value];
         $rows = $this->repository->fetchAll(
             'SELECT r.id, r.state, r.destination, r.reason, r.note, r.amount_minor, r.currency, r.needs_approval, r.requested_by, r.requested_at,
                     r.approved_at, r.closed_at, r.failure_reason, r.completed_at,
@@ -155,10 +152,11 @@ final readonly class MysqlRefundStore implements RefundStore
              LEFT JOIN staff_members ap ON ap.id = r.approved_by
              LEFT JOIN staff_members cl ON cl.id = r.closed_by
              LEFT JOIN credit_notes cn ON cn.refund_id = r.id
-             ' . $where . '
-             ORDER BY r.requested_at DESC, r.id DESC LIMIT ' . max(1, min(200, $limit)),
-            $params,
+             WHERE (:any_state = 1 OR r.state = :state)
+             ORDER BY r.requested_at DESC, r.id DESC LIMIT 200',
+            ['any_state' => $state === null ? 1 : 0, 'state' => $state === null ? '' : $state->value],
         );
+        $rows = array_slice($rows, 0, max(1, min(200, $limit)));
 
         return array_map(static fn (array $r): array => [
             'id' => Row::string($r, 'id'),
@@ -239,11 +237,19 @@ final readonly class MysqlRefundStore implements RefundStore
     /** @return array<string, mixed> */
     private function refundRow(string $refundId, bool $lock): array
     {
-        return $this->repository->fetchAll(
-            'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by
-             FROM refunds WHERE id = :id' . ($lock ? ' FOR UPDATE' : ''),
-            ['id' => $refundId],
-        )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+        $rows = $lock
+            ? $this->repository->fetchAll(
+                'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by
+                 FROM refunds WHERE id = :id FOR UPDATE',
+                ['id' => $refundId],
+            )
+            : $this->repository->fetchAll(
+                'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by
+                 FROM refunds WHERE id = :id',
+                ['id' => $refundId],
+            );
+
+        return $rows[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
     }
 
     /**
@@ -277,9 +283,10 @@ final readonly class MysqlRefundStore implements RefundStore
     private function liveRefunds(string $attemptId, ?string $except): int
     {
         $rows = $this->repository->fetchAll(
-            'SELECT COALESCE(SUM(amount_minor), 0) AS total FROM refunds WHERE attempt_id = :attempt AND state IN (' . self::LIVE_STATES . ')'
-                . ($except === null ? '' : ' AND id <> :except'),
-            $except === null ? ['attempt' => $attemptId] : ['attempt' => $attemptId, 'except' => $except],
+            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM refunds
+             WHERE attempt_id = :attempt AND state IN ('pending_approval', 'approved', 'submitted', 'completed') AND id <> :except",
+            // Refund ids are never empty, so '' leaves out nothing.
+            ['attempt' => $attemptId, 'except' => $except ?? ''],
         );
 
         return Row::int($rows[0] ?? ['total' => 0], 'total');

@@ -363,7 +363,7 @@ final class StubRefundStore implements RefundStore
         return $this->rows;
     }
 
-    public function noticeDetails(string $refundId): ?array
+    public function noticeDetails(string $refundId): array
     {
         return ['invoice_number' => 'PXC-2026-000042', 'order_number' => 'PXO-2026-000042', 'owner_email' => 'owner@example.ng', 'owner_name' => 'Ada Obi'];
     }

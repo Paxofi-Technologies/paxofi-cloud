@@ -134,7 +134,7 @@ final class RefundRulesTest extends TestCase
         }
         self::assertSame(1_080_000, $debits);
         self::assertSame($debits, $credits);
-        $last = $entry->lines[array_key_last($entry->lines)];
+        $last = $entry->lines[count($entry->lines) - 1];
         self::assertSame(LedgerAccount::CustomerCredit, $last->account);
         self::assertSame(self::CUSTOMER, $last->customerAccountId);
     }
