@@ -778,7 +778,7 @@ function Dashboard({
           {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
-          {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} />}
+          {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
         </div>

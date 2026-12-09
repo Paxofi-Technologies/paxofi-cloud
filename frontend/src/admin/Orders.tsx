@@ -1,10 +1,10 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, TextField } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
-import { fetchAdminOrder, fetchAdminOrders, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
-import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState } from './Refunds';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -72,8 +72,11 @@ function AttemptState({ state }: { state: string }) {
  * The staff Orders screen (THREAT-MODEL-PAYMENTS.md PY-21): read-only, for
  * staff with `customer.view`. Search is exact-match only; searches and order
  * views are recorded in the audit log. Everything is rendered as text.
+ * Members who also hold `billing.refund.issue` get "Refund this payment",
+ * which opens the Refunds request form (PY-26); the refund endpoint checks
+ * that permission, the code and the money again.
  */
-export function OrdersPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
+export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | undefined; session?: StaffSession | undefined }) {
   const [selected, setSelected] = useState<string | null>(null);
   // The list keeps its filters and page while an order is open.
   const [status, setStatus] = useState('');
@@ -107,7 +110,7 @@ export function OrdersPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined
     setCursors(next);
   }
 
-  if (selected !== null) return <OrderDetailView id={selected} fetchImpl={fetchImpl} onBack={() => setSelected(null)} />;
+  if (selected !== null) return <OrderDetailView id={selected} fetchImpl={fetchImpl} session={session} onBack={() => setSelected(null)} />;
 
   const loaded = result !== 'loading' && result.kind === 'loaded' ? result : null;
 
@@ -116,7 +119,10 @@ export function OrdersPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined
       <div className="pc-page-header">
         <div>
           <h1>Orders</h1>
-          <p className="pc-muted">Every customer order, newest first. Read-only; your searches and the orders you open are recorded in the audit log.</p>
+          <p className="pc-muted">
+            Every customer order, newest first. Read-only, except that staff with refund access can start a refund from a payment. Your searches and the orders you
+            open are recorded in the audit log.
+          </p>
         </div>
       </div>
       <Card title="Find orders">
@@ -234,8 +240,12 @@ export function OrdersPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined
   );
 }
 
-function OrderDetailView({ id, fetchImpl, onBack }: { id: string; fetchImpl?: typeof fetch | undefined; onBack: () => void }) {
+function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetchImpl?: typeof fetch | undefined; session?: StaffSession | undefined; onBack: () => void }) {
   const [result, setResult] = useState<AdminOrderResult | 'loading'>('loading');
+  const [version, setVersion] = useState(0);
+  const [refunding, setRefunding] = useState<RefundStart | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
 
   useEffect(() => {
     let active = true;
@@ -245,7 +255,7 @@ function OrderDetailView({ id, fetchImpl, onBack }: { id: string; fetchImpl?: ty
     return () => {
       active = false;
     };
-  }, [fetchImpl, id]);
+  }, [fetchImpl, id, version]);
 
   const back = (
     <Button variant="secondary" onClick={onBack}>
@@ -271,10 +281,87 @@ function OrderDetailView({ id, fetchImpl, onBack }: { id: string; fetchImpl?: ty
     );
   }
 
-  return <OrderDetailBody detail={result.detail} back={back} />;
+  return (
+    <>
+      {notice && <Alert tone="success">{notice}</Alert>}
+      <OrderDetailBody
+        detail={result.detail}
+        back={back}
+        onRefund={
+          mayRefund
+            ? (start) => {
+                setNotice(null);
+                setRefunding(start);
+              }
+            : undefined
+        }
+      />
+      {session !== undefined && (
+        <Modal open={refunding !== null} title="Refund this payment" description="The server checks the amount left to refund and the approval rule again." onClose={() => setRefunding(null)}>
+          {refunding !== null && (
+            <RefundFromOrder
+              key={refunding.reference}
+              start={refunding}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setRefunding(null)}
+              onDone={(message) => {
+                setRefunding(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
+    </>
+  );
 }
 
-function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: ReactNode }) {
+/** Loads the refund reasons and limit, then the Refunds request form for one payment. */
+function RefundFromOrder({
+  start,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  start: RefundStart;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [setup, setSetup] = useState<AdminRefundsResult | 'loading'>('loading');
+
+  useEffect(() => {
+    let active = true;
+    // Pending refunds only: the smallest list, and the form needs just the reasons.
+    void fetchAdminRefunds('pending_approval', fetchImpl).then((next) => {
+      if (active) setSetup(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl]);
+
+  if (setup === 'loading') return <p className="pc-muted">Loading…</p>;
+  if (setup.kind !== 'loaded') {
+    return (
+      <>
+        <Alert tone="danger">{setup.kind === 'forbidden' ? 'Your roles do not include refunds.' : 'The refund form could not be loaded. Try again shortly.'}</Alert>
+        <div className="pc-modal__actions">
+          <Button variant="secondary" onClick={onCancel}>
+            Close
+          </Button>
+        </div>
+      </>
+    );
+  }
+  return <RequestForm data={setup.data} session={session} fetchImpl={fetchImpl} start={start} onCancel={onCancel} onDone={onDone} />;
+}
+
+function OrderDetailBody({ detail, back, onRefund }: { detail: AdminOrderDetail; back: ReactNode; onRefund?: ((start: RefundStart) => void) | undefined }) {
   const { order, lines, invoice, attempts, refunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
@@ -392,7 +479,7 @@ function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: Rea
               </thead>
               <tbody>
                 {attempts.map((attempt) => (
-                  <AttemptRow key={attempt.reference} attempt={attempt} />
+                  <AttemptRow key={attempt.reference} attempt={attempt} onRefund={onRefund} />
                 ))}
               </tbody>
             </table>
@@ -402,7 +489,7 @@ function OrderDetailBody({ detail, back }: { detail: AdminOrderDetail; back: Rea
 
       <Card title="Refunds">
         {refunds.length === 0 ? (
-          <p className="pc-muted">No refunds on this order. Staff with refund access request them on the Refunds page, using a payment reference above.</p>
+          <p className="pc-muted">No refunds on this order.</p>
         ) : (
           <div className="pc-table-scroll">
             <table className="pc-table">
@@ -463,8 +550,10 @@ function OrderRefundRow({ refund }: { refund: AdminOrderRefund }) {
   );
 }
 
-function AttemptRow({ attempt }: { attempt: AdminPaymentAttempt }) {
+function AttemptRow({ attempt, onRefund }: { attempt: AdminPaymentAttempt; onRefund?: ((start: RefundStart) => void) | undefined }) {
   const money = (minor: number, currency = attempt.currency) => formatMoney({ minor, currency });
+  const refundable = attempt.refundableMinor;
+  const refundCurrency = attempt.paidCurrency ?? attempt.currency;
   return (
     <tr>
       <td>
@@ -504,7 +593,22 @@ function AttemptRow({ attempt }: { attempt: AdminPaymentAttempt }) {
           </>
         )}
       </td>
-      <td>{attempt.refundableMinor !== null ? money(attempt.refundableMinor, attempt.paidCurrency ?? attempt.currency) : '—'}</td>
+      <td>
+        {refundable !== null ? money(refundable, refundCurrency) : '—'}
+        {onRefund !== undefined && refundable !== null && refundable > 0 && (
+          <>
+            <br />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onRefund({ reference: attempt.reference, refundableMinor: refundable, currency: refundCurrency })}
+              aria-label={`Refund payment ${attempt.reference}`}
+            >
+              Refund this payment
+            </Button>
+          </>
+        )}
+      </td>
       <td>
         {formatWhen(attempt.createdAt)}
         {attempt.paidAt !== null && (
