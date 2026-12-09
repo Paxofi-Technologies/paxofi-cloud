@@ -88,16 +88,11 @@ final class PdfWriterTest extends TestCase
     public function testADocumentOverTheSizeLimitIsRefused(): void
     {
         $pdf = new PdfWriter();
-        // Random text does not compress; about 2.6 MB of it across pages.
-        mt_srand(7);
-        for ($page = 0; $page < 40; ++$page) {
+        // Random base64 text barely compresses; about 2.9 MB of it across pages.
+        for ($page = 0; $page < 80; ++$page) {
             $pdf->newPage();
-            for ($line = 0; $line < 700; ++$line) {
-                $s = '';
-                for ($i = 0; $i < 90; ++$i) {
-                    $s .= chr(mt_rand(33, 126));
-                }
-                $pdf->text(40, 60, $s);
+            for ($line = 0; $line < 400; ++$line) {
+                $pdf->text(40, 60, base64_encode(random_bytes(68)));
             }
         }
 
