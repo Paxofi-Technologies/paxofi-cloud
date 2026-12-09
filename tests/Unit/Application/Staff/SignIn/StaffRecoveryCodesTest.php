@@ -67,7 +67,8 @@ final class StaffRecoveryCodesTest extends TestCase
             self::assertFalse($this->secondFactor->verifyStepUp($this->staffId, $bad, AuditFixtures::client()), $bad);
         }
         self::assertSame(10, $this->f->credentials->recoveryCodesLeft($this->staffId));
-        self::assertFalse($this->secondFactor->verifyStepUp('0' . substr($this->staffId, 1), $this->codes[1], AuditFixtures::client()), "another member's code");
+        $otherMember = ($this->staffId[0] === '0' ? '1' : '0') . substr($this->staffId, 1);
+        self::assertFalse($this->secondFactor->verifyStepUp($otherMember, $this->codes[1], AuditFixtures::client()), "another member's code");
         self::assertSame(10, $this->f->credentials->recoveryCodesLeft($this->staffId));
         self::assertSame([], $this->f->audit->types());
     }
