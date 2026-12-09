@@ -41,6 +41,7 @@ final readonly class RefundPayouts
         private Clock $clock,
         private Logger $logger,
         private RefundStaffNotices $notices,
+        private ?ExternalRefunds $external = null,
     ) {
     }
 
@@ -55,6 +56,12 @@ final readonly class RefundPayouts
         foreach ($this->payouts->dueForCheck($this->clock->now(), self::MAX_CHECKS_PER_RUN) as $payout) {
             $this->check($payout);
             ++$done;
+        }
+        // Payments §13: refunds made outside PaxofiCloud. Its failure never holds up our own payouts.
+        try {
+            $done += $this->external?->runOnce() ?? 0;
+        } catch (\Throwable $e) {
+            $this->logger->error('refunds.external_step_failed', ['error' => $e::class]);
         }
 
         return $done;

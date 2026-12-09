@@ -31,7 +31,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
          FROM orders o LEFT JOIN invoices i ON i.order_id = o.id
          WHERE (:any_status = 1 OR o.status = :status)
            AND (:any_attention = 1 OR o.flagged_for_review = 1
-                OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch'))
+                OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch')
+                OR EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id))
            AND (:search_kind = ''
                 OR (:k_order = 'order_number' AND o.number = :q_order)
                 OR (:k_invoice = 'invoice_number' AND i.number = :q_invoice)
@@ -130,6 +131,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
         $invoice = null;
         $attempts = [];
         $refunds = [];
+        $outsideRefunds = [];
         if ($invoiceRow !== null) {
             $invoice = [
                 'number' => Row::string($invoiceRow, 'number'),
@@ -169,7 +171,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 "SELECT a.reference, a.gateway, a.state, a.currency, a.amount_minor, a.surcharge_minor, a.paid_minor, a.paid_currency, a.fee_minor,
                         a.gateway_transaction_id, a.failure_reason, a.created_at, a.paid_at, a.state_changed_at,
                         (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r
-                         WHERE r.attempt_id = a.id AND r.state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed')) AS live_refunds_minor
+                         WHERE r.attempt_id = a.id AND r.state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed'))
+                        + (SELECT COALESCE(SUM(x.amount_minor), 0) FROM external_refunds x WHERE x.attempt_id = a.id AND x.status <> 'failed') AS live_refunds_minor
                  FROM payment_attempts a WHERE a.invoice_id = :invoice ORDER BY a.created_at DESC, a.id DESC",
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));
@@ -192,6 +195,21 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                         r.failure_reason, r.requested_at, r.completed_at
                  FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
                  WHERE r.invoice_id = :invoice ORDER BY r.requested_at DESC, r.id DESC LIMIT 100',
+                ['invoice' => Row::string($invoiceRow, 'id')],
+            ));
+            // Payments §13 (ER-6): refunds made in a gateway dashboard, outside PaxofiCloud.
+            $outsideRefunds = array_map(static fn (array $x): array => [
+                'payment_reference' => Row::string($x, 'reference'),
+                'gateway' => Row::string($x, 'gateway'),
+                'gateway_refund_id' => Row::string($x, 'gateway_refund_id'),
+                'amount_minor' => Row::int($x, 'amount_minor'),
+                'currency' => Row::string($x, 'currency'),
+                'status' => Row::string($x, 'status'),
+                'first_seen_at' => self::time(Row::string($x, 'first_seen_at')),
+            ], $this->repository->fetchAll(
+                'SELECT a.reference, x.gateway, x.gateway_refund_id, x.amount_minor, x.currency, x.status, x.first_seen_at
+                 FROM external_refunds x JOIN payment_attempts a ON a.id = x.attempt_id
+                 WHERE x.invoice_id = :invoice ORDER BY x.first_seen_at DESC, x.id DESC LIMIT 100',
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));
         }
@@ -221,6 +239,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'invoice' => $invoice,
             'attempts' => $attempts,
             'refunds' => $refunds,
+            'outside_refunds' => $outsideRefunds,
             'customer' => [
                 'account_id' => $account,
                 'owner_name' => $owner['name'] ?? null,

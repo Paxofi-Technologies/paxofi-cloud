@@ -42,6 +42,9 @@ final readonly class RuntimeGrants
         'refunds' => ['SELECT', 'INSERT', 'UPDATE (state, approved_by, approved_at, closed_by, closed_at, gateway_refund_id, submitted_at, checks, next_check_at, payout_tries, failure_reason, completed_at, state_changed_at)'],
         // Credit notes (PY-24, INV-004): issued once, never changed or removed.
         'credit_notes' => ['SELECT', 'INSERT'],
+        // Refunds made outside PaxofiCloud (payments §13): a check per payment; a sighting is written once, then only its status moves.
+        'external_refund_checks' => ['SELECT', 'INSERT', 'UPDATE (due_at, checks, requested_at, alerted_at)'],
+        'external_refunds' => ['SELECT', 'INSERT', 'UPDATE (status, last_seen_at)'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.
         'ledger_accounts' => ['SELECT'],
         'journal_entries' => ['SELECT', 'INSERT'],
