@@ -1326,6 +1326,23 @@ export interface AdminPaymentAttempt {
   createdAt: string;
   paidAt: string | null;
   stateChangedAt: string;
+  /** What may still be refunded on this payment (PY-26); null when it cannot be refunded. */
+  refundableMinor: number | null;
+}
+
+/** One refund as the order detail shows it (PY-26): never the internal note. */
+export interface AdminOrderRefund {
+  id: string;
+  paymentReference: string;
+  state: string;
+  destination: string;
+  reason: string;
+  amountMinor: number;
+  currency: 'NGN' | 'USD';
+  creditNoteNumber: string | null;
+  failureReason: string | null;
+  requestedAt: string;
+  completedAt: string | null;
 }
 
 export interface AdminOrderDetail {
@@ -1359,6 +1376,7 @@ export interface AdminOrderDetail {
     dueAt: string;
   } | null;
   attempts: AdminPaymentAttempt[];
+  refunds: AdminOrderRefund[];
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
 }
 
@@ -1384,6 +1402,27 @@ function attemptRow(raw: unknown): AdminPaymentAttempt | null {
     createdAt: a.created_at,
     paidAt: nullableString(a.paid_at),
     stateChangedAt: a.state_changed_at,
+    refundableMinor: minor(a.refundable_minor),
+  };
+}
+
+function orderRefundRow(raw: unknown): AdminOrderRefund | null {
+  const r = obj(raw);
+  const amountMinor = minor(r?.amount_minor);
+  const cur = currency(r?.currency);
+  if (!r || typeof r.id !== 'string' || typeof r.payment_reference !== 'string' || typeof r.state !== 'string' || typeof r.destination !== 'string' || typeof r.reason !== 'string' || typeof r.requested_at !== 'string' || amountMinor === null || cur === null) return null;
+  return {
+    id: r.id,
+    paymentReference: r.payment_reference,
+    state: r.state,
+    destination: r.destination,
+    reason: r.reason,
+    amountMinor,
+    currency: cur,
+    creditNoteNumber: nullableString(r.credit_note_number),
+    failureReason: nullableString(r.failure_reason),
+    requestedAt: r.requested_at,
+    completedAt: nullableString(r.completed_at),
   };
 }
 
@@ -1450,7 +1489,129 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       lines,
       invoice,
       attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
+      refunds: (Array.isArray(body?.refunds) ? body.refunds : []).map(orderRefundRow).filter((r): r is AdminOrderRefund => r !== null),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
     },
   };
 }
+
+/** One refund on the Refunds page (THREAT-MODEL-PAYMENTS.md PY-22 to PY-31). */
+export interface AdminRefund {
+  id: string;
+  state: string;
+  destination: string;
+  reason: string;
+  /** Internal; shown on this page only (PY-26). */
+  note: string | null;
+  amountMinor: number;
+  currency: 'NGN' | 'USD';
+  needsApproval: boolean;
+  paymentReference: string;
+  gateway: string;
+  invoiceNumber: string;
+  orderId: string;
+  orderNumber: string;
+  requestedByName: string;
+  requestedAt: string;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  closedByName: string | null;
+  closedAt: string | null;
+  creditNoteNumber: string | null;
+  failureReason: string | null;
+  completedAt: string | null;
+  /** Requested by the signed-in member: they may cancel it, never approve it. */
+  mine: boolean;
+}
+
+export interface AdminRefunds {
+  canApprove: boolean;
+  thresholdMinor: { NGN: number; USD: number };
+  reasons: { code: string; label: string }[];
+  refunds: AdminRefund[];
+}
+
+export type AdminRefundsResult = { kind: 'loaded'; data: AdminRefunds } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
+
+function refundRow(raw: unknown): AdminRefund | null {
+  const r = obj(raw);
+  const amountMinor = minor(r?.amount_minor);
+  const cur = currency(r?.currency);
+  if (
+    !r ||
+    typeof r.id !== 'string' ||
+    typeof r.state !== 'string' ||
+    typeof r.destination !== 'string' ||
+    typeof r.reason !== 'string' ||
+    typeof r.payment_reference !== 'string' ||
+    typeof r.order_id !== 'string' ||
+    typeof r.order_number !== 'string' ||
+    typeof r.requested_at !== 'string' ||
+    amountMinor === null ||
+    cur === null
+  )
+    return null;
+  return {
+    id: r.id,
+    state: r.state,
+    destination: r.destination,
+    reason: r.reason,
+    note: nullableString(r.note),
+    amountMinor,
+    currency: cur,
+    needsApproval: r.needs_approval === true,
+    paymentReference: r.payment_reference,
+    gateway: typeof r.gateway === 'string' ? r.gateway : '',
+    invoiceNumber: typeof r.invoice_number === 'string' ? r.invoice_number : '',
+    orderId: r.order_id,
+    orderNumber: r.order_number,
+    requestedByName: typeof r.requested_by_name === 'string' ? r.requested_by_name : '',
+    requestedAt: r.requested_at,
+    approvedByName: nullableString(r.approved_by_name),
+    approvedAt: nullableString(r.approved_at),
+    closedByName: nullableString(r.closed_by_name),
+    closedAt: nullableString(r.closed_at),
+    creditNoteNumber: nullableString(r.credit_note_number),
+    failureReason: nullableString(r.failure_reason),
+    completedAt: nullableString(r.completed_at),
+    mine: r.mine === true,
+  };
+}
+
+export async function fetchAdminRefunds(state: string, fetchImpl: typeof fetch = fetch): Promise<AdminRefundsResult> {
+  const qs = state === '' ? '' : `?${new URLSearchParams({ state }).toString()}`;
+  const result = await getJson(`${ADMIN_API}/refunds${qs}`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  const threshold = obj(body?.threshold_minor);
+  if (result === null || result.status !== 200 || !body || !threshold || !Array.isArray(body.refunds)) return { kind: 'failed' };
+  const reasons: AdminRefunds['reasons'] = [];
+  for (const raw of Array.isArray(body.reasons) ? body.reasons : []) {
+    const r = obj(raw);
+    if (r && typeof r.code === 'string' && typeof r.label === 'string') reasons.push({ code: r.code, label: r.label });
+  }
+  return {
+    kind: 'loaded',
+    data: {
+      canApprove: body.can_approve === true,
+      thresholdMinor: { NGN: minor(threshold.NGN) ?? 0, USD: minor(threshold.USD) ?? 0 },
+      reasons,
+      refunds: body.refunds.map(refundRow).filter((r): r is AdminRefund => r !== null),
+    },
+  };
+}
+
+export const requestRefund = (
+  csrfToken: string,
+  body: { payment_reference: string; amount_minor: number; destination: 'gateway' | 'credit'; reason: string; note: string | null; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/refunds`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Approve, reject or retry: each needs the member's own fresh code. */
+export const decideRefund = (csrfToken: string, action: 'approve' | 'reject' | 'retry', refundId: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/refunds/${action}`, { refund_id: refundId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Cancel a pending refund: no code, because nothing is paid. */
+export const cancelRefund = (csrfToken: string, refundId: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/refunds/cancel`, { refund_id: refundId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
