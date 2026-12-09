@@ -1915,7 +1915,7 @@ function Go54ApiCheckPanel({ session, fetchImpl }: { session: StaffSession; fetc
   return (
     <>
       <p className="pc-muted">
-        go54&apos;s API replies are not documented. This check makes each read-only call once (version, balance, extensions and prices) and records the status
+        go54&apos;s API replies are not documented. This check makes each read-only call once (balance, extensions and prices) and records the status
         and the shape of each reply: field names and types, never the values. Nothing is registered or paid for. The full replies are in go54&apos;s API log.
       </p>
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
