@@ -10,6 +10,8 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Checkout\NewOrder;
 use PaxofiCloud\Application\Checkout\NewOrderLine;
+use PaxofiCloud\Application\Payments\GatewayRefund;
+use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
 use PaxofiCloud\Application\Payments\NewRefund;
@@ -36,6 +38,7 @@ use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
@@ -419,6 +422,70 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertFalse($events->recordRefund(new RefundHint(Gateway::Flutterwave, 'refund.processed', null, '4099260516'), str_repeat('d', 64), $at), 'another gateway');
         self::assertSame(2, self::rowCount("SELECT COUNT(*) FROM gateway_events WHERE event = 'refund.processed'"));
         self::assertSame('submitted', self::column("SELECT state FROM refunds WHERE id = '{$refund->refundId}'"), 'an event never settles a refund (PY-30)');
+    }
+
+    /** Payments §13 (ER-1 to ER-6, PT-62, PT-64, PT-65). */
+    public function testARefundMadeOutsideIsFoundCountedAndShown(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $container = AppFactory::create(self::basePath())->container();
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $events = new MysqlGatewayEventStore($connection, Resolve::get($container, TransactionManager::class), $repository);
+        $store = new MysqlExternalRefundStore($connection, $repository);
+        $at = $this->now->modify('+5 minutes');
+
+        // ER-1: a refund webhook schedules one check per payment; a repeat or a second event keeps one row.
+        $none = $store->dueChecks($at, 10);
+        self::assertSame([], $none);
+        self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.pending', $payment, null), str_repeat('a', 64), $at));
+        self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', $payment, null), str_repeat('b', 64), $at));
+        self::assertSame(1, self::rowCount('SELECT COUNT(*) FROM external_refund_checks'));
+        $due = $store->dueChecks($at, 10);
+        self::assertCount(1, $due);
+        $check = $due[0];
+        self::assertSame(['4099260516', 'NGN', self::ALICE, $this->invoiceId, 0], [$check->gatewayTransactionId, $check->currency->value, $check->accountId, $check->invoiceId, $check->checksDone]);
+        self::assertSame(self::column("SELECT number FROM invoices WHERE id = '{$this->invoiceId}'"), $check->invoiceNumber);
+
+        // ER-3: recorded once; then only the status moves.
+        $refund = new GatewayRefund('3018284', GatewayRefundStatus::Pending, '4099260516', Money::of(self::TOTAL - 1_000_000, 'NGN'));
+        self::assertSame('new', $store->record($check, $refund, $at));
+        self::assertSame('same', $store->record($check, $refund, $at));
+        self::assertSame('changed', $store->record($check, new GatewayRefund('3018284', GatewayRefundStatus::Completed, '4099260516', Money::of(self::TOTAL - 1_000_000, 'NGN')), $at));
+        self::assertSame(['completed', (string) (self::TOTAL - 1_000_000)], array_values(self::row('SELECT status, amount_minor FROM external_refunds')));
+
+        // ER-5 (PT-64): it counts against what may still be refunded here.
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, $this->refusal(fn () => $this->request($payment, 1_000_001)));
+        self::assertSame('pending_approval', $this->request($payment, 1_000_000)->state->value, 'the outside refund also counts toward the four-eyes total');
+
+        // ER-6: shown on the order detail; the order is under "needs attention".
+        $search = new MysqlAdminOrderSearch($repository);
+        $detail = $search->detail($this->orderId);
+        self::assertIsArray($detail);
+        self::assertIsArray($detail['outside_refunds']);
+        self::assertSame(
+            [['payment_reference' => $payment->value, 'gateway' => 'paystack', 'gateway_refund_id' => '3018284', 'amount_minor' => self::TOTAL - 1_000_000, 'currency' => 'NGN', 'status' => 'completed']],
+            array_map(static fn (mixed $x): array => is_array($x) ? array_diff_key($x, ['first_seen_at' => 1]) : [], $detail['outside_refunds']),
+        );
+        self::assertIsArray($detail['attempts']);
+        $attempt = $detail['attempts'][0] ?? null;
+        self::assertIsArray($attempt);
+        self::assertSame(0, $attempt['refundable_minor']);
+        $attention = $search->search(\PaxofiCloud\Application\Orders\AdminOrderQuery::from(['attention' => '1']), 10);
+        self::assertSame([$this->orderId], array_column($attention, 'id'));
+
+        // Rescheduling and the once-a-day alert.
+        $store->reschedule($check->attemptId, 1, null);
+        self::assertSame([], $store->dueChecks($at->modify('+1 year'), 10));
+        self::assertTrue($store->claimUnverifiedAlert($check->attemptId, $at));
+        self::assertFalse($store->claimUnverifiedAlert($check->attemptId, $at->modify('+23 hours')));
+        self::assertTrue($store->claimUnverifiedAlert($check->attemptId, $at->modify('+25 hours')));
+        try {
+            self::pdo()->exec("UPDATE external_refunds SET status = 'refunded'");
+            self::fail('the status is checked');
+        } catch (PDOException $e) {
+            self::assertSame(3819, $e->errorInfo[1] ?? null);
+        }
     }
 
     public function testTheTableRefusesAnUnscheduledSubmissionOrAFourthTry(): void

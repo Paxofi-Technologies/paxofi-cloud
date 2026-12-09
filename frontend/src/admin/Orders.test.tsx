@@ -268,6 +268,45 @@ describe('OrdersPage (PY-21)', () => {
     click.mockRestore();
   });
 
+  it('shows refunds made outside PaxofiCloud with a warning, and skips a malformed row', async () => {
+    const user = userEvent.setup();
+    const withOutside = {
+      ...detail,
+      outside_refunds: [
+        { payment_reference: 'PXC-01JEXAMP00000000000000000Z', gateway: 'paystack', gateway_refund_id: '18734562', amount_minor: 1_978_000, currency: 'NGN', status: 'pending', first_seen_at: '2026-12-09T10:00:00+00:00' },
+        { payment_reference: 'PXC-01JEXAMP00000000000000000Z', gateway: 'paystack', gateway_refund_id: '18734563', amount_minor: 100, currency: 'NGN', status: 'reversed', first_seen_at: '2026-12-09T10:00:00+00:00' },
+      ],
+    };
+    const fetchImpl = api({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside },
+    });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByText(/refunded on this order from a payment gateway/)).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Refunds made outside PaxofiCloud' });
+    expect(table).toHaveTextContent('18734562');
+    expect(table).toHaveTextContent('₦19,780.00');
+    expect(table).toHaveTextContent('Processing');
+    expect(table).not.toHaveTextContent('18734563');
+  });
+
+  it('shows no outside refunds card when there are none', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = api({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: detail },
+    });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByRole('heading', { name: /Order PXO-2026-000002/ })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Refunds made outside PaxofiCloud' })).not.toBeInTheDocument();
+  });
+
   it('says when an order does not exist', async () => {
     const user = userEvent.setup();
     render(

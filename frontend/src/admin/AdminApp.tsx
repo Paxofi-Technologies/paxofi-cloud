@@ -1846,6 +1846,7 @@ const GO54_CALLS: Record<string, string> = {
   version: 'API version',
   credits: 'Account balance',
   tlds: 'Extensions list',
+  tld_pricing: 'Prices for every extension',
   pricing_register: 'Registration prices',
   pricing_renew: 'Renewal prices',
   pricing_transfer: 'Transfer prices',

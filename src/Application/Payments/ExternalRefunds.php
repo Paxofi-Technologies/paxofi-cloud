@@ -1,0 +1,209 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Payments;
+
+use Paxofi\Core\Contracts\Logger;
+use PaxofiCloud\Application\Audit\AuditEvent;
+use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\ExternalRefundStore;
+use PaxofiCloud\Application\Contracts\PaymentGateways;
+use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Email\EmailAddress;
+use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Domain\Staff\Permission;
+use PaxofiCloud\Domain\Staff\StaffRole;
+
+/**
+ * Payments worker step: refunds made outside PaxofiCloud, such as in a
+ * gateway dashboard (THREAT-MODEL-PAYMENTS.md §13, ER-1 to ER-6, PT-62 to
+ * PT-67).
+ *
+ * A refund webhook only schedules a check; the gateway's own refund list for
+ * the transaction decides. A refund there that is not one of ours is
+ * recorded, audited and reported to Billing. Nothing is posted to the
+ * ledger and no invoice changes: a person reconciles it (R-12).
+ */
+final readonly class ExternalRefunds
+{
+    public const int MAX_CHECKS_PER_RUN = 10;
+    /** Seconds after each check at which a payment with an unfinished outside refund is looked at again (ER-3). */
+    public const array FOLLOW_UP_SECONDS = [3600, 21_600, 86_400, 259_200];
+    /** Our refunds that may be on the gateway without their gateway ID stored yet (PY-27, PY-28). */
+    private const array IN_FLIGHT = ['approved', 'submitted'];
+
+    public function __construct(
+        private ExternalRefundStore $store,
+        private PaymentGateways $gateways,
+        private StaffDirectory $staff,
+        private EmailOutbox $outbox,
+        private AuditTrail $audit,
+        private Clock $clock,
+        private Logger $logger,
+    ) {
+    }
+
+    /** @return int payments checked */
+    public function runOnce(): int
+    {
+        $done = 0;
+        foreach ($this->store->dueChecks($this->clock->now(), self::MAX_CHECKS_PER_RUN) as $check) {
+            $checksDone = $check->checksDone + 1;
+            try {
+                $follow = $this->check($check);
+            } catch (\Throwable $e) {
+                // A failed lookup is tried again on the follow-up schedule.
+                $this->logger->warning('refunds.external_check_failed', ['payment' => $check->attemptId, 'error' => $e instanceof GatewayUnavailable ? $e->reason : $e::class]);
+                $follow = true;
+            }
+            $next = $follow && $checksDone <= count(self::FOLLOW_UP_SECONDS)
+                ? $this->clock->now()->modify('+' . self::FOLLOW_UP_SECONDS[$checksDone - 1] . ' seconds')
+                : null;
+            $this->store->reschedule($check->attemptId, min($checksDone, count(self::FOLLOW_UP_SECONDS) + 1), $next);
+            ++$done;
+        }
+
+        return $done;
+    }
+
+    /** @return bool whether the payment should be looked at again */
+    private function check(ExternalRefundCheck $check): bool
+    {
+        if ($check->gatewayTransactionId === null) {
+            return false;
+        }
+        $listed = $this->gateways->for($check->gateway)->refundsFor($check->gatewayTransactionId, $check->currency);
+        $ours = $this->store->ourRefunds($check->attemptId);
+        if ($listed === null) {
+            $this->unverified($check, $ours);
+
+            return false;
+        }
+
+        $ourGatewayIds = [];
+        $ourIds = [];
+        $waiting = [];
+        foreach ($ours as $refund) {
+            $ourIds[] = $refund['id'];
+            if ($refund['gateway_refund_id'] !== null) {
+                $ourGatewayIds[] = $refund['gateway_refund_id'];
+            } elseif (in_array($refund['state'], self::IN_FLIGHT, true)) {
+                $waiting[] = $refund['amount_minor'];
+            }
+        }
+
+        $follow = false;
+        foreach ($listed as $refund) {
+            if ($refund->gatewayTransactionId !== null && $refund->gatewayTransactionId !== $check->gatewayTransactionId) {
+                continue;
+            }
+            if (in_array($refund->gatewayRefundId, $ourGatewayIds, true) || self::namesOneOf($refund->note, $ourIds)) {
+                continue;
+            }
+            if ($refund->amount === null || $refund->amount->currency !== $check->currency || $refund->amount->minorUnits <= 0) {
+                $this->logger->warning('refunds.external_unreadable', ['payment' => $check->attemptId, 'gateway_refund' => $refund->gatewayRefundId]);
+                continue;
+            }
+            if (in_array($refund->amount->minorUnits, $waiting, true)) {
+                // PT-66: possibly our own refund whose gateway ID PY-28 has not stored yet; look again later.
+                $follow = true;
+                continue;
+            }
+            if ($this->store->record($check, $refund, $this->clock->now()) === 'new') {
+                $this->detected($check, $refund);
+            }
+            if ($refund->status === GatewayRefundStatus::Pending) {
+                $follow = true;
+            }
+        }
+
+        return $follow;
+    }
+
+    /** @param list<string> $ids */
+    private static function namesOneOf(?string $note, array $ids): bool
+    {
+        if ($note === null) {
+            return false;
+        }
+        foreach ($ids as $id) {
+            if (str_contains($note, $id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function detected(ExternalRefundCheck $check, GatewayRefund $refund): void
+    {
+        $amount = $refund->amount ?? throw new \LogicException('An outside refund always has an amount.');
+        $this->audit->record(AuditEventType::REFUND_EXTERNAL_DETECTED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $check->accountId, details: [
+            'payment' => $check->attemptId,
+            'gateway' => $check->gateway->value,
+            'gateway_refund' => $refund->gatewayRefundId,
+            'amount_minor' => $amount->minorUnits,
+            'currency' => strtolower($amount->currency->value),
+            'status' => $refund->status->value,
+        ]);
+        $this->tellBilling($check, [
+            'kind' => 'detected',
+            'amount_minor' => (string) $amount->minorUnits,
+            'currency' => $amount->currency->value,
+            'status' => $refund->status->value,
+            'gateway_refund_id' => $refund->gatewayRefundId,
+        ]);
+    }
+
+    /**
+     * Flutterwave cannot be looked up (ER-2): a refund webhook on a payment
+     * with no refund of ours in flight is reported, without an amount.
+     *
+     * @param list<array{id: string, state: string, amount_minor: int, gateway_refund_id: ?string}> $ours
+     */
+    private function unverified(ExternalRefundCheck $check, array $ours): void
+    {
+        foreach ($ours as $refund) {
+            if (in_array($refund['state'], self::IN_FLIGHT, true)) {
+                return;
+            }
+        }
+        if (!$this->store->claimUnverifiedAlert($check->attemptId, $this->clock->now())) {
+            return;
+        }
+        $this->audit->record(AuditEventType::REFUND_EXTERNAL_UNVERIFIED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $check->accountId, details: [
+            'payment' => $check->attemptId,
+            'gateway' => $check->gateway->value,
+        ]);
+        $this->tellBilling($check, ['kind' => 'unverified']);
+    }
+
+    /**
+     * Billing and the staff managers, as for our own refunds (PY-29). Best effort.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function tellBilling(ExternalRefundCheck $check, array $parameters): void
+    {
+        try {
+            $roles = array_values(array_filter(
+                StaffRole::cases(),
+                static fn (StaffRole $r): bool => $r === StaffRole::Billing || in_array(Permission::StaffManage, $r->permissions(), true),
+            ));
+            foreach ($this->staff->activeHoldersOf($roles) as $member) {
+                $this->outbox->enqueue(new EmailAddress($member['email']), EmailTemplates::BILLING_EXTERNAL_REFUND, [
+                    'name' => $member['full_name'],
+                    'invoice' => $check->invoiceNumber,
+                    'gateway' => $check->gateway->value,
+                ] + $parameters);
+            }
+        } catch (\Throwable $e) {
+            $this->logger->error('refunds.external_notice_failed', ['payment' => $check->attemptId, 'error' => $e::class]);
+        }
+    }
+}

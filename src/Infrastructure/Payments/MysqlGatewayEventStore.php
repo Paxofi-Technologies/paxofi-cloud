@@ -112,6 +112,12 @@ final readonly class MysqlGatewayEventStore implements GatewayEventStore
                     "UPDATE refunds SET next_check_at = :now WHERE attempt_id = :attempt AND state = 'submitted' AND next_check_at > :now2",
                     ['now' => $at, 'now2' => $at, 'attempt' => $attemptId],
                 );
+                // Payments §13 (ER-1): also look for refunds on this payment made outside PaxofiCloud.
+                $this->connection->execute(
+                    'INSERT INTO external_refund_checks (attempt_id, due_at, checks, requested_at) VALUES (:attempt, :due, 0, :at)
+                     ON DUPLICATE KEY UPDATE due_at = :due2, checks = 0, requested_at = :at2',
+                    ['attempt' => $attemptId, 'due' => $at, 'at' => $at, 'due2' => $at, 'at2' => $at],
+                );
 
                 return true;
             });

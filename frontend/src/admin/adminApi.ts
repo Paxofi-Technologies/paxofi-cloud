@@ -1383,6 +1383,17 @@ export interface AdminOrderRefund {
   completedAt: string | null;
 }
 
+/** A refund made in a gateway's dashboard, not through PaxofiCloud (THREAT-MODEL-PAYMENTS.md §13). */
+export interface AdminOutsideRefund {
+  paymentReference: string;
+  gateway: string;
+  gatewayRefundId: string;
+  amountMinor: number;
+  currency: 'NGN' | 'USD';
+  status: 'pending' | 'completed' | 'failed';
+  firstSeenAt: string;
+}
+
 export interface AdminOrderDetail {
   order: {
     id: string;
@@ -1415,6 +1426,7 @@ export interface AdminOrderDetail {
   } | null;
   attempts: AdminPaymentAttempt[];
   refunds: AdminOrderRefund[];
+  outsideRefunds: AdminOutsideRefund[];
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
 }
 
@@ -1442,6 +1454,16 @@ function attemptRow(raw: unknown): AdminPaymentAttempt | null {
     stateChangedAt: a.state_changed_at,
     refundableMinor: minor(a.refundable_minor),
   };
+}
+
+function outsideRefundRow(raw: unknown): AdminOutsideRefund | null {
+  const r = obj(raw);
+  const amountMinor = minor(r?.amount_minor);
+  const cur = currency(r?.currency);
+  const status = r?.status;
+  if (!r || typeof r.payment_reference !== 'string' || typeof r.gateway !== 'string' || typeof r.gateway_refund_id !== 'string' || typeof r.first_seen_at !== 'string' || amountMinor === null || cur === null) return null;
+  if (status !== 'pending' && status !== 'completed' && status !== 'failed') return null;
+  return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at };
 }
 
 function orderRefundRow(raw: unknown): AdminOrderRefund | null {
@@ -1529,6 +1551,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       invoice,
       attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
       refunds: (Array.isArray(body?.refunds) ? body.refunds : []).map(orderRefundRow).filter((r): r is AdminOrderRefund => r !== null),
+      outsideRefunds: (Array.isArray(body?.outside_refunds) ? body.outside_refunds : []).map(outsideRefundRow).filter((r): r is AdminOutsideRefund => r !== null),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
     },
   };

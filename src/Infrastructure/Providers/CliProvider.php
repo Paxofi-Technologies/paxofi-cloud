@@ -47,6 +47,8 @@ use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\PaymentNotices;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundPayouts;
+use PaxofiCloud\Application\Payments\ExternalRefunds;
+use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
 use PaxofiCloud\Application\Payments\RefundStaffNotices;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
@@ -510,6 +512,14 @@ final readonly class CliProvider implements Provider
                 $refunds,
                 Resolve::get($c, StaffDirectory::class),
                 Resolve::get($c, EmailOutbox::class),
+                $logger,
+            ), new ExternalRefunds(
+                new MysqlExternalRefundStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                $gateways,
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                $audit,
+                new SystemClock(),
                 $logger,
             )),
         ];
