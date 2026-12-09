@@ -12,7 +12,7 @@ use PaxofiCloud\Application\Checkout\NewOrder;
  *
  * @phpstan-type OrderLineRow array{domain: string, years: int, price: int, tax: int, total: int, renewal_price: int}
  * @phpstan-type InvoiceLineRow array{description: string, amount: int, tax: int, total: int}
- * @phpstan-type InvoiceRow array{number: string, status: string, currency: string, subtotal: int, tax: int, total: int, tax_name: string, tax_rate_bp: int, tax_country: string, issued_at: string, due_at: string, expires_at: string, order_id: string, order_number: string, bill_to: array{name: string, company: ?string, line1: string, line2: ?string, city: string, region: string, postcode: ?string, country: string, phone: string, tin: ?string}, lines: list<InvoiceLineRow>}
+ * @phpstan-type InvoiceRow array{number: string, status: string, currency: string, subtotal: int, tax: int, total: int, tax_name: string, tax_rate_bp: int, tax_country: string, issued_at: string, due_at: string, expires_at: string, order_id: string, order_number: string, bill_to: array{name: string, company: ?string, line1: string, line2: ?string, city: string, region: string, postcode: ?string, country: string, phone: string, tin: ?string}, lines: list<InvoiceLineRow>, credit_notes: list<array{id: string, number: string, total: int, issued_at: string}>}
  * @phpstan-type OrderRow array{id: string, number: string, status: string, currency: string, subtotal: int, tax: int, total: int, tax_name: string, tax_rate_bp: int, placed_at: string, expires_at: string, invoice_number: string, invoice_status: string, lines: list<OrderLineRow>}
  */
 interface OrderStore

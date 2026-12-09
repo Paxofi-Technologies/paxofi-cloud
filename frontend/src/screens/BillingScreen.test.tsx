@@ -129,7 +129,56 @@ describe('billing helpers', () => {
     expect(invoice).toHaveTextContent('Domain registration: paxofi-test.com (1 year)');
     expect(invoice).toHaveTextContent('VAT (7.5%, Nigeria)');
     expect(within(invoice).getByText('Unpaid')).toBeInTheDocument();
-    expect(within(invoice).getByRole('button', { name: 'Print or save as PDF' })).toBeInTheDocument();
+    expect(within(invoice).getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+    expect(within(invoice).getByRole('button', { name: 'Print' })).toBeInTheDocument();
+    expect(within(invoice).queryByRole('region', { name: 'Credit notes' })).not.toBeInTheDocument();
+  });
+
+  it('lists the invoice’s credit notes and downloads the PDFs (INV-005)', async () => {
+    const user = userEvent.setup();
+    const orderId = 'c'.repeat(32);
+    const noteId = 'd'.repeat(32);
+    const fetchImpl = vi.fn((path: string) => {
+      if (path.startsWith('/api/v1/orders?')) {
+        return Promise.resolve(json(200, { orders: [{ id: orderId, number: 'PXO-2026-000003', status: 'paid', currency: 'NGN', subtotal: 1650000, tax: 123750, total: 1773750, tax_name: 'VAT', tax_rate_bp: 750, placed_at: '2026-10-25T12:00:00+00:00', invoice_number: 'PXC-2026-000003', invoice_status: 'paid', lines: [] }], has_more: false }));
+      }
+      if (path.startsWith('/api/v1/orders/invoice/pdf') || path.startsWith('/api/v1/orders/credit-note/pdf')) {
+        return Promise.resolve(new Response(path.includes('credit-note') ? '{}' : '%PDF-1.4', { status: path.includes('credit-note') ? 429 : 200, headers: { 'content-type': path.includes('credit-note') ? 'application/problem+json' : 'application/pdf' } }));
+      }
+      if (path === `/api/v1/orders/invoice?id=${orderId}`) {
+        return Promise.resolve(
+          json(200, {
+            invoice: {
+              number: 'PXC-2026-000003', status: 'paid', currency: 'NGN', subtotal: 1650000, tax: 123750, total: 1773750, tax_name: 'VAT', tax_rate_bp: 750, tax_country: 'NG',
+              issued_at: '2026-10-25T12:00:00+00:00', due_at: '2026-10-25T12:00:00+00:00', expires_at: '2026-10-28T12:00:00+00:00', order_id: orderId, order_number: 'PXO-2026-000003',
+              bill_to: { name: 'Ada Test', company: null, line1: '1 Test Street', line2: null, city: 'Ikeja', region: 'Lagos', postcode: null, country: 'NG', phone: '+2348000000000', tin: null },
+              lines: [],
+              credit_notes: [{ id: noteId, number: 'CN-2026-000001', total: 1773750, issued_at: '2026-10-26T12:00:00+00:00' }, { id: 'not-an-id', number: 'CN-2026-000002', total: 1, issued_at: '' }],
+            },
+          }),
+        );
+      }
+      return Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: { name: 'VAT', rate_bp: 750 }, countries: COUNTRIES }));
+    }) as unknown as typeof fetch;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:pdf'), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+    await user.click(await screen.findByRole('button', { name: 'View invoice PXC-2026-000003' }));
+    const invoice = await within(await screen.findByRole('dialog')).findByRole('article', { name: 'Invoice PXC-2026-000003' });
+    const credits = within(invoice).getByRole('region', { name: 'Credit notes' });
+    expect(credits).toHaveTextContent('CN-2026-000001');
+    expect(credits).not.toHaveTextContent('CN-2026-000002');
+
+    await user.click(within(invoice).getByRole('button', { name: 'Download PDF' }));
+    expect(fetchImpl).toHaveBeenCalledWith(`/api/v1/orders/invoice/pdf?id=${orderId}`, expect.objectContaining({ credentials: 'same-origin' }));
+    expect(click).toHaveBeenCalledTimes(1);
+
+    await user.click(within(credits).getByRole('button', { name: 'Download credit note CN-2026-000001 as PDF' }));
+    expect(fetchImpl).toHaveBeenCalledWith(`/api/v1/orders/credit-note/pdf?id=${noteId}`, expect.anything());
+    expect(await within(invoice).findByText('Too many downloads. Please wait a few minutes and try again.')).toBeInTheDocument();
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
   });
 
   it('says so when the invoice cannot be found', async () => {

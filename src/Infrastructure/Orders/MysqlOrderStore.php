@@ -224,6 +224,19 @@ final readonly class MysqlOrderStore implements OrderStore
                 'total' => Row::int($line, 'total_minor'),
             ];
         }
+        // INV-005 (PD-1): the invoice's credit notes, so the customer can download them.
+        $creditNotes = [];
+        foreach ($this->repository->fetchAll(
+            'SELECT id, number, total_minor, issued_at FROM credit_notes WHERE invoice_id = :id AND account_id = :account ORDER BY issued_at, number LIMIT 100',
+            ['id' => Row::string($row, 'id'), 'account' => $accountId],
+        ) as $note) {
+            $creditNotes[] = [
+                'id' => Row::string($note, 'id'),
+                'number' => Row::string($note, 'number'),
+                'total' => Row::int($note, 'total_minor'),
+                'issued_at' => self::atom(Row::string($note, 'issued_at')),
+            ];
+        }
         $optional = static fn (string $key): ?string => is_string($row[$key] ?? null) && $row[$key] !== '' ? $row[$key] : null;
 
         return [
@@ -254,6 +267,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'tin' => $optional('bill_to_tin'),
             ],
             'lines' => $lines,
+            'credit_notes' => $creditNotes,
         ];
     }
 

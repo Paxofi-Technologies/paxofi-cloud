@@ -121,6 +121,7 @@ use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Application\Orders\AdminOrders;
+use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Billing\MysqlTaxRateStore;
@@ -693,7 +694,7 @@ final class IdentityProvider implements Provider
                 new MysqlAdminOrderSearch(Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
-            ));
+            ), Resolve::get($c, InvoicePdfs::class));
         });
 
         // Spaceship price check (SP-3, SP-7): the web tier reads results and queues checks; it never calls Spaceship.

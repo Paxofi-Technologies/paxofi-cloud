@@ -182,12 +182,13 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'reason' => Row::string($r, 'reason'),
                 'amount_minor' => Row::int($r, 'amount_minor'),
                 'currency' => Row::string($r, 'currency'),
+                'credit_note_id' => self::nullableString($r, 'credit_note_id'),
                 'credit_note_number' => self::nullableString($r, 'credit_note_number'),
                 'failure_reason' => self::nullableString($r, 'failure_reason'),
                 'requested_at' => self::time(Row::string($r, 'requested_at')),
                 'completed_at' => ($completedAt = self::nullableString($r, 'completed_at')) === null ? null : self::time($completedAt),
             ], $this->repository->fetchAll(
-                'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.number AS credit_note_number,
+                'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.id AS credit_note_id, cn.number AS credit_note_number,
                         r.failure_reason, r.requested_at, r.completed_at
                  FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
                  WHERE r.invoice_id = :invoice ORDER BY r.requested_at DESC, r.id DESC LIMIT 100',

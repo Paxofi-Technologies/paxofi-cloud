@@ -147,6 +147,8 @@ final class AdminRoutes
             // Orders: read-only for staff with customer.view; searches and views are audited (PY-21).
             new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/orders/detail', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->detail($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/orders/invoice/pdf', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->invoicePdf($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/orders/credit-note/pdf', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->creditNotePdf($r, $c)),
 
             // Refunds (PY-22 to PY-26, PY-31): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request, and retries a failed payout.
             new AdminRoute('GET', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->list($r, $c)),

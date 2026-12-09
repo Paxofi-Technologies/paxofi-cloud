@@ -1339,6 +1339,7 @@ export interface AdminOrderRefund {
   reason: string;
   amountMinor: number;
   currency: 'NGN' | 'USD';
+  creditNoteId: string | null;
   creditNoteNumber: string | null;
   failureReason: string | null;
   requestedAt: string;
@@ -1419,6 +1420,7 @@ function orderRefundRow(raw: unknown): AdminOrderRefund | null {
     reason: r.reason,
     amountMinor,
     currency: cur,
+    creditNoteId: typeof r.credit_note_id === 'string' && /^[a-f0-9]{32}$/.test(r.credit_note_id) ? r.credit_note_id : null,
     creditNoteNumber: nullableString(r.credit_note_number),
     failureReason: nullableString(r.failure_reason),
     requestedAt: r.requested_at,

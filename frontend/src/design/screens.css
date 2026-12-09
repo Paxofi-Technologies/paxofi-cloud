@@ -169,7 +169,9 @@
 .pc-invoice__billto h4 { margin: 0 0 var(--pc-space-1); }
 .pc-invoice__billto p { margin: 0; }
 .pc-invoice__totals { justify-content: end; }
-.pc-invoice__actions { display: flex; justify-content: flex-end; }
+.pc-invoice__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--pc-space-3); }
+.pc-invoice__credits h4 { margin: 0 0 var(--pc-space-1); }
+.pc-invoice__credits ul { margin: 0; padding-left: var(--pc-space-5); display: grid; gap: var(--pc-space-2); }
 /* Pay an invoice (PY-6): the gateway buttons wrap on phones; never printed. */
 .pc-pay { display: grid; gap: var(--pc-space-3); padding: var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); }
 .pc-pay__actions { display: flex; flex-wrap: wrap; gap: var(--pc-space-3); }
@@ -179,5 +181,5 @@
   body * { visibility: hidden; }
   .pc-invoice, .pc-invoice * { visibility: visible; }
   .pc-invoice { position: absolute; inset: 0; padding: 24px; background: #fff; color: #000; }
-  .pc-invoice__actions, .pc-pay { display: none; }
+  .pc-invoice__actions, .pc-pay, .pc-invoice__credits .pc-button { display: none; }
 }
