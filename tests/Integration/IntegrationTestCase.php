@@ -55,6 +55,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS registrar_api_check_items');
         $pdo->exec('DROP TABLE IF EXISTS registrar_api_checks');
         $pdo->exec('DROP TABLE IF EXISTS payment_fee_settings');
+        $pdo->exec('DROP TABLE IF EXISTS credit_notes');
+        $pdo->exec('DROP TABLE IF EXISTS refunds');
         $pdo->exec('DROP TABLE IF EXISTS gateway_events');
         $pdo->exec('DROP TABLE IF EXISTS payment_attempts');
         $pdo->exec('DROP TABLE IF EXISTS journal_lines');

@@ -24,6 +24,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
+use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 
 /**
  * Every admin API route and its one access rule (§6.18, T-32). The router is
@@ -50,9 +51,10 @@ final class AdminRoutes
      * @param \Closure(): AdminCatalogueSettingsController $catalogueSettings
      * @param \Closure(): AdminPaymentFeesController $paymentFees
      * @param \Closure(): AdminOrdersController $orders
+     * @param \Closure(): AdminRefundsController $refunds
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -62,6 +64,8 @@ final class AdminRoutes
         $catalogueManage = AdminAccess::permission(Permission::CatalogueManage);
         $auditView = AdminAccess::permission(Permission::AuditView);
         $customerView = AdminAccess::permission(Permission::CustomerView);
+        $refundIssue = AdminAccess::permission(Permission::RefundIssue);
+        $refundApprove = AdminAccess::permission(Permission::RefundApprove);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -143,6 +147,13 @@ final class AdminRoutes
             // Orders: read-only for staff with customer.view; searches and views are audited (PY-21).
             new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/orders/detail', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->detail($r, $c)),
+
+            // Refunds (PY-22 to PY-26): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request.
+            new AdminRoute('GET', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->list($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->request($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/refunds/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->cancel($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/refunds/approve', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->approve($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/refunds/reject', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->reject($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),

@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Payments;
+
+/** A refund request or decision was refused; the reason is a fixed code (THREAT-MODEL-PAYMENTS.md PY-22, PY-23). */
+final class RefundRefused extends \RuntimeException
+{
+    public const string INVALID = 'invalid';
+    public const string STEP_UP = 'step_up_failed';
+    public const string THROTTLED = 'throttled';
+    /** No such payment or refund. */
+    public const string NOT_FOUND = 'not_found';
+    /** The payment did not succeed, or is fully refunded (PT-43). */
+    public const string NOT_REFUNDABLE = 'not_refundable';
+    /** More than is still refundable on the payment (PT-40). */
+    public const string EXCEEDS_REFUNDABLE = 'exceeds_refundable';
+    /** The payment went to account credit, so a credit refund would change nothing. */
+    public const string CREDIT_NOT_ALLOWED = 'credit_not_allowed';
+    /** The refund is no longer waiting for a decision. */
+    public const string NOT_PENDING = 'not_pending';
+    /** The requester may not approve their own refund (PT-41). */
+    public const string OWN_REFUND = 'own_refund';
+    /** Only the requester or an approver may cancel a pending refund. */
+    public const string NOT_YOURS = 'not_yours';
+
+    public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
+    {
+        parent::__construct('Refund refused: ' . $reason);
+    }
+}
