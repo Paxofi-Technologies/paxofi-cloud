@@ -28,6 +28,7 @@ use PaxofiCloud\Domain\Payments\RefundDestination;
 use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Payments\RefundState;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Infrastructure\Billing\MysqlInvoiceDocumentStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
@@ -466,10 +467,67 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame(['failed', 'gateway_refused'], [$byId[$failed->refundId]['state'], $byId[$failed->refundId]['failure_reason']]);
         self::assertSame('cancelled', $byId[$cancelled->refundId]['state']);
         self::assertSame(
-            ['id', 'payment_reference', 'state', 'destination', 'reason', 'amount_minor', 'currency', 'credit_note_number', 'failure_reason', 'requested_at', 'completed_at'],
+            ['id', 'payment_reference', 'state', 'destination', 'reason', 'amount_minor', 'currency', 'credit_note_id', 'credit_note_number', 'failure_reason', 'requested_at', 'completed_at'],
             array_keys($byId[$small->refundId]),
             'an allow-list: never the internal note',
         );
+    }
+
+    /** INV-005 (PD-2, PD-5, PT-57): the PDF's data comes from the stored invoice, payment and credit notes, scoped by account. */
+    public function testTheInvoiceDocumentIsTheStoredInvoiceWithItsPaymentAndCreditNotes(): void
+    {
+        $documents = new MysqlInvoiceDocumentStore(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        $unpaid = $documents->invoiceForOrder($this->orderId, self::ALICE);
+        self::assertNotNull($unpaid);
+        self::assertSame(['unpaid', null, []], [$unpaid->status, $unpaid->payment, $unpaid->creditNoteNumbers]);
+
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $small = $this->request($payment, 10_750_000);
+
+        $invoice = $documents->invoiceForOrder($this->orderId, self::ALICE);
+        self::assertNotNull($invoice);
+        self::assertSame($this->invoiceId, $invoice->id);
+        self::assertSame([self::TOTAL, 100_000_000, 7_500_000, 'VAT', 750, 'NG'], [$invoice->totalMinor, $invoice->subtotalMinor, $invoice->taxMinor, $invoice->taxName, $invoice->taxRateBp, $invoice->taxCountry]);
+        self::assertSame(self::TOTAL, array_sum(array_map(static fn ($l): int => $l->totalMinor, $invoice->lines)));
+        self::assertSame(['Alice Test', '1 Test Street', 'Ikeja', 'NG'], [$invoice->billTo->name, $invoice->billTo->line1, $invoice->billTo->city, $invoice->billTo->country]);
+        self::assertNotNull($invoice->payment);
+        self::assertSame(['paystack', $payment->value], [$invoice->payment->gateway, $invoice->payment->reference]);
+        self::assertSame(['CN-2026-000001'], $invoice->creditNoteNumbers);
+        self::assertEquals($invoice, $documents->invoiceForOrder($this->orderId, null), 'staff see the same document');
+
+        $creditNoteId = self::column("SELECT id FROM credit_notes WHERE refund_id = '{$small->refundId}'");
+        self::assertIsString($creditNoteId);
+        $note = $documents->creditNote($creditNoteId, self::ALICE);
+        self::assertNotNull($note);
+        self::assertSame(['CN-2026-000001', $invoice->number, 10_000_000, 750_000, 0, 10_750_000, 'Customer request', 'gateway'], [$note->number, $note->invoiceNumber, $note->netMinor, $note->taxMinor, $note->surchargeMinor, $note->totalMinor, $note->reasonLabel, $note->destination]);
+        self::assertSame('Alice Test', $note->billTo->name);
+
+        // The customer's invoice JSON lists the credit note for download.
+        $container = AppFactory::create(self::basePath())->container();
+        $store = new MysqlOrderStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class), Resolve::get($container, TransactionManager::class), $this->ledger);
+        $json = $store->invoiceForOrder(self::ALICE, $this->orderId);
+        self::assertNotNull($json);
+        self::assertSame([['id' => $creditNoteId, 'number' => 'CN-2026-000001', 'total' => 10_750_000]], array_map(static fn (array $c): array => ['id' => $c['id'], 'number' => $c['number'], 'total' => $c['total']], $json['credit_notes']));
+    }
+
+    public function testAnotherAccountOrADraftHasNoDocument(): void
+    {
+        $documents = new MysqlInvoiceDocumentStore(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $small = $this->request($payment, 10_750_000);
+        $creditNoteId = self::column("SELECT id FROM credit_notes WHERE refund_id = '{$small->refundId}'");
+        self::assertIsString($creditNoteId);
+        $other = 'd1000000000000000000000000000009';
+
+        self::assertNull($documents->invoiceForOrder($this->orderId, $other));
+        self::assertNull($documents->creditNote($creditNoteId, $other));
+        self::assertNull($documents->invoiceForOrder(str_repeat('0', 32), null));
+        self::assertNull($documents->creditNote(str_repeat('0', 32), null));
+
+        self::pdo()->exec("SET FOREIGN_KEY_CHECKS = 0");
+        self::pdo()->exec("UPDATE invoices SET status = 'draft' WHERE id = '{$this->invoiceId}'");
+        self::pdo()->exec("SET FOREIGN_KEY_CHECKS = 1");
+        self::assertNull($documents->invoiceForOrder($this->orderId, self::ALICE), 'a draft is never a document (PD-9)');
     }
 
     public function testAnUnpaidPaymentHasNothingToRefund(): void

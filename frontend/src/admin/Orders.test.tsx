@@ -186,6 +186,7 @@ describe('OrdersPage (PY-21)', () => {
           reason: 'customer_request',
           amount_minor: 1_012_818,
           currency: 'NGN',
+          credit_note_id: 'c4000000000000000000000000000001',
           credit_note_number: 'CN-2026-000001',
           failure_reason: null,
           requested_at: '2026-12-09T10:00:00+00:00',
@@ -220,6 +221,51 @@ describe('OrdersPage (PY-21)', () => {
     expect(refunds).toHaveTextContent('CN-2026-000001');
     expect(refunds).toHaveTextContent('The gateway refused the refund.');
     expect(refunds).not.toHaveTextContent('Internal note');
+  });
+
+  it('downloads the invoice and credit note PDFs (INV-005)', async () => {
+    const withNote = {
+      ...detail,
+      refunds: [
+        {
+          id: 'a0000000000000000000000000000001',
+          payment_reference: 'PXC-01JEXAMP00000000000000000Z',
+          state: 'approved',
+          destination: 'gateway',
+          reason: 'customer_request',
+          amount_minor: 1_000,
+          currency: 'NGN',
+          credit_note_id: 'c4000000000000000000000000000001',
+          credit_note_number: 'CN-2026-000001',
+          failure_reason: null,
+          requested_at: '2026-12-09T10:00:00+00:00',
+          completed_at: null,
+        },
+      ],
+    };
+    const json = api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: withNote } });
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path.startsWith('/admin-api/v1/orders/invoice/pdf')) return Promise.resolve(new Response('%PDF-1.4', { status: 200, headers: { 'content-type': 'application/pdf' } }));
+      if (path.startsWith('/admin-api/v1/orders/credit-note/pdf')) return Promise.resolve(new Response('{}', { status: 503, headers: { 'content-type': 'application/problem+json' } }));
+      return json(path, init);
+    }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const createObjectURL = vi.fn(() => 'blob:pdf');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Download invoice PXC-2026-000002 as PDF' }));
+    expect(fetchImpl).toHaveBeenCalledWith(`/admin-api/v1/orders/invoice/pdf?id=${ORDER_ID}`, expect.objectContaining({ credentials: 'same-origin' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Download credit note CN-2026-000001 as PDF' }));
+    expect(fetchImpl).toHaveBeenCalledWith('/admin-api/v1/orders/credit-note/pdf?id=c4000000000000000000000000000001', expect.anything());
+    expect(await screen.findByText('PDF downloads are not available yet. Please try again later.')).toHaveAttribute('role', 'alert');
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
   });
 
   it('says when an order does not exist', async () => {

@@ -4,6 +4,7 @@ import { countryName } from '../lib/activity';
 import { formatRate } from '../lib/billing';
 import { fetchInvoice, INVOICE_STATUS_LABELS, type Invoice } from '../lib/invoice';
 import { formatMoney } from '../lib/money';
+import { creditNotePdfPath, downloadPdf, invoicePdfPath } from '../lib/pdfDownload';
 import { PayPanel } from './PayPanel';
 
 const day = (iso: string): string => {
@@ -29,6 +30,8 @@ export function InvoiceView({
 }) {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,6 +54,15 @@ export function InvoiceView({
     );
 
   const money = (minor: number) => formatMoney({ minor, currency: invoice.currency });
+  // INV-005: the PDF is made by the server from the stored invoice (PD-2).
+  const download = (path: string, number: string) => {
+    setDownloading(number);
+    setDownloadError(null);
+    void downloadPdf(path, number, fetchImpl).then((r) => {
+      setDownloading(null);
+      if (r.kind === 'error') setDownloadError(r.message);
+    });
+  };
   const b = invoice.billTo;
 
   return (
@@ -155,13 +167,33 @@ export function InvoiceView({
         </dd>
       </dl>
 
+      {invoice.creditNotes.length > 0 && (
+        <section className="pc-invoice__credits" aria-label="Credit notes">
+          <h4>Credit notes</h4>
+          <ul>
+            {invoice.creditNotes.map((c) => (
+              <li key={c.id}>
+                {c.number}, {day(c.issuedAt)}, {money(c.total)}{' '}
+                <Button variant="secondary" size="sm" disabled={downloading !== null} onClick={() => download(creditNotePdfPath(c.id), c.number)} aria-label={`Download credit note ${c.number} as PDF`}>
+                  {downloading === c.number ? 'Downloading…' : 'Download PDF'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {invoice.status === 'unpaid' && <PayPanel orderId={orderId} csrfToken={csrfToken} fetchImpl={fetchImpl} {...(navigate ? { navigate } : {})} />}
 
       <div className="pc-invoice__actions">
+        <Button variant="primary" disabled={downloading !== null} onClick={() => download(invoicePdfPath(orderId), invoice.number)}>
+          {downloading === invoice.number ? 'Downloading…' : 'Download PDF'}
+        </Button>
         <Button variant="secondary" onClick={() => window.print()}>
-          Print or save as PDF
+          Print
         </Button>
       </div>
+      {downloadError && <Alert tone="danger">{downloadError}</Alert>}
     </article>
   );
 }

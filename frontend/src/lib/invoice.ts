@@ -23,6 +23,7 @@ export interface Invoice {
   orderNumber: string;
   billTo: { name: string; company: string | null; line1: string; line2: string | null; city: string; region: string; postcode: string | null; country: string; phone: string; tin: string | null };
   lines: InvoiceLine[];
+  creditNotes: { id: string; number: string; total: number; issuedAt: string }[];
 }
 
 export const INVOICE_STATUS_LABELS: Record<string, string> = {
@@ -72,6 +73,10 @@ export function readInvoice(data: unknown): Invoice | null {
     lines: (Array.isArray(i.lines) ? i.lines : []).map((raw) => {
       const l = rec(raw);
       return { description: str(l.description), amount: int(l.amount), tax: int(l.tax), total: int(l.total) };
+    }),
+    creditNotes: (Array.isArray(i.credit_notes) ? i.credit_notes : []).flatMap((raw) => {
+      const c = rec(raw);
+      return typeof c.id === 'string' && /^[a-f0-9]{32}$/.test(c.id) && typeof c.number === 'string' ? [{ id: c.id, number: c.number, total: int(c.total), issuedAt: str(c.issued_at) }] : [];
     }),
   };
 }

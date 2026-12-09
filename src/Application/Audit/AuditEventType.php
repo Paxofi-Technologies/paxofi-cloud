@@ -91,6 +91,9 @@ final class AuditEventType
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';
+    // Invoice and credit note PDFs downloaded by staff (payments PD-8): the document ID only.
+    public const string INVOICE_DOWNLOADED = 'invoice.downloaded';
+    public const string CREDIT_NOTE_DOWNLOADED = 'credit_note.downloaded';
     // Payment attempts (payments threat model PY-5, PY-6): references, states and fixed codes only.
     public const string PAYMENT_STARTED = 'payment.started';
     public const string PAYMENT_CHECKOUT_READY = 'payment.checkout_ready';

@@ -80,6 +80,7 @@ final class InMemoryOrderStore implements OrderStore
                 'region' => $b->region, 'postcode' => $b->postcode, 'country' => $b->country, 'phone' => $b->phone, 'tin' => $b->tin,
             ],
             'lines' => array_map(static fn (NewOrderLine $l): array => ['description' => 'Domain registration: ' . $l->domain . ' (1 year)', 'amount' => $l->priceMinor, 'tax' => $l->taxMinor, 'total' => $l->totalMinor()], $o->lines),
+            'credit_notes' => [],
         ];
     }
 

@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../compo
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
+import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
@@ -287,6 +288,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
       <OrderDetailBody
         detail={result.detail}
         back={back}
+        fetchImpl={fetchImpl}
         onRefund={
           mayRefund
             ? (start) => {
@@ -361,7 +363,39 @@ function RefundFromOrder({
   return <RequestForm data={setup.data} session={session} fetchImpl={fetchImpl} start={start} onCancel={onCancel} onDone={onDone} />;
 }
 
-function OrderDetailBody({ detail, back, onRefund }: { detail: AdminOrderDetail; back: ReactNode; onRefund?: ((start: RefundStart) => void) | undefined }) {
+/** Downloads an invoice or credit note PDF (INV-005, PD-1); the server checks customer.view and audits it. */
+function PdfButton({ path, number, label, fetchImpl }: { path: string; number: string; label: string; fetchImpl?: typeof fetch | undefined }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={busy}
+        aria-label={label}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void downloadPdf(path, number, fetchImpl).then((r) => {
+            setBusy(false);
+            if (r.kind === 'error') setError(r.message);
+          });
+        }}
+      >
+        {busy ? 'Downloading…' : 'PDF'}
+      </Button>
+      {error !== null && (
+        <span className="pc-small" role="alert">
+          {' '}
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
+function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminOrderDetail; back: ReactNode; onRefund?: ((start: RefundStart) => void) | undefined; fetchImpl?: typeof fetch | undefined }) {
   const { order, lines, invoice, attempts, refunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
@@ -441,7 +475,9 @@ function OrderDetailBody({ detail, back, onRefund }: { detail: AdminOrderDetail;
         ) : (
           <dl className="pc-totals">
             <dt>Number</dt>
-            <dd>{invoice.number}</dd>
+            <dd>
+              {invoice.number} <PdfButton path={adminInvoicePdfPath(order.id)} number={invoice.number} label={`Download invoice ${invoice.number} as PDF`} fetchImpl={fetchImpl} />
+            </dd>
             <dt>Status</dt>
             <dd>{INVOICE_STATUS_LABELS[invoice.status] ?? invoice.status}</dd>
             <dt>Amount</dt>
@@ -505,7 +541,7 @@ function OrderDetailBody({ detail, back, onRefund }: { detail: AdminOrderDetail;
               </thead>
               <tbody>
                 {refunds.map((refund) => (
-                  <OrderRefundRow key={refund.id} refund={refund} />
+                  <OrderRefundRow key={refund.id} refund={refund} fetchImpl={fetchImpl} />
                 ))}
               </tbody>
             </table>
@@ -516,7 +552,7 @@ function OrderDetailBody({ detail, back, onRefund }: { detail: AdminOrderDetail;
   );
 }
 
-function OrderRefundRow({ refund }: { refund: AdminOrderRefund }) {
+function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetchImpl?: typeof fetch | undefined }) {
   return (
     <tr>
       <td>
@@ -536,7 +572,15 @@ function OrderRefundRow({ refund }: { refund: AdminOrderRefund }) {
           </>
         )}
       </td>
-      <td>{refund.creditNoteNumber ?? '—'}</td>
+      <td>
+        {refund.creditNoteId !== null && refund.creditNoteNumber !== null ? (
+          <>
+            {refund.creditNoteNumber} <PdfButton path={adminCreditNotePdfPath(refund.creditNoteId)} number={refund.creditNoteNumber} label={`Download credit note ${refund.creditNoteNumber} as PDF`} fetchImpl={fetchImpl} />
+          </>
+        ) : (
+          (refund.creditNoteNumber ?? '—')
+        )}
+      </td>
       <td>
         {formatWhen(refund.requestedAt)}
         {refund.completedAt !== null && (

@@ -29,6 +29,11 @@ use PaxofiCloud\Http\Controllers\BillingDetailsController;
 use PaxofiCloud\Application\Checkout\Checkout;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
+use PaxofiCloud\Http\Controllers\DocumentsController;
+use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
+use PaxofiCloud\Application\Billing\Documents\SellerDetails;
+use PaxofiCloud\Application\Staff\StaffAuthorizer;
+use PaxofiCloud\Infrastructure\Billing\MysqlInvoiceDocumentStore;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
 use PaxofiCloud\Application\Payments\WebhookReceiver;
@@ -169,6 +174,28 @@ final class CommerceProvider implements Provider
                 ),
             );
         });
+        // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
+        $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {
+            $seller = Resolve::get($c, Configuration::class)->get('invoice.seller', []);
+            $settings = [];
+            foreach (is_array($seller) ? $seller : [] as $key => $value) {
+                if (in_array($key, ['name', 'address', 'rc', 'tin', 'vat', 'email'], true) && is_string($value)) {
+                    $settings[$key] = $value;
+                }
+            }
+
+            return new InvoicePdfs(
+                new MysqlInvoiceDocumentStore(Resolve::get($c, Repository::class)),
+                SellerDetails::fromSettings($settings),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, AuditTrail::class),
+            );
+        });
+        $container->singleton(DocumentsController::class, static fn (Container $c): DocumentsController => new DocumentsController(
+            Resolve::get($c, InvoicePdfs::class),
+            Resolve::get($c, Sessions::class),
+        ));
         // Paying invoices (payments PY-5, PY-6, PY-17): the web tier records attempts; the payments worker starts checkouts.
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
