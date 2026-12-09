@@ -48,23 +48,36 @@ final class Go54ClientTest extends TestCase
         return new Go54Client($this->transport, $credentials, 'go54-staging', new RegistrarWriteGuard(false, $trail), $clock);
     }
 
-    public function testEveryOperationIsAFixedGet(): void
+    public function testEveryOperationIsAFixedRead(): void
     {
         self::assertSame(['credits', 'tlds', 'pricing_register', 'pricing_renew', 'pricing_transfer'], $this->client()->operations());
         foreach (Go54Operation::cases() as $op) {
             [$method, , $action] = $op->spec();
-            self::assertSame('GET', $method);
+            self::assertSame($op->form() === null ? 'GET' : 'POST', $method);
             self::assertFalse($action->isWrite(), 'GO-10: the check only reads');
         }
     }
 
-    public function testPriceCallsCarryTheFixedMadeUpDomainAndNothingElse(): void
+    public function testPriceCallsPostOnlyTheFixedMadeUpDomainAsAFormBody(): void
     {
-        // go54 refused the bare price calls ("The param is required", param "domain"); GO-10 sends a fixed made-up name.
-        foreach (['register', 'renew', 'transfer'] as $type) {
-            $this->transport->expect('GET', '/order/pricing/domains/' . $type, 200, ['price' => '1.00'], ['domain' => 'paxofi-price-check.com']);
+        // go54 refused `domain` in the query string ("The param is required", 9 Dec 2026); its samples send a form body.
+        foreach (['register', 'renew', 'transfer'] as $i => $type) {
+            $this->transport->expect('POST', '/order/pricing/domains/' . $type, 200, ['price' => '1.00']);
             self::assertSame('ok', $this->client()->probe('pricing_' . $type)->outcome);
+            $request = $this->transport->sent[$i]['request'];
+            self::assertSame(['domain' => 'paxofi-price-check.com'], $request->form);
+            self::assertSame([], $request->query);
+            self::assertNull($request->json);
+            self::assertSame(['username' => self::USER], $request->headers);
         }
+        $this->transport->assertScriptConsumed();
+    }
+
+    public function testThePriceCallsPassTheStagingWriteGuard(): void
+    {
+        // RegistrarWriteGuard(false, ...) is staging: a write would be refused; these are price-list reads.
+        $this->transport->expect('POST', '/order/pricing/domains/renew', 400, ['error' => 'x']);
+        self::assertSame('provider_error', $this->client()->probe('pricing_renew')->outcome);
         $this->transport->assertScriptConsumed();
     }
 
@@ -89,6 +102,7 @@ final class Go54ClientTest extends TestCase
         self::assertSame(['username' => self::USER], $sent['request']->headers);
         self::assertSame([], $sent['request']->query);
         self::assertNull($sent['request']->json);
+        self::assertNull($sent['request']->form, 'the GET reads carry no body');
         self::assertStringNotContainsString(self::key(), (string) json_encode($sent['request']->headers));
         self::assertSame('token: abc', Go54Client::endpoint()->authorization('abc'));
 

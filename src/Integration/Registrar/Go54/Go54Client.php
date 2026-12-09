@@ -24,7 +24,7 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * token goes in the endpoint's `token` header and the account email in
  * `username`; the API key is never sent (GO-2).
  *
- * Today it makes only the read-only API check (GO-10): fixed GET calls whose
+ * Today it makes only the read-only API check (GO-10): fixed read calls whose
  * replies are reduced to status, outcome, content family, size and a
  * value-free shape. No value from a reply is kept or returned.
  */
@@ -73,7 +73,7 @@ final readonly class Go54Client implements RegistrarApiProbe
         try {
             $response = $this->transport->send(
                 self::BASE_URL,
-                new ProviderRequest($method, $path, $op->query(), null, ['username' => $headers['username']]),
+                new ProviderRequest($method, $path, [], null, ['username' => $headers['username']], $op->form()),
                 new ProviderCredential($this->credentialId, $headers['token']),
             );
         } catch (TransportFailure) {
