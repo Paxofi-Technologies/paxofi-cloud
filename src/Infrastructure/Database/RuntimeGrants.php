@@ -38,6 +38,10 @@ final readonly class RuntimeGrants
         'payment_attempts' => ['SELECT', 'INSERT', 'UPDATE (state, checkout_url, failure_reason, claimed_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency, fee_minor, paid_at, checks, next_check_at)'],
         // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.
         'payment_fee_settings' => ['SELECT', 'INSERT', 'UPDATE (enabled, percent_bp, flat_minor, flat_waived_below_minor, cap_minor, updated_by, updated_at)'],
+        // Refunds (payments PY-22 to PY-25): amount, destination and requester are written once; only the state and decision columns move.
+        'refunds' => ['SELECT', 'INSERT', 'UPDATE (state, approved_by, approved_at, closed_by, closed_at, gateway_refund_id, failure_reason, completed_at, state_changed_at)'],
+        // Credit notes (PY-24, INV-004): issued once, never changed or removed.
+        'credit_notes' => ['SELECT', 'INSERT'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.
         'ledger_accounts' => ['SELECT'],
         'journal_entries' => ['SELECT', 'INSERT'],

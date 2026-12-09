@@ -14,5 +14,8 @@ enum EntryKind: string
     case GatewayFee = 'gateway_fee';
     case Overpayment = 'overpayment';
     case Unallocated = 'unallocated';
+    /** Money paid back through the gateway (PY-25). */
     case Refund = 'refund';
+    /** A credit note moves invoice revenue and tax back to the customer's credit (PY-24). */
+    case CreditNote = 'credit_note';
 }

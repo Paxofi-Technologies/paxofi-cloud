@@ -96,6 +96,49 @@ final class Postings
         ]);
     }
 
+    /**
+     * A credit note (PY-24, INV-004): DR domain revenue (net) / DR tax
+     * payable (tax) / DR payment surcharges (processing-fee part) / CR the
+     * customer's credit (total). The value is the customer's until a refund
+     * pays it out (refundPaid) or it is spent.
+     */
+    public static function creditNote(
+        string $entryId,
+        string $creditNoteId,
+        string $customerAccountId,
+        Currency $currency,
+        int $netMinor,
+        int $taxMinor,
+        int $surchargeMinor,
+        \DateTimeImmutable $at,
+    ): JournalEntry {
+        if ($netMinor < 0 || $taxMinor < 0 || $surchargeMinor < 0 || $netMinor + $taxMinor + $surchargeMinor <= 0) {
+            throw new LedgerRuleBroken('A credit note has no negative part and a positive total.');
+        }
+        $lines = [];
+        if ($netMinor > 0) {
+            $lines[] = JournalLine::debit(LedgerAccount::RevenueDomains, $netMinor);
+        }
+        if ($taxMinor > 0) {
+            $lines[] = JournalLine::debit(LedgerAccount::TaxPayable, $taxMinor);
+        }
+        if ($surchargeMinor > 0) {
+            $lines[] = JournalLine::debit(LedgerAccount::PaymentSurcharges, $surchargeMinor);
+        }
+        $lines[] = JournalLine::credit(LedgerAccount::CustomerCredit, $netMinor + $taxMinor + $surchargeMinor, $customerAccountId);
+
+        return new JournalEntry($entryId, EntryKind::CreditNote->value . ':' . $creditNoteId, EntryKind::CreditNote, $currency, $at, $lines);
+    }
+
+    /** A refund the gateway reports as paid out (PY-25): DR the customer's credit / CR the gateway's clearing account. */
+    public static function refundPaid(string $entryId, string $refundId, string $customerAccountId, Gateway $gateway, Money $amount, \DateTimeImmutable $at): JournalEntry
+    {
+        return new JournalEntry($entryId, EntryKind::Refund->value . ':' . $refundId, EntryKind::Refund, $amount->currency, $at, [
+            JournalLine::debit(LedgerAccount::CustomerCredit, self::positive($amount), $customerAccountId),
+            JournalLine::credit(self::clearing($gateway), $amount->minorUnits),
+        ]);
+    }
+
     public static function clearing(Gateway $gateway): LedgerAccount
     {
         return match ($gateway) {

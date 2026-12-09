@@ -25,7 +25,8 @@ enum OrderStatus: string
     {
         return match ($this) {
             self::PendingPayment => [self::Paid, self::Cancelled, self::Expired],
-            self::Paid => [self::FraudReview, self::Fulfilling],
+            // A paid order whose invoice is fully credited before fulfilment starts is cancelled (payments PY-24, PT-46).
+            self::Paid => [self::FraudReview, self::Fulfilling, self::Cancelled],
             self::FraudReview => [self::Paid, self::Cancelled],
             self::Fulfilling => [self::Fulfilled, self::PartiallyFulfilled, self::Failed],
             self::Cancelled, self::Expired, self::Fulfilled, self::PartiallyFulfilled, self::Failed => [],
