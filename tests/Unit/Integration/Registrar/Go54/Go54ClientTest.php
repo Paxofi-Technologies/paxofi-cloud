@@ -53,20 +53,22 @@ final class Go54ClientTest extends TestCase
         self::assertSame(['credits', 'tlds', 'pricing_register', 'pricing_renew', 'pricing_transfer'], $this->client()->operations());
         foreach (Go54Operation::cases() as $op) {
             [$method, , $action] = $op->spec();
-            self::assertSame($op->form() === null ? 'GET' : 'POST', $method);
+            self::assertSame('GET', $method, 'go54 documents every one as GET');
             self::assertFalse($action->isWrite(), 'GO-10: the check only reads');
         }
     }
 
-    public function testPriceCallsPostOnlyTheFixedMadeUpDomainAsAFormBody(): void
+    public function testPriceCallsGetWithOnlyAFixedMadeUpDomainInTheQuery(): void
     {
-        // go54 refused `domain` in the query string ("The param is required", 9 Dec 2026); its samples send a form body.
-        foreach (['register', 'renew', 'transfer'] as $i => $type) {
-            $this->transport->expect('POST', '/order/pricing/domains/' . $type, 200, ['price' => '1.00']);
+        // POST is 404 at go54; GET reached it, but refused `paxofi-price-check.com` (9 Dec 2026). Each call tries one hyphen-free form.
+        $expected = ['register' => 'paxofipricecheck.com', 'renew' => 'com', 'transfer' => 'paxofipricecheck'];
+        $i = 0;
+        foreach ($expected as $type => $domain) {
+            $this->transport->expect('GET', '/order/pricing/domains/' . $type, 200, ['price' => '1.00']);
             self::assertSame('ok', $this->client()->probe('pricing_' . $type)->outcome);
-            $request = $this->transport->sent[$i]['request'];
-            self::assertSame(['domain' => 'paxofi-price-check.com'], $request->form);
-            self::assertSame([], $request->query);
+            $request = $this->transport->sent[$i++]['request'];
+            self::assertSame(['domain' => $domain], $request->query);
+            self::assertNull($request->form);
             self::assertNull($request->json);
             self::assertSame(['username' => self::USER], $request->headers);
         }
@@ -76,7 +78,7 @@ final class Go54ClientTest extends TestCase
     public function testThePriceCallsPassTheStagingWriteGuard(): void
     {
         // RegistrarWriteGuard(false, ...) is staging: a write would be refused; these are price-list reads.
-        $this->transport->expect('POST', '/order/pricing/domains/renew', 400, ['error' => 'x']);
+        $this->transport->expect('GET', '/order/pricing/domains/renew', 400, ['error' => 'x']);
         self::assertSame('provider_error', $this->client()->probe('pricing_renew')->outcome);
         $this->transport->assertScriptConsumed();
     }

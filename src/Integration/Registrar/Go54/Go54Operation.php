@@ -10,7 +10,7 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
  * Every go54 call this adapter may make, with its method, path and the
  * registrar action it performs. A request can only be built from one of
  * these, so a write can never go out under a read's name (DR-4). Today only
- * the five reads of the API check (two GETs; the price calls POST a fixed form body, as go54's samples do) (GO-10); writes come with the provisioning
+ * the five GET reads of the API check (GO-10); writes come with the provisioning
  * engine (GO-6). `/version` is not here: go54 refuses it for reseller
  * connections ("Action is not allowed").
  */
@@ -23,10 +23,18 @@ enum Go54Operation: string
     case PricingTransfer = 'pricing_transfer';
 
     /**
-     * A made-up name for go54's required `domain` parameter on the price
-     * calls (GO-10, from go54's API docs). Fixed in code, never a customer's.
+     * The value of go54's required `domain` parameter on each price call
+     * (GO-10): fixed in code, never a customer's. go54 documents it only as
+     * "required, text" and refused `paxofi-price-check.com` with "The param is
+     * required" although its log shows the value, so each call tries one
+     * format without a hyphen: a whole domain, the extension alone, the name
+     * alone. One run shows which form go54 accepts.
      */
-    public const string PRICE_CHECK_DOMAIN = 'paxofi-price-check.com';
+    public const array PRICE_CHECK_DOMAINS = [
+        'pricing_register' => 'paxofipricecheck.com',
+        'pricing_renew' => 'com',
+        'pricing_transfer' => 'paxofipricecheck',
+    ];
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -34,19 +42,19 @@ enum Go54Operation: string
         return match ($this) {
             self::Credits => ['GET', '/billing/credits', RegistrarAction::AccountBalance],
             self::Tlds => ['GET', '/tlds', RegistrarAction::PriceList],
-            // go54 reads `domain` only from a form body, as in all its samples (GO-10, revised 9 Dec 2026).
-            self::PricingRegister => ['POST', '/order/pricing/domains/register', RegistrarAction::PriceList],
-            self::PricingRenew => ['POST', '/order/pricing/domains/renew', RegistrarAction::PriceList],
-            self::PricingTransfer => ['POST', '/order/pricing/domains/transfer', RegistrarAction::PriceList],
+            // go54's docs list the price calls as GET; a POST is 404 (GO-10, revised 9 Dec 2026).
+            self::PricingRegister => ['GET', '/order/pricing/domains/register', RegistrarAction::PriceList],
+            self::PricingRenew => ['GET', '/order/pricing/domains/renew', RegistrarAction::PriceList],
+            self::PricingTransfer => ['GET', '/order/pricing/domains/transfer', RegistrarAction::PriceList],
         };
     }
 
-    /** @return array<string, string>|null the fixed form body of the call; null for a bodyless GET */
-    public function form(): ?array
+    /** @return array<string, string> the fixed query parameters of the call */
+    public function query(): array
     {
         return match ($this) {
-            self::PricingRegister, self::PricingRenew, self::PricingTransfer => ['domain' => self::PRICE_CHECK_DOMAIN],
-            self::Credits, self::Tlds => null,
+            self::PricingRegister, self::PricingRenew, self::PricingTransfer => ['domain' => self::PRICE_CHECK_DOMAINS[$this->value]],
+            self::Credits, self::Tlds => [],
         };
     }
 }
