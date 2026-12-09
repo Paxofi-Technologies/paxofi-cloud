@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -179,7 +180,9 @@ final class FlutterwaveClientTest extends TestCase
     {
         $body = '{"event":"charge.completed","data":{"id":288200108,"tx_ref":"' . self::REF . '","status":"successful"}}';
 
-        self::assertSame(self::REF, $this->client()->webhookHint($body, ['verif-hash' => self::HASH])?->reference->value);
+        $hint = $this->client()->webhookHint($body, ['verif-hash' => self::HASH]);
+        self::assertInstanceOf(WebhookHint::class, $hint);
+        self::assertSame(self::REF, $hint->reference->value);
         foreach ([[[], 'signature_missing'], [['verif-hash' => self::HASH . 'x'], 'signature_invalid'], [['verif-hash' => strtoupper(self::HASH)], 'signature_invalid']] as [$headers, $reason]) {
             try {
                 $this->client()->webhookHint($body, $headers);

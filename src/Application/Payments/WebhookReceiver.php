@@ -56,13 +56,21 @@ final readonly class WebhookReceiver
             return 503;
         }
         if ($hint === null) {
-            // Genuine, but not an event we act on (for example transfer or refund events today).
+            // Genuine, but not an event we act on (for example transfer events).
             return 200;
         }
         if ($hint->gateway !== $gateway) {
             $this->rejected($gateway, 'malformed', $client);
 
             return 400;
+        }
+        if ($hint instanceof RefundHint) {
+            // PY-30: brings the payment's submitted refunds forward; an event naming no payment of ours is ignored.
+            if ($this->events->recordRefund($hint, hash('sha256', $rawBody), $this->clock->now())) {
+                $this->logger->info('payments.webhook_recorded', ['gateway' => $gateway->value, 'event' => $hint->event]);
+            }
+
+            return 200;
         }
         if ($this->events->record($hint, hash('sha256', $rawBody), $this->clock->now())) {
             $this->logger->info('payments.webhook_recorded', ['gateway' => $gateway->value, 'event' => $hint->event]);

@@ -7,10 +7,14 @@ namespace PaxofiCloud\Tests\Support;
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Contracts\PaymentGateways;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
+use PaxofiCloud\Application\Payments\GatewayRefund;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Application\Payments\WebhookHint;
+use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 
@@ -29,8 +33,18 @@ final class ScriptedPaymentGateways implements PaymentGateways
     public array $verified = [];
     /** @var \Closure(PaymentReference): (GatewayVerification|\Throwable)|null */
     public ?\Closure $verifyAnswer = null;
-    /** @var \Closure(string, array<string, string>): (WebhookHint|\Throwable|null)|null */
+    /** @var \Closure(string, array<string, string>): (WebhookHint|RefundHint|\Throwable|null)|null */
     public ?\Closure $webhookAnswer = null;
+    /** @var list<RefundPayout> payouts passed to refund() */
+    public array $refunds = [];
+    /** @var \Closure(RefundPayout): (GatewayRefund|\Throwable)|null */
+    public ?\Closure $refundAnswer = null;
+    /** @var list<string> gateway refund IDs passed to refundStatus() */
+    public array $statusChecks = [];
+    /** @var \Closure(string): (GatewayRefund|\Throwable)|null */
+    public ?\Closure $refundStatusAnswer = null;
+    /** @var \Closure(string): (list<GatewayRefund>|\Throwable|null)|null */
+    public ?\Closure $refundsForAnswer = null;
 
     public function for(Gateway $gateway): PaymentGateway
     {
@@ -70,9 +84,45 @@ final class ScriptedPaymentGateways implements PaymentGateways
                 return $answer;
             }
 
-            public function webhookHint(string $rawBody, array $headers): ?WebhookHint
+            public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null
             {
                 $answer = $this->script->webhookAnswer !== null ? ($this->script->webhookAnswer)($rawBody, $headers) : null;
+                if ($answer instanceof \Throwable) {
+                    throw $answer;
+                }
+
+                return $answer;
+            }
+
+            public function refund(RefundPayout $payout): GatewayRefund
+            {
+                $this->script->refunds[] = $payout;
+                $answer = $this->script->refundAnswer !== null
+                    ? ($this->script->refundAnswer)($payout)
+                    : throw new \LogicException('No refund answer scripted.');
+                if ($answer instanceof \Throwable) {
+                    throw $answer;
+                }
+
+                return $answer;
+            }
+
+            public function refundStatus(string $gatewayRefundId, Currency $currency): GatewayRefund
+            {
+                $this->script->statusChecks[] = $gatewayRefundId;
+                $answer = $this->script->refundStatusAnswer !== null
+                    ? ($this->script->refundStatusAnswer)($gatewayRefundId)
+                    : throw new \LogicException('No refund status scripted.');
+                if ($answer instanceof \Throwable) {
+                    throw $answer;
+                }
+
+                return $answer;
+            }
+
+            public function refundsFor(string $gatewayTransactionId, Currency $currency): ?array
+            {
+                $answer = $this->script->refundsForAnswer !== null ? ($this->script->refundsForAnswer)($gatewayTransactionId) : null;
                 if ($answer instanceof \Throwable) {
                     throw $answer;
                 }

@@ -166,7 +166,8 @@ final class RefundRulesTest extends TestCase
         self::assertSame(RefundState::Completed, RefundState::Submitted->to(RefundState::Completed));
         self::assertTrue(RefundState::Approved->isLive());
         self::assertFalse(RefundState::Rejected->isLive());
-        self::assertFalse(RefundState::Failed->isLive());
+        self::assertTrue(RefundState::Failed->isLive(), 'PY-29: a failed payout is already the customer\'s credit');
+        self::assertSame(RefundState::Approved, RefundState::Failed->to(RefundState::Approved), 'PY-31: retry');
         $this->expectException(InvalidTransition::class);
         RefundState::Completed->to(RefundState::Cancelled);
     }

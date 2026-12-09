@@ -24,6 +24,10 @@ final class RefundRefused extends \RuntimeException
     public const string OWN_REFUND = 'own_refund';
     /** Only the requester or an approver may cancel a pending refund. */
     public const string NOT_YOURS = 'not_yours';
+    /** Only a failed gateway refund can be sent again (PY-31). */
+    public const string NOT_RETRYABLE = 'not_retryable';
+    /** A refund is sent to the gateway at most three times (PY-31). */
+    public const string TRIES_EXHAUSTED = 'tries_exhausted';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

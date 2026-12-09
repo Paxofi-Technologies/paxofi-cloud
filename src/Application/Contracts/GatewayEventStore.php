@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Contracts;
 
+use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 
 /**
@@ -20,4 +21,13 @@ interface GatewayEventStore
      * @return bool false when the same event was already recorded (a retry or replay)
      */
     public function record(WebhookHint $hint, string $payloadSha256, \DateTimeImmutable $now): bool;
+
+    /**
+     * PY-30: records a refund event once, under the reference of the payment
+     * it names, and the first time only makes that payment's submitted
+     * refunds due for their next check now. It never changes a refund's state.
+     *
+     * @return bool false when the event names no payment of ours or was already recorded
+     */
+    public function recordRefund(RefundHint $hint, string $payloadSha256, \DateTimeImmutable $now): bool;
 }

@@ -203,7 +203,7 @@ final class CommerceProvider implements Provider
                     ProviderConnection::environmentFor($env),
                     GatewayMode::forEnvironment($env),
                 ),
-                new MysqlGatewayEventStore($connection, Resolve::get($c, TransactionManager::class)),
+                new MysqlGatewayEventStore($connection, Resolve::get($c, TransactionManager::class), $repository),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),

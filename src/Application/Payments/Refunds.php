@@ -23,7 +23,6 @@ use PaxofiCloud\Domain\Payments\RefundPolicy;
 use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Payments\RefundState;
 use PaxofiCloud\Domain\Staff\Permission;
-use PaxofiCloud\Domain\Staff\StaffRole;
 
 /**
  * Staff refunds (THREAT-MODEL-PAYMENTS.md PY-22 to PY-26, PT-39 to PT-47).
@@ -188,6 +187,30 @@ final readonly class Refunds
     }
 
     /**
+     * PY-31: sends a failed gateway refund to the payments worker again.
+     * Same amount and credit note; the refund was already decided, so no
+     * second approver, but the member's own fresh code.
+     *
+     * @param array<array-key, mixed> $input refund_id, code
+     * @throws RefundRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function retry(string $staffId, ClientContext $client, array $input): RefundOutcome
+    {
+        $this->authorizer->authorize($staffId, Permission::RefundApprove, $client);
+        $this->stepUp($staffId, $client, $input, self::DECISION_FIELDS);
+        $refundId = $this->refundId($staffId, $client, $input['refund_id']);
+        try {
+            $outcome = $this->refunds->retry($refundId, $this->clock->now());
+        } catch (RefundRefused $e) {
+            throw $this->refused($staffId, $client, $e->reason, $refundId);
+        }
+        $this->record(AuditEventType::REFUND_RETRIED, $client, $staffId, $outcome);
+        $this->tellStaff($outcome, 'retried', $staffId);
+
+        return $outcome;
+    }
+
+    /**
      * @param array<array-key, mixed> $input
      * @param list<string> $fields
      */
@@ -307,36 +330,6 @@ final readonly class Refunds
     /** Billing and the staff managers hear about every request and decision (PY-26). Best effort. */
     private function tellStaff(RefundOutcome $outcome, string $event, string $actorId): void
     {
-        try {
-            $details = $this->refunds->noticeDetails($outcome->refundId);
-            if ($details === null) {
-                return;
-            }
-            $roles = array_values(array_filter(
-                StaffRole::cases(),
-                static fn (StaffRole $r): bool => $r === StaffRole::Billing || in_array(Permission::StaffManage, $r->permissions(), true),
-            ));
-            $members = $this->staff->activeHoldersOf($roles);
-            $actorName = '';
-            foreach ($members as $member) {
-                if ($member['id'] === $actorId) {
-                    $actorName = $member['full_name'];
-                }
-            }
-            foreach ($members as $member) {
-                $this->outbox->enqueue(new EmailAddress($member['email']), EmailTemplates::BILLING_REFUND, [
-                    'name' => $member['full_name'],
-                    'event' => $event,
-                    'invoice' => $details['invoice_number'],
-                    'amount_minor' => (string) $outcome->amount->minorUnits,
-                    'currency' => $outcome->amount->currency->value,
-                    'destination' => $outcome->destination->value,
-                    'reason' => $outcome->reason->value,
-                    'actor_name' => $actorName,
-                ]);
-            }
-        } catch (\Throwable $e) {
-            $this->logger->error('refunds.notice_failed', ['refund' => $outcome->refundId, 'event' => $event, 'error' => $e::class]);
-        }
+        (new RefundStaffNotices($this->refunds, $this->staff, $this->outbox, $this->logger))->tell($outcome, $event, $actorId);
     }
 }

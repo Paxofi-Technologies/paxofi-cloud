@@ -6,10 +6,15 @@ namespace PaxofiCloud\Integration\Payments\Paystack;
 
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
+use PaxofiCloud\Application\Payments\GatewayRefund;
+use PaxofiCloud\Application\Payments\GatewayRefundRefused;
+use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
@@ -35,11 +40,18 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * `data.domain` in a verify answer must match this environment's mode, a
  * second check after the key-prefix guard. Webhooks carry
  * `x-paystack-signature` = HMAC-SHA512 of the raw body with the secret key.
+ *
+ * Refunds (PY-27, PY-28): `POST /refund` names the transaction by its ID,
+ * amounts in subunits, our refund ID in `merchant_note`. Paystack refunds
+ * move pending → processing → processed or failed (or needs-attention,
+ * which we keep waiting on); only `processed` is final success.
  */
 final readonly class PaystackClient implements PaymentGateway
 {
     public const string BASE_URL = 'https://api.paystack.co';
     public const array CHECKOUT_HOSTS = ['checkout.paystack.com'];
+    /** PY-30: refund events; each only brings a check of the payment's refunds forward. */
+    public const array REFUND_EVENTS = ['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'];
 
     public function __construct(
         private ProviderTransport $transport,
@@ -130,7 +142,7 @@ final readonly class PaystackClient implements PaymentGateway
         );
     }
 
-    public function webhookHint(string $rawBody, array $headers): ?WebhookHint
+    public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null
     {
         if (strlen($rawBody) > GatewayResponses::MAX_BODY_BYTES) {
             throw new WebhookRejected('too_large');
@@ -150,12 +162,126 @@ final readonly class PaystackClient implements PaymentGateway
         }
         $event = $document['event'] ?? null;
         $data = $document['data'] ?? null;
-        if ($event !== 'charge.success' || !is_array($data) || !is_string($data['reference'] ?? null)) {
+        if (!is_array($data)) {
+            return null;
+        }
+        if (in_array($event, self::REFUND_EVENTS, true)) {
+            // PY-30: the refund names the original payment by our reference.
+            $reference = is_string($data['transaction_reference'] ?? null) ? PaymentReference::tryFrom($data['transaction_reference']) : null;
+
+            return $reference === null ? null : new RefundHint(Gateway::Paystack, $event, $reference, null);
+        }
+        if ($event !== 'charge.success' || !is_string($data['reference'] ?? null)) {
             return null;
         }
         $reference = PaymentReference::tryFrom($data['reference']);
 
         return $reference === null ? null : new WebhookHint(Gateway::Paystack, $reference, $event);
+    }
+
+    public function refund(RefundPayout $payout): GatewayRefund
+    {
+        $response = $this->send(ProviderRequest::post('/refund', [
+            'transaction' => $payout->gatewayTransactionId,
+            'amount' => (string) $payout->amount->minorUnits,
+            'currency' => $payout->amount->currency->value,
+            'merchant_note' => $payout->note(),
+        ]));
+        GatewayResponses::failIfUnusable($response->status);
+        if ($response->status >= 400) {
+            // A 4xx other than 401/403/429 (handled above) means Paystack created no refund.
+            throw new GatewayRefundRefused();
+        }
+        $document = GatewayResponses::document($response->body);
+        $data = $document['data'] ?? null;
+        if ($response->status >= 300 || ($document['status'] ?? null) !== true || !is_array($data)) {
+            throw new GatewayUnavailable('malformed');
+        }
+
+        return $this->refundFrom($data);
+    }
+
+    public function refundStatus(string $gatewayRefundId, Currency $currency): GatewayRefund
+    {
+        if (preg_match('/^[1-9][0-9]{0,19}$/D', $gatewayRefundId) !== 1) {
+            throw new \InvalidArgumentException('Gateway refund IDs are numeric.');
+        }
+        $response = $this->send(ProviderRequest::get('/refund/' . $gatewayRefundId));
+        GatewayResponses::failIfUnusable($response->status);
+        if ($response->status >= 300) {
+            throw new GatewayUnavailable('rejected');
+        }
+        $document = GatewayResponses::document($response->body);
+        $data = $document['data'] ?? null;
+        if (($document['status'] ?? null) !== true || !is_array($data)) {
+            throw new GatewayUnavailable('malformed');
+        }
+        $refund = $this->refundFrom($data);
+        if ($refund->gatewayRefundId !== $gatewayRefundId) {
+            throw new GatewayUnavailable('malformed');
+        }
+
+        return $refund;
+    }
+
+    public function refundsFor(string $gatewayTransactionId, Currency $currency): array
+    {
+        if (preg_match('/^[1-9][0-9]{0,19}$/D', $gatewayTransactionId) !== 1) {
+            throw new \InvalidArgumentException('Gateway transaction IDs are numeric.');
+        }
+        $response = $this->send(ProviderRequest::get('/refund', ['transaction' => $gatewayTransactionId, 'currency' => $currency->value, 'perPage' => '50']));
+        GatewayResponses::failIfUnusable($response->status);
+        if ($response->status >= 300) {
+            throw new GatewayUnavailable('rejected');
+        }
+        $document = GatewayResponses::document($response->body);
+        $data = $document['data'] ?? null;
+        if (($document['status'] ?? null) !== true || !is_array($data) || !array_is_list($data)) {
+            throw new GatewayUnavailable('malformed');
+        }
+        $refunds = [];
+        foreach ($data as $item) {
+            if (!is_array($item)) {
+                throw new GatewayUnavailable('malformed');
+            }
+            $refunds[] = $this->refundFrom($item);
+        }
+
+        return $refunds;
+    }
+
+    /**
+     * Reads only the refund's ID, status, transaction, amount, currency and
+     * our note (PT-54). A refund from the other key mode is refused (PY-4).
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private function refundFrom(array $data): GatewayRefund
+    {
+        $id = GatewayResponses::transactionId($data['id'] ?? null);
+        if ($id === null) {
+            throw new GatewayUnavailable('malformed');
+        }
+        if (isset($data['domain']) && $data['domain'] !== $this->mode->value) {
+            throw new GatewayUnavailable('key_mode_mismatch');
+        }
+        $transaction = $data['transaction'] ?? null;
+        $transactionId = GatewayResponses::transactionId(is_array($transaction) ? ($transaction['id'] ?? null) : $transaction);
+        $currency = is_string($data['currency'] ?? null) ? Currency::tryFrom($data['currency']) : null;
+        $amount = self::minor($data['amount'] ?? null);
+        $note = $data['merchant_note'] ?? null;
+
+        return new GatewayRefund(
+            $id,
+            match ($data['status'] ?? null) {
+                'processed' => GatewayRefundStatus::Completed,
+                'failed' => GatewayRefundStatus::Failed,
+                default => GatewayRefundStatus::Pending,
+            },
+            $transactionId,
+            $currency !== null && $amount !== null ? new Money($amount, $currency) : null,
+            is_string($note) && strlen($note) <= 200 ? $note : null,
+        );
     }
 
     private function send(ProviderRequest $request): ProviderResponse

@@ -56,6 +56,9 @@ final readonly class EmailTemplates
         'approved' => 'was approved by a second staff member',
         'rejected' => 'was rejected; nothing will be paid',
         'cancelled' => 'was cancelled before a decision; nothing will be paid',
+        'retried' => 'is being sent to the gateway again after a failed payout',
+        'payout_failed' => 'could not be paid out by the gateway, so the amount stays as the customer\'s account credit; retry it from Refunds if the payout should still be made',
+        'payout_unconfirmed' => 'was sent to the gateway but its result could not be confirmed, so it is recorded as failed and the amount as the customer\'s account credit; check the gateway dashboard before any retry',
     ];
 
     /** Roles the founder bootstrap can add (§6.23), with how they read. */
@@ -729,7 +732,7 @@ final readonly class EmailTemplates
         };
         $reason = RefundReason::tryFrom($parameters['reason'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown refund reason.');
         $actor = trim($parameters['actor_name'] ?? '');
-        $actor = $actor === '' ? 'not recorded' : self::personName($actor);
+        $actor = $actor === '' ? (str_starts_with($event, 'payout_') ? 'none (the payments worker)' : 'not recorded') : self::personName($actor);
         $link = $this->adminUrl . '/refunds';
         $lead = "A refund of {$amount} for invoice {$invoice} {$what}. Staff member: {$actor}.";
         $text = <<<TXT
@@ -747,7 +750,7 @@ final readonly class EmailTemplates
             {$this->productName}
             TXT;
 
-        return new EmailMessage($to, 'Refund ' . $event . ': ' . $invoice, $text, $this->html(
+        return new EmailMessage($to, 'Refund ' . str_replace('_', ' ', $event) . ': ' . $invoice, $text, $this->html(
             'Refund ' . str_replace('_', ' ', $event),
             sprintf('Hi %s,', self::e($name)),
             self::e($lead),

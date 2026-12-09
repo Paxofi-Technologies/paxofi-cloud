@@ -46,6 +46,14 @@ interface RefundStore
     public function cancel(string $refundId, string $staffId, bool $mayCancelAny, \DateTimeImmutable $now): RefundOutcome;
 
     /**
+     * PY-31: a failed gateway refund goes back to `approved` for the payments
+     * worker, at most three payout tries in all.
+     *
+     * @throws RefundRefused
+     */
+    public function retry(string $refundId, \DateTimeImmutable $now): RefundOutcome;
+
+    /**
      * Newest first; only refunds in the given state when one is given.
      *
      * @return list<RefundRow>
