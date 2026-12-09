@@ -396,7 +396,7 @@ function PdfButton({ path, number, label, fetchImpl }: { path: string; number: s
 }
 
 function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminOrderDetail; back: ReactNode; onRefund?: ((start: RefundStart) => void) | undefined; fetchImpl?: typeof fetch | undefined }) {
-  const { order, lines, invoice, attempts, refunds, customer } = detail;
+  const { order, lines, invoice, attempts, refunds, outsideRefunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
 
@@ -414,6 +414,9 @@ function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminO
         {back}
       </div>
       {order.flagged && <Alert tone="warning">This order was flagged for review when it was placed (billing country {order.billingCountry}, visitor country {order.visitorCountry ?? 'unknown'}).</Alert>}
+      {outsideRefunds.length > 0 && (
+        <Alert tone="warning">Money was refunded on this order from a payment gateway's dashboard, outside PaxofiCloud. No credit note was issued and the ledger was not changed. Check it with the customer and Finance.</Alert>
+      )}
       {mismatch && <Alert tone="danger">A payment arrived for a different amount than the invoice. The invoice stays unpaid and the money is held as unallocated until someone resolves it.</Alert>}
 
       <Card title="Customer">
@@ -548,6 +551,45 @@ function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminO
           </div>
         )}
       </Card>
+
+      {outsideRefunds.length > 0 && (
+        <Card title="Refunded outside PaxofiCloud">
+          <p className="pc-muted">Found at the gateway after a refund was made in its dashboard. These count against what is left to refund. They have no credit note and no ledger entry.</p>
+          <div className="pc-table-scroll">
+            <table className="pc-table">
+              <caption className="pc-visually-hidden">Refunds made outside PaxofiCloud</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Payment</th>
+                  <th scope="col">Gateway</th>
+                  <th scope="col">Gateway refund</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">First seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outsideRefunds.map((r) => (
+                  <tr key={`${r.gateway}-${r.gatewayRefundId}`}>
+                    <td>
+                      <code>{r.paymentReference}</code>
+                    </td>
+                    <td>{r.gateway}</td>
+                    <td>
+                      <code>{r.gatewayRefundId}</code>
+                    </td>
+                    <td>{formatMoney({ minor: r.amountMinor, currency: r.currency })}</td>
+                    <td>
+                      <Badge tone={r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'warning'}>{r.status === 'completed' ? 'Completed' : r.status === 'failed' ? 'Failed' : 'Processing'}</Badge>
+                    </td>
+                    <td>{formatWhen(r.firstSeenAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
     </>
   );
 }

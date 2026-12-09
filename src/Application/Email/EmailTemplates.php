@@ -48,6 +48,7 @@ final readonly class EmailTemplates
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
+    public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -105,7 +106,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND];
     }
 
     /** @param array<string, string> $parameters */
@@ -129,6 +130,7 @@ final readonly class EmailTemplates
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_EXTERNAL_REFUND => $this->billingExternalRefund($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
         };
@@ -759,6 +761,62 @@ final readonly class EmailTemplates
             'You get this email because you hold the Billing role or manage staff.',
             ['Invoice' => $invoice, 'Amount' => $amount, 'Destination' => $destination, 'Reason' => $reason],
         ), self::BILLING_REFUND, $key);
+    }
+
+    /**
+     * Payments §13 (ER-4): a refund made in a gateway dashboard, outside
+     * PaxofiCloud. `kind` is `detected` (looked up on the gateway: amount,
+     * status and gateway refund ID) or `unverified` (Flutterwave, which cannot
+     * be looked up: no amount). Nothing about the customer but the invoice.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function billingExternalRefund(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $link = $this->adminUrl . '/orders';
+        $facts = ['Invoice' => $invoice, 'Gateway' => $gateway];
+        switch ($parameters['kind'] ?? '') {
+            case 'detected':
+                $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+                $status = match ($parameters['status'] ?? '') {
+                    'pending' => 'still processing',
+                    'completed' => 'completed',
+                    'failed' => 'failed',
+                    default => throw new \InvalidArgumentException('Unknown refund status.'),
+                };
+                $refundId = $parameters['gateway_refund_id'] ?? '';
+                if (preg_match('/^[1-9][0-9]{0,19}$/D', $refundId) !== 1) {
+                    throw new \InvalidArgumentException('Template parameter "gateway_refund_id" is missing or malformed.');
+                }
+                $lead = "A refund of {$amount} for invoice {$invoice} was made in the {$gateway} dashboard, outside PaxofiCloud ({$gateway} says it is {$status}). The invoice, ledger and credit notes have not changed: record it by hand. It now counts against what can be refunded here.";
+                $facts += ['Amount' => $amount, 'Gateway status' => $status, 'Gateway refund ID' => $refundId];
+                break;
+            case 'unverified':
+                $lead = "{$gateway} reported a refund on a payment for invoice {$invoice} that PaxofiCloud did not make. {$gateway} refunds cannot be looked up automatically: check the {$gateway} dashboard and record it by hand.";
+                break;
+            default:
+                throw new \InvalidArgumentException('Unknown outside refund kind.');
+        }
+        $lines = '';
+        foreach ($facts as $label => $value) {
+            $lines .= $label . ': ' . $value . "\n";
+        }
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, 'Refund made outside PaxofiCloud: ' . $invoice, $text, $this->html(
+            'Refund made outside PaxofiCloud',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open orders',
+            $link,
+            'You get this email because you hold the Billing role or manage staff. Make refunds from the order in PaxofiCloud, not from the gateway dashboard.',
+            $facts,
+        ), self::BILLING_EXTERNAL_REFUND, $key);
     }
 
     private static function creditNoteNumber(string $value): string

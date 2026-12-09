@@ -128,6 +128,9 @@ final class AuditEventType
     public const string REFUND_SUBMITTED = 'refund.submitted';
     public const string REFUND_COMPLETED = 'refund.completed';
     public const string REFUND_FAILED = 'refund.failed';
+    // Refunds made outside PaxofiCloud (payments §13, ER-4): the gateway refund ID, amount and status; never a gateway body.
+    public const string REFUND_EXTERNAL_DETECTED = 'refund.external_detected';
+    public const string REFUND_EXTERNAL_UNVERIFIED = 'refund.external_unverified';
 
     private function __construct()
     {

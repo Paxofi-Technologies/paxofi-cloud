@@ -512,7 +512,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
         }
     }
 
-    /** The total of the attempt's refunds that still count (PY-22), leaving out one refund when it is the one being decided. */
+    /** The total of the attempt's refunds that still count (PY-22, ER-5), leaving out one refund when it is the one being decided. */
     private function liveRefunds(string $attemptId, ?string $except): int
     {
         $rows = $this->repository->fetchAll(
@@ -522,7 +522,13 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
             ['attempt' => $attemptId, 'except' => $except ?? ''],
         );
 
-        return Row::int($rows[0] ?? ['total' => 0], 'total');
+        // Payments §13 (ER-5): a refund made outside PaxofiCloud that has not failed counts too, so it cannot be refunded twice.
+        $outside = $this->repository->fetchAll(
+            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM external_refunds WHERE attempt_id = :attempt AND status <> 'failed'",
+            ['attempt' => $attemptId],
+        );
+
+        return Row::int($rows[0] ?? ['total' => 0], 'total') + Row::int($outside[0] ?? ['total' => 0], 'total');
     }
 
     /** Whether the attempt paid its invoice (PY-9) rather than going to account credit (PY-12). */
