@@ -50,12 +50,29 @@ final class Go54ClientTest extends TestCase
 
     public function testEveryOperationIsAFixedGet(): void
     {
-        self::assertSame(['version', 'credits', 'tlds', 'pricing_register', 'pricing_renew', 'pricing_transfer'], $this->client()->operations());
+        self::assertSame(['credits', 'tlds', 'pricing_register', 'pricing_renew', 'pricing_transfer'], $this->client()->operations());
         foreach (Go54Operation::cases() as $op) {
             [$method, , $action] = $op->spec();
             self::assertSame('GET', $method);
             self::assertFalse($action->isWrite(), 'GO-10: the check only reads');
         }
+    }
+
+    public function testPriceCallsCarryTheFixedMadeUpDomainAndNothingElse(): void
+    {
+        // go54 refused the bare price calls ("The param is required", param "domain"); GO-10 sends a fixed made-up name.
+        foreach (['register', 'renew', 'transfer'] as $type) {
+            $this->transport->expect('GET', '/order/pricing/domains/' . $type, 200, ['price' => '1.00'], ['domain' => 'paxofi-price-check.com']);
+            self::assertSame('ok', $this->client()->probe('pricing_' . $type)->outcome);
+        }
+        $this->transport->assertScriptConsumed();
+    }
+
+    public function testVersionIsNoLongerAnOperation(): void
+    {
+        // go54 answers /version with "Action is not allowed" for reseller connections.
+        $this->expectException(\ValueError::class);
+        $this->client()->probe('version');
     }
 
     public function testSendsTheHourlyTokenAndEmailButNeverTheKey(): void
@@ -118,9 +135,9 @@ final class Go54ClientTest extends TestCase
 
     public function testATransportFailureIsRecordedNotThrown(): void
     {
-        $this->transport->expectFailure('GET', '/version');
+        $this->transport->expectFailure('GET', '/billing/credits');
 
-        $result = $this->client()->probe('version');
+        $result = $this->client()->probe('credits');
 
         self::assertSame([0, 'transport', 'none', 0, null], [$result->status, $result->outcome, $result->content, $result->bytes, $result->shape]);
     }
@@ -129,7 +146,7 @@ final class Go54ClientTest extends TestCase
     {
         foreach (['' => 'credential_missing', '{"username":"x"}' => 'credential_invalid', 'notjson' => 'credential_invalid'] as $stored => $reason) {
             try {
-                $this->client((string) $stored)->probe('version');
+                $this->client((string) $stored)->probe('credits');
                 self::fail('expected RegistrarUnavailable');
             } catch (RegistrarUnavailable $e) {
                 self::assertSame($reason, $e->reason);
