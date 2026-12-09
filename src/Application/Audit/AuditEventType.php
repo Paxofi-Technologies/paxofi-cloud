@@ -116,6 +116,8 @@ final class AuditEventType
     // Payment processing fee settings (payments PY-20, PT-28): old and new values, never anything else.
     public const string PAYMENT_FEE_CHANGED = 'payment_fee.changed';
     public const string PAYMENT_FEE_CHANGE_REFUSED = 'payment_fee.change_refused';
+    public const string SELLER_DETAILS_CHANGED = 'seller_details.changed';
+    public const string SELLER_DETAILS_CHANGE_REFUSED = 'seller_details.change_refused';
     // Refunds and credit notes (payments PY-26, PT-47): IDs, amounts and fixed codes, never the internal note.
     public const string REFUND_REQUESTED = 'refund.requested';
     public const string REFUND_APPROVED = 'refund.approved';

@@ -23,6 +23,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 
@@ -52,9 +53,10 @@ final class AdminRoutes
      * @param \Closure(): AdminPaymentFeesController $paymentFees
      * @param \Closure(): AdminOrdersController $orders
      * @param \Closure(): AdminRefundsController $refunds
+     * @param \Closure(): AdminSellerDetailsController $sellerDetails
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -143,6 +145,9 @@ final class AdminRoutes
             // Payment processing fee (PY-20): a change also needs a fresh code and is audited with old and new values.
             new AdminRoute('GET', '/admin-api/v1/payment-fees', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/payment-fees', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->change($r, $c)),
+            // Seller details on invoices (payments PD-10): view to read; manage plus a fresh code to change.
+            new AdminRoute('GET', '/admin-api/v1/seller-details', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sellerDetails()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/seller-details', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sellerDetails()->change($r, $c)),
 
             // Orders: read-only for staff with customer.view; searches and views are audited (PY-21).
             new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),

@@ -1165,6 +1165,7 @@ describe('Admin navigation', () => {
       '/domain-costs',
       '/tax-rates',
       '/payment-fees',
+      '/seller-details',
     ]);
     expect(adminPageForPath('/domain-extensions', ['catalogue.view'])).toBe('domain-extensions');
     expect(adminPageForPath('/domain-extensions', ['ticket.reply'])).toBe('overview');

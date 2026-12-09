@@ -55,6 +55,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
@@ -187,6 +188,7 @@ final class HttpProvider implements Provider
             static fn (): AdminOrdersController => Resolve::get($c, AdminOrdersController::class),
             static fn (): AdminGo54ApiCheckController => Resolve::get($c, AdminGo54ApiCheckController::class),
             static fn (): AdminRefundsController => Resolve::get($c, AdminRefundsController::class),
+            static fn (): AdminSellerDetailsController => Resolve::get($c, AdminSellerDetailsController::class),
         );
     }
 

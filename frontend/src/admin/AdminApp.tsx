@@ -64,6 +64,7 @@ import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { PaymentFeesPage } from './PaymentFees';
+import { SellerDetailsPage } from './SellerDetails';
 import { OrdersPage } from './Orders';
 import { RefundsPage } from './Refunds';
 import { TaxRatesPage } from './TaxRates';
@@ -612,7 +613,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -674,6 +675,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view' },
   { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view' },
   { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view' },
+  { id: 'seller-details', path: '/seller-details', label: 'Seller details', icon: <ReceiptIcon />, permission: 'catalogue.view' },
   { id: 'audit-log', path: '/audit-log', label: 'Audit log', icon: <ShieldIcon />, permission: 'audit.view' },
 ];
 
@@ -778,6 +780,7 @@ function Dashboard({
           {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
