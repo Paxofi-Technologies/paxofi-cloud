@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
+use PaxofiCloud\Application\Payments\RefundPayouts;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 
 /**
@@ -19,7 +20,8 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * attempts (PY-6) and checks open attempts with the gateway on their
  * schedule, marking invoices paid when the gateway confirms (PY-8, PY-9,
  * PY-11), and once a minute expires unpaid new-order invoices past their
- * expiry that have no payment open (PY-16). It looks for work
+ * expiry that have no payment open (PY-16), and pays approved gateway
+ * refunds out and follows them to their end (PY-27, PY-28). It looks for work
  * every second while idle, so a checkout page is usually ready within two
  * seconds of the customer's click. Runs for a bounded time and exits so the
  * container restarts it fresh. A failing checkout step never stops intake.
@@ -32,6 +34,7 @@ final readonly class PaymentsWorkCommand implements Command
      * @param (\Closure(): CheckoutStarter)|null $checkouts built lazily, like the intake
      * @param (\Closure(): PaymentVerifier)|null $verifier built lazily, like the intake
      * @param (\Closure(): InvoiceExpiry)|null $expiry built lazily, like the intake
+     * @param (\Closure(): RefundPayouts)|null $refunds built lazily, like the intake
      */
     public function __construct(
         private \Closure $intake,
@@ -40,6 +43,7 @@ final readonly class PaymentsWorkCommand implements Command
         private ?\Closure $checkouts = null,
         private ?\Closure $verifier = null,
         private ?\Closure $expiry = null,
+        private ?\Closure $refunds = null,
     ) {
     }
 
@@ -65,6 +69,7 @@ final readonly class PaymentsWorkCommand implements Command
             $checkouts = $this->checkouts !== null ? ($this->checkouts)() : null;
             $verifier = $this->verifier !== null ? ($this->verifier)() : null;
             $expiry = $this->expiry !== null ? ($this->expiry)() : null;
+            $refunds = $this->refunds !== null ? ($this->refunds)() : null;
         } catch (\InvalidArgumentException $e) {
             $this->console->error('Payments worker is not configured: ' . $e->getMessage());
 
@@ -91,6 +96,12 @@ final readonly class PaymentsWorkCommand implements Command
             } catch (\Throwable $e) {
                 $this->console->error('Verify step failed: ' . $e::class);
             }
+            $refunded = 0;
+            try {
+                $refunded = $refunds?->runOnce() ?? 0;
+            } catch (\Throwable $e) {
+                $this->console->error('Refund step failed: ' . $e::class);
+            }
             $expired = 0;
             if ($expiry !== null && ($once || time() >= $nextExpiry)) {
                 $nextExpiry = time() + self::EXPIRY_EVERY_SECONDS;
@@ -101,11 +112,11 @@ final readonly class PaymentsWorkCommand implements Command
                 }
             }
             if ($once) {
-                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s) and %d expired order(s).', $handled, $started, $checked, $expired));
+                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $expired));
 
                 return 0;
             }
-            if ($handled === 0 && $started === 0 && $checked === 0 && $expired === 0) {
+            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $expired === 0) {
                 $sleep(1);
             }
         } while (time() < $deadline);

@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -197,9 +198,12 @@ final class PaystackClientTest extends TestCase
 
         $hint = $this->client()->webhookHint($body, ['x-paystack-signature' => $signature]);
 
-        self::assertSame(self::REF, $hint?->reference->value);
+        self::assertInstanceOf(WebhookHint::class, $hint);
+        self::assertSame(self::REF, $hint->reference->value);
         self::assertSame('charge.success', $hint->event);
-        self::assertSame(self::REF, $this->client()->webhookHint($body, ['x-paystack-signature' => strtoupper($signature)])?->reference->value);
+        $upper = $this->client()->webhookHint($body, ['x-paystack-signature' => strtoupper($signature)]);
+        self::assertInstanceOf(WebhookHint::class, $upper);
+        self::assertSame(self::REF, $upper->reference->value);
         self::assertSame([], $this->transport->sent, 'a webhook never calls the gateway by itself');
     }
 

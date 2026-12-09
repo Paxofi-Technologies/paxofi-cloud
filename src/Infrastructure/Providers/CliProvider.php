@@ -46,6 +46,9 @@ use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\PaymentNotices;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
+use PaxofiCloud\Application\Payments\RefundPayouts;
+use PaxofiCloud\Application\Payments\RefundStaffNotices;
+use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
@@ -426,7 +429,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }));
+            }, static fn (): RefundPayouts => self::paymentSteps($c)[2]));
             $registry->register(new StaffBootstrapCommand(
                 static fn (): StaffInvitations => Resolve::get($c, StaffInvitations::class),
                 $console,
@@ -467,10 +470,11 @@ final readonly class CliProvider implements Provider
     }
 
     /**
-     * The payments worker's checkout and verify steps (PY-6, PY-8): only this
-     * process can decrypt gateway keys, so only it calls a gateway.
+     * The payments worker's checkout, verify and refund payout steps (PY-6,
+     * PY-8, PY-27): only this process can decrypt gateway keys, so only it
+     * calls a gateway.
      *
-     * @return array{0: CheckoutStarter, 1: PaymentVerifier}
+     * @return array{0: CheckoutStarter, 1: PaymentVerifier, 2: RefundPayouts}
      */
     private static function paymentSteps(Container $c): array
     {
@@ -483,7 +487,9 @@ final readonly class CliProvider implements Provider
         $connection = Resolve::get($c, Connection::class);
         $repository = Resolve::get($c, Repository::class);
         $transactions = Resolve::get($c, TransactionManager::class);
-        $store = new MysqlPaymentAttemptStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
+        $ledger = new MysqlLedger($connection, $repository, $transactions);
+        $store = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
+        $refunds = new MysqlRefundStore($connection, $repository, $transactions, $ledger);
         $gateways = new ConfiguredPaymentGateways(
             new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::PaymentGateways),
             ProviderConnection::environmentFor($env),
@@ -496,6 +502,12 @@ final readonly class CliProvider implements Provider
             new CheckoutStarter($store, $gateways, is_string($appUrl) ? $appUrl : '', $audit, new SystemClock(), $logger),
             new PaymentVerifier($store, $gateways, $audit, new SystemClock(), $logger, new PaymentNotices(
                 $store,
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                $logger,
+            )),
+            new RefundPayouts($refunds, $gateways, $audit, new SystemClock(), $logger, new RefundStaffNotices(
+                $refunds,
                 Resolve::get($c, StaffDirectory::class),
                 Resolve::get($c, EmailOutbox::class),
                 $logger,

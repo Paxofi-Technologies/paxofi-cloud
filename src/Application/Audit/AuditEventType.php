@@ -120,6 +120,11 @@ final class AuditEventType
     public const string REFUND_CANCELLED = 'refund.cancelled';
     public const string REFUND_REFUSED = 'refund.refused';
     public const string CREDIT_NOTE_ISSUED = 'credit_note.issued';
+    // Gateway refund payouts (payments PY-27 to PY-31): IDs, amounts and reason codes; never a gateway body.
+    public const string REFUND_RETRIED = 'refund.retried';
+    public const string REFUND_SUBMITTED = 'refund.submitted';
+    public const string REFUND_COMPLETED = 'refund.completed';
+    public const string REFUND_FAILED = 'refund.failed';
 
     private function __construct()
     {

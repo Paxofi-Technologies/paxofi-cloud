@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Application\Payments;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
+use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookReceiver;
 use PaxofiCloud\Application\Payments\WebhookRejected;
@@ -70,6 +71,19 @@ final class WebhookReceiverTest extends TestCase
         self::assertSame([$this->reference->value], $this->events->broughtForward);
         $event = array_values($this->events->events)[0];
         self::assertSame(hash('sha256', self::BODY), $event['payload'], 'PT-15: only the payload hash is kept');
+    }
+
+    public function testARefundEventOnlyBringsTheRefundCheckForward(): void
+    {
+        $this->gateways->webhookAnswer = fn (): RefundHint => new RefundHint(Gateway::Paystack, 'refund.processed', $this->reference, null);
+
+        self::assertSame(200, $this->receive());
+        self::assertSame(200, $this->receive(), 'a replay changes nothing');
+
+        self::assertCount(1, $this->events->refundEvents, 'PT-50: recorded once, and only as a reason to fetch');
+        self::assertSame([], $this->events->broughtForward, 'no payment check is touched');
+        self::assertSame([], $this->gateways->refunds);
+        self::assertSame([], $this->gateways->statusChecks, 'the webhook never calls the gateway itself');
     }
 
     public function testARetryOrReplayIsAcceptedButChangesNothing(): void

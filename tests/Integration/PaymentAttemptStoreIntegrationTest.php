@@ -96,7 +96,7 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         $this->invoiceId = $invoiceId;
         $this->ledger = new MysqlLedger($connection, $repository, $transactions);
         $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $this->ledger);
-        $this->events = new MysqlGatewayEventStore($connection, $transactions);
+        $this->events = new MysqlGatewayEventStore($connection, $transactions, $repository);
         $this->expiry = new MysqlInvoiceExpiryStore($connection, $repository, $transactions, $this->ledger);
     }
 

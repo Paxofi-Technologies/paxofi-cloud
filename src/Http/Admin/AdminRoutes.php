@@ -148,12 +148,13 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/orders', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->list($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/orders/detail', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->detail($r, $c)),
 
-            // Refunds (PY-22 to PY-26): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request.
+            // Refunds (PY-22 to PY-26, PY-31): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request, and retries a failed payout.
             new AdminRoute('GET', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->request($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->cancel($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/approve', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/reject', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->reject($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/refunds/retry', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->retry($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),

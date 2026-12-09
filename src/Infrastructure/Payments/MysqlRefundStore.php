@@ -8,9 +8,11 @@ use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\Ledger;
+use PaxofiCloud\Application\Contracts\RefundPayoutStore;
 use PaxofiCloud\Application\Contracts\RefundStore;
 use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\RefundOutcome;
+use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Application\Payments\RefundRefused;
 use PaxofiCloud\Domain\Ledger\EntryKind;
 use PaxofiCloud\Domain\Ledger\Postings;
@@ -20,7 +22,9 @@ use PaxofiCloud\Domain\Orders\CreditNoteSplit;
 use PaxofiCloud\Domain\Orders\DocumentNumber;
 use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Orders\OrderStatus;
+use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentAttemptState;
+use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundDestination;
 use PaxofiCloud\Domain\Payments\RefundPolicy;
 use PaxofiCloud\Domain\Payments\RefundReason;
@@ -35,10 +39,17 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * the same transaction as the change it allows (PT-40). Approval issues
  * the credit note, posts the ledger and, when the invoice is fully
  * credited, cancels an order that is still only paid (PT-46).
+ *
+ * The payments worker's payout steps (PY-27 to PY-29) follow the same lock
+ * order and change a refund only from the state they expect, so a second
+ * worker or a late answer changes nothing (PT-51).
  */
-final readonly class MysqlRefundStore implements RefundStore
+final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
+    /** PY-31: a refund is sent to the gateway at most this many times. */
+    public const int MAX_PAYOUT_TRIES = 3;
+    private const int DUE_BATCH = 50;
 
     public function __construct(
         private Connection $connection,
@@ -210,6 +221,228 @@ final readonly class MysqlRefundStore implements RefundStore
         ];
     }
 
+    public function retry(string $refundId, \DateTimeImmutable $now): RefundOutcome
+    {
+        /** @var RefundOutcome */
+        return $this->transactions->transaction(function () use ($refundId, $now): RefundOutcome {
+            [$row] = $this->lockWithAttempt($refundId);
+            if (Row::string($row, 'state') !== RefundState::Failed->value || Row::string($row, 'destination') !== RefundDestination::Gateway->value) {
+                throw new RefundRefused(RefundRefused::NOT_RETRYABLE);
+            }
+            if (Row::int($row, 'payout_tries') >= self::MAX_PAYOUT_TRIES) {
+                throw new RefundRefused(RefundRefused::TRIES_EXHAUSTED);
+            }
+            RefundState::Failed->to(RefundState::Approved);
+            $at = self::utc($now);
+            $updated = $this->connection->execute(
+                "UPDATE refunds SET state = 'approved', failure_reason = NULL, gateway_refund_id = NULL, next_check_at = NULL, state_changed_at = :at
+                 WHERE id = :id AND state = 'failed' AND destination = 'gateway' AND payout_tries < 3",
+                ['at' => $at, 'id' => $refundId],
+            );
+            if ($updated !== 1) {
+                throw new RefundRefused(RefundRefused::NOT_RETRYABLE);
+            }
+
+            return self::outcome($row, RefundState::Approved);
+        });
+    }
+
+    public function dueForSubmission(int $limit): array
+    {
+        $rows = $this->repository->fetchAll(
+            "SELECT id FROM refunds WHERE state = 'approved' AND destination = 'gateway' ORDER BY state_changed_at, id LIMIT 50",
+        );
+
+        return array_slice(array_map(static fn (array $r): string => Row::string($r, 'id'), $rows), 0, max(1, min(self::DUE_BATCH, $limit)));
+    }
+
+    public function claim(string $refundId, \DateTimeImmutable $now, \DateTimeImmutable $firstCheckAt): ?RefundPayout
+    {
+        /** @var RefundPayout|null */
+        return $this->transactions->transaction(function () use ($refundId, $now, $firstCheckAt): ?RefundPayout {
+            try {
+                [$row, $attempt] = $this->lockWithAttempt($refundId);
+            } catch (RefundRefused) {
+                return null;
+            }
+            if (Row::string($row, 'state') !== RefundState::Approved->value || Row::string($row, 'destination') !== RefundDestination::Gateway->value) {
+                return null;
+            }
+            $transactionId = $attempt['gateway_transaction_id'] ?? null;
+            $at = self::utc($now);
+            if (!is_string($transactionId) || $transactionId === '') {
+                // Cannot happen for a verified payment (PY-8 stores it); never guess another transaction.
+                $this->connection->execute(
+                    "UPDATE refunds SET state = 'failed', failure_reason = 'no_transaction', state_changed_at = :at WHERE id = :id AND state = 'approved'",
+                    ['at' => $at, 'id' => $refundId],
+                );
+
+                return null;
+            }
+            RefundState::Approved->to(RefundState::Submitted);
+            // PY-27: committed before the gateway is called; the one call follows.
+            $updated = $this->connection->execute(
+                "UPDATE refunds SET state = 'submitted', submitted_at = :at, checks = 0, next_check_at = :first, payout_tries = payout_tries + 1,
+                     gateway_refund_id = NULL, failure_reason = NULL, state_changed_at = :changed
+                 WHERE id = :id AND state = 'approved' AND destination = 'gateway' AND payout_tries < 3",
+                ['at' => $at, 'first' => self::utc($firstCheckAt), 'changed' => $at, 'id' => $refundId],
+            );
+            if ($updated !== 1) {
+                return null;
+            }
+
+            return self::payout($row, $attempt, null, 0, $now);
+        });
+    }
+
+    public function recordGatewayId(string $refundId, string $gatewayRefundId): void
+    {
+        if (preg_match('/^[1-9][0-9]{0,19}$/D', $gatewayRefundId) !== 1) {
+            throw new \InvalidArgumentException('Gateway refund IDs are numeric.');
+        }
+        $this->connection->execute(
+            "UPDATE refunds SET gateway_refund_id = :gid WHERE id = :id AND state = 'submitted' AND gateway_refund_id IS NULL",
+            ['gid' => $gatewayRefundId, 'id' => $refundId],
+        );
+    }
+
+    public function dueForCheck(\DateTimeImmutable $now, int $limit): array
+    {
+        $rows = $this->repository->fetchAll(
+            "SELECT r.id, r.account_id, r.attempt_id, r.amount_minor, r.currency, r.gateway_refund_id, r.checks, r.submitted_at,
+                    a.gateway, a.reference, a.gateway_transaction_id
+             FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id
+             WHERE r.state = 'submitted' AND r.next_check_at <= :now
+             ORDER BY r.next_check_at, r.id LIMIT 50",
+            ['now' => self::utc($now)],
+        );
+        $payouts = [];
+        foreach (array_slice($rows, 0, max(1, min(self::DUE_BATCH, $limit))) as $r) {
+            $payouts[] = self::payout($r, $r, self::nullableString($r, 'gateway_refund_id'), Row::int($r, 'checks'), new \DateTimeImmutable(Row::string($r, 'submitted_at'), new \DateTimeZone('UTC')));
+        }
+
+        return $payouts;
+    }
+
+    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): void
+    {
+        $this->connection->execute(
+            "UPDATE refunds SET checks = :checks, next_check_at = :next WHERE id = :id AND state = 'submitted' AND checks = :before",
+            ['checks' => $checksDone, 'next' => self::utc($nextCheckAt), 'id' => $refundId, 'before' => $checksDone - 1],
+        );
+    }
+
+    public function complete(string $refundId, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        /** @var RefundOutcome|null */
+        return $this->transactions->transaction(function () use ($refundId, $now): ?RefundOutcome {
+            try {
+                [$row, $attempt] = $this->lockWithAttempt($refundId);
+            } catch (RefundRefused) {
+                return null;
+            }
+            if (Row::string($row, 'state') !== RefundState::Submitted->value) {
+                return null;
+            }
+            RefundState::Submitted->to(RefundState::Completed);
+            $at = self::utc($now);
+            $updated = $this->connection->execute(
+                "UPDATE refunds SET state = 'completed', completed_at = :at, next_check_at = NULL, state_changed_at = :changed WHERE id = :id AND state = 'submitted'",
+                ['at' => $at, 'changed' => $at, 'id' => $refundId],
+            );
+            if ($updated !== 1) {
+                return null;
+            }
+            $amount = new Money(Row::int($row, 'amount_minor'), Currency::fromCode(Row::string($row, 'currency')));
+            // PY-25/PT-51: DR the customer's credit / CR the gateway's clearing account, once (unique source key).
+            $this->ledger->postInCurrentTransaction(Postings::refundPaid(
+                bin2hex(random_bytes(16)),
+                $refundId,
+                Row::string($row, 'account_id'),
+                Gateway::from(Row::string($attempt, 'gateway')),
+                $amount,
+                $now,
+            ));
+            $this->markAttemptRefunded(Row::string($attempt, 'id'), Row::int($attempt, 'paid_minor'), $now);
+
+            return self::outcome($row, RefundState::Completed, amount: $amount);
+        });
+    }
+
+    public function fail(string $refundId, string $reason, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        if (preg_match('/^[a-z_]{1,32}$/D', $reason) !== 1) {
+            throw new \InvalidArgumentException('Failure reasons are short codes.');
+        }
+
+        /** @var RefundOutcome|null */
+        return $this->transactions->transaction(function () use ($refundId, $reason, $now): ?RefundOutcome {
+            try {
+                [$row] = $this->lockWithAttempt($refundId);
+            } catch (RefundRefused) {
+                return null;
+            }
+            $state = RefundState::from(Row::string($row, 'state'));
+            if (!in_array($state, [RefundState::Approved, RefundState::Submitted], true)) {
+                return null;
+            }
+            $state->to(RefundState::Failed);
+            $at = self::utc($now);
+            $updated = $this->connection->execute(
+                "UPDATE refunds SET state = 'failed', failure_reason = :reason, next_check_at = NULL, state_changed_at = :at
+                 WHERE id = :id AND state IN ('approved', 'submitted')",
+                ['reason' => $reason, 'at' => $at, 'id' => $refundId],
+            );
+
+            return $updated === 1 ? self::outcome($row, RefundState::Failed) : null;
+        });
+    }
+
+    /**
+     * Locks the refund's payment attempt, then the refund (the one lock
+     * order), and returns both.
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private function lockWithAttempt(string $refundId): array
+    {
+        $attemptId = $this->repository->fetchAll('SELECT attempt_id FROM refunds WHERE id = :id', ['id' => $refundId])[0]['attempt_id'] ?? null;
+        if (!is_string($attemptId)) {
+            throw new RefundRefused(RefundRefused::NOT_FOUND);
+        }
+        $attempt = $this->repository->fetchAll(
+            'SELECT id, account_id, gateway, reference, gateway_transaction_id, paid_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
+            ['id' => $attemptId],
+        )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+        $row = $this->repository->fetchAll(
+            'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by, payout_tries
+             FROM refunds WHERE id = :id FOR UPDATE',
+            ['id' => $refundId],
+        )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+
+        return [$row, $attempt];
+    }
+
+    /**
+     * @param array<string, mixed> $refund id, account_id, attempt_id, amount_minor, currency
+     * @param array<string, mixed> $attempt gateway, reference, gateway_transaction_id
+     */
+    private static function payout(array $refund, array $attempt, ?string $gatewayRefundId, int $checks, \DateTimeImmutable $submittedAt): RefundPayout
+    {
+        return new RefundPayout(
+            Row::string($refund, 'id'),
+            Row::string($refund, 'account_id'),
+            Row::string($refund, 'attempt_id'),
+            Gateway::from(Row::string($attempt, 'gateway')),
+            PaymentReference::fromString(Row::string($attempt, 'reference')),
+            Row::string($attempt, 'gateway_transaction_id'),
+            new Money(Row::int($refund, 'amount_minor'), Currency::fromCode(Row::string($refund, 'currency'))),
+            $gatewayRefundId,
+            $checks,
+            $submittedAt,
+        );
+    }
+
     /**
      * Locks the refund's payment attempt, then the refund, and returns both
      * while the refund is still waiting for a decision.
@@ -284,7 +517,7 @@ final readonly class MysqlRefundStore implements RefundStore
     {
         $rows = $this->repository->fetchAll(
             "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM refunds
-             WHERE attempt_id = :attempt AND state IN ('pending_approval', 'approved', 'submitted', 'completed') AND id <> :except",
+             WHERE attempt_id = :attempt AND state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed') AND id <> :except",
             // Refund ids are never empty, so '' leaves out nothing.
             ['attempt' => $attemptId, 'except' => $except ?? ''],
         );

@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Application\Payments;
 
 use PaxofiCloud\Application\Audit\AuditEventType;
-use PaxofiCloud\Application\Contracts\RefundStore;
 use PaxofiCloud\Application\Email\EmailTemplates;
-use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\RefundOutcome;
 use PaxofiCloud\Application\Payments\RefundRefused;
 use PaxofiCloud\Application\Payments\Refunds;
@@ -25,6 +23,7 @@ use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use PaxofiCloud\Tests\Support\StubRefundStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -265,6 +264,34 @@ final class RefundsTest extends TestCase
         self::assertSame('rejected', $this->outbox->queued[0]['parameters']['event']);
     }
 
+    public function testRetryingAFailedPayoutNeedsAnApproverAndAFreshCode(): void
+    {
+        $this->store->next = self::outcome(RefundState::Approved, true);
+
+        $this->refunds->retry(self::BILLING, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
+
+        self::assertSame([['retry', self::REFUND_ID]], $this->store->decisions);
+        self::assertSame(1, $this->codeChecks);
+        self::assertSame([AuditEventType::REFUND_RETRIED], $this->audit->types());
+        self::assertSame([], $this->templatesTo('owner@example.ng'), 'the customer was told at approval');
+        self::assertSame('retried', $this->outbox->queued[0]['parameters']['event']);
+        self::assertSame('Bola Ade', $this->outbox->queued[0]['parameters']['actor_name']);
+    }
+
+    public function testRetryRefusalsArePassedOnAndAudited(): void
+    {
+        $this->store->refusal = new RefundRefused(RefundRefused::TRIES_EXHAUSTED);
+        try {
+            $this->refunds->retry(self::BILLING, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
+            self::fail('refused');
+        } catch (RefundRefused $e) {
+            self::assertSame(RefundRefused::TRIES_EXHAUSTED, $e->reason);
+        }
+        self::assertSame([AuditEventType::REFUND_REFUSED], $this->audit->types());
+        $this->expectException(StaffPermissionDenied::class);
+        $this->refunds->retry(self::SUPPORT, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
+    }
+
     public function testCancelNeedsNoCodeAndSaysWhetherTheMemberMayCancelAny(): void
     {
         $this->store->next = self::outcome(RefundState::Cancelled, true, null);
@@ -314,68 +341,5 @@ final class RefundsTest extends TestCase
     {
         $this->expectException(RefundRefused::class);
         $this->refunds->list(self::BILLING, AuditFixtures::client(), 'everything');
-    }
-}
-
-/** Records what the service asked for; the money rules are tested against MySQL. */
-final class StubRefundStore implements RefundStore
-{
-    /** @var list<NewRefund> */
-    public array $requests = [];
-    /** @var list<list<string|bool>> */
-    public array $decisions = [];
-    public ?RefundOutcome $next = null;
-    public ?RefundRefused $refusal = null;
-    /** @var list<array<string, mixed>> */
-    public array $rows = [];
-    public ?RefundState $listedState = null;
-
-    public function request(NewRefund $refund): RefundOutcome
-    {
-        if ($this->refusal !== null) {
-            throw $this->refusal;
-        }
-        $this->requests[] = $refund;
-
-        return $this->next ?? throw new \LogicException('No outcome scripted.');
-    }
-
-    public function approve(string $refundId, string $staffId, \DateTimeImmutable $now): RefundOutcome
-    {
-        return $this->decide(['approve', $refundId, $staffId]);
-    }
-
-    public function reject(string $refundId, string $staffId, \DateTimeImmutable $now): RefundOutcome
-    {
-        return $this->decide(['reject', $refundId, $staffId]);
-    }
-
-    public function cancel(string $refundId, string $staffId, bool $mayCancelAny, \DateTimeImmutable $now): RefundOutcome
-    {
-        return $this->decide(['cancel', $refundId, $staffId, $mayCancelAny]);
-    }
-
-    public function list(?RefundState $state, int $limit): array
-    {
-        $this->listedState = $state;
-
-        /** @phpstan-ignore return.type (only the fields the service reads) */
-        return $this->rows;
-    }
-
-    public function noticeDetails(string $refundId): array
-    {
-        return ['invoice_number' => 'PXC-2026-000042', 'order_number' => 'PXO-2026-000042', 'owner_email' => 'owner@example.ng', 'owner_name' => 'Ada Obi'];
-    }
-
-    /** @param list<string|bool> $decision */
-    private function decide(array $decision): RefundOutcome
-    {
-        if ($this->refusal !== null) {
-            throw $this->refusal;
-        }
-        $this->decisions[] = $decision;
-
-        return $this->next ?? throw new \LogicException('No outcome scripted.');
     }
 }

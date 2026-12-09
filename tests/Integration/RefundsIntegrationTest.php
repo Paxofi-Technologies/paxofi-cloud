@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
 use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundRefused;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Billing\TaxRate;
@@ -33,6 +34,7 @@ use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PDOException;
@@ -299,6 +301,138 @@ final class RefundsIntegrationTest extends IntegrationTestCase
 
         $this->expectException(PDOException::class);
         self::pdo()->exec('UPDATE credit_notes SET total_minor = 0');
+    }
+
+    public function testAPayoutIsClaimedOnceAndCompletedOnceWithTheLedgerEntry(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, 10_750_000);
+        self::assertSame([$refund->refundId], $this->refunds->dueForSubmission(5));
+
+        $payout = $this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds'));
+        self::assertNotNull($payout);
+        self::assertSame('4099260516', $payout->gatewayTransactionId);
+        self::assertSame(10_750_000, $payout->amount->minorUnits);
+        self::assertSame(['submitted', '1', '0'], array_values(self::row("SELECT state, payout_tries, checks FROM refunds WHERE id = '{$refund->refundId}'")));
+        self::assertNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')), 'PY-27: one submission');
+        self::assertSame([], $this->refunds->dueForSubmission(5));
+
+        $this->refunds->recordGatewayId($refund->refundId, '3018284');
+        self::assertSame([], $this->refunds->dueForCheck($this->now->modify('+119 seconds'), 20), 'not due before the first check');
+        $due = $this->refunds->dueForCheck($this->now->modify('+120 seconds'), 20);
+        self::assertCount(1, $due);
+        self::assertSame('3018284', $due[0]->gatewayRefundId);
+
+        $this->refunds->reschedule($refund->refundId, 1, $this->now->modify('+600 seconds'));
+        $this->refunds->reschedule($refund->refundId, 1, $this->now->modify('+9 days'));
+        self::assertSame(['1', '2026-12-08 10:10:00.000000'], array_values(self::row("SELECT checks, next_check_at FROM refunds WHERE id = '{$refund->refundId}'")), 'a stale reschedule changes nothing');
+
+        $completed = $this->refunds->complete($refund->refundId, $this->now->modify('+10 minutes'));
+        self::assertNotNull($completed);
+        self::assertSame(RefundState::Completed, $completed->state);
+        self::assertNull($this->refunds->complete($refund->refundId, $this->now->modify('+11 minutes')), 'completed once');
+        self::assertSame('partially_refunded', self::column('SELECT state FROM payment_attempts'));
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE), 'the credit the refund created is paid out');
+        self::assertSame(1, self::rowCount("SELECT COUNT(*) FROM refunds WHERE state = 'completed' AND next_check_at IS NULL AND completed_at IS NOT NULL"));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testAFullPayoutMarksTheAttemptRefunded(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, self::TOTAL);
+        $this->refunds->approve($refund->refundId, self::CHIKA, $this->now);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')));
+        self::assertNotNull($this->refunds->complete($refund->refundId, $this->now));
+
+        self::assertSame('refunded', self::column('SELECT state FROM payment_attempts'));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testAFailedPayoutStillCountsAndIsRetriedAtMostThreeTimes(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, 10_750_000);
+        self::assertSame(RefundRefused::NOT_RETRYABLE, $this->refusal(fn () => $this->refunds->retry($refund->refundId, $this->now)));
+
+        for ($try = 1; $try <= 3; ++$try) {
+            self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')), "try {$try}");
+            $failed = $this->refunds->fail($refund->refundId, 'gateway_refused', $this->now);
+            self::assertNotNull($failed);
+            self::assertSame(RefundState::Failed, $failed->state);
+            self::assertSame(
+                RefundRefused::EXCEEDS_REFUNDABLE,
+                $this->refusal(fn () => $this->request($payment, self::TOTAL - 10_750_000 + 1)),
+                'a failed payout still holds its amount (PY-31)',
+            );
+            if ($try < 3) {
+                self::assertSame(RefundState::Approved, $this->refunds->retry($refund->refundId, $this->now)->state);
+                self::assertNull(self::column("SELECT failure_reason FROM refunds WHERE id = '{$refund->refundId}'"));
+            }
+        }
+
+        self::assertSame(RefundRefused::TRIES_EXHAUSTED, $this->refusal(fn () => $this->refunds->retry($refund->refundId, $this->now)));
+        self::assertNull($this->refunds->fail($refund->refundId, 'gateway_refused', $this->now), 'failed only once');
+        self::assertSame('succeeded', self::column('SELECT state FROM payment_attempts'));
+        self::assertSame(-10_750_000, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE), 'nothing paid out, the credit stays');
+    }
+
+    public function testOnlyApprovedGatewayRefundsAreClaimed(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $pending = $this->request($payment, self::TOTAL - 1_000);
+        $credit = $this->request($payment, 1_000, RefundDestination::Credit);
+
+        self::assertNull($this->refunds->claim($pending->refundId, $this->now, $this->now));
+        self::assertNull($this->refunds->claim($credit->refundId, $this->now, $this->now));
+        self::assertNull($this->refunds->claim(str_repeat('0', 32), $this->now, $this->now));
+        self::assertSame([], $this->refunds->dueForSubmission(5));
+    }
+
+    public function testAPaymentWithoutATransactionIdFailsInsteadOfGuessing(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, 10_750_000);
+        self::pdo()->exec('UPDATE payment_attempts SET gateway_transaction_id = NULL');
+
+        self::assertNull($this->refunds->claim($refund->refundId, $this->now, $this->now));
+        self::assertSame(['failed', 'no_transaction', '0'], array_values(self::row("SELECT state, failure_reason, payout_tries FROM refunds WHERE id = '{$refund->refundId}'")));
+    }
+
+    public function testARefundEventBringsTheNextCheckForwardOnce(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, 10_750_000);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+1 hour')));
+        $container = AppFactory::create(self::basePath())->container();
+        $events = new MysqlGatewayEventStore(Resolve::get($container, Connection::class), Resolve::get($container, TransactionManager::class), Resolve::get($container, Repository::class));
+        $at = $this->now->modify('+5 minutes');
+
+        self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', $payment, null), str_repeat('a', 64), $at));
+        self::assertSame('2026-12-08 10:05:00.000000', self::column("SELECT next_check_at FROM refunds WHERE id = '{$refund->refundId}'"));
+        self::assertFalse($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', $payment, null), str_repeat('a', 64), $at), 'a repeat is recorded once');
+        self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', null, '4099260516'), str_repeat('b', 64), $at->modify('+1 minute')));
+        self::assertSame('2026-12-08 10:05:00.000000', self::column("SELECT next_check_at FROM refunds WHERE id = '{$refund->refundId}'"), 'never pushed later');
+        self::assertFalse($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', PaymentReference::generate($this->now), null), str_repeat('c', 64), $at), 'unknown payment');
+        self::assertFalse($events->recordRefund(new RefundHint(Gateway::Flutterwave, 'refund.processed', null, '4099260516'), str_repeat('d', 64), $at), 'another gateway');
+        self::assertSame(2, self::rowCount("SELECT COUNT(*) FROM gateway_events WHERE event = 'refund.processed'"));
+        self::assertSame('submitted', self::column("SELECT state FROM refunds WHERE id = '{$refund->refundId}'"), 'an event never settles a refund (PY-30)');
+    }
+
+    public function testTheTableRefusesAnUnscheduledSubmissionOrAFourthTry(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $refund = $this->request($payment, 10_750_000);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now));
+
+        foreach (['UPDATE refunds SET next_check_at = NULL', 'UPDATE refunds SET payout_tries = 4', 'UPDATE refunds SET checks = 8'] as $sql) {
+            try {
+                self::pdo()->exec($sql);
+                self::fail("Expected the table to refuse: {$sql}");
+            } catch (PDOException $e) {
+                self::assertSame(3819, $e->errorInfo[1] ?? null, $sql);
+            }
+        }
     }
 
     private static function column(string $sql): mixed
