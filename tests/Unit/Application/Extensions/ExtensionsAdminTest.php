@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Extensions\ExtensionsAdmin;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Pricing\CostCurrency;
 use PaxofiCloud\Domain\Pricing\DecimalRate;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\ExchangeRates;
@@ -43,6 +44,7 @@ final class ExtensionsAdminTest extends TestCase
     private InMemoryAuditLog $audit;
     private ScriptedRateLimiter $limiter;
     private ExtensionsAdmin $admin;
+    private StaffAuthorizer $authorizer;
 
     protected function setUp(): void
     {
@@ -57,9 +59,10 @@ final class ExtensionsAdminTest extends TestCase
         $this->limiter = new ScriptedRateLimiter();
         $clock = new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'));
         $trail = AuditFixtures::trail($this->audit);
+        $this->authorizer = new StaffAuthorizer($directory, $trail);
         $this->admin = new ExtensionsAdmin(
             ['domainnameapi' => 'live', 'namecheap' => 'live', 'dynadot' => 'live'],
-            new StaffAuthorizer($directory, $trail),
+            $this->authorizer,
             $this->costs,
             $this->settings,
             $this->rates,
@@ -113,6 +116,35 @@ final class ExtensionsAdminTest extends TestCase
         $cost = $view['rows'][0]['cost'] ?? [];
         self::assertIsInt($cost['register'] ?? null);
         self::assertSame(['register', 'renew', 'transfer', 'restore'], array_keys($cost));
+    }
+
+    public function testAGo54NairaCostCompetesInUsdAndShowsAsUsd(): void
+    {
+        // GO-12 / GO-T11: NGN 1,200.00 = USD 0.80 at 1,500 per USD, cheaper than DomainNameAPI's USD 9.00 for .ng.
+        $admin = new ExtensionsAdmin(
+            ['domainnameapi' => 'live', 'namecheap' => 'live', 'dynadot' => 'live', 'go54' => 'live'],
+            $this->authorizer,
+            $this->costs,
+            $this->settings,
+            $this->rates,
+            $this->limiter,
+            static fn (string $staffId, string $code): bool => false,
+            new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')),
+            AuditFixtures::trail($this->audit),
+        );
+        $this->costs->saveSnapshot('go54', ScriptedPriceFeed::list(['ng' => 120_000], 'live', CostCurrency::NGN), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+
+        $unpriced = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng');
+        self::assertSame('domainnameapi', $unpriced['rows'][0]['chosen_registrar'], 'no accepted rate: the NGN offer cannot compete');
+        self::assertContains('go54', $unpriced['registrars'], 'go54 can be pinned');
+
+        $this->price();
+        $row = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng')['rows'][0];
+        self::assertSame('go54', $row['chosen_registrar']);
+        self::assertSame(['registrar' => 'go54', 'register' => 120_000, 'renew' => 120_100, 'currency' => 'NGN'], $row['offers'][0]);
+        self::assertSame(80, $row['cost']['register'] ?? null, 'the grey cost hint is in USD cents, rounded up');
+        self::assertSame(81, $row['cost']['renew'] ?? null, 'NGN 1,201.00 is 80.07 cents, rounded up');
+        self::assertSame(100, $row['usd']['register'] ?? null, '25% markup on 80 cents');
     }
 
     public function testFinanceReadsSupportIsDeniedAndOnlyCatalogueChanges(): void
