@@ -15,3 +15,4 @@ export { SignedInDevices } from './SignedInDevices';
 export { ResendVerification, RESEND_COOLDOWN_SECONDS } from './ResendVerification';
 export { Turnstile } from './Turnstile';
 export { CartButton } from './CartButton';
+export { OrderItems } from './OrderItems';
