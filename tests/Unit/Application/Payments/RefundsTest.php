@@ -333,22 +333,35 @@ final class RefundsTest extends TestCase
         return $overrides + ['gateway' => 'paystack', 'gateway_refund_id' => '18734562', 'reason' => 'customer_request', 'note' => null, 'code' => self::CODE];
     }
 
-    public function testAnApproverRecordsAnOutsideRefundAuditedWithTheCreditNoteAndStaffAreTold(): void
+    public function testAskingToRecordAnOutsideRefundWaitsForASecondApproverAndChangesNoBooks(): void
     {
-        $this->store->next = self::outcome(RefundState::Completed, false);
+        $this->store->next = self::outcome(RefundState::PendingApproval, true, null);
 
         $outcome = $this->refunds->recordExternal(self::BILLING, AuditFixtures::client(), self::recordInput());
 
-        self::assertSame(RefundState::Completed, $outcome->state);
+        self::assertSame(RefundState::PendingApproval, $outcome->state);
         self::assertSame([['record_external', 'paystack', '18734562', 'customer_request', '', self::BILLING]], $this->store->decisions);
-        self::assertSame([AuditEventType::REFUND_EXTERNAL_RECORDED, AuditEventType::CREDIT_NOTE_ISSUED], $this->audit->types());
+        self::assertSame([AuditEventType::REFUND_EXTERNAL_RECORD_REQUESTED], $this->audit->types(), 'ER-11: no credit note until the second approver');
         self::assertSame('18734562', $this->audit->events[0]->details['gateway_refund_id']);
         self::assertSame(self::BILLING, $this->audit->events[0]->details['actor']);
         self::assertSame([], $this->templatesTo('owner@example.ng'), 'ER-13: the gateway already returned the customer\'s money');
         self::assertContains(EmailTemplates::BILLING_REFUND, $this->templatesTo('d0@paxofi.example'));
     }
 
-    public function testRecordingNeedsTheApprovePermissionAndAFreshCode(): void
+    public function testTheSecondApproverBooksARecordedOutsideRefundWithoutEmailingTheCustomer(): void
+    {
+        $this->store->next = self::outcome(RefundState::Completed, true);
+
+        $outcome = $this->refunds->approve(self::BILLING_TWO, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
+
+        self::assertSame(RefundState::Completed, $outcome->state);
+        self::assertSame([AuditEventType::REFUND_APPROVED, AuditEventType::REFUND_EXTERNAL_RECORDED, AuditEventType::CREDIT_NOTE_ISSUED], $this->audit->types());
+        self::assertSame(self::BILLING_TWO, $this->audit->events[1]->details['actor']);
+        self::assertSame([], $this->templatesTo('owner@example.ng'), 'no "your refund is on its way" for money already returned');
+        self::assertContains(EmailTemplates::BILLING_REFUND, $this->templatesTo('d0@paxofi.example'));
+    }
+
+    public function testRecordingNeedsTheRefundPermissionAndAFreshCode(): void
     {
         try {
             $this->refunds->recordExternal(self::SUPPORT, AuditFixtures::client(), self::recordInput());

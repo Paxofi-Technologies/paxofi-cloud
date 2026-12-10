@@ -261,7 +261,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   // Payments SC-1: the "Cancel order" dialog.
   const [cancelling, setCancelling] = useState(false);
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
-  const mayRecord = session !== undefined && session.permissions.includes('billing.refund.approve');
+  const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
 
   async function checkGateway(reference: string) {
     if (session === undefined) return;
@@ -355,7 +355,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
         }
       />
       {session !== undefined && (
-        <Modal open={recording !== null} title="Record this refund" description="Books a refund already made in the gateway's dashboard. Nothing is paid out again." onClose={() => setRecording(null)}>
+        <Modal open={recording !== null} title="Record this refund" description="Asks to book a refund already made in the gateway's dashboard. A second staff member approves it; nothing is paid out again." onClose={() => setRecording(null)}>
           {recording !== null && (
             <RecordOutsideRefund
               key={`${recording.gateway}-${recording.gatewayRefundId}`}
@@ -508,8 +508,7 @@ function RecordOutsideRefund({
       setError(refundFailure(result));
       return;
     }
-    const creditNote = (result.data as { credit_note_number?: unknown } | null)?.credit_note_number;
-    onDone(typeof creditNote === 'string' ? `Outside refund recorded with credit note ${creditNote}.` : 'Outside refund recorded.');
+    onDone('Sent for approval. Another staff member with refund approval must approve it on the Refunds page before it is booked.');
   }
 
   if (setup === 'loading') return <p className="pc-muted">Loading…</p>;
@@ -532,7 +531,7 @@ function RecordOutsideRefund({
         <p>
           {formatMoney({ minor: outside.amountMinor, currency: outside.currency })} refunded in the {outside.gateway} dashboard (gateway refund <code>{outside.gatewayRefundId}</code>) on payment <code>{outside.paymentReference}</code>.
         </p>
-        <p className="pc-muted">A credit note is issued for this amount and the ledger is updated. A full refund cancels the order. The customer is not emailed.</p>
+        <p className="pc-muted">Another staff member with refund approval must approve this on the Refunds page. Their approval issues a credit note for this amount and updates the ledger; a full refund cancels the order. The customer is not emailed.</p>
         <div className="pc-field">
           <label className="pc-field__label" htmlFor={reasonId}>
             Reason
@@ -563,7 +562,7 @@ function RecordOutsideRefund({
           Cancel
         </Button>
         <Button type="submit" loading={saving}>
-          Record refund
+          Send for approval
         </Button>
       </div>
     </form>
@@ -829,6 +828,8 @@ function OrderDetailBody({
                     <td>
                       {r.recordedCreditNote !== null ? (
                         <>Recorded as {r.recordedCreditNote}</>
+                      ) : r.awaitingApproval ? (
+                        <span className="pc-muted">Waiting for a second approver</span>
                       ) : r.status !== 'completed' ? (
                         <span className="pc-muted">{r.status === 'failed' ? 'Nothing to record' : 'Wait until completed'}</span>
                       ) : onRecord !== undefined ? (

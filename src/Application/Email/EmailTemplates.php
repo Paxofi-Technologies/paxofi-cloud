@@ -60,6 +60,7 @@ final readonly class EmailTemplates
         'cancelled' => 'was cancelled before a decision; nothing will be paid',
         'retried' => 'is being sent to the gateway again after a failed payout',
         'payout_failed' => 'could not be paid out by the gateway, so the amount stays as the customer\'s account credit; retry it from Refunds if the payout should still be made',
+        'record_requested' => 'was made in the gateway\'s dashboard; a staff member asked to record it in PaxofiCloud, and a second staff member with refund approval must approve that on the Refunds page. Approving books it with a credit note; nothing more is paid',
         'recorded_outside' => 'was made in the gateway\'s dashboard and has now been recorded in PaxofiCloud with a credit note; nothing more is paid',
         'payout_unconfirmed' => 'was sent to the gateway but its result could not be confirmed, so it is recorded as failed and the amount as the customer\'s account credit; check the gateway dashboard before any retry',
     ];

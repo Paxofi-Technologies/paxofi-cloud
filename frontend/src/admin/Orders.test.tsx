@@ -474,43 +474,43 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText('Outside refund')).toBeInTheDocument();
     });
 
-    it('is offered only to members who may approve refunds, and only for a completed refund', async () => {
+    it('is offered only to members who may refund, and only for a completed refund', async () => {
       const user = userEvent.setup();
       const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside } };
-      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.issue'])} />);
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       expect(await screen.findByText('Not recorded')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: label })).toBeNull();
       first.unmount();
 
       const pending = { ...detail, outside_refunds: [{ ...outside, status: 'pending' }] };
-      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: pending } })} session={member(['customer.view', 'billing.refund.approve'])} />);
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: pending } })} session={member(['customer.view', 'billing.refund.issue'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       expect(await screen.findByText('Wait until completed')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: label })).toBeNull();
     });
 
-    it('records it with a reason and a code, says which credit note, and reloads', async () => {
+    it('sends it for a second approver with a reason and a code, and reloads', async () => {
       const user = userEvent.setup();
       const fetchImpl = api({
         'GET /admin-api/v1/orders': { status: 200, body: list() },
         'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside },
         'GET /admin-api/v1/refunds': { status: 200, body: setup },
-        'POST /admin-api/v1/refunds/record-external': { status: 200, body: { refund_id: 'a0000000000000000000000000000001', state: 'completed', credit_note_number: 'CN-2026-000002' } },
+        'POST /admin-api/v1/refunds/record-external': { status: 200, body: { refund_id: 'a0000000000000000000000000000001', state: 'pending_approval', credit_note_number: null } },
       });
-      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.approve'])} />);
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.issue'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       await user.click(await screen.findByRole('button', { name: label }));
       const dialog = await screen.findByRole('dialog');
       await within(dialog).findByLabelText('Reason');
-      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
       expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
 
       await user.selectOptions(within(dialog).getByLabelText('Reason'), 'duplicate_payment');
       await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
-      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
 
-      expect(await screen.findByText('Outside refund recorded with credit note CN-2026-000002.')).toBeInTheDocument();
+      expect(await screen.findByText(/Sent for approval. Another staff member with refund approval must approve it/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ gateway: 'paystack', gateway_refund_id: '18734562', reason: 'duplicate_payment', note: null, code: '123456' });
       expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
@@ -524,21 +524,30 @@ describe('OrdersPage (PY-21)', () => {
         'GET /admin-api/v1/refunds': { status: 200, body: setup },
         'POST /admin-api/v1/refunds/record-external': { status: 409, body: { code: 'not_recordable' } },
       };
-      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.approve'])} />);
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.issue'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       await user.click(await screen.findByRole('button', { name: label }));
       const dialog = await screen.findByRole('dialog');
       await within(dialog).findByLabelText('Reason');
       await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
-      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
       expect(await within(dialog).findByText(/not yet recorded, can be recorded/)).toBeInTheDocument();
       first.unmount();
 
       const recorded = { ...detail, outside_refunds: [{ ...outside, recorded_credit_note: 'CN-2026-000002' }] };
-      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: recorded } })} session={member(['customer.view', 'billing.refund.approve'])} />);
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: recorded } })} session={member(['customer.view', 'billing.refund.issue'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       expect(await screen.findByText('Recorded as CN-2026-000002')).toBeInTheDocument();
       expect(screen.queryByText(/refunded on this order from a payment gateway/)).toBeNull();
+    });
+
+    it('shows a refund waiting for its second approver without the button', async () => {
+      const user = userEvent.setup();
+      const waiting = { ...detail, outside_refunds: [{ ...outside, awaiting_approval: true }] };
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: waiting } })} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Waiting for a second approver')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
     });
   });
 

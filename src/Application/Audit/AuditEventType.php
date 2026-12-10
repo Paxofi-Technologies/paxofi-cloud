@@ -136,6 +136,7 @@ final class AuditEventType
     // A staff member asked for an outside-refund check now (payments ER-7): actor and payment only.
     public const string REFUND_EXTERNAL_CHECK_REQUESTED = 'refund.external_check_requested';
     public const string REFUND_EXTERNAL_RECORDED = 'refund.external_recorded';
+    public const string REFUND_EXTERNAL_RECORD_REQUESTED = 'refund.external_record_requested';
 
     private function __construct()
     {

@@ -1528,6 +1528,8 @@ export interface AdminOutsideRefund {
   firstSeenAt: string;
   /** ER-13: the credit note it was recorded with; null while it is not in the books. */
   recordedCreditNote: string | null;
+  /** ER-11: asked to be recorded and waiting for a second approver. */
+  awaitingApproval: boolean;
 }
 
 export interface AdminOrderDetail {
@@ -1600,7 +1602,7 @@ function outsideRefundRow(raw: unknown): AdminOutsideRefund | null {
   const status = r?.status;
   if (!r || typeof r.payment_reference !== 'string' || typeof r.gateway !== 'string' || typeof r.gateway_refund_id !== 'string' || typeof r.first_seen_at !== 'string' || amountMinor === null || cur === null) return null;
   if (status !== 'pending' && status !== 'completed' && status !== 'failed') return null;
-  return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at, recordedCreditNote: nullableString(r.recorded_credit_note) };
+  return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at, recordedCreditNote: nullableString(r.recorded_credit_note), awaitingApproval: r.awaiting_approval === true };
 }
 
 function orderRefundRow(raw: unknown): AdminOrderRefund | null {
@@ -1721,6 +1723,8 @@ export interface AdminRefund {
   completedAt: string | null;
   /** Requested by the signed-in member: they may cancel it, never approve it. */
   mine: boolean;
+  /** Payments ER-11: records a refund already made in the gateway's dashboard; approving books it and pays nothing. */
+  outside: boolean;
 }
 
 export interface AdminRefunds {
@@ -1774,6 +1778,7 @@ function refundRow(raw: unknown): AdminRefund | null {
     failureReason: nullableString(r.failure_reason),
     completedAt: nullableString(r.completed_at),
     mine: r.mine === true,
+    outside: r.outside === true,
   };
 }
 

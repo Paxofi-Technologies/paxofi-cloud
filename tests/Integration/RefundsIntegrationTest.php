@@ -465,7 +465,7 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertIsArray($detail);
         self::assertIsArray($detail['outside_refunds']);
         self::assertSame(
-            [['payment_reference' => $payment->value, 'gateway' => 'paystack', 'gateway_refund_id' => '3018284', 'amount_minor' => self::TOTAL - 1_000_000, 'currency' => 'NGN', 'status' => 'completed', 'recorded_credit_note' => null]],
+            [['payment_reference' => $payment->value, 'gateway' => 'paystack', 'gateway_refund_id' => '3018284', 'amount_minor' => self::TOTAL - 1_000_000, 'currency' => 'NGN', 'status' => 'completed', 'recorded_credit_note' => null, 'awaiting_approval' => false]],
             array_map(static fn (mixed $x): array => is_array($x) ? array_diff_key($x, ['first_seen_at' => 1]) : [], $detail['outside_refunds']),
         );
         self::assertIsArray($detail['attempts']);
@@ -502,9 +502,15 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $store->record($check, new GatewayRefund($id, $status, '4099260516', Money::of($amount, 'NGN')), $this->now);
     }
 
-    private function recordOutside(string $id): \PaxofiCloud\Application\Payments\RefundOutcome
+    private function askToRecord(string $id): \PaxofiCloud\Application\Payments\RefundOutcome
     {
         return $this->refunds->recordExternal(bin2hex(random_bytes(16)), Gateway::Paystack, $id, RefundReason::CustomerRequest, 'made in the dashboard', self::BOLA, $this->now);
+    }
+
+    /** ER-11: asked by one member, approved by another. */
+    private function recordOutside(string $id): \PaxofiCloud\Application\Payments\RefundOutcome
+    {
+        return $this->refunds->approve($this->askToRecord($id)->refundId, self::CHIKA, $this->now);
     }
 
     public function testARecordedOutsideRefundIsBookedOnceAndNeverPaidOutAgain(): void
@@ -512,9 +518,27 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $payment = $this->paid('pay-key-00000000001', '4099260516');
         $this->outsideRefund($payment, '3018284', self::TOTAL, GatewayRefundStatus::Completed);
 
-        $outcome = $this->recordOutside('3018284');
+        // ER-11: the request changes no books, needs a second person whatever the amount, and the requester cannot approve it.
+        $asked = $this->askToRecord('3018284');
+        self::assertSame(RefundState::PendingApproval, $asked->state);
+        self::assertTrue($asked->needsApproval);
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM credit_notes'));
+        self::assertSame(['succeeded', null], array_values(self::row('SELECT a.state, x.recorded_at FROM payment_attempts a JOIN external_refunds x ON x.attempt_id = a.id')));
+        self::assertSame(RefundRefused::OWN_REFUND, $this->refusal(fn () => $this->refunds->approve($asked->refundId, self::BOLA, $this->now)));
+        self::assertSame(RefundRefused::NOT_RECORDABLE, $this->refusal(fn () => $this->askToRecord('3018284')), 'PT-78: claimed once');
+        $search = new MysqlAdminOrderSearch(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        $waiting = $search->detail($this->orderId);
+        self::assertIsArray($waiting);
+        self::assertIsArray($waiting['outside_refunds']);
+        self::assertIsArray($waiting['outside_refunds'][0] ?? null);
+        self::assertTrue($waiting['outside_refunds'][0]['awaiting_approval']);
+        $listed = $this->refunds->list(RefundState::PendingApproval, 10)[0] ?? null;
+        self::assertIsArray($listed);
+        self::assertTrue($listed['outside'], 'the Refunds page says what the approver is booking');
 
-        // ER-12: completed in one go, with the gateway's ID, a credit note and the order cancelled.
+        $outcome = $this->refunds->approve($asked->refundId, self::CHIKA, $this->now);
+
+        // ER-12: completed by the approval, with the gateway's ID, a credit note and the order cancelled.
         self::assertSame(RefundState::Completed, $outcome->state);
         self::assertSame(self::TOTAL, $outcome->amount->minorUnits);
         self::assertNotNull($outcome->creditNoteNumber);
@@ -537,7 +561,6 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame(1, self::rowCount('SELECT COUNT(*) FROM credit_notes'));
 
         // ER-10: the list marker and "needs attention" are for unrecorded ones only; the detail names the credit note.
-        $search = new MysqlAdminOrderSearch(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
         $row = $search->search(\PaxofiCloud\Application\Orders\AdminOrderQuery::from([]), 10)[0] ?? null;
         self::assertIsArray($row);
         self::assertFalse($row['outside_refund']);
@@ -548,6 +571,23 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $outside = $detail['outside_refunds'][0] ?? null;
         self::assertIsArray($outside);
         self::assertSame($outcome->creditNoteNumber, $outside['recorded_credit_note']);
+        self::assertFalse($outside['awaiting_approval']);
+    }
+
+    public function testARejectedRecordingFreesTheOutsideRefundAndItStillCounts(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $this->outsideRefund($payment, '3018284', 1_000_000, GatewayRefundStatus::Completed);
+
+        $asked = $this->askToRecord('3018284');
+        // While it waits, the pending refund counts in its place: still 1,000,000 used, not 2,000,000.
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, $this->refusal(fn () => $this->request($payment, self::TOTAL - 1_000_000 + 1)));
+        $this->refunds->reject($asked->refundId, self::CHIKA, $this->now);
+
+        self::assertNull(self::column('SELECT refund_id FROM external_refunds'));
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, $this->refusal(fn () => $this->request($payment, self::TOTAL - 1_000_000 + 1)), 'ER-5: the outside refund counts again');
+        self::assertSame(RefundState::PendingApproval, $this->askToRecord('3018284')->state, 'and can be asked for again');
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM credit_notes'));
     }
 
     public function testAPartOutsideRefundIsCountedOnceAfterItIsRecorded(): void
@@ -574,14 +614,14 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $payment = $this->paid('pay-key-00000000001', '4099260516');
         $this->outsideRefund($payment, '3018284', 1_000_000, GatewayRefundStatus::Pending);
 
-        self::assertSame(RefundRefused::NOT_RECORDABLE, $this->refusal(fn () => $this->recordOutside('3018284')), 'PT-80');
-        self::assertSame(RefundRefused::NOT_FOUND, $this->refusal(fn () => $this->recordOutside('9999999')));
+        self::assertSame(RefundRefused::NOT_RECORDABLE, $this->refusal(fn () => $this->askToRecord('3018284')), 'PT-80');
+        self::assertSame(RefundRefused::NOT_FOUND, $this->refusal(fn () => $this->askToRecord('9999999')));
         self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM refunds'));
         try {
-            self::pdo()->exec("UPDATE external_refunds SET refund_id = REPEAT('a', 32), recorded_at = NOW(6)");
+            self::pdo()->exec('UPDATE external_refunds SET recorded_at = NOW(6)');
             self::fail('only a completed outside refund can be linked');
         } catch (PDOException $e) {
-            self::assertContains($e->errorInfo[1] ?? null, [3819, 1452]);
+            self::assertSame(3819, $e->errorInfo[1] ?? null);
         }
     }
 

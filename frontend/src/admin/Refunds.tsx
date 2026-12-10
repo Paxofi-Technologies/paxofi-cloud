@@ -286,6 +286,12 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
             <span className="pc-muted pc-small">Needs a second approver</span>
           </>
         )}
+        {refund.outside && (
+          <>
+            <br />
+            <Badge tone="info">Made in the gateway dashboard</Badge>
+          </>
+        )}
         {refund.approvedByName !== null && (
           <>
             <br />
@@ -537,7 +543,9 @@ function DecisionForm({
       return;
     }
     onDone(
-      action === 'approve'
+      action === 'approve' && refund.outside
+        ? `The outside refund of ${amount} on ${refund.orderNumber} is recorded with its credit note.`
+        : action === 'approve'
         ? `The refund of ${amount} on ${refund.orderNumber} is approved.`
         : action === 'reject'
           ? `The refund of ${amount} on ${refund.orderNumber} was rejected.`
@@ -557,7 +565,8 @@ function DecisionForm({
         <dt>Requested by</dt>
         <dd>{refund.requestedByName}</dd>
       </dl>
-      {action === 'approve' && <p>Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.</p>}
+      {action === 'approve' && refund.outside && <p>This refund was already made in the gateway’s dashboard. Approving records it: it issues the credit note and updates the ledger. Nothing is sent to the gateway and the customer is not emailed.</p>}
+      {action === 'approve' && !refund.outside && <p>Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.</p>}
       {action === 'reject' && <p>Rejecting closes the request. Nothing is paid and the amount can be requested again.</p>}
       {action === 'retry' && (
         <>
