@@ -17,7 +17,7 @@ use PaxofiCloud\Application\Registrar\DomainCostSync;
  */
 final readonly class PricesSyncCommand implements Command
 {
-    public const array PROVIDERS = ['domainnameapi', 'namecheap', 'dynadot'];
+    public const array PROVIDERS = ['domainnameapi', 'namecheap', 'dynadot', 'go54'];
 
     /** @param \Closure(string): DomainCostSync $sync built lazily per registrar so keys are read only when it runs */
     public function __construct(private \Closure $sync, private Console $console)

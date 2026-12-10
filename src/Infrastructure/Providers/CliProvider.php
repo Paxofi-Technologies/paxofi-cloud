@@ -221,6 +221,14 @@ final readonly class CliProvider implements Provider
                             DynadotSignature::requestId(...),
                         );
                     })(),
+                    // GO-11: go54's one price call; it has no test system, so the connection is the live one.
+                    Go54Client::PROVIDER => new Go54Client(
+                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                        $credentials,
+                        ProviderConnection::Go54->credentialId($environment),
+                        $guard,
+                        new SystemClock(),
+                    ),
                     default => throw new \InvalidArgumentException('Unknown price provider.'),
                 };
 
@@ -244,7 +252,7 @@ final readonly class CliProvider implements Provider
             $activeSyncs = static function () use ($c, $appEnv, $syncFor): array {
                 $syncs = [$syncFor(DomainNameApiClient::PROVIDER)];
                 $configured = (new MysqlProviderCredentialStatus(Resolve::get($c, Repository::class)))->configured();
-                foreach ([ProviderConnection::Namecheap, ProviderConnection::Dynadot] as $connection) {
+                foreach ([ProviderConnection::Namecheap, ProviderConnection::Dynadot, ProviderConnection::Go54] as $connection) {
                     if (isset($configured[$connection->credentialId(ProviderConnection::environmentFor($appEnv))])) {
                         $syncs[] = $syncFor($connection->value);
                     }
@@ -370,6 +378,7 @@ final readonly class CliProvider implements Provider
                 DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
                 NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+                Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
             ]));
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.
             $registry->register(new ProvidersWorkCommand(static function () use ($c): CredentialIntakeWorker {
