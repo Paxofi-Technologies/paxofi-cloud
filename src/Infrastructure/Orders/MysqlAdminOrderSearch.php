@@ -27,12 +27,13 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
     private const string LIST = "SELECT o.id, o.number, o.status, o.currency, o.total_minor, o.placed_at, o.flagged_for_review, o.account_id,
                 i.number AS invoice_number, i.status AS invoice_status,
                 (SELECT COUNT(*) FROM payment_attempts pa WHERE pa.invoice_id = i.id) AS attempts,
-                (SELECT pa.state FROM payment_attempts pa WHERE pa.invoice_id = i.id ORDER BY pa.created_at DESC, pa.id DESC LIMIT 1) AS last_attempt_state
+                (SELECT pa.state FROM payment_attempts pa WHERE pa.invoice_id = i.id ORDER BY pa.created_at DESC, pa.id DESC LIMIT 1) AS last_attempt_state,
+                EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id AND x.status <> 'failed' AND x.refund_id IS NULL) AS outside_refund
          FROM orders o LEFT JOIN invoices i ON i.order_id = o.id
          WHERE (:any_status = 1 OR o.status = :status)
            AND (:any_attention = 1 OR o.flagged_for_review = 1
                 OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch')
-                OR EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id))
+                OR EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id AND x.refund_id IS NULL))
            AND (:search_kind = ''
                 OR (:k_order = 'order_number' AND o.number = :q_order)
                 OR (:k_invoice = 'invoice_number' AND i.number = :q_invoice)
@@ -89,6 +90,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'invoice_status' => self::nullableString($r, 'invoice_status'),
                 'attempts' => Row::int($r, 'attempts'),
                 'last_attempt_state' => self::nullableString($r, 'last_attempt_state'),
+                'outside_refund' => Row::int($r, 'outside_refund') === 1,
                 'owner_name' => $owners[$account]['name'] ?? null,
                 'owner_email' => $owners[$account]['email'] ?? null,
                 'cursor' => AdminOrderQuery::cursor(self::micro($placedAt), Row::string($r, 'id')),
@@ -182,7 +184,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                         c.last_checked_at AS check_last_at, c.last_result AS check_last_result, c.last_error AS check_last_error,
                         (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r
                          WHERE r.attempt_id = a.id AND r.state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed'))
-                        + (SELECT COALESCE(SUM(x.amount_minor), 0) FROM external_refunds x WHERE x.attempt_id = a.id AND x.status <> 'failed') AS live_refunds_minor
+                        + (SELECT COALESCE(SUM(x.amount_minor), 0) FROM external_refunds x WHERE x.attempt_id = a.id AND x.status <> 'failed' AND x.refund_id IS NULL) AS live_refunds_minor
                  FROM payment_attempts a LEFT JOIN external_refund_checks c ON c.attempt_id = a.id
                  WHERE a.invoice_id = :invoice ORDER BY a.created_at DESC, a.id DESC",
                 ['invoice' => Row::string($invoiceRow, 'id')],
@@ -217,9 +219,12 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'currency' => Row::string($x, 'currency'),
                 'status' => Row::string($x, 'status'),
                 'first_seen_at' => self::time(Row::string($x, 'first_seen_at')),
+                // ER-13: once recorded, the credit note that books it.
+                'recorded_credit_note' => self::nullableString($x, 'credit_note_number'),
             ], $this->repository->fetchAll(
-                'SELECT a.reference, x.gateway, x.gateway_refund_id, x.amount_minor, x.currency, x.status, x.first_seen_at
+                'SELECT a.reference, x.gateway, x.gateway_refund_id, x.amount_minor, x.currency, x.status, x.first_seen_at, cn.number AS credit_note_number
                  FROM external_refunds x JOIN payment_attempts a ON a.id = x.attempt_id
+                 LEFT JOIN credit_notes cn ON cn.refund_id = x.refund_id
                  WHERE x.invoice_id = :invoice ORDER BY x.first_seen_at DESC, x.id DESC LIMIT 100',
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));

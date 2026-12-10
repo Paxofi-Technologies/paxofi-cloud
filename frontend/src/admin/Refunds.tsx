@@ -68,6 +68,8 @@ export function refundFailure(result: ApiResult): string {
       return 'The amount is more than is left to refund on this payment (failed payouts still count).';
     case 'credit_not_allowed':
       return 'This payment went to account credit, not to its invoice, so it can only be refunded back to the card or bank.';
+    case 'not_recordable':
+      return 'Only an outside refund the gateway reports as completed, and not yet recorded, can be recorded. Reload the order.';
     case 'invalid':
       return 'Some values are not valid. Check them and try again.';
     case 'permission_denied':

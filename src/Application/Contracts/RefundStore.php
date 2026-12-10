@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Contracts;
 
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\RefundReason;
+
 use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\RefundOutcome;
 use PaxofiCloud\Application\Payments\RefundRefused;
@@ -67,4 +70,14 @@ interface RefundStore
      * @return array{invoice_number: string, order_number: string, owner_email: ?string, owner_name: string}|null
      */
     public function noticeDetails(string $refundId): ?array;
+
+    /**
+     * Payments ER-11/ER-12: books one completed outside refund (named by its gateway and the gateway's refund
+     * ID) as a completed refund of ours, in one transaction: credit note, ledger, attempt, invoice and order as
+     * for an approved gateway refund, the refund-paid posting as for a completed one, and the outside row
+     * linked so it is booked once. The refund never sits in `approved`, so it is never paid out.
+     *
+     * @throws RefundRefused not_found, not_recordable, not_refundable or exceeds_refundable
+     */
+    public function recordExternal(string $refundId, Gateway $gateway, string $gatewayRefundId, RefundReason $reason, ?string $note, string $staffId, \DateTimeImmutable $now): RefundOutcome;
 }

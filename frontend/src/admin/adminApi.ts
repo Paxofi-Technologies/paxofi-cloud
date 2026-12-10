@@ -1332,6 +1332,8 @@ export interface AdminOrderRow {
   lastAttemptState: string | null;
   ownerName: string | null;
   ownerEmail: string | null;
+  /** Payments ER-10: a refund made in a gateway's dashboard that is not yet recorded here. */
+  outsideRefund: boolean;
 }
 
 export interface AdminOrderFilters {
@@ -1372,6 +1374,7 @@ function orderRow(raw: unknown): AdminOrderRow | null {
     lastAttemptState: nullableString(o.last_attempt_state),
     ownerName: nullableString(o.owner_name),
     ownerEmail: nullableString(o.owner_email),
+    outsideRefund: o.outside_refund === true,
   };
 }
 
@@ -1510,6 +1513,8 @@ export interface AdminOutsideRefund {
   currency: 'NGN' | 'USD';
   status: 'pending' | 'completed' | 'failed';
   firstSeenAt: string;
+  /** ER-13: the credit note it was recorded with; null while it is not in the books. */
+  recordedCreditNote: string | null;
 }
 
 export interface AdminOrderDetail {
@@ -1582,7 +1587,7 @@ function outsideRefundRow(raw: unknown): AdminOutsideRefund | null {
   const status = r?.status;
   if (!r || typeof r.payment_reference !== 'string' || typeof r.gateway !== 'string' || typeof r.gateway_refund_id !== 'string' || typeof r.first_seen_at !== 'string' || amountMinor === null || cur === null) return null;
   if (status !== 'pending' && status !== 'completed' && status !== 'failed') return null;
-  return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at };
+  return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at, recordedCreditNote: nullableString(r.recorded_credit_note) };
 }
 
 function orderRefundRow(raw: unknown): AdminOrderRefund | null {
@@ -1792,6 +1797,13 @@ export const requestRefund = (
 /** Approve, reject or retry: each needs the member's own fresh code. */
 export const decideRefund = (csrfToken: string, action: 'approve' | 'reject' | 'retry', refundId: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/refunds/${action}`, { refund_id: refundId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** ER-11: books a completed outside refund as a refund with a credit note; nothing is paid out. */
+export const recordOutsideRefund = (
+  csrfToken: string,
+  body: { gateway: string; gateway_refund_id: string; reason: string; note: string | null; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/refunds/record-external`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Cancel a pending refund: no code, because nothing is paid. */
 export const cancelRefund = (csrfToken: string, refundId: string, fetchImpl: typeof fetch = fetch) =>

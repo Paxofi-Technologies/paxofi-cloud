@@ -60,6 +60,12 @@ final readonly class AdminRefundsController
         return $this->write($request, fn (array $data): RefundOutcome => $this->refunds->retry($context->staffId(), RequestClient::of($request), $data));
     }
 
+    /** Payments ER-11: books a completed outside refund. */
+    public function recordExternal(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return $this->write($request, fn (array $data): RefundOutcome => $this->refunds->recordExternal($context->staffId(), RequestClient::of($request), $data));
+    }
+
     /** @param \Closure(array<array-key, mixed>): RefundOutcome $action */
     private function write(HttpRequest $request, \Closure $action): HttpResponse
     {
@@ -90,7 +96,7 @@ final readonly class AdminRefundsController
             RefundRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
             RefundRefused::STEP_UP, RefundRefused::OWN_REFUND, RefundRefused::NOT_YOURS => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
             RefundRefused::NOT_FOUND => ProblemDetails::response(404, $e->reason, RequestId::of($request)),
-            RefundRefused::NOT_PENDING, RefundRefused::NOT_RETRYABLE, RefundRefused::TRIES_EXHAUSTED, RefundRefused::NOT_REFUNDABLE, RefundRefused::EXCEEDS_REFUNDABLE, RefundRefused::CREDIT_NOT_ALLOWED => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+            RefundRefused::NOT_PENDING, RefundRefused::NOT_RECORDABLE, RefundRefused::NOT_RETRYABLE, RefundRefused::TRIES_EXHAUSTED, RefundRefused::NOT_REFUNDABLE, RefundRefused::EXCEEDS_REFUNDABLE, RefundRefused::CREDIT_NOT_ALLOWED => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
             default => ProblemDetails::response(422, $e->reason, RequestId::of($request)),
         };
     }

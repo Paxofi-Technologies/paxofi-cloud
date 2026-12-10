@@ -461,4 +461,84 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/the gateway did not answer \(transport\)/)).toBeInTheDocument();
     });
   });
+
+  describe('Record an outside refund (Payments ER-10, ER-11)', () => {
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const outside = { payment_reference: 'PXC-01JEXAMP00000000000000000Z', gateway: 'paystack', gateway_refund_id: '18734562', amount_minor: 1_978_000, currency: 'NGN', status: 'completed', first_seen_at: '2026-12-09T10:00:00+00:00', recorded_credit_note: null };
+    const withOutside = { ...detail, outside_refunds: [outside] };
+    const setup = { can_approve: true, threshold_minor: { NGN: 5_000_000, USD: 10_000 }, reasons: [{ code: 'customer_request', label: 'Customer asked' }, { code: 'duplicate_payment', label: 'Paid twice' }], refunds: [] };
+    const label = 'Record refund 18734562';
+
+    it('marks an order with an unrecorded outside refund on the list', async () => {
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: { ...list(), orders: [{ ...row, outside_refund: true }] } } })} />);
+      expect(await screen.findByText('Outside refund')).toBeInTheDocument();
+    });
+
+    it('is offered only to members who may approve refunds, and only for a completed refund', async () => {
+      const user = userEvent.setup();
+      const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside } };
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Not recorded')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      first.unmount();
+
+      const pending = { ...detail, outside_refunds: [{ ...outside, status: 'pending' }] };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: pending } })} session={member(['customer.view', 'billing.refund.approve'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Wait until completed')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+    });
+
+    it('records it with a reason and a code, says which credit note, and reloads', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside },
+        'GET /admin-api/v1/refunds': { status: 200, body: setup },
+        'POST /admin-api/v1/refunds/record-external': { status: 200, body: { refund_id: 'a0000000000000000000000000000001', state: 'completed', credit_note_number: 'CN-2026-000002' } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.approve'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: label }));
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByLabelText('Reason');
+      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+      expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+
+      await user.selectOptions(within(dialog).getByLabelText('Reason'), 'duplicate_payment');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+
+      expect(await screen.findByText('Outside refund recorded with credit note CN-2026-000002.')).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ gateway: 'paystack', gateway_refund_id: '18734562', reason: 'duplicate_payment', note: null, code: '123456' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
+
+    it('explains a refusal, and shows a recorded refund with its credit note and no warning', async () => {
+      const user = userEvent.setup();
+      const routes = {
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside },
+        'GET /admin-api/v1/refunds': { status: 200, body: setup },
+        'POST /admin-api/v1/refunds/record-external': { status: 409, body: { code: 'not_recordable' } },
+      };
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.approve'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: label }));
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByLabelText('Reason');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
+      expect(await within(dialog).findByText(/not yet recorded, can be recorded/)).toBeInTheDocument();
+      first.unmount();
+
+      const recorded = { ...detail, outside_refunds: [{ ...outside, recorded_credit_note: 'CN-2026-000002' }] };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: recorded } })} session={member(['customer.view', 'billing.refund.approve'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Recorded as CN-2026-000002')).toBeInTheDocument();
+      expect(screen.queryByText(/refunded on this order from a payment gateway/)).toBeNull();
+    });
+  });
 });

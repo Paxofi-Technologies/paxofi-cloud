@@ -18,7 +18,7 @@ interface AdminOrderSearch
      * @return list<array{
      *     id: string, number: string, status: string, currency: string, total_minor: int,
      *     placed_at: string, flagged_for_review: bool, account_id: string,
-     *     invoice_number: ?string, invoice_status: ?string, attempts: int, last_attempt_state: ?string,
+     *     invoice_number: ?string, invoice_status: ?string, attempts: int, last_attempt_state: ?string, outside_refund: bool,
      *     owner_name: ?string, owner_email: ?string, cursor: string
      * }> newest first, at most $limit
      */
