@@ -16,8 +16,10 @@ final class StaffRoleChangeRefused extends \RuntimeException
     public const string LAST_ADMIN = 'last_admin';
     public const string NOT_SOLE_FOUNDER = 'not_sole_founder';
     public const string FOUNDER_MISMATCH = 'founder_mismatch';
+    public const string STEP_UP = 'step_up_failed';
+    public const string THROTTLED = 'throttled';
 
-    public function __construct(public readonly string $reason)
+    public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {
         parent::__construct('Staff role change refused: ' . $reason);
     }
