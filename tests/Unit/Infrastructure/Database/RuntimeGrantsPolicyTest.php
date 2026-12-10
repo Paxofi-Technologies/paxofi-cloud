@@ -64,4 +64,10 @@ final class RuntimeGrantsPolicyTest extends TestCase
         self::assertStringNotContainsString('kind', $jobs[2]);
         self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['provisioning_job_events']);
     }
+
+    public function testRegisteredDomainsAreInsertOnly(): void
+    {
+        // PV-23: a recorded domain is never changed or removed by the application.
+        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['domains']);
+    }
 }

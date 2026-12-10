@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Simulated;
+
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
+use PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi\DomainNameApiRegistrarTest;
+use PHPUnit\Framework\TestCase;
+
+/** THREAT-MODEL-PROVISIONING.md PV-16, PV-T11. */
+final class SimulatedRegistrarTest extends TestCase
+{
+    public function testItCanNeverBeBuiltInProduction(): void
+    {
+        $this->expectException(\LogicException::class);
+        new SimulatedRegistrar('go54', 'production');
+    }
+
+    public function testItAnswersLikeARegistrarAndMarksItsDomainsSimulated(): void
+    {
+        $sim = new SimulatedRegistrar('go54', 'staging');
+        $base = DomainNameApiRegistrarTest::request();
+        $as = static fn (string $domain): RegistrationRequest => new RegistrationRequest($domain, 1, $base->registrant, []);
+
+        self::assertTrue($sim->simulated());
+        self::assertSame('go54', $sim->provider());
+        $ok = $sim->register($as('shop.com.ng'));
+        self::assertSame(JobOutcome::SUCCEEDED, $ok->result);
+        self::assertMatchesRegularExpression('/^SIM-[0-9a-f]{16}$/', (string) $ok->providerRef);
+        self::assertSame($ok->providerRef, $sim->find('shop.com.ng')->providerRef, 'the lookup finds what it registered');
+
+        self::assertSame([JobOutcome::FAILED, 'registrar_refused'], [$sim->register($as('simulate-taken-x.com.ng'))->result, $sim->register($as('simulate-taken-x.com.ng'))->code]);
+        $timeout = $sim->register($as('simulate-timeout-x.com.ng'));
+        self::assertSame([JobOutcome::RETRY, true], [$timeout->result, $timeout->uncertain]);
+        self::assertSame('registration_unconfirmed', $sim->find('simulate-timeout-x.com.ng')->code);
+    }
+}

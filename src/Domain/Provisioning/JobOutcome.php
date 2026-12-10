@@ -24,6 +24,7 @@ final readonly class JobOutcome
         public string $result,
         public ?string $code,
         public ?string $providerRef,
+        public bool $uncertain = false,
     ) {
     }
 
@@ -35,6 +36,12 @@ final readonly class JobOutcome
     public static function retry(string $code): self
     {
         return new self(self::RETRY, self::code($code), null);
+    }
+
+    /** A transient failure after a call that may have reached the provider (PV-22): the next attempt must check first. */
+    public static function retryUncertain(string $code): self
+    {
+        return new self(self::RETRY, self::code($code), null, true);
     }
 
     public static function failed(string $code): self

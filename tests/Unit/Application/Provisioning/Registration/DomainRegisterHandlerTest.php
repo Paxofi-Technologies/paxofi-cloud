@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Unit\Application\Provisioning\Registration;
+
+use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
+use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationStore;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Pricing\CostCurrency;
+use PaxofiCloud\Domain\Pricing\FxRateVerdict;
+use PaxofiCloud\Domain\Provisioning\JobKind;
+use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Registrar\CostAmount;
+use PaxofiCloud\Domain\Registrar\TldCost;
+use PaxofiCloud\Domain\Registrar\TldCostList;
+use PaxofiCloud\Domain\Registrar\TldName;
+use PaxofiCloud\Tests\Support\FixedClock;
+use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
+use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
+use PaxofiCloud\Tests\Support\PricingFixtures;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PHPUnit\Framework\TestCase;
+
+/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23; PV-T10, PV-T12, PV-T13. */
+final class DomainRegisterHandlerTest extends TestCase
+{
+    private InMemoryDomainCostStore $costs;
+    private InMemoryFxRateStore $rates;
+    private InMemoryAuditLog $audit;
+    /** @var list<RegistrationRequest> */
+    private array $registered = [];
+    /** @var list<string> */
+    private array $found = [];
+    /** @var list<RegisteredDomain> */
+    private array $recorded = [];
+    private ?RegistrationLine $line;
+
+    protected function setUp(): void
+    {
+        $this->costs = new InMemoryDomainCostStore();
+        $this->rates = new InMemoryFxRateStore();
+        $this->audit = new InMemoryAuditLog();
+        $this->line = self::line();
+        // go54 sells .com.ng at ₦3,000 (live); the customer paid ₦3,400 before tax.
+        $this->cost('go54', 'com.ng', 300_000);
+        $this->rates->record(PricingFixtures::rates('1500'), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-10T00:00:00Z'));
+    }
+
+    private function cost(string $registrar, string $tld, int $ngnMinor): void
+    {
+        $ngn = CostAmount::ofMinor(CostCurrency::NGN, $ngnMinor);
+        $this->costs->saveSnapshot($registrar, new TldCostList([new TldCost(new TldName($tld), $ngn, $ngn, null, null, 1, 5, 'active')], [], 'live'), null, new \DateTimeImmutable('2026-12-10T00:00:00Z'));
+    }
+
+    private static function line(string $domain = 'example.com.ng', string $registrar = 'go54', int $years = 1, string $phone = '+2348012345678', ?string $email = 'owner@example.com'): RegistrationLine
+    {
+        return new RegistrationLine('o1', 1, 'acct1', $domain, $years, 340_000, Currency::NGN, $registrar, 'Ada Lovelace Obi', null, '1 Marina Road', null, 'Lagos', 'Lagos', null, 'NG', $phone, $email);
+    }
+
+    /**
+     * @param list<JobOutcome> $registerReplies
+     * @param list<JobOutcome> $findReplies
+     * @param list<string>|null $nameServers
+     */
+    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = []): DomainRegisterHandler
+    {
+        $test = $this;
+        $store = new class ($test) implements RegistrationStore {
+            public function __construct(private DomainRegisterHandlerTest $test)
+            {
+            }
+
+            public function line(string $orderId, int $lineNo): ?RegistrationLine
+            {
+                return $this->test->currentLine();
+            }
+
+            public function record(RegisteredDomain $domain): void
+            {
+                $this->test->recordDomain($domain);
+            }
+        };
+        $registrar = new class ($test, $registerReplies, $findReplies) implements DomainRegistrar {
+            /**
+             * @param list<JobOutcome> $register
+             * @param list<JobOutcome> $find
+             */
+            public function __construct(private DomainRegisterHandlerTest $test, private array $register, private array $find)
+            {
+            }
+
+            public function provider(): string
+            {
+                return 'go54';
+            }
+
+            public function simulated(): bool
+            {
+                return false;
+            }
+
+            public function register(RegistrationRequest $request): JobOutcome
+            {
+                $this->test->registerCalled($request);
+
+                return array_shift($this->register) ?? throw new \LogicException('Unexpected register call.');
+            }
+
+            public function find(string $domain): JobOutcome
+            {
+                $this->test->findCalled($domain);
+
+                return array_shift($this->find) ?? throw new \LogicException('Unexpected find call.');
+            }
+        };
+        $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
+
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock);
+    }
+
+    public function currentLine(): ?RegistrationLine
+    {
+        return $this->line;
+    }
+
+    public function recordDomain(RegisteredDomain $domain): void
+    {
+        $this->recorded[] = $domain;
+    }
+
+    public function registerCalled(RegistrationRequest $request): void
+    {
+        $this->registered[] = $request;
+    }
+
+    public function findCalled(string $domain): void
+    {
+        $this->found[] = $domain;
+    }
+
+    private static function job(bool $uncertain = false): ClaimedJob
+    {
+        return new ClaimedJob('job1', 'o1', 1, JobKind::DomainRegister, $uncertain ? 2 : 1, $uncertain, str_repeat('a', 32));
+    }
+
+    public function testARegistrationIsSentWithTheRegistrantAndRecorded(): void
+    {
+        $outcome = $this->handler([JobOutcome::succeeded('12345')])->run(self::job());
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
+        self::assertCount(1, $this->registered);
+        $request = $this->registered[0];
+        self::assertSame('example.com.ng', $request->domain);
+        self::assertSame(1, $request->years);
+        self::assertSame([], $request->nameServers, 'empty setting: the registrar default (PV-18)');
+        self::assertSame('Ada Lovelace', $request->registrant->firstName);
+        self::assertSame('Obi', $request->registrant->lastName);
+        self::assertSame(['234', '8012345678'], [$request->registrant->phoneCountryCode, $request->registrant->phoneNumber]);
+        self::assertSame('owner@example.com', $request->registrant->email);
+        self::assertSame('', $request->registrant->postcode);
+
+        self::assertCount(1, $this->recorded);
+        $domain = $this->recorded[0];
+        self::assertSame(['acct1', 'o1', 1, 'example.com.ng', 'go54', '12345', false], [$domain->accountId, $domain->orderId, $domain->lineNo, $domain->name, $domain->registrar, $domain->providerRef, $domain->simulated]);
+        self::assertSame('2027-12-11', $domain->expiresAt->format('Y-m-d'));
+        self::assertSame([], $this->audit->types());
+    }
+
+    public function testAnUncertainJobOnlyLooksTheDomainUpAndNeverRegistersAgain(): void
+    {
+        // PV-20, PV-T10.
+        $found = $this->handler([], [JobOutcome::succeeded()])->run(self::job(uncertain: true));
+        self::assertSame(JobOutcome::SUCCEEDED, $found->result);
+        self::assertCount(1, $this->recorded, 'found in our account: recorded');
+
+        $missing = $this->handler([], [JobOutcome::retryUncertain('registration_unconfirmed')])->run(self::job(uncertain: true));
+        self::assertSame(JobOutcome::RETRY, $missing->result);
+        self::assertTrue($missing->uncertain);
+        self::assertSame([], $this->registered, 'register was never called on an uncertain job');
+        self::assertSame(['example.com.ng', 'example.com.ng'], $this->found);
+        self::assertCount(1, $this->recorded);
+    }
+
+    public function testARefusalOrRetryRecordsNothing(): void
+    {
+        self::assertSame(JobOutcome::FAILED, $this->handler([JobOutcome::failed('registrar_refused')])->run(self::job())->result);
+        self::assertSame(JobOutcome::RETRY, $this->handler([JobOutcome::retryUncertain('transport')])->run(self::job())->result);
+        self::assertSame([], $this->recorded);
+    }
+
+    public function testALineAtARegistrarWithoutAnAdapterNeedsStaffWithoutAnyCall(): void
+    {
+        $this->line = self::line(registrar: 'namecheap');
+        $outcome = $this->handler()->run(self::job());
+
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'registrar_unsupported'], [$outcome->result, $outcome->code]);
+        self::assertSame([], $this->registered);
+    }
+
+    public function testChecksBeforeAnyCall(): void
+    {
+        $cases = [
+            'period_unsupported' => [self::line(years: 2), []],
+            'nameservers_invalid' => [self::line(), null],
+            'registrant_invalid' => [self::line(phone: '+23'), []],
+            'line_missing' => [null, []],
+        ];
+        foreach ($cases as $code => [$line, $nameServers]) {
+            $this->line = $line;
+            $outcome = $this->handler([], [], $nameServers)->run(self::job());
+            self::assertSame([JobOutcome::NEEDS_STAFF, $code], [$outcome->result, $outcome->code], $code);
+        }
+        $this->line = self::line(email: null);
+        self::assertSame('registrant_invalid', $this->handler()->run(self::job())->code);
+        self::assertSame([], $this->registered);
+    }
+
+    public function testTheLossGuardHoldsWhenTheCostIsAboveThePricePaid(): void
+    {
+        // PV-19, PV-T12: go54 now charges ₦3,500 for a line sold at ₦3,400.
+        $this->cost('go54', 'com.ng', 350_000);
+        $outcome = $this->handler()->run(self::job());
+
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'loss_hold'], [$outcome->result, $outcome->code]);
+        self::assertSame([], $this->registered);
+        self::assertSame([AuditEventType::PROVISIONING_LOSS_HOLD], $this->audit->types());
+        $details = $this->audit->events[0]->details;
+        self::assertSame(['order_id' => 'o1', 'line_no' => 1, 'registrar' => 'go54', 'extension' => 'com.ng', 'currency' => 'ngn', 'price_minor' => 340_000, 'cost_minor' => 350_000], $details);
+        self::assertStringNotContainsString('Lovelace', (string) json_encode($details), 'no registrant data in the audit (PV-T13)');
+    }
+
+    public function testTheLossGuardConvertsAUsdCostIntoTheOrderCurrency(): void
+    {
+        // USD 2.20 at ₦1,500 = ₦3,300: below the ₦3,400 paid, so it registers.
+        $usd = CostAmount::ofMinor(CostCurrency::USD, 220);
+        $this->costs->saveSnapshot('go54', new TldCostList([new TldCost(new TldName('com.ng'), $usd, $usd, null, null, 1, 5, 'active')], [], 'live'), null, new \DateTimeImmutable('2026-12-11T00:00:00Z'));
+
+        self::assertSame(JobOutcome::SUCCEEDED, $this->handler([JobOutcome::succeeded()])->run(self::job())->result);
+    }
+
+    public function testNoCostOrNoRatesIsAHoldToo(): void
+    {
+        $this->line = self::line(domain: 'example.ng');
+        $outcome = $this->handler()->run(self::job());
+        self::assertSame('cost_unknown', $outcome->code);
+
+        $this->line = self::line();
+        $this->rates->sets = [];
+        self::assertSame('cost_unknown', $this->handler()->run(self::job())->code);
+        self::assertSame([], $this->registered);
+        self::assertCount(2, $this->audit->events);
+        self::assertArrayNotHasKey('cost_minor', $this->audit->events[0]->details);
+    }
+}

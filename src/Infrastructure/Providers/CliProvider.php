@@ -58,6 +58,12 @@ use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Cli\ProvidersWorkCommand;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
+use PaxofiCloud\Application\Provisioning\Registration\NameServers;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
+use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
+use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -377,12 +383,49 @@ final readonly class CliProvider implements Provider
             );
             $registry->register(new PricesSyncCommand($syncFor, $console));
             $registry->register(new PricesProbeSpaceshipCommand($spaceshipCheck, $console));
-            $registry->register(new PricesStatusCommand($costStore, $console, [
+            $costEnvironments = [
                 DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
                 NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
-            ]));
+            ];
+            $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
+            // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
+            // registrar that can register is simulated; production uses the real adapters behind DR-4.
+            $registrationHandler = static function () use ($c, $appEnv, $costStore, $costEnvironments, $domainNameApi): DomainRegisterHandler {
+                $audit = Resolve::get($c, AuditTrail::class);
+                if ($appEnv === 'production') {
+                    $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
+                    $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit);
+                    $registrars = [
+                        new DomainNameApiRegistrar($domainNameApi($credentials, $guard)),
+                        new Go54Registrar(new Go54Client(
+                            // A register call can take a while at the registry; reads keep the shorter limit.
+                            new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                            $credentials,
+                            ProviderConnection::Go54->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $guard,
+                            new SystemClock(),
+                        )),
+                    ];
+                } else {
+                    $registrars = [
+                        new SimulatedRegistrar(DomainNameApiClient::PROVIDER, $appEnv),
+                        new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
+                    ];
+                }
+
+                return new DomainRegisterHandler(
+                    new MysqlRegistrationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                    $registrars,
+                    $costStore,
+                    $costEnvironments,
+                    Resolve::get($c, FxRateStore::class),
+                    NameServers::fromSetting((string) getenv('DOMAIN_DEFAULT_NAMESERVERS')),
+                    $audit,
+                    new SystemClock(),
+                );
+            };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.
             $registry->register(new ProvidersWorkCommand(static function () use ($c): CredentialIntakeWorker {
                 $public = getenv('CREDENTIAL_INTAKE_PUBLIC_KEY');
@@ -412,8 +455,7 @@ final readonly class CliProvider implements Provider
             ), static fn (): ProvisioningWorker => new ProvisioningWorker(
                 self::provisioningJobs($c),
                 new SystemClock(),
-                // PV-10: no handler yet, so jobs wait queued; the domain registration handler comes next.
-                [],
+                [$registrationHandler()],
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.

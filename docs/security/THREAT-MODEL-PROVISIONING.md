@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
 | Standard | OWASP ASVS 5.0 — Level 2 |
-| Status | First version, written **before** the engine code (10 Dec 2026). The domain registration handler, compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
+| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
 
 ## 1. Scope
 
@@ -71,6 +71,23 @@ Boundaries:
 | PV-13 | **Staff view.** The admin order detail lists the order's jobs: line, domain, kind, state, attempts, next attempt, last code, uncertain flag and the timeline. Same `orders.view` permission as the rest of the page; no new write endpoints in this change. |
 | PV-14 | **Where it runs.** The engine runs in the provider worker, the only service with the provider credential key and egress (PC-6). The database is the source of truth; the worker polls it every loop (about every second). Redis dispatch is not used: at our volume it adds a second source of truth without a real gain, and a lost Redis message could never lose a job anyway. |
 
+### 4.1 Domain registration handler (PV-15 to PV-24)
+
+CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the whole flow against a simulated registrar; the first real registrations happen in production, watched by staff. No registrar test credentials are used.
+
+| ID | Decision |
+|---|---|
+| PV-15 | **One handler, one port.** `DomainRegisterHandler` runs `domain_register` jobs. Registrars are reached through a `DomainRegistrar` port with two calls: `register` and `find` (is this domain in our account). The registrar is the one stored on the order line at checkout, never chosen again. Only DomainNameAPI and go54 have a registration adapter; a line priced at any other registrar goes to `needs_staff` with `registrar_unsupported` and nothing is called. |
+| PV-16 | **Staging simulates, production registers.** Outside production the handler is wired to `SimulatedRegistrar` for each registrar production can register at (DomainNameAPI and go54, so staging gives `registrar_unsupported` for the same lines production does) and never to a real adapter. The simulator refuses to be built when `APP_ENV` is `production`. In production the real adapters are used and the DR-4 write guard still applies underneath (writes need `REGISTRAR_WRITES=enabled`). To test the other paths on staging, a name starting `simulate-taken-` is refused by the simulator and one starting `simulate-timeout-` behaves like a timeout. Domains recorded by the simulator are marked `simulated`. |
+| PV-17 | **Registrant from the invoice.** Registrant, admin, tech and billing contacts are the invoice's bill-to details, which are frozen when the order is placed, plus the account owner's email. The handler checks them before any call: name, address line 1, city, region, a two-letter country and an E.164 phone, split into country calling code and number (E.164 country codes are prefix-free, so the split needs no per-country table). Anything missing or malformed goes to `needs_staff` with `registrant_invalid`. Contact data goes only to the registrar; it is never stored in jobs, events, logs or audit details. |
+| PV-18 | **Name servers.** `DOMAIN_DEFAULT_NAMESERVERS` may list 2 to 4 host names. When it is empty, DomainNameAPI gets its own parking name servers and go54 gets none, so go54 applies its own default. An invalid setting does not stop the worker: each job goes to `needs_staff` with `nameservers_invalid`. |
+| PV-19 | **Loss guard (DX-7).** Before every register call, the handler reads the latest accepted register cost for the line's registrar and extension and the latest accepted exchange rates. It converts the cost into the order currency, rounding up, and compares it with the line's price before tax. If the cost is higher, the job goes to `needs_staff` with `loss_hold` and the hold is audited as `provisioning.loss_hold` with the registrar, extension, cost and price. A missing cost or missing rates give `cost_unknown`. The registrar is not called in either case. Lines are one year today; any other period gives `period_unsupported`. Staff approval of a held job comes with the staff actions (R-2). The guard also runs on staging. |
+| PV-20 | **Never register twice.** On an uncertain job (PV-7) the handler only calls `find`. If the domain is in our account, it is recorded and the job succeeds. Otherwise the job is retried as uncertain with `registration_unconfirmed`, and after its last attempt it goes to `needs_staff`. An uncertain job never calls `register` again, because a registration that timed out may still complete at the registry. |
+| PV-21 | **Reply classification.** Only status codes and a few named fields are read; provider text is never kept. **DomainNameAPI:** a 2xx reply naming the same domain and without `success: false` means `succeeded`, with the numeric id as reference. A 2xx `success: false`, 400, 404, 409 or 422 means `failed` with `registrar_refused`. 401, 403 or a redirect means `needs_staff` with `registrar_unauthorised`. 429 means `retry` with `rate_limited`. 5xx, a transport failure or an unreadable 2xx means `retry`, marked uncertain. **go54** (replies undocumented, GO-10): a 2xx JSON object without an `error` field is confirmed with `find`. If the domain is in our account, the job succeeds; otherwise it is retried as uncertain. A JSON object with a string `error`, on a 2xx or 4xx, means `failed` with `registrar_refused`. Unauthorised, rate-limited and 5xx or transport replies are handled as for DomainNameAPI, and a non-JSON reply is uncertain. **Both:** a write-guard refusal means `needs_staff` with `writes_disabled`, and a missing credential means `needs_staff` with `credential_missing`. A refusal on an uncertain job still becomes `needs_staff` (PV-8). |
+| PV-22 | **Uncertain without an exception.** A handler can return `retry` marked uncertain (`JobOutcome::retryUncertain`), so a timeout after sending is recorded as uncertain without throwing. |
+| PV-23 | **Domain record.** A registered domain gets one row in `domains`: account, order line, name, registrar, provider reference, `simulated` flag, registration time and expiry, which is computed from our clock plus the line's years. `UNIQUE (order_id, line_no)` makes the insert idempotent: a crash between the insert and the job outcome leaves an uncertain job, which finds the domain and records nothing new. The runtime user may only SELECT and INSERT. |
+| PV-24 | **go54 write calls.** Two new fixed operations: `POST /order/domains/register` (form body, declared as a Register write) and `GET /domains/{domain}/information` (declared as a DomainDetails read). The domain is put in the path only after it is checked as a lower-case name of LDH or punycode labels; no other value reaches a path. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -84,12 +101,22 @@ Boundaries:
 | PV-T7 | I | Provider replies or customer data leak into job rows, logs or the admin view | 2 | 2 | PV-8 fixed codes only, references not copies (boundary 1) | `ProvisioningWorkerTest` |
 | PV-T8 | T | A job is marked failed (and later refunded) although the provider did act | 2 | 3 | PV-7/PV-8: uncertain jobs never become `failed`, exceptions mark uncertain | `ProvisioningWorkerTest` |
 | PV-T9 | E | A customer or staff request creates or changes jobs | 1 | 3 | Boundary 3: no write endpoints; jobs created only by the starter | `AdminRouteCoverageTest` |
+| PV-T10 | T | A registration times out, is retried and the domain is bought twice | 2 | 3 | PV-20: an uncertain job only looks up the domain, it never registers again | `DomainRegisterHandlerTest` |
+| PV-T11 | E | Staging registers a real domain and spends real money | 2 | 3 | PV-16: simulator wired outside production and refused in production; DR-4 write guard underneath | `SimulatedRegistrarTest`, `RegistrarWriteCoverageTest` |
+| PV-T12 | T | A domain is registered at a loss after a cost rise or rate move | 2 | 2 | PV-19 loss guard before every register call, audited hold | `DomainRegisterHandlerTest` |
+| PV-T13 | I | Registrant contact data leaks into job rows, logs, audit or the admin view | 2 | 2 | PV-17: contacts sent only to the registrar; fixed codes only (PV-8) | `DomainRegisterHandlerTest` |
+| PV-T14 | T | A refusal is read as success (customer told the domain is theirs) or a success as a refusal (refund for a bought domain) | 2 | 3 | PV-21 strict classification; go54 success confirmed with `find`; unclear replies are uncertain, never failed | `DomainNameApiRegistrarTest`, `Go54RegistrarTest` |
+| PV-T15 | T | A crafted domain name changes the go54 request path | 1 | 3 | PV-24 name checked before it reaches the path; fixed operations only | `Go54RegistrarTest` |
 
 ## 6. Residual risks
 
 | ID | Risk | Owner / action |
 |---|---|---|
-| R-1 | Until the registration handler ships, paid domain orders wait in `fulfilling` with queued jobs. | Claude: registration handler is the next PR. |
+| R-1 | ~~Until the registration handler ships, paid domain orders wait queued.~~ Closed by section 4.1. | — |
+| R-3 | go54's replies are undocumented and neither registrar has been called for a real registration. Unexpected shapes become uncertain and then `needs_staff`, so they cost staff time, not money. | CEO: first production registrations are watched (a cheap .name.ng first). |
+| R-4 | Registrants without a postcode (common in Nigeria) are sent an empty postcode, which a registry may refuse (`registrar_refused`). | Claude: watch the first real registrations; add a fallback only if a registry needs one. |
+| R-5 | A worker that dies before its register call reached the registrar leaves an uncertain job, which ends in `needs_staff` although nothing was bought. | Accepted: rare, and staff can see the domain is not in our account. |
+| R-6 | Only DomainNameAPI and go54 can register. Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`. | Claude: add those adapters, or pin those extensions to a supported registrar. |
 | R-2 | `needs_staff` jobs have no staff action yet (retry, give up). | Claude: staff actions and alerts with compensation. |
 
 ## 7. Review log
@@ -97,3 +124,4 @@ Boundaries:
 | Date | Change |
 |---|---|
 | 10 Dec 2026 | First version before code: PV-1 to PV-14, PV-T1 to PV-T9. |
+| 11 Dec 2026 | Domain registration handler before code: PV-15 to PV-24, PV-T10 to PV-T15, R-3 to R-6; R-1 closed. CEO chose a simulated registrar on staging. |

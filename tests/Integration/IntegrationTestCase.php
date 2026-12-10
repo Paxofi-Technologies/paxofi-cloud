@@ -52,6 +52,7 @@ abstract class IntegrationTestCase extends TestCase
     protected static function resetDatabase(): void
     {
         $pdo = self::pdo();
+        $pdo->exec('DROP TABLE IF EXISTS domains');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_job_events');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_jobs');
         $pdo->exec('DROP TABLE IF EXISTS gateway_webhook_status');
