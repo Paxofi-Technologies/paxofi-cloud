@@ -78,6 +78,18 @@ final class InvoicePdfsTest extends TestCase
         self::assertStringNotContainsString('Paid on', $text);
     }
 
+    public function testARefundedInvoiceSaysSoInFullWithoutCuttingTheLineShort(): void
+    {
+        $this->store->invoice = self::invoice(status: 'refunded');
+
+        $text = PdfInspector::text($this->pdfs()->customerInvoice(self::ACCOUNT, self::ORDER)->bytes);
+
+        self::assertStringContainsString('REFUNDED', $text);
+        self::assertStringContainsString('PXC-0123456789ABCDEFGHJKMNPQRS', $text);
+        self::assertStringContainsString('credit notes below.', (string) preg_replace('/\s+/', ' ', $text));
+        self::assertStringNotContainsString('...', $text, 'the status line wraps instead of being cut');
+    }
+
     public function testManyLinesRunOntoMorePagesWithTheTotalsOnce(): void
     {
         $lines = [];
