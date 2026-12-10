@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card } from '../components';
+import { Alert, Badge, Button, Card, OrderItems } from '../components';
 import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 
@@ -87,7 +87,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
 
       {orders !== null && (
         <>
-          <div className="pc-stats" role="list">
+          <div className="pc-stats" role="list" aria-label="Account summary">
             <Stat label="Awaiting payment" value={String(unpaid.length)} />
             <Stat label="Paid orders" value={String(paid.length)} />
             <Stat label="Domains ordered" value={String(domainsOrdered)} />
@@ -123,7 +123,9 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                       {orders.slice(0, 5).map((o) => (
                         <tr key={o.id}>
                           <td className="pc-table__primary">{o.number}</td>
-                          <td>{o.lines.map((l) => l.domain).join(', ')}</td>
+                          <td className="pc-table__items">
+                  <OrderItems domains={o.lines.map((l) => l.domain)} />
+                </td>
                           <td>
                             <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
                           </td>

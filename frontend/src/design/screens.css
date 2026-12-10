@@ -184,3 +184,9 @@
   .pc-invoice { position: absolute; inset: 0; padding: 24px; background: #fff; color: #000; }
   .pc-invoice__actions, .pc-pay, .pc-invoice__credits .pc-button { display: none; }
 }
+
+/* Domains on an order: one per line and wrapped within the column, never a sideways scroll. */
+.pc-table-scroll .pc-table td.pc-table__items { white-space: normal; min-width: 10rem; max-width: 22rem; }
+.pc-order-items { list-style: none; margin: 0; padding: 0; overflow-wrap: break-word; }
+.pc-order-items li + li { margin-top: 2px; }
+.pc-order-items__more { color: var(--pc-semantic-text-secondary); font-size: var(--pc-font-size-xs); }

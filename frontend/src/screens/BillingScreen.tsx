@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { Alert, Badge, Button, Card, Modal, TextField, OrderItems } from '../components';
 import { cancelOrder, fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { InvoiceView } from './InvoiceView';
@@ -242,7 +242,9 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
                     <strong>{o.number}</strong>
                   </td>
                   <td>{new Date(o.placedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}</td>
-                  <td>{o.lines.map((l) => l.domain).join(', ')}</td>
+                  <td className="pc-table__items">
+                  <OrderItems domains={o.lines.map((l) => l.domain)} />
+                </td>
                   <td>
                     <Badge tone={o.status === 'pending_payment' ? 'warning' : o.status === 'fulfilled' ? 'success' : 'neutral'}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
                   </td>

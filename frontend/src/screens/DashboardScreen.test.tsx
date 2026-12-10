@@ -36,7 +36,7 @@ describe('DashboardScreen', () => {
       has_more: false,
     });
 
-    const stats = await screen.findByRole('list');
+    const stats = await screen.findByRole('list', { name: 'Account summary' });
     expect(within(stats).getByText('Awaiting payment').nextSibling).toHaveTextContent('2');
     expect(within(stats).getByText('Paid orders').nextSibling).toHaveTextContent('1');
     expect(within(stats).getByText('Domains ordered').nextSibling).toHaveTextContent('2');
@@ -71,6 +71,6 @@ describe('DashboardScreen', () => {
     setup({}, 500);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your orders could not be loaded');
-    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Account summary' })).not.toBeInTheDocument();
   });
 });
