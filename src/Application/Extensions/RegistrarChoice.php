@@ -4,20 +4,24 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Extensions;
 
+use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
+use PaxofiCloud\Domain\Pricing\Decimal;
+use PaxofiCloud\Domain\Pricing\ExchangeRates;
 
 /**
  * Which registrar takes new registrations of an extension
  * (THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3). An offer is healthy when its
- * snapshot is under 72 hours old and in USD (every registrar bills USD
- * today; another currency is not compared until it is converted, DX-1).
- * The cheapest one-year register cost wins; ties go to the CEO ranking. A
+ * snapshot is under 72 hours old and its cost can be compared in USD: a USD
+ * cost always, another currency (go54 bills NGN) only with an accepted rate
+ * set, converted and rounded up (DX-1, GO-12). The cheapest one-year
+ * register cost in USD wins; ties go to the CEO ranking. A
  * pin wins when the pinned offer is healthy; otherwise the cheapest is used
  * and the pin is flagged unavailable. Existing domains keep their registrar.
  */
 final readonly class RegistrarChoice
 {
-    public const array RANKING = ['domainnameapi', 'namecheap', 'dynadot', 'spaceship'];
+    public const array RANKING = ['domainnameapi', 'namecheap', 'dynadot', 'go54', 'spaceship'];
     public const int HEALTHY_HOURS = 72;
 
     /** @param list<RegistrarOffer> $healthy cheapest first */
@@ -28,16 +32,33 @@ final readonly class RegistrarChoice
     ) {
     }
 
-    /** @param list<RegistrarOffer> $offers */
-    public static function choose(array $offers, ?string $pin, \DateTimeImmutable $now): self
+    /**
+     * @param list<RegistrarOffer> $offers
+     * @param ExchangeRates|null $rates the accepted set the quote uses; without one only USD offers compare
+     */
+    public static function choose(array $offers, ?string $pin, \DateTimeImmutable $now, ?ExchangeRates $rates = null): self
     {
         $cutoff = $now->modify('-' . self::HEALTHY_HOURS . ' hours');
-        $healthy = array_values(array_filter(
-            $offers,
-            static fn (RegistrarOffer $o): bool => $o->fetchedAt > $cutoff && $o->cost->register->currency === CostCurrency::USD && in_array($o->registrar, self::RANKING, true),
-        ));
-        usort($healthy, static fn (RegistrarOffer $a, RegistrarOffer $b): int => [$a->cost->register->minor, array_search($a->registrar, self::RANKING, true)]
-            <=> [$b->cost->register->minor, array_search($b->registrar, self::RANKING, true)]);
+        $usd = [];
+        $healthy = [];
+        foreach ($offers as $offer) {
+            if ($offer->fetchedAt <= $cutoff || !in_array($offer->registrar, self::RANKING, true)) {
+                continue;
+            }
+            $register = $offer->cost->register;
+            if ($register->currency === CostCurrency::USD) {
+                $cents = $register->minor;
+            } elseif ($rates !== null) {
+                // GO-12, GO-T11: rounded up, so a converted cost never looks cheaper than it is.
+                $cents = Decimal::ceilToInt($rates->convert($register->minor, $register->currency, Currency::USD));
+            } else {
+                continue;
+            }
+            $usd[spl_object_id($offer)] = $cents;
+            $healthy[] = $offer;
+        }
+        usort($healthy, static fn (RegistrarOffer $a, RegistrarOffer $b): int => [$usd[spl_object_id($a)], array_search($a->registrar, self::RANKING, true)]
+            <=> [$usd[spl_object_id($b)], array_search($b->registrar, self::RANKING, true)]);
 
         if ($pin !== null) {
             foreach ($healthy as $offer) {

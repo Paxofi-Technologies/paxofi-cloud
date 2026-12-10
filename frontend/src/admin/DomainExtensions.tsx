@@ -15,7 +15,7 @@ import {
   type StaffSession,
 } from './adminApi';
 
-const REGISTRARS: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', spaceship: 'Spaceship' };
+const REGISTRARS: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', go54: 'go54', spaceship: 'Spaceship' };
 const LABELS: Record<string, string> = { none: 'No label', ...PROMO_LABELS };
 export const CATEGORY_NAMES: Record<string, string> = {
   business: 'Business',

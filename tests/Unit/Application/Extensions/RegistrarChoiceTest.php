@@ -7,12 +7,14 @@ namespace PaxofiCloud\Tests\Unit\Application\Extensions;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Extensions\RegistrarOffer;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
+use PaxofiCloud\Domain\Pricing\DecimalRate;
+use PaxofiCloud\Domain\Pricing\ExchangeRates;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3 / DX-T12. */
+/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3, GO-12 / DX-T12, GO-T11. */
 final class RegistrarChoiceTest extends TestCase
 {
     private \DateTimeImmutable $now;
@@ -64,6 +66,44 @@ final class RegistrarChoiceTest extends TestCase
 
         $fallback = RegistrarChoice::choose($offers, 'domainnameapi', $this->now);
         self::assertSame('namecheap', $fallback->chosen?->registrar);
+        self::assertTrue($fallback->pinUnavailable);
+    }
+
+    private static function rates(string $ngn = '1500'): ExchangeRates
+    {
+        return new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate($ngn), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable('2026-10-25T00:00:00Z'));
+    }
+
+    public function testANairaCostCompetesInUsdOnlyWithAnAcceptedRateSet(): void
+    {
+        // go54 .com.ng at NGN 4,500.00 = USD 3.00 at 1,500 per USD; DomainNameAPI at USD 3.50.
+        $offers = [$this->offer('domainnameapi', 350), $this->offer('go54', 450_000, '-1 hour', CostCurrency::NGN)];
+
+        self::assertSame('go54', RegistrarChoice::choose($offers, null, $this->now, self::rates())->chosen?->registrar);
+        self::assertSame('domainnameapi', RegistrarChoice::choose($offers, null, $this->now)->chosen?->registrar, 'no rate set: only USD offers compare');
+        self::assertCount(1, RegistrarChoice::choose($offers, null, $this->now)->healthy);
+    }
+
+    public function testAConvertedCostIsRoundedUpSoATieGoesToTheRanking(): void
+    {
+        // NGN 4,500.01 at 1,500 is 300.0067 cents, rounded up to 301: dearer than DomainNameAPI's 300.
+        $offers = [$this->offer('go54', 450_001, '-1 hour', CostCurrency::NGN), $this->offer('domainnameapi', 301)];
+        $choice = RegistrarChoice::choose($offers, null, $this->now, self::rates());
+
+        self::assertSame('domainnameapi', $choice->chosen?->registrar, 'tie at 301 cents: DomainNameAPI ranks before go54');
+        self::assertSame(['domainnameapi', 'go54'], array_map(static fn (RegistrarOffer $o): string => $o->registrar, $choice->healthy));
+    }
+
+    public function testGo54CanBePinnedAndFallsBackWhenItsCostsAreStale(): void
+    {
+        $fresh = [$this->offer('domainnameapi', 200), $this->offer('go54', 450_000, '-1 hour', CostCurrency::NGN)];
+        $pinned = RegistrarChoice::choose($fresh, 'go54', $this->now, self::rates());
+        self::assertSame('go54', $pinned->chosen?->registrar, 'GO-4: the pin wins over a cheaper USD offer');
+        self::assertFalse($pinned->pinUnavailable);
+
+        $stale = [$this->offer('domainnameapi', 200), $this->offer('go54', 450_000, '-73 hours', CostCurrency::NGN)];
+        $fallback = RegistrarChoice::choose($stale, 'go54', $this->now, self::rates());
+        self::assertSame('domainnameapi', $fallback->chosen?->registrar, '.ng stays on sale');
         self::assertTrue($fallback->pinUnavailable);
     }
 }

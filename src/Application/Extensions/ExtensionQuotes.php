@@ -60,7 +60,7 @@ final class ExtensionQuotes
         if ($this->pricing === null || $this->exchange === null || $this->rateSetId === null) {
             return null;
         }
-        $choice = RegistrarChoice::choose($this->offers()[$tld] ?? [], ($this->settings()[$tld] ?? null)?->pinnedRegistrar, $this->clock->now());
+        $choice = RegistrarChoice::choose($this->offers()[$tld] ?? [], ($this->settings()[$tld] ?? null)?->pinnedRegistrar, $this->clock->now(), $this->exchange);
         if ($choice->chosen === null) {
             return null;
         }

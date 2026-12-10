@@ -15,7 +15,11 @@ use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Pricing\CostCurrency;
+use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
+use PaxofiCloud\Domain\Pricing\ExchangeRates;
 use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\CostAmount;
@@ -110,7 +114,7 @@ final readonly class ExtensionsAdmin
         foreach (array_slice($tlds, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE) as $tld) {
             $tld = (string) $tld;
             $own = $settings[$tld] ?? new ExtensionSettings(new TldName($tld));
-            $choice = RegistrarChoice::choose($offers[$tld] ?? [], $own->pinnedRegistrar, $now);
+            $choice = RegistrarChoice::choose($offers[$tld] ?? [], $own->pinnedRegistrar, $now, $rates?->rates);
             $prices = $choice->chosen !== null && $pricing !== null && $rates !== null
                 ? ExtensionPrices::for($choice->chosen->cost, $pricing, $rates->rates, $own)
                 : null;
@@ -127,7 +131,7 @@ final readonly class ExtensionsAdmin
                     'renew' => $o->cost->renew->minor,
                     'currency' => $o->cost->register->currency->value,
                 ], $choice->healthy),
-                'cost' => $choice->chosen === null ? null : self::costs($choice->chosen),
+                'cost' => $choice->chosen === null ? null : self::costs($choice->chosen, $rates?->rates),
                 'usd' => $prices?->usd,
                 'ngn' => $prices?->ngn,
                 'grace_days' => $own->graceDays ?? ExtensionSettings::DEFAULT_GRACE_DAYS,
@@ -246,9 +250,25 @@ final readonly class ExtensionsAdmin
      *
      * @return array<string, ?int>
      */
-    private static function costs(RegistrarOffer $offer): array
+    /**
+     * The chosen registrar's costs in USD cents for the grey "cost" hint. GO-12:
+     * an NGN cost (go54) is converted at the accepted rate set and rounded up,
+     * the same figure the choice compared; without rates it is not shown.
+     *
+     * @return array<string, ?int>
+     */
+    private static function costs(RegistrarOffer $offer, ?ExchangeRates $rates): array
     {
-        $usd = static fn (?CostAmount $a): ?int => $a !== null && $a->currency->value === 'USD' ? $a->minor : null;
+        $usd = static function (?CostAmount $a) use ($rates): ?int {
+            if ($a === null) {
+                return null;
+            }
+            if ($a->currency === CostCurrency::USD) {
+                return $a->minor;
+            }
+
+            return $rates === null ? null : Decimal::ceilToInt($rates->convert($a->minor, $a->currency, Currency::USD));
+        };
 
         return [
             'register' => $usd($offer->cost->register),
@@ -290,7 +310,7 @@ final readonly class ExtensionsAdmin
                 }
             }
         }
-        $choice = RegistrarChoice::choose($offers, $next->pinnedRegistrar, $this->clock->now());
+        $choice = RegistrarChoice::choose($offers, $next->pinnedRegistrar, $this->clock->now(), $rates?->rates);
         if ($pricing === null || $rates === null || $choice->chosen === null) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::BELOW_FLOOR);
         }

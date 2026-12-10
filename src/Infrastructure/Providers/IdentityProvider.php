@@ -602,6 +602,8 @@ final class IdentityProvider implements Provider
                     DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
                     NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                     DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+                    // GO-12: go54 bills in NGN; its costs compare in USD with the accepted rate set.
+                    Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
                 ],
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlDomainCostStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
