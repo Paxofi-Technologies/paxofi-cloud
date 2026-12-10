@@ -552,8 +552,71 @@ describe('Staff console', () => {
     const approve = await screen.findAllByRole('button', { name: 'Approve' });
     expect(approve).toHaveLength(1);
     await user.click(approve[0] as HTMLElement);
-    await waitFor(() => expect(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/approve')).toHaveLength(1));
-    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/approve')[0]?.body))).toEqual({ grant_id: 'g-2' });
+    // §6.31: approving needs a fresh code too.
+    const form = screen.getByRole('form', { name: 'Approve Super admin for Ada Lovelace' });
+    await user.type(within(form).getByLabelText('Authenticator code'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Super admin for Ada Lovelace is approved.')).toBeInTheDocument();
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/approve')[0]?.body))).toEqual({ grant_id: 'g-2', code: '123456' });
+  });
+
+  it('adds and removes roles for other active members with a fresh code, never for themselves (§6.31)', async () => {
+    const user = userEvent.setup();
+    const bob = { id: 'c'.repeat(32), full_name: 'Bob Smith', email: 'bob@example.ng', status: 'active', roles: ['catalogue'] };
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: manager },
+      'GET /admin-api/v1/staff': [
+        {
+          status: 200,
+          body: {
+            staff: [{ id: manager.staff.id, full_name: 'Ada Lovelace', email: 'ada@example.ng', status: 'active', roles: ['security_admin'] }, bob, { id: 'd'.repeat(32), full_name: 'Cy Invited', email: 'cy@example.ng', status: 'invited', roles: [] }],
+            pending_grants: [],
+            role_catalogue: [
+              { role: 'billing', second_approver: false, permissions: ['customer.view', 'billing.refund.issue'] },
+              { role: 'super_admin', second_approver: true, permissions: ['staff.manage'] },
+            ],
+          },
+        },
+        { status: 200, body: { staff: [{ ...bob, roles: ['catalogue', 'billing'] }], pending_grants: [] } },
+        { status: 200, body: { staff: [{ ...bob, roles: ['billing'] }], pending_grants: [] } },
+      ],
+      'POST /admin-api/v1/staff/roles/grant': [{ status: 403, body: { code: 'step_up_required' } }, { status: 200, body: { status: 'active' } }],
+      'POST /admin-api/v1/staff/roles/revoke': { status: 409, body: { code: 'last_admin' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    // The role table comes from the server's catalogue, in plain words.
+    const table = await screen.findByRole('heading', { name: 'What each role can do' });
+    expect(table).toBeInTheDocument();
+    expect(screen.getByText('Request refunds and credit notes')).toBeInTheDocument();
+    expect(screen.getByText('Needs a second approver')).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole('button', { name: /^Change roles for / });
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Change roles for Bob Smith']);
+    await user.click(buttons[0] as HTMLElement);
+
+    const form = screen.getByRole('form', { name: "Change Bob Smith's roles" });
+    const select = within(form).getByLabelText('Change');
+    expect(within(select).getByRole('option', { name: 'Remove Catalogue' })).toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: 'Add Catalogue' })).not.toBeInTheDocument();
+    await user.selectOptions(select, 'add:billing');
+
+    await user.type(within(form).getByLabelText('Authenticator code'), '111111');
+    await user.click(within(form).getByRole('button', { name: 'Save role change' }));
+    expect(await within(form).findByRole('alert')).toBeInTheDocument();
+
+    await user.type(within(form).getByLabelText('Authenticator code'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Save role change' }));
+    expect(await screen.findByText('Bob Smith now has the Billing role.')).toBeInTheDocument();
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/grant')[1]?.body))).toEqual({ staff_id: 'c'.repeat(32), role: 'billing', code: '123456' });
+
+    await user.click(await screen.findByRole('button', { name: 'Change roles for Bob Smith' }));
+    const again = screen.getByRole('form', { name: "Change Bob Smith's roles" });
+    await user.selectOptions(within(again).getByLabelText('Change'), 'remove:catalogue');
+    await user.type(within(again).getByLabelText('Authenticator code'), '654321');
+    await user.click(within(again).getByRole('button', { name: 'Save role change' }));
+    expect(await within(again).findByText('This would leave nobody who can manage staff. Give the role to someone else first.')).toBeInTheDocument();
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/revoke')[0]?.body))).toEqual({ staff_id: 'c'.repeat(32), role: 'catalogue', code: '654321' });
   });
 
   it('signs out with the CSRF token and returns to sign-in', async () => {

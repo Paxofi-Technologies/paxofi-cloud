@@ -23,7 +23,8 @@ final class StaffRoleMatrixTest extends TestCase
         'View customer 360' => ['R', 'R', 'R', 'R', '—', 'R', '—', 'R'],
         'View-as customer (read-only)' => ['W', '—', 'W', 'W', '—', '—', '—', 'W'],
         'Reply to tickets' => ['W', 'W', 'W', 'W', '—', '—', '—', 'W'],
-        'Issue credit note / refund ≤ threshold' => ['—', 'W', '—', '—', '—', '—', '—', 'W'],
+        // Finance added by CEO decision 10 Dec 2026 (identity threat model §6.31), a change to SRS §2.2.
+        'Issue credit note / refund ≤ threshold' => ['—', 'W', '—', '—', '—', 'W', '—', 'W'],
         'Approve refund > threshold' => ['—', 'A', '—', '—', '—', '—', '—', 'A'],
         'Retry/skip/cancel provisioning job' => ['—', '—', 'W', '—', '—', '—', '—', 'W'],
         'Suspend / unsuspend service' => ['—', 'W (billing)', 'W', 'W (abuse)', '—', '—', '—', 'W'],

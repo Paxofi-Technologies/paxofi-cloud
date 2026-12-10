@@ -64,6 +64,8 @@ enum StaffRole: string
             ],
             self::Finance => [
                 Permission::CustomerView,
+                // Identity §6.31 (CEO decision 10 Dec 2026): Finance may request refunds; approval stays with Billing.
+                Permission::RefundIssue,
                 Permission::CatalogueView,
                 Permission::ReportsView,
                 Permission::AuditView,

@@ -54,6 +54,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Infrastructure\Session\RedisStaffSessionStore;
 use PaxofiCloud\Application\Staff\StaffRoles;
+use PaxofiCloud\Application\Staff\StaffRoleChanges;
 use PaxofiCloud\Http\Controllers\ChallengeController;
 use PaxofiCloud\Http\Controllers\MfaController;
 use PaxofiCloud\Infrastructure\Audit\MysqlAuditLog;
@@ -475,7 +476,18 @@ final class IdentityProvider implements Provider
         $container->singleton(AdminStaffController::class, static fn (Container $c): AdminStaffController => new AdminStaffController(
             Resolve::get($c, StaffDirectory::class),
             Resolve::get($c, StaffInvitations::class),
-            Resolve::get($c, StaffRoles::class),
+            // §6.31: every role change from the Staff page needs a fresh code.
+            new StaffRoleChanges(
+                Resolve::get($c, StaffRoles::class),
+                Resolve::get($c, StaffAuthorizer::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                    $secondFactor = self::staffSecondFactor($c);
+
+                    return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+                },
+                Resolve::get($c, AuditTrail::class),
+            ),
             new StaffInvitationResender(
                 Resolve::get($c, StaffPasskeyStore::class),
                 Resolve::get($c, StaffAuthorizer::class),

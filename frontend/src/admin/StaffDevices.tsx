@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -148,6 +148,8 @@ export function ConfirmWithCode({
   submit,
   onDone,
   onCancel,
+  describe,
+  children,
 }: {
   title: string;
   lead?: string;
@@ -155,6 +157,10 @@ export function ConfirmWithCode({
   submit: (code: string) => Promise<ApiResult>;
   onDone: (result: ApiResult) => boolean;
   onCancel: () => void;
+  /** A specific message for a refusal; falls back to the general one when it returns null. */
+  describe?: (result: ApiResult) => string | null;
+  /** Extra fields shown above the code, such as the role to change. */
+  children?: ReactNode;
 }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
@@ -173,7 +179,7 @@ export function ConfirmWithCode({
     const result = await submit(code);
     setLoading(false);
     setCode('');
-    if (!onDone(result)) setProblem(sessionChangeProblem(result));
+    if (!onDone(result)) setProblem(describe?.(result) ?? sessionChangeProblem(result));
   }
 
   return (
@@ -181,6 +187,7 @@ export function ConfirmWithCode({
       <h3>{title}</h3>
       <p className="pc-muted">{lead}</p>
       {problem && <Alert tone="danger">{problem}</Alert>}
+      {children}
       <StepUpCodeField value={code} onChange={setCode} error={error} />
       <div className="pc-row">
         <Button type="submit" loading={loading}>

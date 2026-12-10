@@ -13,6 +13,11 @@ import {
   requestNewRecoveryCodes,
   type RecoveryCodeStatus,
   approveGrant,
+  grantRole,
+  revokeRole,
+  permissionLabel,
+  ROLE_CHANGE_PROBLEMS,
+  STAFF_ROLES,
   ceremony,
   endStaffMemberSessions,
   fetchAuditLog,
@@ -55,7 +60,10 @@ import {
   type ProviderConnectionList,
   type ProviderConnectionStatus,
   type SignInSetup,
+  type PendingGrant,
+  type RoleCatalogueEntry,
   type StaffList,
+  type StaffMember,
   type StaffSession,
   type StaffSessionState,
 } from './adminApi';
@@ -1104,8 +1112,12 @@ function AddPasskeyForm({
 function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [list, setList] = useState<StaffList | 'loading'>('loading');
   const [version, setVersion] = useState(0);
-  const [approving, setApproving] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  // §6.31: the grant waiting for the approver's code.
+  const [approving, setApproving] = useState<PendingGrant | null>(null);
+  // §6.31: the member whose roles are being changed, and the chosen change ("add:billing" or "remove:billing").
+  const [changing, setChanging] = useState<StaffMember | null>(null);
+  const [choice, setChoice] = useState('');
+  const choiceId = useId();
   // T-58: the member whose sessions are about to be ended everywhere.
   const [ending, setEnding] = useState<{ id: string; name: string } | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -1127,19 +1139,17 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
     };
   }, [fetchImpl, version]);
 
-  async function approve(grantId: string) {
-    setProblem(null);
-    setApproving(grantId);
-    const result = await approveGrant(session.csrfToken, grantId, fetchImpl);
+  function startChange(member: StaffMember) {
+    setEnded(null);
+    setNotice(null);
+    setEnding(null);
     setApproving(null);
-    if (result.kind !== 'ok') {
-      setProblem(
-        result.kind === 'rejected' && result.code === 'same_person'
-          ? 'A grant must be approved by a different staff manager.'
-          : 'The grant could not be approved. Reload and try again.',
-      );
-    }
-    setVersion((n) => n + 1);
+    setChanging(member);
+    setChoice(roleChoices(member)[0]?.value ?? '');
+  }
+
+  function roleProblem(result: ApiResult): string | null {
+    return result.kind === 'rejected' ? (ROLE_CHANGE_PROBLEMS[result.code] ?? null) : null;
   }
 
   async function resend(member: { id: string; fullName: string; email: string }) {
@@ -1225,6 +1235,53 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
             }}
           />
         )}
+        {changing && (
+          <ConfirmWithCode
+            key={changing.id}
+            title={`Change ${changing.fullName}'s roles`}
+            lead="Choose a role to add or remove, then confirm with a fresh code from your authenticator app or a recovery code. Super admin also needs a second staff manager to approve it. The change takes effect at their next request and is recorded in the audit log."
+            action="Save role change"
+            describe={roleProblem}
+            submit={(code) => {
+              const [kind, role] = choice.split(':');
+              return kind === 'remove'
+                ? revokeRole(session.csrfToken, changing.id, role ?? '', code, fetchImpl)
+                : grantRole(session.csrfToken, changing.id, role ?? '', code, fetchImpl);
+            }}
+            onCancel={() => setChanging(null)}
+            onDone={(result) => {
+              if (result.kind !== 'ok') return false;
+              const [kind, role] = choice.split(':');
+              const label = roleLabel(role ?? '');
+              const status = (result.data as { status?: unknown } | null)?.status;
+              setNotice({
+                tone: 'success',
+                text:
+                  kind === 'remove'
+                    ? `${changing.fullName} no longer has the ${label} role.`
+                    : status === 'pending'
+                      ? `${label} for ${changing.fullName} is waiting for a second staff manager to approve it.`
+                      : `${changing.fullName} now has the ${label} role.`,
+              });
+              setChanging(null);
+              setVersion((n) => n + 1);
+              return true;
+            }}
+          >
+            <div className="pc-field">
+              <label className="pc-field__label" htmlFor={choiceId}>
+                Change
+              </label>
+              <select id={choiceId} className="pc-input" value={choice} onChange={(e) => setChoice(e.target.value)}>
+                {roleChoices(changing).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </ConfirmWithCode>
+        )}
         {list === 'loading' && <p className="pc-muted">Loading staff…</p>}
         {list !== 'loading' && list.kind === 'failed' && <Alert tone="danger">The staff list could not be loaded.</Alert>}
         {list !== 'loading' && list.kind === 'ok' && (
@@ -1252,16 +1309,22 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
                     <td>{member.roles.map(roleLabel).join(', ') || '—'}</td>
                     <td>
                       {member.id !== session.id && member.status === 'active' && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setEnded(null);
-                            setEnding({ id: member.id, name: member.fullName });
-                          }}
-                        >
-                          Sign out everywhere
-                        </Button>
+                        <div className="pc-row">
+                          <Button size="sm" variant="secondary" onClick={() => startChange(member)} aria-label={`Change roles for ${member.fullName}`}>
+                            Change roles
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setEnded(null);
+                              setChanging(null);
+                              setEnding({ id: member.id, name: member.fullName });
+                            }}
+                          >
+                            Sign out everywhere
+                          </Button>
+                        </div>
                       )}
                       {member.status === 'invited' && (
                         <>
@@ -1291,7 +1354,24 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
       </Card>
       {list !== 'loading' && list.kind === 'ok' && list.pendingGrants.length > 0 && (
         <Card title="Grants waiting for a second approver">
-          {problem && <Alert tone="danger">{problem}</Alert>}
+          {approving && (
+            <ConfirmWithCode
+              key={approving.grantId}
+              title={`Approve ${roleLabel(approving.role)} for ${names.get(approving.staffId) ?? approving.staffId}`}
+              lead="Confirm with a fresh code from your authenticator app or a recovery code. The role takes effect at once and is recorded in the audit log."
+              action="Approve"
+              describe={roleProblem}
+              submit={(code) => approveGrant(session.csrfToken, approving.grantId, code, fetchImpl)}
+              onCancel={() => setApproving(null)}
+              onDone={(result) => {
+                if (result.kind !== 'ok') return false;
+                setNotice({ tone: 'success', text: `${roleLabel(approving.role)} for ${names.get(approving.staffId) ?? approving.staffId} is approved.` });
+                setApproving(null);
+                setVersion((n) => n + 1);
+                return true;
+              }}
+            />
+          )}
           <ul className="pc-admin__grants">
             {list.pendingGrants.map((grant) => (
               <li key={grant.grantId}>
@@ -1299,7 +1379,14 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
                   {roleLabel(grant.role)} for {names.get(grant.staffId) ?? grant.staffId}, granted by {names.get(grant.grantedBy) ?? grant.grantedBy}
                 </span>
                 {grant.grantedBy !== session.id && (
-                  <Button size="sm" variant="secondary" loading={approving === grant.grantId} onClick={() => void approve(grant.grantId)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setChanging(null);
+                      setApproving(grant);
+                    }}
+                  >
                     Approve
                   </Button>
                 )}
@@ -1308,8 +1395,53 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
           </ul>
         </Card>
       )}
+      {list !== 'loading' && list.kind === 'ok' && list.catalogue.length > 0 && <RoleCatalogue catalogue={list.catalogue} />}
       <InviteForm session={session} fetchImpl={fetchImpl} onInvited={() => setVersion((n) => n + 1)} />
     </>
+  );
+}
+
+/** The roles a member can gain or lose, as "add:role" / "remove:role" choices. */
+function roleChoices(member: StaffMember): { value: string; label: string }[] {
+  return [
+    ...STAFF_ROLES.filter((r) => !member.roles.includes(r.value)).map((r) => ({ value: `add:${r.value}`, label: `Add ${r.label}` })),
+    ...STAFF_ROLES.filter((r) => member.roles.includes(r.value)).map((r) => ({ value: `remove:${r.value}`, label: `Remove ${r.label}` })),
+  ];
+}
+
+/** "What each role can do", read from the rules the server enforces (§6.31). */
+function RoleCatalogue({ catalogue }: { catalogue: RoleCatalogueEntry[] }) {
+  return (
+    <Card title="What each role can do">
+      <p className="pc-muted">Roles are fixed in the code, so this table always matches what the system allows. A person can have several roles.</p>
+      <div className="pc-table-scroll">
+        <table className="pc-table">
+          <thead>
+            <tr>
+              <th scope="col">Role</th>
+              <th scope="col">Can</th>
+            </tr>
+          </thead>
+          <tbody>
+            {catalogue.map((entry) => (
+              <tr key={entry.role}>
+                <td className="pc-table__primary">
+                  {roleLabel(entry.role)}
+                  {entry.secondApprover && <p className="pc-small pc-muted">Needs a second approver</p>}
+                </td>
+                <td>
+                  <ul className="pc-admin__permissions">
+                    {entry.permissions.map((p) => (
+                      <li key={p}>{permissionLabel(p)}</li>
+                    ))}
+                  </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 

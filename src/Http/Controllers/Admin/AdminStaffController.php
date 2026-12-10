@@ -13,7 +13,7 @@ use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Application\Staff\StaffRoleChangeRefused;
-use PaxofiCloud\Application\Staff\StaffRoles;
+use PaxofiCloud\Application\Staff\StaffRoleChanges;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Http\Admin\AdminContext;
 use PaxofiCloud\Http\JsonBody;
@@ -24,7 +24,7 @@ use PaxofiCloud\Http\RequestId;
 /** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend or cancel an invitation, grant, approve, revoke. */
 final readonly class AdminStaffController
 {
-    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoles $roles, private StaffInvitationResender $resender, private StaffInvitationCanceller $canceller)
+    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoleChanges $roles, private StaffInvitationResender $resender, private StaffInvitationCanceller $canceller)
     {
     }
 
@@ -38,6 +38,7 @@ final readonly class AdminStaffController
                 'status' => $m['status'],
                 'roles' => array_map(static fn (StaffRole $r): string => $r->value, $m['roles']),
             ], $this->directory->members()),
+            'role_catalogue' => StaffRoleChanges::catalogue(),
             'pending_grants' => array_map(static fn (array $g): array => [
                 'grant_id' => $g['grant_id'],
                 'staff_id' => $g['staff_id'],
@@ -105,23 +106,25 @@ final readonly class AdminStaffController
         $data = JsonBody::object($request);
         $staffId = $data === null ? null : AdminJson::string($data, 'staff_id', 64);
         $role = $data === null ? null : self::role($data);
-        if ($staffId === null || $role === null) {
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
+        if ($staffId === null || $role === null || $code === null) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
         }
 
-        return $this->change($request, fn (): array => ['status' => $this->roles->grant($context->staffId(), $staffId, $role, RequestClient::of($request))]);
+        return $this->change($request, fn (): array => ['status' => $this->roles->grant($context->staffId(), $staffId, $role, $code, RequestClient::of($request))]);
     }
 
     public function approve(HttpRequest $request, AdminContext $context): HttpResponse
     {
         $data = JsonBody::object($request);
         $grantId = $data === null ? null : AdminJson::string($data, 'grant_id', 64);
-        if ($grantId === null) {
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
+        if ($grantId === null || $code === null) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
         }
 
-        return $this->change($request, function () use ($context, $grantId, $request): array {
-            $this->roles->approve($context->staffId(), $grantId, RequestClient::of($request));
+        return $this->change($request, function () use ($context, $grantId, $code, $request): array {
+            $this->roles->approve($context->staffId(), $grantId, $code, RequestClient::of($request));
 
             return ['status' => 'active'];
         });
@@ -132,12 +135,13 @@ final readonly class AdminStaffController
         $data = JsonBody::object($request);
         $staffId = $data === null ? null : AdminJson::string($data, 'staff_id', 64);
         $role = $data === null ? null : self::role($data);
-        if ($staffId === null || $role === null) {
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
+        if ($staffId === null || $role === null || $code === null) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
         }
 
-        return $this->change($request, function () use ($context, $staffId, $role, $request): array {
-            $this->roles->revoke($context->staffId(), $staffId, $role, RequestClient::of($request));
+        return $this->change($request, function () use ($context, $staffId, $role, $code, $request): array {
+            $this->roles->revoke($context->staffId(), $staffId, $role, $code, RequestClient::of($request));
 
             return ['status' => 'revoked'];
         });
@@ -149,7 +153,11 @@ final readonly class AdminStaffController
         try {
             return AdminJson::ok($change());
         } catch (StaffRoleChangeRefused $e) {
-            return ProblemDetails::response(409, $e->reason, RequestId::of($request));
+            return match ($e->reason) {
+                StaffRoleChangeRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
+                StaffRoleChangeRefused::STEP_UP => ProblemDetails::response(403, 'step_up_required', RequestId::of($request)),
+                default => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+            };
         } catch (StaffPermissionDenied) {
             return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
         }
