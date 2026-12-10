@@ -470,6 +470,18 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         self::assertSame([], $this->ledger->verify()->problems);
     }
 
+    public function testAStaffCancelFindsTheOrdersAccountNumbersAndOwner(): void
+    {
+        self::assertNull($this->expiry->cancelContext('f0000000000000000000000000000000'), 'SC-1: an unknown order');
+
+        $context = $this->expiry->cancelContext($this->orderId);
+        self::assertNotNull($context);
+        self::assertSame(self::ALICE, $context['account_id'], 'the server finds the account; the request names only the order');
+        self::assertMatchesRegularExpression('/^PXO-\d{4}-\d{6}$/', $context['order_number']);
+        self::assertMatchesRegularExpression('/^PXC-\d{4}-\d{6}$/', $context['invoice_number']);
+        self::assertSame('cancelled', $this->expiry->cancel($context['account_id'], $this->orderId, $this->now));
+    }
+
     public function testAnOpenAttemptBlocksTheCancelAndALatePaymentIsCredit(): void
     {
         $attempt = $this->pendingAttempt('pay-key-00000000031');

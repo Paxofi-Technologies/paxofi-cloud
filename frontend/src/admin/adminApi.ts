@@ -1458,6 +1458,19 @@ function refundCheckStatus(raw: unknown): RefundCheckStatus | null {
 export const requestRefundCheck = (csrfToken: string, paymentReference: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/refunds/external-check`, { payment_reference: paymentReference }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** Payments SC-2: why staff cancelled an unpaid order; the server keeps the same fixed list. */
+export const ORDER_CANCEL_REASONS = [
+  { code: 'customer_request', label: 'Customer request' },
+  { code: 'duplicate_order', label: 'Duplicate order' },
+  { code: 'pricing_error', label: 'Pricing error' },
+  { code: 'suspected_fraud', label: 'Suspected fraud' },
+  { code: 'other', label: 'Other' },
+] as const;
+
+/** Payments SC-1: cancels an unpaid order under the customer's rules, with the member's fresh code. */
+export const cancelOrderAsStaff = (csrfToken: string, body: { order_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/orders/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** ER-9: per gateway, the webhook URL and the last genuine and rejected webhook. */
 export interface GatewayWebhookStatus {
   gateway: string;

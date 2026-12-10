@@ -38,4 +38,13 @@ interface InvoiceExpiryStore
      * @return 'cancelled'|'not_found'|'not_cancellable'|'payment_in_progress'
      */
     public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string;
+
+    /**
+     * Payments SC-1/SC-3: what a staff cancel needs to know about an order: its account (the server finds
+     * it, the request names only the order), its numbers and the account owner to email. Null for an
+     * unknown order or one without an invoice.
+     *
+     * @return array{account_id: string, order_number: string, invoice_number: string, owner_email: ?string, owner_name: string}|null
+     */
+    public function cancelContext(string $orderId): ?array;
 }

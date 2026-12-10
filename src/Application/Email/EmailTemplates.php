@@ -49,6 +49,7 @@ final readonly class EmailTemplates
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
+    public const string ORDER_CANCELLED_BY_STAFF = 'order-cancelled-by-staff';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -107,7 +108,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF];
     }
 
     /** @param array<string, string> $parameters */
@@ -132,6 +133,7 @@ final readonly class EmailTemplates
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
             self::BILLING_EXTERNAL_REFUND => $this->billingExternalRefund($to, $name, $parameters, $idempotencyKey),
+            self::ORDER_CANCELLED_BY_STAFF => $this->orderCancelledByStaff($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
         };
@@ -663,6 +665,45 @@ final readonly class EmailTemplates
             'Search the audit log for the reference to see the payment events.',
             ['Invoice' => $invoice, 'Reference' => $reference, 'Received' => $paid, 'Invoice amount' => $expected],
         ), self::BILLING_PAYMENT_REVIEW, $key);
+    }
+
+    /**
+     * Payments SC-3: our team cancelled the customer's unpaid order. Only the order and invoice numbers;
+     * never the staff reason (PT-76).
+     *
+     * @param array<string, string> $parameters
+     */
+    private function orderCancelledByStaff(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $order = $parameters['order'] ?? '';
+        if (preg_match('/^PXO-[0-9]{4}-[0-9]{6,12}$/D', $order) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "order" is missing or malformed.');
+        }
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $link = $this->appUrl . '/billing';
+        $lead = "Our team cancelled your order {$order}. Its invoice {$invoice} is cancelled too, so nothing is owed on it. If a payment for it still reaches us, it is added to your {$this->productName} account credit.";
+        $footer = 'If you did not expect this, contact our support team and quote the order number.';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Your order ' . $order . ' was cancelled', $text, $this->html(
+            'Your order ' . $order . ' was cancelled',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'View billing',
+            $link,
+            $footer,
+            ['Order' => $order, 'Invoice' => $invoice],
+        ), self::ORDER_CANCELLED_BY_STAFF, $key);
     }
 
     /**

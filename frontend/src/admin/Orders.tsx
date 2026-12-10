@@ -5,10 +5,10 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
-import { isStepUpCode, STEP_UP_CODE_MISSING, StepUpCodeField } from './StepUpCode';
 import { formatRate } from './TaxRates';
+import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_payment: 'Awaiting payment',
@@ -123,7 +123,7 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
         <div>
           <h1>Orders</h1>
           <p className="pc-muted">
-            Every customer order, newest first. Read-only, except that staff with refund access can start a refund from a payment. Your searches and the orders you
+            Every customer order, newest first. Read-only, except that staff with refund access can cancel an unpaid order or refund a payment. Your searches and the orders you
             open are recorded in the audit log.
           </p>
         </div>
@@ -258,6 +258,8 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   // Payments ER-7: the outcome of the last "Check the gateway for refunds".
   const [checkMessage, setCheckMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  // Payments SC-1: the "Cancel order" dialog.
+  const [cancelling, setCancelling] = useState(false);
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
   const mayRecord = session !== undefined && session.permissions.includes('billing.refund.approve');
 
@@ -326,6 +328,15 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
         fetchImpl={fetchImpl}
         checking={checking}
         onCheck={mayRefund ? (reference) => void checkGateway(reference) : undefined}
+        onCancelOrder={
+          mayRefund
+            ? () => {
+                setNotice(null);
+                setCheckMessage(null);
+                setCancelling(true);
+              }
+            : undefined
+        }
         onRefund={
           mayRefund
             ? (start) => {
@@ -354,6 +365,23 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               onCancel={() => setRecording(null)}
               onDone={(message) => {
                 setRecording(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
+      {session !== undefined && (
+        <Modal open={cancelling} title="Cancel this order" description="Only an unpaid order can be cancelled, and not while a payment is in progress." onClose={() => setCancelling(false)}>
+          {cancelling && (
+            <CancelOrderForm
+              detail={result.detail}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setCancelling(false)}
+              onDone={(message) => {
+                setCancelling(false);
                 setNotice(message);
                 setVersion((v) => v + 1);
               }}
@@ -580,6 +608,7 @@ function OrderDetailBody({
   onRefund,
   onCheck,
   onRecord,
+  onCancelOrder,
   checking = null,
   fetchImpl,
 }: {
@@ -588,12 +617,18 @@ function OrderDetailBody({
   onRefund?: ((start: RefundStart) => void) | undefined;
   onRecord?: ((outside: AdminOutsideRefund) => void) | undefined;
   onCheck?: ((reference: string) => void) | undefined;
+  onCancelOrder?: (() => void) | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
   const { order, lines, invoice, attempts, refunds, outsideRefunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
+  // Payments SC-5: offered only where the server would allow it; the server checks again.
+  const cancellable = order.status === 'pending_payment' && invoice?.status === 'unpaid';
+  const refundable = attempts.flatMap((a) => (a.refundableMinor !== null && a.refundableMinor > 0 ? [{ reference: a.reference, refundableMinor: a.refundableMinor, currency: a.currency }] : []));
+  // SC-4: the whole order, so only when one payment holds all that is left to refund.
+  const refundAll = order.status !== 'cancelled' && order.status !== 'expired' && refundable.length === 1 ? refundable[0] : undefined;
 
   return (
     <>
@@ -606,7 +641,19 @@ function OrderDetailBody({
             Placed {formatWhen(order.placedAt)} · last changed {formatWhen(order.statusChangedAt)}
           </p>
         </div>
-        {back}
+        <div className="pc-row">
+          {onCancelOrder !== undefined && cancellable && (
+            <Button variant="danger" onClick={onCancelOrder}>
+              Cancel order
+            </Button>
+          )}
+          {onRefund !== undefined && refundAll !== undefined && (
+            <Button variant="danger" onClick={() => onRefund(refundAll)}>
+              Cancel and refund in full
+            </Button>
+          )}
+          {back}
+        </div>
       </div>
       {order.flagged && <Alert tone="warning">This order was flagged for review when it was placed (billing country {order.billingCountry}, visitor country {order.visitorCountry ?? 'unknown'}).</Alert>}
       {outsideRefunds.some((r) => r.recordedCreditNote === null && r.status !== 'failed') && (
@@ -960,5 +1007,94 @@ function AttemptRow({
         )}
       </td>
     </tr>
+  );
+}
+
+/** Payments SC-1, SC-2: a fixed reason and the member's own fresh code. */
+function CancelOrderForm({
+  detail,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  detail: AdminOrderDetail;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [reason, setReason] = useState<string>(ORDER_CANCEL_REASONS[0].code);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const reasonId = useId();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await cancelOrderAsStaff(session.csrfToken, { order_id: detail.order.id, reason, code }, fetchImpl);
+    setSaving(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      onDone(`Order ${detail.order.number} is cancelled and its invoice too. The customer was emailed.`);
+      return;
+    }
+    setError(
+      result.kind === 'throttled'
+        ? `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`
+        : result.kind === 'rejected' && result.code === 'step_up_failed'
+          ? STEP_UP_CODE_WRONG
+          : result.kind === 'rejected' && result.code === 'payment_in_progress'
+            ? 'A payment for this order is still in progress. Wait for it to finish; if it fails, cancel then.'
+            : result.kind === 'rejected' && result.code === 'order_not_cancellable'
+              ? 'This order is no longer unpaid, so it cannot be cancelled. Reload the order; a paid order is undone with a refund.'
+              : result.kind === 'rejected' && result.code === 'permission_denied'
+                ? 'Your roles do not include billing changes.'
+                : 'The order could not be cancelled. Try again shortly.',
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label="Cancel the order">
+      <fieldset className="pc-form-section">
+        <legend>Order {detail.order.number}</legend>
+        <p className="pc-muted">
+          The invoice {detail.invoice?.number ?? ''} is cancelled too and nothing stays owed. The customer is emailed that our team cancelled it; the reason is not sent to them. If a
+          payment still arrives later, it becomes the customer&apos;s account credit.
+        </p>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={reasonId}>
+            Reason
+          </label>
+          <select id={reasonId} className="pc-input" value={reason} onChange={(e) => setReason(e.target.value)}>
+            {ORDER_CANCEL_REASONS.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <span className="pc-field__hint">Kept in the audit log for staff. Never sent to the customer.</span>
+        </div>
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Keep the order
+        </Button>
+        <Button type="submit" variant="danger" loading={saving}>
+          Cancel order
+        </Button>
+      </div>
+    </form>
   );
 }
