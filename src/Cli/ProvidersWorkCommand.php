@@ -7,6 +7,8 @@ namespace PaxofiCloud\Cli;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
 use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
+use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
+use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Pricing\FxRateUpdater;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
@@ -30,6 +32,8 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * (SP-3), once a Spaceship connection exists. It answers customer
  * availability checks and staff lookup tests every loop, and about once a
  * minute moves the daily lookup self-test on by a few extensions (DS-31).
+ * Every loop it also starts fulfilment of paid orders and runs due
+ * provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1, PV-14).
  * Runs for a bounded time and exits so the container restarts it fresh. A
  * failing price sync never stops credential intake or another registrar's.
  */
@@ -48,6 +52,8 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): DomainLookupTestWorker)|null $lookupTest staff "Test a lookup" (DS-28), answered every loop
      * @param (\Closure(): LookupSelfTest)|null $selfTest the daily nic.<extension> self-test (DS-31), a few extensions a minute
      * @param (\Closure(): list<RegistrarApiCheck>)|null $apiChecks read-only registrar API checks (GO-10), one per connected registrar
+     * @param (\Closure(): FulfilmentStarter)|null $fulfilment starts paid orders (PV-1 to PV-3), every loop
+     * @param (\Closure(): ProvisioningWorker)|null $provisioning runs due provisioning jobs (PV-6 to PV-11), every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -60,6 +66,8 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $lookupTest = null,
         private ?\Closure $selfTest = null,
         private ?\Closure $apiChecks = null,
+        private ?\Closure $fulfilment = null,
+        private ?\Closure $provisioning = null,
     ) {
     }
 
@@ -97,6 +105,8 @@ final readonly class ProvidersWorkCommand implements Command
         $nextScheduleCheck = 0;
         $checks = null;
         $tests = null;
+        $starter = null;
+        $jobs = null;
         $nextSelfTest = 0;
         do {
             $handled = $intake->runOnce();
@@ -116,6 +126,24 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The test page shows "no answer" when its 2 minutes run out. Names are never logged.
                     $this->console->error('Lookup test failed: ' . $e::class);
+                }
+            }
+            if ($this->fulfilment !== null && !$once) {
+                try {
+                    $starter ??= ($this->fulfilment)();
+                    $handled += $starter->runOnce();
+                } catch (\Throwable $e) {
+                    // The order stays 'paid' and is started on the next loop (PV-1).
+                    $this->console->error('Fulfilment start failed: ' . $e::class);
+                }
+            }
+            if ($this->provisioning !== null && !$once) {
+                try {
+                    $jobs ??= ($this->provisioning)();
+                    $handled += $jobs->runOnce();
+                } catch (\Throwable $e) {
+                    // A job claimed before the failure is reclaimed when its lease runs out (PV-7).
+                    $this->console->error('Provisioning failed: ' . $e::class);
                 }
             }
             if ($this->selfTest !== null && !$once && time() >= $nextSelfTest) {

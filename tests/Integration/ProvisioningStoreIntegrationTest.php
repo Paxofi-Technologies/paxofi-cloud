@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Integration;
+
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Billing\BillingDetails;
+use PaxofiCloud\Application\Checkout\NewOrder;
+use PaxofiCloud\Application\Checkout\NewOrderLine;
+use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
+use PaxofiCloud\Application\Payments\GatewayVerification;
+use PaxofiCloud\Application\Payments\NewPaymentAttempt;
+use PaxofiCloud\Application\Payments\NewRefund;
+use PaxofiCloud\Application\Payments\PaymentOutcome;
+use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Billing\TaxRate;
+use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Money\Money;
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\PaymentReference;
+use PaxofiCloud\Domain\Payments\RefundDestination;
+use PaxofiCloud\Domain\Payments\RefundReason;
+use PaxofiCloud\Domain\Provisioning\JobKind;
+use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
+use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
+use PaxofiCloud\Infrastructure\Migrations\Migrator;
+use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
+use PDOException;
+
+/**
+ * Migration 0041 and MysqlProvisioningJobStore on MySQL 8.4
+ * (THREAT-MODEL-PROVISIONING.md PV-1 to PV-12; PV-T1 to PV-T4). The order has
+ * two domain lines and is paid through the real payment store.
+ */
+final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
+{
+    private const string ALICE = 'd1000000000000000000000000000001';
+    private const string ALICE_ID = 'd2000000000000000000000000000001';
+    private const string BOLA = 'b1000000000000000000000000000001';
+    private const int TOTAL = 107_500_000;
+
+    private MysqlProvisioningJobStore $jobs;
+    private MysqlPaymentAttemptStore $attempts;
+    private MysqlRefundStore $refunds;
+    private string $orderId;
+    private string $invoiceId;
+    private \DateTimeImmutable $now;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        self::resetDatabase();
+        $container = AppFactory::create(self::basePath())->container();
+        $repository = Resolve::get($container, Repository::class);
+        $connection = Resolve::get($container, Connection::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+        (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
+        $pdo = self::pdo();
+        $pdo->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', 'Test')")->execute([self::ALICE]);
+        $pdo->prepare("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+            VALUES (?, 'alice@example.test', ?, 'Alice', '+2348000000000', '\$argon2id\$v=19\$m=65536,t=4,p=1\$x\$y', 'active', 'v1', NOW(6), NOW(6))")
+            ->execute([self::ALICE_ID, hash('sha256', 'alice@example.test')]);
+        $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role, created_at) VALUES (?, ?, 'owner', NOW(6))")->execute([self::ALICE, self::ALICE_ID]);
+        $pdo->prepare("INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, 'bola@example.test', ?, 'Bola', 'active', NOW(6), ?)")
+            ->execute([self::BOLA, hash('sha256', 'bola@example.test'), random_bytes(32)]);
+        $details = BillingDetails::fromInput([
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
+        ]);
+        (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $details, Currency::NGN, new \DateTimeImmutable('2026-12-08 09:00:00 UTC'));
+        $this->now = new \DateTimeImmutable('2026-12-08 10:00:00 UTC');
+        $ledger = new MysqlLedger($connection, $repository, $transactions);
+        $this->orderId = bin2hex(random_bytes(16));
+        (new MysqlOrderStore($connection, $repository, $transactions, $ledger))->place(new NewOrder(
+            $this->orderId,
+            bin2hex(random_bytes(16)),
+            self::ALICE,
+            self::ALICE_ID,
+            Currency::NGN,
+            new TaxRate('NG', 'VAT', new BasisPoints(750)),
+            $details,
+            'NG',
+            false,
+            '2026-10-01',
+            'order-key-000000001',
+            hash('sha256', 'order-key-000000001'),
+            $this->now,
+            $this->now->modify('+72 hours'),
+            [
+                new NewOrderLine('paxofi-test.com', 50_000_000, 3_750_000, 53_750_000, 'domainnameapi', 1000, 'USD', str_repeat('f', 32)),
+                new NewOrderLine('paxofi-test.com.ng', 50_000_000, 3_750_000, 53_750_000, 'go54', 300_000, 'NGN', str_repeat('f', 32)),
+            ],
+        ));
+        $invoiceId = self::column("SELECT id FROM invoices WHERE order_id = '{$this->orderId}'");
+        self::assertIsString($invoiceId);
+        $this->invoiceId = $invoiceId;
+        $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
+        $this->refunds = new MysqlRefundStore($connection, $repository, $transactions, $ledger);
+        $this->jobs = new MysqlProvisioningJobStore($connection, $repository, $transactions);
+    }
+
+    private function pay(): PaymentReference
+    {
+        $attempt = new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $this->invoiceId, self::ALICE_ID, Gateway::Paystack,
+            Money::of(self::TOTAL, 'NGN'), 'pay-key-00000000001', hash('sha256', 'pay-key-00000000001'), $this->now,
+        );
+        self::assertTrue($this->attempts->create($attempt));
+        self::assertTrue($this->attempts->markCheckoutReady($attempt->id, 'https://checkout.paystack.com/abc', $this->now, $this->now->modify('+120 seconds')));
+        $this->attempts->recordSuccess($attempt->id, new GatewayVerification($attempt->reference, PaymentOutcome::Succeeded, Money::of(self::TOTAL, 'NGN'), '4099260516', $this->now, null), $this->now);
+
+        return $attempt->reference;
+    }
+
+    public function testAPaidOrderStartsOnceWithOneQueuedJobPerLine(): void
+    {
+        self::assertSame([], $this->jobs->paidOrders(10), 'unpaid orders are not started');
+        $this->pay();
+
+        self::assertSame([['order_id' => $this->orderId, 'account_id' => self::ALICE]], $this->jobs->paidOrders(10));
+        self::assertSame(ProvisioningJobStore::STARTED, $this->jobs->start($this->orderId, $this->now));
+        self::assertSame(ProvisioningJobStore::GONE, $this->jobs->start($this->orderId, $this->now), 'PV-T1: a second start does nothing');
+
+        self::assertSame('fulfilling', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame(2, self::rows("SELECT COUNT(*) FROM provisioning_jobs WHERE state = 'queued'"));
+        self::assertSame(2, self::rows("SELECT COUNT(*) FROM provisioning_job_events WHERE event = 'created'"));
+        $view = $this->jobs->forOrder($this->orderId);
+        self::assertSame(['paxofi-test.com', 'paxofi-test.com.ng'], array_column($view, 'domain'));
+        self::assertSame(['created'], array_column($view[0]['events'], 'event'));
+
+        $this->expectException(PDOException::class);
+        self::pdo()->exec("INSERT INTO provisioning_jobs (id, order_id, line_no, kind, state, next_attempt_at, created_at, state_changed_at)
+            VALUES ('" . str_repeat('a', 32) . "', '{$this->orderId}', 1, 'domain_register', 'queued', NOW(6), NOW(6), NOW(6))");
+    }
+
+    public function testAnOpenRefundHoldsTheStartAndAFlaggedOrderIsHeldForReview(): void
+    {
+        $payment = $this->pay();
+        $this->refunds->request(new NewRefund(bin2hex(random_bytes(16)), $payment, self::TOTAL, RefundDestination::Gateway, RefundReason::CustomerRequest, 'note', self::BOLA, $this->now));
+
+        self::assertSame([], $this->jobs->paidOrders(10), 'PV-2: the refund waits for a second approver');
+        self::assertSame(ProvisioningJobStore::WAITING, $this->jobs->start($this->orderId, $this->now));
+        self::assertSame(0, self::rows('SELECT COUNT(*) FROM provisioning_jobs'));
+
+        self::pdo()->exec("UPDATE refunds SET state = 'rejected'");
+        self::pdo()->exec("UPDATE orders SET flagged_for_review = 1 WHERE id = '{$this->orderId}'");
+        self::assertSame(ProvisioningJobStore::FRAUD_HOLD, $this->jobs->start($this->orderId, $this->now));
+        self::assertSame('fraud_review', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame(0, self::rows('SELECT COUNT(*) FROM provisioning_jobs'), 'PV-3: no jobs while held');
+    }
+
+    public function testClaimsAreExclusiveLeasesAndOnlyTheLeaseHolderRecordsTheResult(): void
+    {
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $kinds = [JobKind::DomainRegister];
+
+        $first = $this->jobs->claim($kinds, $this->now, 600);
+        $second = $this->jobs->claim($kinds, $this->now, 600);
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+        self::assertNotSame($first->id, $second->id);
+        self::assertNull($this->jobs->claim($kinds, $this->now, 600), 'both jobs are leased');
+
+        // The first worker dies; its lease runs out and the job comes back uncertain (PV-7).
+        $later = $this->now->modify('+11 minutes');
+        self::assertSame(2, $this->jobs->reclaimExpired($later));
+        $again = $this->jobs->claim($kinds, $later, 600);
+        self::assertNotNull($again);
+        self::assertTrue($again->uncertain);
+        self::assertSame(2, $again->attempt);
+        self::assertFalse($this->jobs->finish($first->id === $again->id ? $first : $second, JobState::Failed, 'late', null, false, null, $later), 'PV-T3');
+
+        self::assertTrue($this->jobs->finish($again, JobState::Succeeded, null, 'DNA-123', true, null, $later));
+        self::assertSame('fulfilling', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"), 'one job is still open');
+        $last = $this->jobs->claim($kinds, $later, 600);
+        self::assertNotNull($last);
+        self::assertTrue($this->jobs->finish($last, JobState::Failed, 'name_taken', null, true, null, $later));
+
+        self::assertSame('partially_fulfilled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame('DNA-123', self::column("SELECT provider_ref FROM provisioning_jobs WHERE state = 'succeeded'"));
+        self::assertSame(
+            ['created', 'claimed', 'lease_expired', 'claimed', 'succeeded'],
+            array_column($this->jobs->forOrder($this->orderId)[$again->lineNo - 1]['events'], 'event'),
+        );
+    }
+
+    public function testARetryIsDueAtItsTimeAndTheTableRefusesBadCodes(): void
+    {
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $job = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($job);
+        self::assertTrue($this->jobs->finish($job, JobState::RetryWait, 'rate_limited', null, false, $this->now->modify('+1 minute'), $this->now));
+
+        $other = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($other);
+        self::assertNotSame($job->id, $other->id, 'the retried job is not due yet');
+        self::assertNull($this->jobs->claim([JobKind::DomainRegister], $this->now->modify('+30 seconds'), 600));
+        self::assertSame($job->id, $this->jobs->claim([JobKind::DomainRegister], $this->now->modify('+61 seconds'), 600)?->id);
+
+        $this->expectException(PDOException::class);
+        self::pdo()->exec("UPDATE provisioning_jobs SET last_code = 'Provider said <b>no</b>' WHERE id = '{$job->id}'");
+    }
+
+    private static function rows(string $sql): int
+    {
+        $value = self::column($sql);
+        self::assertTrue(is_int($value) || is_string($value));
+
+        return (int) $value;
+    }
+
+    private static function column(string $sql): mixed
+    {
+        $statement = self::pdo()->query($sql);
+        self::assertNotFalse($statement);
+
+        return $statement->fetchColumn();
+    }
+}

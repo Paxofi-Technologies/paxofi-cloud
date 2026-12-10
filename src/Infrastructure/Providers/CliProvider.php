@@ -56,6 +56,9 @@ use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Cli\ProvidersWorkCommand;
+use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
+use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
@@ -402,7 +405,16 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest, $apiChecks));
+            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest, $apiChecks, static fn (): FulfilmentStarter => new FulfilmentStarter(
+                self::provisioningJobs($c),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ), static fn (): ProvisioningWorker => new ProvisioningWorker(
+                self::provisioningJobs($c),
+                new SystemClock(),
+                // PV-10: no handler yet, so jobs wait queued; the domain registration handler comes next.
+                [],
+            )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -536,5 +548,10 @@ final readonly class CliProvider implements Provider
 
     public function boot(Application $application): void
     {
+    }
+
+    private static function provisioningJobs(Container $c): MysqlProvisioningJobStore
+    {
+        return new MysqlProvisioningJobStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
     }
 }

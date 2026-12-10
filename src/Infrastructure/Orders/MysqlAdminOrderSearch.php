@@ -9,6 +9,7 @@ use PaxofiCloud\Application\Contracts\AdminOrderSearch;
 use PaxofiCloud\Application\Orders\AdminOrderQuery;
 use PaxofiCloud\Domain\Payments\RefundPolicy;
 use PaxofiCloud\Infrastructure\Persistence\Row;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningTimeline;
 
 /**
  * The staff orders screen on MySQL (payments threat model PY-21, PT-34,
@@ -259,6 +260,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'attempts' => $attempts,
             'refunds' => $refunds,
             'outside_refunds' => $outsideRefunds,
+            // PV-13: the order's provisioning jobs and their timeline.
+            'provisioning' => (new MysqlProvisioningTimeline($this->repository))->forOrder(Row::string($order, 'id')),
             'customer' => [
                 'account_id' => $account,
                 'owner_name' => $owner['name'] ?? null,

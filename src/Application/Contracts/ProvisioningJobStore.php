@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Contracts;
+
+use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Domain\Provisioning\JobKind;
+use PaxofiCloud\Domain\Provisioning\JobState;
+
+/** Provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1 to PV-13). */
+interface ProvisioningJobStore
+{
+    public const string STARTED = 'started';
+    public const string FRAUD_HOLD = 'fraud_hold';
+    public const string WAITING = 'waiting';
+    public const string GONE = 'gone';
+
+    /** @return list<array{order_id: string, account_id: string}> orders in 'paid', oldest change first */
+    public function paidOrders(int $limit): array;
+
+    /**
+     * PV-1 to PV-3, in one transaction with the invoice row locked: a paid
+     * order moves to 'fulfilling' with one job per line, or to 'fraud_review'
+     * when flagged. 'waiting' while the invoice is not paid or a refund is
+     * open; 'gone' when the order is no longer 'paid'.
+     *
+     * @return self::STARTED|self::FRAUD_HOLD|self::WAITING|self::GONE
+     */
+    public function start(string $orderId, \DateTimeImmutable $now): string;
+
+    /**
+     * PV-7: running jobs whose lease ran out become retry_wait, due now and
+     * uncertain, or needs_staff when no attempt is left. Rolls up nothing:
+     * neither state finishes an order.
+     *
+     * @return int how many were reclaimed
+     */
+    public function reclaimExpired(\DateTimeImmutable $now): int;
+
+    /**
+     * PV-6: claims the most overdue queued or retry_wait job of these kinds,
+     * sets it running under a fresh lease and commits before returning.
+     *
+     * @param non-empty-list<JobKind> $kinds
+     */
+    public function claim(array $kinds, \DateTimeImmutable $now, int $leaseSeconds): ?ClaimedJob;
+
+    /**
+     * Records an attempt's result only while the lease token still matches
+     * (PV-6), appends the event (PV-12) and finishes the order once none of
+     * its jobs is open (PV-11), all in one transaction.
+     *
+     * @return bool false when the lease was lost and nothing was written
+     */
+    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool;
+
+    /**
+     * The staff view of an order's jobs, by line (PV-13).
+     *
+     * @return list<array{
+     *     id: string, line_no: int, domain: string, kind: string, state: string, attempts: int, uncertain: bool,
+     *     next_attempt_at: ?string, last_code: ?string, provider_ref: ?string, created_at: string, state_changed_at: string,
+     *     events: list<array{at: string, event: string, attempt: int, code: ?string}>
+     * }>
+     */
+    public function forOrder(string $orderId): array;
+}
