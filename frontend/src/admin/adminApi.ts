@@ -96,7 +96,40 @@ export async function fetchStaffSession(fetchImpl: typeof fetch = fetch): Promis
   };
 }
 
-export type StaffList = { kind: 'ok'; staff: StaffMember[]; pendingGrants: PendingGrant[] } | { kind: 'failed' };
+/** One role as the server enforces it (§6.31): read from the code, never edited here. */
+export interface RoleCatalogueEntry {
+  role: string;
+  secondApprover: boolean;
+  permissions: string[];
+}
+
+/** Plain words for each permission on the "What each role can do" table (§6.31). */
+export const PERMISSION_LABELS: Record<string, string> = {
+  'customer.view': 'See customers and their orders',
+  'customer.view_as': 'See the portal as a customer',
+  'ticket.reply': 'Reply to support tickets',
+  'billing.refund.issue': 'Request refunds and credit notes',
+  'billing.refund.approve': 'Approve large refunds',
+  'provisioning.job.manage': 'Retry and fix setup jobs',
+  'service.suspend.billing': 'Suspend services for non-payment',
+  'service.suspend.operations': 'Suspend services for operations',
+  'service.suspend.abuse': 'Suspend services for abuse',
+  'service.terminate': 'Terminate services',
+  'catalogue.manage': 'Change prices, tax and seller details',
+  'catalogue.view': 'See prices and the catalogue',
+  'reports.view': 'See reports',
+  'staff.manage': 'Invite staff and change their roles',
+  'provider_credentials.manage': 'Change provider API keys',
+  'settings.manage': 'Change platform settings',
+  'audit.view': 'Read the whole audit log',
+  'audit.view_own': 'Read their own audit entries',
+};
+
+export function permissionLabel(value: string): string {
+  return PERMISSION_LABELS[value] ?? value;
+}
+
+export type StaffList = { kind: 'ok'; staff: StaffMember[]; pendingGrants: PendingGrant[]; catalogue: RoleCatalogueEntry[] } | { kind: 'failed' };
 
 export async function fetchStaff(fetchImpl: typeof fetch = fetch): Promise<StaffList> {
   const result = await getJson(`${ADMIN_API}/staff`, fetchImpl);
@@ -116,7 +149,12 @@ export async function fetchStaff(fetchImpl: typeof fetch = fetch): Promise<Staff
       pendingGrants.push({ grantId: g.grant_id, staffId: g.staff_id, role: g.role, grantedBy: g.granted_by });
     }
   }
-  return { kind: 'ok', staff, pendingGrants };
+  const catalogue: RoleCatalogueEntry[] = [];
+  for (const entry of Array.isArray(body.role_catalogue) ? body.role_catalogue : []) {
+    const r = obj(entry);
+    if (r && typeof r.role === 'string') catalogue.push({ role: r.role, secondApprover: r.second_approver === true, permissions: strings(r.permissions) });
+  }
+  return { kind: 'ok', staff, pendingGrants, catalogue };
 }
 
 /** A ceremony start: the one-time ceremony ID and the WebAuthn options. */
@@ -228,8 +266,27 @@ export const inviteStaff = (csrfToken: string, invitation: { email: string; full
     'X-CSRF-Token': csrfToken,
   });
 
-export const approveGrant = (csrfToken: string, grantId: string, fetchImpl: typeof fetch = fetch) =>
-  postJson(`${ADMIN_API}/staff/roles/approve`, { grant_id: grantId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+/** Role changes need a fresh code from the staff manager (§6.31, T-65). */
+export const approveGrant = (csrfToken: string, grantId: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/roles/approve`, { grant_id: grantId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const grantRole = (csrfToken: string, staffId: string, role: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/roles/grant`, { staff_id: staffId, role, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const revokeRole = (csrfToken: string, staffId: string, role: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/roles/revoke`, { staff_id: staffId, role, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Messages for refusals of a role change (§6.31). */
+export const ROLE_CHANGE_PROBLEMS: Record<string, string> = {
+  self_grant: 'You cannot change your own roles. Ask another staff manager.',
+  already_granted: 'They already have this role, or it is waiting for a second approver.',
+  not_granted: 'They do not have this role any more. Reload the page.',
+  last_admin: 'This would leave nobody who can manage staff. Give the role to someone else first.',
+  same_person: 'A different staff manager must approve this grant.',
+  not_pending: 'This grant is no longer waiting. Reload the page.',
+  unknown_staff: 'This staff member could not be found. Reload the page.',
+  permission_denied: 'Your roles do not allow changing staff roles.',
+};
 
 export const signOutStaff = (csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/auth/sign-out`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 

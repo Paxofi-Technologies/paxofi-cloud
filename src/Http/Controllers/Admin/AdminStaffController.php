@@ -155,7 +155,7 @@ final readonly class AdminStaffController
         } catch (StaffRoleChangeRefused $e) {
             return match ($e->reason) {
                 StaffRoleChangeRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
-                StaffRoleChangeRefused::STEP_UP => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
+                StaffRoleChangeRefused::STEP_UP => ProblemDetails::response(403, 'step_up_required', RequestId::of($request)),
                 default => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
             };
         } catch (StaffPermissionDenied) {
