@@ -167,6 +167,8 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/refunds/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->cancel($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/approve', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/reject', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->reject($r, $c)),
+            // Payments ER-11: book a completed outside refund (approval rights and a fresh code).
+            new AdminRoute('POST', '/admin-api/v1/refunds/record-external', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->recordExternal($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/retry', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->retry($r, $c)),
             // Payments §13.3: ask the worker to check a payment for outside refunds now (ER-7); webhooks received per gateway (ER-9).
             new AdminRoute('POST', '/admin-api/v1/refunds/external-check', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->refundCheck($r, $c)),

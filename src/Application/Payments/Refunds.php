@@ -17,6 +17,7 @@ use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
+use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundDestination;
 use PaxofiCloud\Domain\Payments\RefundPolicy;
@@ -42,6 +43,7 @@ final readonly class Refunds
     private const int LIST_LIMIT = 100;
     private const array REQUEST_FIELDS = ['amount_minor', 'code', 'destination', 'note', 'payment_reference', 'reason'];
     private const array DECISION_FIELDS = ['code', 'refund_id'];
+    private const array RECORD_FIELDS = ['code', 'gateway', 'gateway_refund_id', 'note', 'reason'];
 
     /** @param \Closure(string, string, ClientContext): bool $verifyCode staff ID, authenticator or recovery code or passkey token, client (§6.28, §6.29) */
     public function __construct(
@@ -134,6 +136,15 @@ final readonly class Refunds
         } catch (RefundRefused $e) {
             throw $this->refused($staffId, $client, $e->reason, $refundId);
         }
+        if ($outcome->state === RefundState::Completed) {
+            // ER-12: a recorded outside refund, now booked. The gateway already paid the customer; nothing is emailed to them.
+            $this->record(AuditEventType::REFUND_APPROVED, $client, $staffId, $outcome);
+            $this->record(AuditEventType::REFUND_EXTERNAL_RECORDED, $client, $staffId, $outcome);
+            $this->creditNoteIssued($client, $staffId, $outcome);
+            $this->tellStaff($outcome, 'recorded_outside', $staffId);
+
+            return $outcome;
+        }
         $this->approved($client, $staffId, $outcome);
         $this->tellStaff($outcome, 'approved', $staffId);
 
@@ -156,6 +167,52 @@ final readonly class Refunds
         }
         $this->record(AuditEventType::REFUND_REJECTED, $client, $staffId, $outcome);
         $this->tellStaff($outcome, 'rejected', $staffId);
+
+        return $outcome;
+    }
+
+    /**
+     * Payments ER-11 to ER-13: asks to book a completed outside refund (made in a gateway dashboard) as a refund
+     * of ours. Refund rights and a fresh code; it then always waits for a second staff member with approval rights,
+     * whose approval books it (never a payout). The customer is not emailed: the gateway already returned their money.
+     *
+     * @param array<array-key, mixed> $input gateway, gateway_refund_id, reason, note, code
+     * @throws RefundRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function recordExternal(string $staffId, ClientContext $client, array $input): RefundOutcome
+    {
+        $this->authorizer->authorize($staffId, Permission::RefundIssue, $client);
+        $this->stepUp($staffId, $client, $input, self::RECORD_FIELDS);
+
+        $gateway = is_string($input['gateway']) ? Gateway::tryFrom($input['gateway']) : null;
+        $gatewayRefundId = $input['gateway_refund_id'];
+        $reason = is_string($input['reason']) ? RefundReason::tryFrom($input['reason']) : null;
+        $note = $input['note'];
+        if ($gateway === null || !is_string($gatewayRefundId) || preg_match('/^[1-9][0-9]{0,19}$/D', $gatewayRefundId) !== 1 || $reason === null
+            || ($note !== null && !is_string($note))) {
+            throw $this->refused($staffId, $client, RefundRefused::INVALID);
+        }
+        $note = $note === null ? null : self::note($note);
+        if ($note === false) {
+            throw $this->refused($staffId, $client, RefundRefused::INVALID);
+        }
+
+        try {
+            $outcome = $this->refunds->recordExternal(bin2hex(random_bytes(16)), $gateway, $gatewayRefundId, $reason, $note, $staffId, $this->clock->now());
+        } catch (RefundRefused $e) {
+            throw $this->refused($staffId, $client, $e->reason);
+        }
+
+        $this->audit->record(AuditEventType::REFUND_EXTERNAL_RECORD_REQUESTED, AuditEvent::SUCCESS, $client, accountId: $outcome->accountId, details: [
+            'actor' => $staffId,
+            'refund' => $outcome->refundId,
+            'gateway' => $gateway->value,
+            'gateway_refund_id' => $gatewayRefundId,
+            'amount_minor' => $outcome->amount->minorUnits,
+            'currency' => strtolower($outcome->amount->currency->value),
+            'reason' => $outcome->reason->value,
+        ]);
+        $this->tellStaff($outcome, 'record_requested', $staffId);
 
         return $outcome;
     }
@@ -267,6 +324,12 @@ final readonly class Refunds
     private function approved(ClientContext $client, string $staffId, RefundOutcome $outcome): void
     {
         $this->record(AuditEventType::REFUND_APPROVED, $client, $staffId, $outcome);
+        $this->creditNoteIssued($client, $staffId, $outcome);
+        $this->tellCustomer($outcome);
+    }
+
+    private function creditNoteIssued(ClientContext $client, string $staffId, RefundOutcome $outcome): void
+    {
         if ($outcome->creditNoteNumber !== null) {
             $this->audit->record(AuditEventType::CREDIT_NOTE_ISSUED, AuditEvent::SUCCESS, $client, accountId: $outcome->accountId, details: [
                 'actor' => $staffId,
@@ -276,7 +339,6 @@ final readonly class Refunds
                 'order_cancelled' => $outcome->orderCancelled,
             ]);
         }
-        $this->tellCustomer($outcome);
     }
 
     private function record(string $type, ClientContext $client, string $staffId, RefundOutcome $outcome): void

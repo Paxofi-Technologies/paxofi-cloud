@@ -89,7 +89,7 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
             }
             $changed = Row::string($existing, 'status') !== $refund->status->value;
             $this->connection->execute(
-                'UPDATE external_refunds SET status = :status, last_seen_at = :at WHERE gateway = :gateway AND gateway_refund_id = :id',
+                'UPDATE external_refunds SET status = :status, last_seen_at = :at WHERE gateway = :gateway AND gateway_refund_id = :id AND refund_id IS NULL',
                 ['status' => $refund->status->value, 'at' => $at, 'gateway' => $check->gateway->value, 'id' => $refund->gatewayRefundId],
             );
 

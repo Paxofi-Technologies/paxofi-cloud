@@ -118,6 +118,26 @@ describe('RefundsPage (PY-22 to PY-31)', () => {
     expect(sentBody(fetchImpl, '/admin-api/v1/refunds/approve')).toEqual({ refund_id: REFUND_ID, code: '123456' });
   });
 
+  it('says an outside refund is only recorded when approved (Payments ER-11, ER-12)', async () => {
+    const fetchImpl = api({
+      [LIST]: [
+        { status: 200, body: listing([refund({ outside: true })]) },
+        { status: 200, body: listing([refund({ outside: true, state: 'completed', credit_note_number: 'CN-2026-000002' })]) },
+      ],
+      'POST /admin-api/v1/refunds/approve': { status: 200, body: { refund_id: REFUND_ID, state: 'completed' } },
+    });
+    render(<RefundsPage session={session} fetchImpl={fetchImpl} />);
+
+    expect(await screen.findByText('Made in the gateway dashboard')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Approve the refund/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Nothing is sent to the gateway/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+
+    expect(await screen.findByText(/is recorded with its credit note/)).toBeInTheDocument();
+  });
+
   it('explains a refused approval in words', async () => {
     const fetchImpl = api({
       [LIST]: { status: 200, body: listing([refund()]) },

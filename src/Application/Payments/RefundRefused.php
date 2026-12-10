@@ -28,6 +28,8 @@ final class RefundRefused extends \RuntimeException
     public const string NOT_RETRYABLE = 'not_retryable';
     /** A refund is sent to the gateway at most three times (PY-31). */
     public const string TRIES_EXHAUSTED = 'tries_exhausted';
+    /** ER-11: the outside refund is not completed at the gateway, or is already recorded. */
+    public const string NOT_RECORDABLE = 'not_recordable';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

@@ -5,8 +5,8 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
-import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, type RefundStart } from './Refunds';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
@@ -221,6 +221,12 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
                               </span>
                             </>
                           )}
+                          {order.outsideRefund && (
+                            <>
+                              <br />
+                              <Badge tone="warning">Outside refund</Badge>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -247,6 +253,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [result, setResult] = useState<AdminOrderResult | 'loading'>('loading');
   const [version, setVersion] = useState(0);
   const [refunding, setRefunding] = useState<RefundStart | null>(null);
+  const [recording, setRecording] = useState<AdminOutsideRefund | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Payments ER-7: the outcome of the last "Check the gateway for refunds".
   const [checkMessage, setCheckMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
@@ -254,6 +261,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   // Payments SC-1: the "Cancel order" dialog.
   const [cancelling, setCancelling] = useState(false);
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
+  const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
 
   async function checkGateway(reference: string) {
     if (session === undefined) return;
@@ -337,7 +345,33 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onRecord={
+          mayRecord
+            ? (outside) => {
+                setNotice(null);
+                setRecording(outside);
+              }
+            : undefined
+        }
       />
+      {session !== undefined && (
+        <Modal open={recording !== null} title="Record this refund" description="Asks to book a refund already made in the gateway's dashboard. A second staff member approves it; nothing is paid out again." onClose={() => setRecording(null)}>
+          {recording !== null && (
+            <RecordOutsideRefund
+              key={`${recording.gateway}-${recording.gatewayRefundId}`}
+              outside={recording}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setRecording(null)}
+              onDone={(message) => {
+                setRecording(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
       {session !== undefined && (
         <Modal open={cancelling} title="Cancel this order" description="Only an unpaid order can be cancelled, and not while a payment is in progress." onClose={() => setCancelling(false)}>
           {cancelling && (
@@ -420,6 +454,121 @@ function RefundFromOrder({
   return <RequestForm data={setup.data} session={session} fetchImpl={fetchImpl} start={start} onCancel={onCancel} onDone={onDone} />;
 }
 
+/** Payments ER-11: books one completed outside refund with a reason and the member's fresh code. */
+function RecordOutsideRefund({
+  outside,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  outside: AdminOutsideRefund;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [setup, setSetup] = useState<AdminRefundsResult | 'loading'>('loading');
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [code, setCode] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reasonId = useId();
+  const noteId = useId();
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminRefunds('pending_approval', fetchImpl).then((next) => {
+      if (!active) return;
+      setSetup(next);
+      if (next.kind === 'loaded') setReason(next.data.reasons[0]?.code ?? '');
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await recordOutsideRefund(
+      session.csrfToken,
+      { gateway: outside.gateway, gateway_refund_id: outside.gatewayRefundId, reason, note: note.trim() === '' ? null : note.trim(), code },
+      fetchImpl,
+    );
+    setSaving(false);
+    setCode('');
+    if (result.kind !== 'ok') {
+      setError(refundFailure(result));
+      return;
+    }
+    onDone('Sent for approval. Another staff member with refund approval must approve it on the Refunds page before it is booked.');
+  }
+
+  if (setup === 'loading') return <p className="pc-muted">Loading…</p>;
+  if (setup.kind !== 'loaded') {
+    return (
+      <>
+        <Alert tone="danger">{setup.kind === 'forbidden' ? 'Your roles do not include refunds.' : 'The form could not be loaded. Try again shortly.'}</Alert>
+        <div className="pc-modal__actions">
+          <Button variant="secondary" onClick={onCancel}>
+            Close
+          </Button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label="Record an outside refund">
+      <fieldset className="pc-form-section">
+        <legend>Refund</legend>
+        <p>
+          {formatMoney({ minor: outside.amountMinor, currency: outside.currency })} refunded in the {outside.gateway} dashboard (gateway refund <code>{outside.gatewayRefundId}</code>) on payment <code>{outside.paymentReference}</code>.
+        </p>
+        <p className="pc-muted">Another staff member with refund approval must approve this on the Refunds page. Their approval issues a credit note for this amount and updates the ledger; a full refund cancels the order. The customer is not emailed.</p>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={reasonId}>
+            Reason
+          </label>
+          <select id={reasonId} className="pc-input" value={reason} onChange={(e) => setReason(e.target.value)}>
+            {setup.data.reasons.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={noteId}>
+            Internal note (optional)
+          </label>
+          <textarea id={noteId} className="pc-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+          <span className="pc-field__hint">Seen by staff only. For example, who made the refund in the dashboard and why.</span>
+        </div>
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={saving}>
+          Send for approval
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /** Downloads an invoice or credit note PDF (INV-005, PD-1); the server checks customer.view and audits it. */
 function PdfButton({ path, number, label, fetchImpl }: { path: string; number: string; label: string; fetchImpl?: typeof fetch | undefined }) {
   const [busy, setBusy] = useState(false);
@@ -457,6 +606,7 @@ function OrderDetailBody({
   back,
   onRefund,
   onCheck,
+  onRecord,
   onCancelOrder,
   checking = null,
   fetchImpl,
@@ -464,6 +614,7 @@ function OrderDetailBody({
   detail: AdminOrderDetail;
   back: ReactNode;
   onRefund?: ((start: RefundStart) => void) | undefined;
+  onRecord?: ((outside: AdminOutsideRefund) => void) | undefined;
   onCheck?: ((reference: string) => void) | undefined;
   onCancelOrder?: (() => void) | undefined;
   checking?: string | null;
@@ -504,8 +655,8 @@ function OrderDetailBody({
         </div>
       </div>
       {order.flagged && <Alert tone="warning">This order was flagged for review when it was placed (billing country {order.billingCountry}, visitor country {order.visitorCountry ?? 'unknown'}).</Alert>}
-      {outsideRefunds.length > 0 && (
-        <Alert tone="warning">Money was refunded on this order from a payment gateway's dashboard, outside PaxofiCloud. No credit note was issued and the ledger was not changed. Check it with the customer and Finance.</Alert>
+      {outsideRefunds.some((r) => r.recordedCreditNote === null && r.status !== 'failed') && (
+        <Alert tone="warning">Money was refunded on this order from a payment gateway's dashboard, outside PaxofiCloud. Until it is recorded there is no credit note and the ledger is not changed. Check it with the customer and Finance, then record it below once the gateway shows it completed.</Alert>
       )}
       {mismatch && <Alert tone="danger">A payment arrived for a different amount than the invoice. The invoice stays unpaid and the money is held as unallocated until someone resolves it.</Alert>}
 
@@ -644,7 +795,7 @@ function OrderDetailBody({
 
       {outsideRefunds.length > 0 && (
         <Card title="Refunded outside PaxofiCloud">
-          <p className="pc-muted">Found at the gateway after a refund was made in its dashboard. These count against what is left to refund. They have no credit note and no ledger entry.</p>
+          <p className="pc-muted">Found at the gateway after a refund was made in its dashboard. These count against what is left to refund. Recording a completed one issues its credit note and updates the ledger; nothing is paid out again.</p>
           <div className="pc-table-scroll">
             <table className="pc-table">
               <caption className="pc-visually-hidden">Refunds made outside PaxofiCloud</caption>
@@ -656,6 +807,7 @@ function OrderDetailBody({
                   <th scope="col">Amount</th>
                   <th scope="col">Status</th>
                   <th scope="col">First seen</th>
+                  <th scope="col">In the books</th>
                 </tr>
               </thead>
               <tbody>
@@ -673,6 +825,21 @@ function OrderDetailBody({
                       <Badge tone={r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'warning'}>{r.status === 'completed' ? 'Completed' : r.status === 'failed' ? 'Failed' : 'Processing'}</Badge>
                     </td>
                     <td>{formatWhen(r.firstSeenAt)}</td>
+                    <td>
+                      {r.recordedCreditNote !== null ? (
+                        <>Recorded as {r.recordedCreditNote}</>
+                      ) : r.awaitingApproval ? (
+                        <span className="pc-muted">Waiting for a second approver</span>
+                      ) : r.status !== 'completed' ? (
+                        <span className="pc-muted">{r.status === 'failed' ? 'Nothing to record' : 'Wait until completed'}</span>
+                      ) : onRecord !== undefined ? (
+                        <Button size="sm" onClick={() => onRecord(r)} aria-label={`Record refund ${r.gatewayRefundId}`}>
+                          Record this refund
+                        </Button>
+                      ) : (
+                        <span className="pc-muted">Not recorded</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

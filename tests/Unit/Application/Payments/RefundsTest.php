@@ -324,6 +324,85 @@ final class RefundsTest extends TestCase
         }
     }
 
+    /**
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private static function recordInput(array $overrides = []): array
+    {
+        return $overrides + ['gateway' => 'paystack', 'gateway_refund_id' => '18734562', 'reason' => 'customer_request', 'note' => null, 'code' => self::CODE];
+    }
+
+    public function testAskingToRecordAnOutsideRefundWaitsForASecondApproverAndChangesNoBooks(): void
+    {
+        $this->store->next = self::outcome(RefundState::PendingApproval, true, null);
+
+        $outcome = $this->refunds->recordExternal(self::BILLING, AuditFixtures::client(), self::recordInput());
+
+        self::assertSame(RefundState::PendingApproval, $outcome->state);
+        self::assertSame([['record_external', 'paystack', '18734562', 'customer_request', '', self::BILLING]], $this->store->decisions);
+        self::assertSame([AuditEventType::REFUND_EXTERNAL_RECORD_REQUESTED], $this->audit->types(), 'ER-11: no credit note until the second approver');
+        self::assertSame('18734562', $this->audit->events[0]->details['gateway_refund_id']);
+        self::assertSame(self::BILLING, $this->audit->events[0]->details['actor']);
+        self::assertSame([], $this->templatesTo('owner@example.ng'), 'ER-13: the gateway already returned the customer\'s money');
+        self::assertContains(EmailTemplates::BILLING_REFUND, $this->templatesTo('d0@paxofi.example'));
+    }
+
+    public function testTheSecondApproverBooksARecordedOutsideRefundWithoutEmailingTheCustomer(): void
+    {
+        $this->store->next = self::outcome(RefundState::Completed, true);
+
+        $outcome = $this->refunds->approve(self::BILLING_TWO, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
+
+        self::assertSame(RefundState::Completed, $outcome->state);
+        self::assertSame([AuditEventType::REFUND_APPROVED, AuditEventType::REFUND_EXTERNAL_RECORDED, AuditEventType::CREDIT_NOTE_ISSUED], $this->audit->types());
+        self::assertSame(self::BILLING_TWO, $this->audit->events[1]->details['actor']);
+        self::assertSame([], $this->templatesTo('owner@example.ng'), 'no "your refund is on its way" for money already returned');
+        self::assertContains(EmailTemplates::BILLING_REFUND, $this->templatesTo('d0@paxofi.example'));
+    }
+
+    public function testRecordingNeedsTheRefundPermissionAndAFreshCode(): void
+    {
+        try {
+            $this->refunds->recordExternal(self::SUPPORT, AuditFixtures::client(), self::recordInput());
+            self::fail('Support may not record refunds.');
+        } catch (StaffPermissionDenied) {
+        }
+        self::assertSame(0, $this->codeChecks);
+
+        $this->expectExceptionObject(new RefundRefused(RefundRefused::STEP_UP));
+        try {
+            $this->refunds->recordExternal(self::BILLING, AuditFixtures::client(), self::recordInput(['code' => '000000']));
+        } finally {
+            self::assertSame([], $this->store->decisions);
+        }
+    }
+
+    public function testMalformedRecordRequestsNeverReachTheStore(): void
+    {
+        foreach ([['gateway' => 'stripe'], ['gateway_refund_id' => '0123'], ['gateway_refund_id' => 'abc'], ['reason' => 'because'], ['note' => 5]] as $bad) {
+            try {
+                $this->refunds->recordExternal(self::BILLING, AuditFixtures::client(), self::recordInput($bad));
+                self::fail('Expected a refusal.');
+            } catch (RefundRefused $e) {
+                self::assertSame(RefundRefused::INVALID, $e->reason);
+            }
+        }
+        self::assertSame([], $this->store->decisions);
+    }
+
+    public function testAnUnrecordableOutsideRefundIsRefusedAndAudited(): void
+    {
+        $this->store->refusal = new RefundRefused(RefundRefused::NOT_RECORDABLE);
+        try {
+            $this->refunds->recordExternal(self::BILLING, AuditFixtures::client(), self::recordInput());
+            self::fail('Expected a refusal.');
+        } catch (RefundRefused $e) {
+            self::assertSame(RefundRefused::NOT_RECORDABLE, $e->reason);
+        }
+        self::assertContains(AuditEventType::REFUND_REFUSED, $this->audit->types());
+    }
+
     public function testTheListMarksTheMembersOwnRefundsAndHidesStaffIds(): void
     {
         $this->store->rows = [['id' => self::REFUND_ID, 'requested_by' => self::BILLING], ['id' => 'abcdefabcdefabcdefabcdefabcdef02', 'requested_by' => self::BILLING_TWO]];

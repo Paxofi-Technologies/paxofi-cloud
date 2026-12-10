@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Contracts;
 
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\RefundReason;
+
 use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\RefundOutcome;
 use PaxofiCloud\Application\Payments\RefundRefused;
@@ -20,7 +23,7 @@ use PaxofiCloud\Domain\Payments\RefundState;
  * @phpstan-type RefundRow array{id: string, state: string, destination: string, reason: string, note: ?string, amount_minor: int, currency: string,
  *     needs_approval: bool, payment_reference: string, gateway: string, invoice_number: string, order_id: string, order_number: string,
  *     requested_by: string, requested_by_name: string, requested_at: string, approved_by_name: ?string, approved_at: ?string,
- *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string}
+ *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool}
  */
 interface RefundStore
 {
@@ -67,4 +70,14 @@ interface RefundStore
      * @return array{invoice_number: string, order_number: string, owner_email: ?string, owner_name: string}|null
      */
     public function noticeDetails(string $refundId): ?array;
+
+    /**
+     * Payments ER-11/ER-12: books one completed outside refund (named by its gateway and the gateway's refund
+     * ID) as a completed refund of ours, in one transaction: credit note, ledger, attempt, invoice and order as
+     * for an approved gateway refund, the refund-paid posting as for a completed one, and the outside row
+     * linked so it is booked once. The refund never sits in `approved`, so it is never paid out.
+     *
+     * @throws RefundRefused not_found, not_recordable, not_refundable or exceeds_refundable
+     */
+    public function recordExternal(string $refundId, Gateway $gateway, string $gatewayRefundId, RefundReason $reason, ?string $note, string $staffId, \DateTimeImmutable $now): RefundOutcome;
 }

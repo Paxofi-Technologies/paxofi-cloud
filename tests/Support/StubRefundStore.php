@@ -8,6 +8,8 @@ use PaxofiCloud\Application\Contracts\RefundStore;
 use PaxofiCloud\Application\Payments\NewRefund;
 use PaxofiCloud\Application\Payments\RefundOutcome;
 use PaxofiCloud\Application\Payments\RefundRefused;
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Payments\RefundState;
 
 /** Records what the service asked for; the money rules are tested against MySQL. */
@@ -64,6 +66,11 @@ final class StubRefundStore implements RefundStore
     public function noticeDetails(string $refundId): array
     {
         return ['invoice_number' => 'PXC-2026-000042', 'order_number' => 'PXO-2026-000042', 'owner_email' => 'owner@example.ng', 'owner_name' => 'Ada Obi'];
+    }
+
+    public function recordExternal(string $refundId, Gateway $gateway, string $gatewayRefundId, RefundReason $reason, ?string $note, string $staffId, \DateTimeImmutable $now): RefundOutcome
+    {
+        return $this->decide(['record_external', $gateway->value, $gatewayRefundId, $reason->value, $note ?? '', $staffId]);
     }
 
     /** @param list<string|bool> $decision */

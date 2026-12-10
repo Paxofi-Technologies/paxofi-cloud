@@ -110,6 +110,131 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
         });
     }
 
+    public function recordExternal(string $refundId, Gateway $gateway, string $gatewayRefundId, RefundReason $reason, ?string $note, string $staffId, \DateTimeImmutable $now): RefundOutcome
+    {
+        /** @var RefundOutcome */
+        return $this->transactions->transaction(function () use ($refundId, $gateway, $gatewayRefundId, $reason, $note, $staffId, $now): RefundOutcome {
+            $attemptId = $this->repository->fetchAll(
+                'SELECT attempt_id FROM external_refunds WHERE gateway = :gateway AND gateway_refund_id = :id',
+                ['gateway' => $gateway->value, 'id' => $gatewayRefundId],
+            )[0]['attempt_id'] ?? null;
+            if (!is_string($attemptId)) {
+                throw new RefundRefused(RefundRefused::NOT_FOUND);
+            }
+            // The attempt first, then the outside row: the order every refund path locks in.
+            $attempt = $this->repository->fetchAll(
+                'SELECT id, account_id, invoice_id, gateway, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
+                ['id' => $attemptId],
+            )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+            $outside = $this->repository->fetchAll(
+                'SELECT id, amount_minor, currency, status, refund_id FROM external_refunds WHERE gateway = :gateway AND gateway_refund_id = :id FOR UPDATE',
+                ['gateway' => $gateway->value, 'id' => $gatewayRefundId],
+            )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+            // ER-11, PT-80: only money the gateway reports as returned, and only once (PT-78).
+            if (Row::string($outside, 'status') !== 'completed' || ($outside['refund_id'] ?? null) !== null) {
+                throw new RefundRefused(RefundRefused::NOT_RECORDABLE);
+            }
+            $currency = $this->refundableCurrency($attempt);
+            $amount = Row::int($outside, 'amount_minor');
+            if (Row::string($outside, 'currency') !== $currency->value) {
+                throw new RefundRefused(RefundRefused::NOT_RECORDABLE);
+            }
+            // ER-12: the outside row is in the live total until it is claimed; it must fit without counting itself.
+            $this->checkRefundable(Row::int($attempt, 'paid_minor'), $this->liveRefunds($attemptId, null) - $amount, $amount);
+
+            $at = self::utc($now);
+            // ER-11: always four-eyes, whatever the amount; the refund carries the gateway's ID from the start.
+            $this->connection->execute(
+                'INSERT INTO refunds (id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, note, needs_approval,
+                     requested_by, requested_at, gateway_refund_id, state_changed_at)
+                 VALUES (:id, :account, :attempt, :invoice, :destination, :state, :amount, :currency, :reason, :note, 1, :by, :at, :gateway_id, :changed)',
+                [
+                    'id' => $refundId,
+                    'account' => Row::string($attempt, 'account_id'),
+                    'attempt' => $attemptId,
+                    'invoice' => Row::string($attempt, 'invoice_id'),
+                    'destination' => RefundDestination::Gateway->value,
+                    'state' => RefundState::PendingApproval->value,
+                    'amount' => $amount,
+                    'currency' => $currency->value,
+                    'reason' => $reason->value,
+                    'note' => $note,
+                    'by' => $staffId,
+                    'at' => $at,
+                    'gateway_id' => $gatewayRefundId,
+                    'changed' => $at,
+                ],
+            );
+            // ER-13: claimed by this refund; from now on the refund row, not the outside row, counts against what is refundable.
+            $this->connection->execute(
+                'UPDATE external_refunds SET refund_id = :refund WHERE id = :id AND refund_id IS NULL',
+                ['refund' => $refundId, 'id' => Row::string($outside, 'id')],
+            );
+
+            return self::outcome($this->refundRow($refundId, false), RefundState::PendingApproval);
+        });
+    }
+
+    /**
+     * ER-12: the second approver's approval of a recorded outside refund books it and completes it in the same
+     * transaction (credit note, ledger, attempt, invoice, order), so the payout worker never sees it (PT-77).
+     *
+     * @param array<string, mixed> $attempt
+     */
+    private function bookRecorded(RefundOutcome $approved, array $attempt, \DateTimeImmutable $now): RefundOutcome
+    {
+        $at = self::utc($now);
+        RefundState::Approved->to(RefundState::Completed);
+        $updated = $this->connection->execute(
+            "UPDATE refunds SET state = 'completed', completed_at = :at, state_changed_at = :changed WHERE id = :id AND state = 'approved'",
+            ['at' => $at, 'changed' => $at, 'id' => $approved->refundId],
+        );
+        if ($updated !== 1) {
+            throw new \RuntimeException('A recorded outside refund did not reach completed.');
+        }
+        $gateway = $this->repository->fetchAll('SELECT gateway FROM payment_attempts WHERE id = :id', ['id' => Row::string($attempt, 'id')])[0] ?? [];
+        $this->ledger->postInCurrentTransaction(Postings::refundPaid(
+            bin2hex(random_bytes(16)),
+            $approved->refundId,
+            $approved->accountId,
+            Gateway::from(Row::string($gateway, 'gateway')),
+            $approved->amount,
+            $now,
+        ));
+        $this->markAttemptRefunded(Row::string($attempt, 'id'), Row::int($attempt, 'paid_minor'), $now);
+        $this->connection->execute(
+            'UPDATE external_refunds SET recorded_at = :at WHERE refund_id = :refund AND recorded_at IS NULL',
+            ['at' => $at, 'refund' => $approved->refundId],
+        );
+
+        return new RefundOutcome(
+            $approved->refundId,
+            $approved->accountId,
+            RefundState::Completed,
+            $approved->needsApproval,
+            $approved->amount,
+            $approved->destination,
+            $approved->reason,
+            $approved->requestedBy,
+            $approved->creditNoteId,
+            $approved->creditNoteNumber,
+            $approved->invoiceFullyCredited,
+            $approved->orderCancelled,
+        );
+    }
+
+    /** ER-13: the outside refund this pending refund would record, if it is one. */
+    private function claimsOutside(string $refundId): bool
+    {
+        return $this->repository->fetchAll('SELECT id FROM external_refunds WHERE refund_id = :refund FOR UPDATE', ['refund' => $refundId]) !== [];
+    }
+
+    /** A rejected or cancelled recording frees the outside refund to be recorded again (ER-13). */
+    private function release(string $refundId): void
+    {
+        $this->connection->execute('UPDATE external_refunds SET refund_id = NULL WHERE refund_id = :refund AND recorded_at IS NULL', ['refund' => $refundId]);
+    }
+
     public function approve(string $refundId, string $staffId, \DateTimeImmutable $now): RefundOutcome
     {
         /** @var RefundOutcome */
@@ -120,8 +245,10 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
             }
             $this->refundableCurrency($attempt);
             $this->checkRefundable(Row::int($attempt, 'paid_minor'), $this->liveRefunds(Row::string($attempt, 'id'), $refundId), Row::int($row, 'amount_minor'));
+            $recorded = $this->claimsOutside($refundId);
+            $approved = $this->settleApproval($row, $attempt, $staffId, $now);
 
-            return $this->settleApproval($row, $attempt, $staffId, $now);
+            return $recorded ? $this->bookRecorded($approved, $attempt, $now) : $approved;
         });
     }
 
@@ -130,6 +257,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
         /** @var RefundOutcome */
         return $this->transactions->transaction(function () use ($refundId, $staffId, $now): RefundOutcome {
             [$row] = $this->lockPending($refundId);
+            $this->release($refundId);
 
             return $this->close($row, RefundState::Rejected, $staffId, $now);
         });
@@ -143,6 +271,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
             if (!$mayCancelAny && Row::string($row, 'requested_by') !== $staffId) {
                 throw new RefundRefused(RefundRefused::NOT_YOURS);
             }
+            $this->release($refundId);
 
             return $this->close($row, RefundState::Cancelled, $staffId, $now);
         });
@@ -154,7 +283,8 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
             'SELECT r.id, r.state, r.destination, r.reason, r.note, r.amount_minor, r.currency, r.needs_approval, r.requested_by, r.requested_at,
                     r.approved_at, r.closed_at, r.failure_reason, r.completed_at,
                     a.reference, a.gateway, i.number AS invoice_number, o.id AS order_id, o.number AS order_number,
-                    rq.full_name AS requested_by_name, ap.full_name AS approved_by_name, cl.full_name AS closed_by_name, cn.number AS credit_note_number
+                    rq.full_name AS requested_by_name, ap.full_name AS approved_by_name, cl.full_name AS closed_by_name, cn.number AS credit_note_number,
+                    EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id) AS outside
              FROM refunds r
              JOIN payment_attempts a ON a.id = r.attempt_id
              JOIN invoices i ON i.id = r.invoice_id
@@ -193,6 +323,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
             'credit_note_number' => self::nullableString($r, 'credit_note_number'),
             'failure_reason' => self::nullableString($r, 'failure_reason'),
             'completed_at' => self::nullableAtom($r, 'completed_at'),
+            'outside' => Row::int($r, 'outside') === 1,
         ], $rows);
     }
 
@@ -250,7 +381,9 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
     public function dueForSubmission(int $limit): array
     {
         $rows = $this->repository->fetchAll(
-            "SELECT id FROM refunds WHERE state = 'approved' AND destination = 'gateway' ORDER BY state_changed_at, id LIMIT 50",
+            "SELECT r.id FROM refunds r WHERE r.state = 'approved' AND r.destination = 'gateway'
+               AND NOT EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id)
+             ORDER BY r.state_changed_at, r.id LIMIT 50",
         );
 
         return array_slice(array_map(static fn (array $r): string => Row::string($r, 'id'), $rows), 0, max(1, min(self::DUE_BATCH, $limit)));
@@ -524,7 +657,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore
 
         // Payments §13 (ER-5): a refund made outside PaxofiCloud that has not failed counts too, so it cannot be refunded twice.
         $outside = $this->repository->fetchAll(
-            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM external_refunds WHERE attempt_id = :attempt AND status <> 'failed'",
+            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM external_refunds WHERE attempt_id = :attempt AND status <> 'failed' AND refund_id IS NULL",
             ['attempt' => $attemptId],
         );
 
