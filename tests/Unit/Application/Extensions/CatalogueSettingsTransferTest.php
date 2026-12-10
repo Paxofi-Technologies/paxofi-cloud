@@ -68,7 +68,7 @@ final class CatalogueSettingsTransferTest extends TestCase
         [$from, $extensions, $search] = $this->transfer();
         $extensions->pricing = new DomainPricingSettings(new Markup(2500), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
         $extensions->save(new ExtensionSettings(new TldName('xyz'), featuredOrder: 4, label: 'promo', category: 'technology'), self::CATALOGUE, new \DateTimeImmutable());
-        $extensions->save(new ExtensionSettings(new TldName('ng'), 'domainnameapi', 1, 'hot', 30, 0, 30, 5000), self::CATALOGUE, new \DateTimeImmutable());
+        $extensions->save(new ExtensionSettings(new TldName('ng'), 'go54', 1, 'hot', 30, 0, 30, 5000), self::CATALOGUE, new \DateTimeImmutable());
         $search->saveSettings(new DomainSearchSettings(['ng', 'com.ng'], 12, ['get'], ['hq']), self::CATALOGUE, new \DateTimeImmutable());
         $search->saveLookup(new LookupSettings('ng', 'whois', 'whois.nic.net.ng', 'No Object Found'), self::CATALOGUE, new \DateTimeImmutable());
 

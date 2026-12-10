@@ -22,6 +22,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   pinned_registrar: null,
   pin_unavailable: false,
   chosen_registrar: 'namecheap',
+  only_registrar: null,
   offers: [
     { registrar: 'namecheap', register: 1000, renew: 1100, currency: 'USD' },
     { registrar: 'domainnameapi', register: 1081, renew: 1181, currency: 'USD' },
@@ -113,6 +114,36 @@ describe('DomainExtensionsPage', () => {
       category: null,
       prices: { usd: { register: null, renew: null, transfer: null }, ngn: { register: null, renew: null, transfer: null } },
     });
+  });
+
+  it('offers only go54 for a Nigerian extension and hides an old pin to another registrar', async () => {
+    const user = userEvent.setup();
+    const ng = row({
+      tld: 'com.ng',
+      only_registrar: 'go54',
+      pinned_registrar: 'domainnameapi',
+      pin_unavailable: true,
+      chosen_registrar: null,
+      offers: [],
+      usd: null,
+      ngn: null,
+    });
+    const fetchImpl = api({
+      'GET /admin-api/v1/domain-extensions': { status: 200, body: page({ registrars: ['domainnameapi', 'namecheap', 'dynadot', 'go54'], rows: [ng] }) },
+      'POST /admin-api/v1/domain-extensions/settings': { status: 422, body: { code: 'registrar_not_allowed' } },
+    });
+    render(<DomainExtensionsPage session={session} fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit .com.ng' });
+    const select = within(dialog).getByLabelText('Registrar for new registrations');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Cheapest automatically', 'Always go54']);
+    expect(select).toHaveValue('');
+    expect(within(dialog).getByText(/sold through go54 only/)).toBeInTheDocument();
+    expect(within(dialog).getByText('go54 has no fresh price for this extension, so it is not on sale.')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save .com.ng' }));
+    expect(await within(dialog).findByText(/Nigerian extensions are sold through go54 only/)).toBeInTheDocument();
   });
 
   it('sets a category and own prices, and explains a price below the floor', async () => {

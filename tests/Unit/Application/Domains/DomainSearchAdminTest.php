@@ -55,11 +55,11 @@ final class DomainSearchAdminTest extends TestCase
             $settings->save(new ExtensionSettings(new TldName($tld), featuredOrder: $order), 'x', new \DateTimeImmutable());
         }
         $costs = new InMemoryDomainCostStore();
-        $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900, 'com.ng' => 900, 'xyz' => 199]), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        ScriptedPriceFeed::saveSplit($costs, ['com' => 1000, 'ng' => 900, 'com.ng' => 900, 'xyz' => 199], new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
         $clock = new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $clock);
         $this->store = new InMemoryDomainSearchSettingsStore();
         $this->audit = new InMemoryAuditLog();
         $trail = AuditFixtures::trail($this->audit);

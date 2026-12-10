@@ -52,4 +52,30 @@ final class ScriptedPriceFeed implements DomainPriceFeed
 
         return new TldCostList($items, [], $environment);
     }
+
+    /**
+     * GO-13: Nigerian extensions are sold through go54 only. Saves the USD
+     * costs for every other extension as DomainNameAPI's list and the `.ng`
+     * ones as go54's list in NGN at 1,500 per USD (the rate the tests accept),
+     * so the derived selling prices are the same as for the USD cost.
+     *
+     * @param array<string, int> $usdRegisterCentsByTld renew = register + 100 cents
+     */
+    public static function saveSplit(InMemoryDomainCostStore $store, array $usdRegisterCentsByTld, \DateTimeImmutable $at): void
+    {
+        $usd = [];
+        $ngn = [];
+        foreach ($usdRegisterCentsByTld as $tld => $cents) {
+            $tld = (string) $tld;
+            if ($tld === 'ng' || str_ends_with($tld, '.ng')) {
+                $ngn[] = new TldCost(new TldName($tld), CostAmount::ofMinor(CostCurrency::NGN, $cents * 1500), CostAmount::ofMinor(CostCurrency::NGN, ($cents + 100) * 1500), null, null, 1, 10, 'active');
+            } else {
+                $usd[$tld] = $cents;
+            }
+        }
+        $store->saveSnapshot('domainnameapi', self::list($usd), null, $at);
+        if ($ngn !== []) {
+            $store->saveSnapshot('go54', new TldCostList($ngn, [], 'live'), null, $at);
+        }
+    }
 }

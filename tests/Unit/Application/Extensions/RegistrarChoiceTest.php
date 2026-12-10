@@ -14,7 +14,7 @@ use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3, GO-12 / DX-T12, GO-T11. */
+/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3, GO-12, GO-13 / DX-T12, GO-T11, GO-T12. */
 final class RegistrarChoiceTest extends TestCase
 {
     private \DateTimeImmutable $now;
@@ -24,11 +24,11 @@ final class RegistrarChoiceTest extends TestCase
         $this->now = new \DateTimeImmutable('2026-10-25T12:00:00Z');
     }
 
-    private function offer(string $registrar, int $register, string $age = '-1 hour', CostCurrency $currency = CostCurrency::USD): RegistrarOffer
+    private function offer(string $registrar, int $register, string $age = '-1 hour', CostCurrency $currency = CostCurrency::USD, string $tld = 'com'): RegistrarOffer
     {
         return new RegistrarOffer(
             $registrar,
-            new TldCost(new TldName('com'), CostAmount::ofMinor($currency, $register), CostAmount::ofMinor($currency, $register + 100), null, null, 1, 10, 'active'),
+            new TldCost(new TldName($tld), CostAmount::ofMinor($currency, $register), CostAmount::ofMinor($currency, $register + 100), null, null, 1, 10, 'active'),
             $this->now->modify($age),
         );
     }
@@ -105,5 +105,51 @@ final class RegistrarChoiceTest extends TestCase
         $fallback = RegistrarChoice::choose($stale, 'go54', $this->now, self::rates());
         self::assertSame('domainnameapi', $fallback->chosen?->registrar, '.ng stays on sale');
         self::assertTrue($fallback->pinUnavailable);
+    }
+
+    /** @return list<string> */
+    private static function names(RegistrarChoice $choice): array
+    {
+        return array_map(static fn (RegistrarOffer $o): string => $o->registrar, $choice->healthy);
+    }
+
+    public function testNigerianExtensionsAreSoldThroughGo54Only(): void
+    {
+        foreach (['ng', 'com.ng', 'name.ng', 'edu.ng'] as $tld) {
+            $offers = [
+                $this->offer('domainnameapi', 100, tld: $tld),
+                $this->offer('namecheap', 100, tld: $tld),
+                $this->offer('go54', 900_000, '-1 hour', CostCurrency::NGN, $tld),
+            ];
+            $choice = RegistrarChoice::choose($offers, null, $this->now, self::rates());
+
+            self::assertSame('go54', $choice->chosen?->registrar, $tld . ': go54 even when a USD offer is cheaper');
+            self::assertSame(['go54'], self::names($choice), $tld . ': other registrars are never listed');
+        }
+        self::assertSame('go54', RegistrarChoice::onlyRegistrar('COM.NG'));
+        self::assertNull(RegistrarChoice::onlyRegistrar('com'));
+        self::assertNull(RegistrarChoice::onlyRegistrar('ng.com'), 'only the last label counts');
+        self::assertNull(RegistrarChoice::onlyRegistrar('africa'));
+    }
+
+    public function testANigerianExtensionWithoutAHealthyGo54OfferIsNotSold(): void
+    {
+        $usdOnly = [$this->offer('domainnameapi', 100, tld: 'com.ng')];
+        self::assertNull(RegistrarChoice::choose($usdOnly, null, $this->now, self::rates())->chosen, 'no fallback to another registrar');
+
+        $stale = [$this->offer('domainnameapi', 100, tld: 'ng'), $this->offer('go54', 450_000, '-73 hours', CostCurrency::NGN, 'ng')];
+        self::assertNull(RegistrarChoice::choose($stale, null, $this->now, self::rates())->chosen, 'stale go54 list');
+
+        $fresh = [$this->offer('domainnameapi', 100, tld: 'ng'), $this->offer('go54', 450_000, '-1 hour', CostCurrency::NGN, 'ng')];
+        self::assertNull(RegistrarChoice::choose($fresh, null, $this->now)->chosen, 'no accepted rate set to convert the NGN cost');
+    }
+
+    public function testAnOldPinToAnotherRegistrarIsIgnoredForNigerianExtensions(): void
+    {
+        $offers = [$this->offer('domainnameapi', 100, tld: 'com.ng'), $this->offer('go54', 450_000, '-1 hour', CostCurrency::NGN, 'com.ng')];
+        $choice = RegistrarChoice::choose($offers, 'domainnameapi', $this->now, self::rates());
+
+        self::assertSame('go54', $choice->chosen?->registrar);
+        self::assertTrue($choice->pinUnavailable, 'the stale pin is flagged for staff');
     }
 }

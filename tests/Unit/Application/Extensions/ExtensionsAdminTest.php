@@ -31,7 +31,7 @@ use PaxofiCloud\Tests\Support\ScriptedPriceFeed;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
 
-/** The Domain extensions page (THREAT-MODEL-DOMAIN-PRICING.md DX-2 to DX-13 / DX-T8, DX-T9, DX-T10). */
+/** The Domain extensions page (THREAT-MODEL-DOMAIN-PRICING.md DX-2 to DX-13, GO-12, GO-13 / DX-T8, DX-T9, DX-T10, GO-T11, GO-T12). */
 final class ExtensionsAdminTest extends TestCase
 {
     private const string CATALOGUE = 'c0000000000000000000000000000000';
@@ -118,7 +118,7 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame(['register', 'renew', 'transfer', 'restore'], array_keys($cost));
     }
 
-    public function testAGo54NairaCostCompetesInUsdAndShowsAsUsd(): void
+    public function testANigerianExtensionUsesGo54OnlyAndShowsItsCostInUsd(): void
     {
         // GO-12 / GO-T11: NGN 1,200.00 = USD 0.80 at 1,500 per USD, cheaper than DomainNameAPI's USD 9.00 for .ng.
         $admin = new ExtensionsAdmin(
@@ -135,13 +135,15 @@ final class ExtensionsAdminTest extends TestCase
         $this->costs->saveSnapshot('go54', ScriptedPriceFeed::list(['ng' => 120_000], 'live', CostCurrency::NGN), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
 
         $unpriced = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng');
-        self::assertSame('domainnameapi', $unpriced['rows'][0]['chosen_registrar'], 'no accepted rate: the NGN offer cannot compete');
+        self::assertNull($unpriced['rows'][0]['chosen_registrar'], 'GO-13: no accepted rate, so go54 cannot be priced and DomainNameAPI is never used for .ng');
+        self::assertSame([], $unpriced['rows'][0]['offers']);
+        self::assertSame('go54', $unpriced['rows'][0]['only_registrar']);
         self::assertContains('go54', $unpriced['registrars'], 'go54 can be pinned');
 
         $this->price();
         $row = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng')['rows'][0];
         self::assertSame('go54', $row['chosen_registrar']);
-        self::assertSame(['registrar' => 'go54', 'register' => 120_000, 'renew' => 120_100, 'currency' => 'NGN'], $row['offers'][0]);
+        self::assertSame([['registrar' => 'go54', 'register' => 120_000, 'renew' => 120_100, 'currency' => 'NGN']], $row['offers'], 'DomainNameAPI is not offered for .ng');
         self::assertSame(80, $row['cost']['register'] ?? null, 'the grey cost hint is in USD cents, rounded up');
         self::assertSame(81, $row['cost']['renew'] ?? null, 'NGN 1,201.00 is 80.07 cents, rounded up');
         self::assertSame(100, $row['usd']['register'] ?? null, '25% markup on 80 cents');
@@ -173,6 +175,25 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame(40, $row['grace_days']);
         self::assertSame(8000, $row['redemption_fee']);
         self::assertSame([AuditEventType::DOMAIN_EXTENSION_CHANGED], $this->audit->types());
+    }
+
+    public function testAPinToAnotherRegistrarIsRefusedForANigerianExtension(): void
+    {
+        foreach (['domainnameapi', 'namecheap'] as $pin) {
+            try {
+                $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com.ng', 'pinned_registrar' => $pin]);
+                self::fail('a non-go54 pin was saved for .com.ng');
+            } catch (ExtensionChangeRefused $e) {
+                self::assertSame(ExtensionChangeRefused::REGISTRAR_NOT_ALLOWED, $e->reason);
+            }
+        }
+        self::assertNull($this->settings->all()['com.ng'] ?? null, 'nothing was written');
+        self::assertSame([], $this->audit->types());
+
+        $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com.ng', 'pinned_registrar' => 'go54']);
+        $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'ng', 'pinned_registrar' => null]);
+        self::assertSame('go54', $this->settings->all()['com.ng']->pinnedRegistrar ?? null);
+        self::assertSame([AuditEventType::DOMAIN_EXTENSION_CHANGED, AuditEventType::DOMAIN_EXTENSION_CHANGED], $this->audit->types());
     }
 
     public function testStaffPricesAndCategoryAreSavedAuditedAndShown(): void

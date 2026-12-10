@@ -644,6 +644,8 @@ export interface ExtensionRow {
   pinnedRegistrar: string | null;
   pinUnavailable: boolean;
   chosenRegistrar: string | null;
+  /** GO-13: the only registrar allowed to sell this extension (go54 for Nigerian extensions), or null. */
+  onlyRegistrar: string | null;
   offers: { registrar: string; register: number; renew: number; currency: string }[];
   /** The chosen registrar's one-year cost in USD cents, shown before pricing settings exist. Admin only. */
   cost: Record<string, number | null> | null;
@@ -720,6 +722,7 @@ export async function fetchDomainExtensions(
       pinnedRegistrar: nullableString(r.pinned_registrar),
       pinUnavailable: r.pin_unavailable === true,
       chosenRegistrar: nullableString(r.chosen_registrar),
+      onlyRegistrar: nullableString(r.only_registrar),
       offers,
       cost: priceMap(r.cost),
       usd: priceMap(r.usd),

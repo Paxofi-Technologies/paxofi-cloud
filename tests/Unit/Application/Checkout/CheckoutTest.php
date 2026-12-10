@@ -86,10 +86,10 @@ final class CheckoutTest extends TestCase
     private function checkout(): Checkout
     {
         $costs = new InMemoryDomainCostStore();
-        $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list($this->costs), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        ScriptedPriceFeed::saveSplit($costs, $this->costs, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $this->settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock);
 
         return new Checkout(
             new DomainCart($this->redis, $quotes, $this->limiter),
@@ -116,11 +116,11 @@ final class CheckoutTest extends TestCase
     private function quotes(): ExtensionQuotes
     {
         $costs = new InMemoryDomainCostStore();
-        $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list($this->costs), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        ScriptedPriceFeed::saveSplit($costs, $this->costs, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
 
-        return new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $this->settings, $rates, $this->clock);
+        return new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock);
     }
 
     /**
@@ -205,6 +205,8 @@ final class CheckoutTest extends TestCase
         self::assertSame(['paxofi-test.com', 'paxofi-test.ng'], array_map(static fn ($l): string => $l->domain, $order->lines));
         self::assertSame('domainnameapi', $order->lines[0]->registrar, 'the cost basis is locked on the line (DX-6)');
         self::assertSame(1000, $order->lines[0]->costMinor);
+        self::assertSame('go54', $order->lines[1]->registrar, 'GO-13: a .ng line is placed through go54 only');
+        self::assertSame([1_350_000, 'NGN'], [$order->lines[1]->costMinor, $order->lines[1]->costCurrency], 'the NGN cost is locked on the line (GO-12)');
         self::assertSame('2026-10-01', $order->termsVersion);
         self::assertSame('2026-10-28T12:00:00+00:00', $order->expiresAt->format(\DATE_ATOM), 'BR-10: 72 hours');
         self::assertTrue($this->billing->find(self::ALICE)?->currencyLocked());

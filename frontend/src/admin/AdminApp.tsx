@@ -1879,7 +1879,7 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
       </p>
       {costs.provider === 'go54' && (
         <Alert tone="info">
-          go54 bills in naira, so these costs are in NGN. They are not yet used to choose the registrar for an extension: that needs them converted to US dollars first, which comes next.
+          go54 bills in naira, so these costs are in NGN. They are converted to US dollars with the accepted exchange rates when choosing a registrar. Nigerian extensions (.ng and .com.ng, for example) are sold through go54 only.
         </Alert>
       )}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
