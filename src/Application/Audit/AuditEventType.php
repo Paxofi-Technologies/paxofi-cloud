@@ -133,6 +133,8 @@ final class AuditEventType
     // Refunds made outside PaxofiCloud (payments §13, ER-4): the gateway refund ID, amount and status; never a gateway body.
     public const string REFUND_EXTERNAL_DETECTED = 'refund.external_detected';
     public const string REFUND_EXTERNAL_UNVERIFIED = 'refund.external_unverified';
+    // A staff member asked for an outside-refund check now (payments ER-7): actor and payment only.
+    public const string REFUND_EXTERNAL_CHECK_REQUESTED = 'refund.external_check_requested';
 
     private function __construct()
     {

@@ -86,6 +86,7 @@ final class ExternalRefundsTest extends TestCase
             $this->outbox->queued[0]['parameters'],
         );
         self::assertSame([1, '2026-12-09T17:00:00+00:00'], $this->store->rescheduled, 'still pending: looked at again in an hour');
+        self::assertSame(['found', null], $this->store->outcome, 'ER-8');
 
         // The next look sees it completed: the status moves, nobody is told twice.
         $this->due(checksDone: 1);
@@ -132,6 +133,7 @@ final class ExternalRefundsTest extends TestCase
 
         self::assertSame([], $this->store->recorded);
         self::assertSame([1, null], $this->store->rescheduled);
+        self::assertSame(['none', null], $this->store->outcome, 'nothing outside on this transaction');
     }
 
     public function testAFailedLookupIsTriedAgainLaterAndTheScheduleEnds(): void
@@ -140,6 +142,7 @@ final class ExternalRefundsTest extends TestCase
         $this->gateways->refundsForAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
         $this->external->runOnce();
         self::assertSame([1, '2026-12-09T17:00:00+00:00'], $this->store->rescheduled);
+        self::assertSame(['failed', 'transport'], $this->store->outcome, 'ER-8: a short reason code, never the message');
 
         $this->due(checksDone: 4);
         $this->external->runOnce();
@@ -154,6 +157,7 @@ final class ExternalRefundsTest extends TestCase
         $this->external->runOnce();
 
         self::assertSame([1, null], $this->store->rescheduled);
+        self::assertSame(['no_transaction', null], $this->store->outcome);
     }
 
     public function testFlutterwaveCannotBeLookedUpSoBillingIsToldOnceADayWithoutAnAmount(): void
@@ -168,6 +172,7 @@ final class ExternalRefundsTest extends TestCase
         self::assertCount(1, $this->outbox->queued);
         self::assertSame(['name' => 'Bola Ade', 'invoice' => 'PXC-2026-000002', 'gateway' => 'flutterwave', 'kind' => 'unverified'], $this->outbox->queued[0]['parameters']);
         self::assertSame([], $this->store->recorded);
+        self::assertSame(['unverifiable', null], $this->store->outcome);
     }
 
     public function testFlutterwaveEventsForOurOwnRefundInFlightAreNotReported(): void
@@ -233,8 +238,17 @@ final class FakeExternalRefundStore implements ExternalRefundStore
         return $before === null ? 'new' : ($before === $refund->status->value ? 'same' : 'changed');
     }
 
-    public function reschedule(string $attemptId, int $checksDone, ?\DateTimeImmutable $nextAt): void
+    /** @var array{string, ?string}|null the last check's outcome and error (ER-8) */
+    public ?array $outcome = null;
+
+    public function requestCheck(string $reference, \DateTimeImmutable $now): array
     {
+        return ['outcome' => 'not_found', 'attempt_id' => null, 'account_id' => null];
+    }
+
+    public function reschedule(string $attemptId, int $checksDone, ?\DateTimeImmutable $nextAt, string $result, ?string $error, \DateTimeImmutable $checkedAt): void
+    {
+        $this->outcome = [$result, $error];
         $this->rescheduled = [$checksDone, $nextAt?->format(\DATE_ATOM)];
     }
 

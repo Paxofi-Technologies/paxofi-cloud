@@ -123,6 +123,11 @@ use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Application\Payments\ExternalRefundCheckRequests;
+use PaxofiCloud\Application\Payments\GatewayWebhookStatus;
+use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Application\Orders\AdminOrders;
 use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
@@ -714,6 +719,24 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, EmailOutbox::class),
                 Resolve::get($c, Logger::class),
             ));
+        });
+
+        // Payments §13.3: "Check the gateway for refunds" only makes the check due (the worker calls the gateway, ER-7); webhooks received per gateway (ER-9).
+        $container->singleton(AdminGatewayChecksController::class, static function (Container $c): AdminGatewayChecksController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $url = Resolve::get($c, Configuration::class)->get('app.url');
+
+            return new AdminGatewayChecksController(
+                new ExternalRefundCheckRequests(
+                    new MysqlExternalRefundStore($connection, $repository),
+                    Resolve::get($c, StaffAuthorizer::class),
+                    new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                    Resolve::get($c, AuditTrail::class),
+                    new SystemClock(),
+                ),
+                new GatewayWebhookStatus(new MysqlWebhookStatusStore($connection, $repository), Resolve::get($c, StaffAuthorizer::class), is_string($url) ? $url : ''),
+            );
         });
 
         // Orders screen (payments PY-21): read-only, customer.view; searches and views audited.

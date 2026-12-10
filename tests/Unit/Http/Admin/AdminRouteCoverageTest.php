@@ -33,6 +33,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\StaffSessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
@@ -125,6 +126,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/refunds/approve' => 'billing.refund.approve',
         'POST /admin-api/v1/refunds/reject' => 'billing.refund.approve',
         'POST /admin-api/v1/refunds/retry' => 'billing.refund.approve',
+        'POST /admin-api/v1/refunds/external-check' => 'billing.refund.issue',
+        'GET /admin-api/v1/payment-gateways/webhooks' => 'provider_credentials.manage',
         'GET /admin-api/v1/audit-events' => 'audit.view',
     ];
 
@@ -278,6 +281,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminGo54ApiCheckController => throw new ReachedController(),
             static fn (): AdminRefundsController => throw new ReachedController(),
             static fn (): AdminSellerDetailsController => throw new ReachedController(),
+            static fn (): AdminGatewayChecksController => throw new ReachedController(),
         );
     }
 }

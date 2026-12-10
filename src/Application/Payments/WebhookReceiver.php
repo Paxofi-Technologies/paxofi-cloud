@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\GatewayEventStore;
 use PaxofiCloud\Application\Contracts\PaymentGateways;
 use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Application\Contracts\WebhookStatusStore;
 use PaxofiCloud\Domain\Payments\Gateway;
 
 /**
@@ -38,6 +39,7 @@ final readonly class WebhookReceiver
         private AuditTrail $audit,
         private Clock $clock,
         private Logger $logger,
+        private WebhookStatusStore $status,
     ) {
     }
 
@@ -57,6 +59,8 @@ final readonly class WebhookReceiver
         }
         if ($hint === null) {
             // Genuine, but not an event we act on (for example transfer events).
+            $this->genuine($gateway, null);
+
             return 200;
         }
         if ($hint->gateway !== $gateway) {
@@ -64,6 +68,7 @@ final readonly class WebhookReceiver
 
             return 400;
         }
+        $this->genuine($gateway, $hint->event);
         if ($hint instanceof RefundHint) {
             // PY-30: brings the payment's submitted refunds forward; an event naming no payment of ours is ignored.
             if ($this->events->recordRefund($hint, hash('sha256', $rawBody), $this->clock->now())) {
@@ -89,5 +94,20 @@ final readonly class WebhookReceiver
             'gateway' => $gateway->value,
             'reason' => $reason,
         ]);
+        try {
+            $this->status->rejected($gateway, $reason, $this->clock->now());
+        } catch (\Throwable $e) {
+            $this->logger->error('payments.webhook_status_failed', ['gateway' => $gateway->value, 'error' => $e::class]);
+        }
+    }
+
+    /** ER-9: best effort; the webhook's answer never depends on it. */
+    private function genuine(Gateway $gateway, ?string $event): void
+    {
+        try {
+            $this->status->genuine($gateway, $event, $this->clock->now());
+        } catch (\Throwable $e) {
+            $this->logger->error('payments.webhook_status_failed', ['gateway' => $gateway->value, 'error' => $e::class]);
+        }
     }
 }

@@ -167,13 +167,24 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'refundable_minor' => in_array(Row::string($a, 'state'), ['succeeded', 'partially_refunded'], true) && self::nullableInt($a, 'paid_minor') !== null
                     ? RefundPolicy::refundable(Row::int($a, 'paid_minor'), Row::int($a, 'live_refunds_minor'))
                     : null,
+                // Payments ER-7, ER-8: whether an outside-refund check is waiting, and how the last one went.
+                'refund_check' => ($requestedAt = self::nullableString($a, 'check_requested_at')) === null ? null : [
+                    'queued' => self::nullableInt($a, 'check_queued') === 1,
+                    'requested_at' => self::time($requestedAt),
+                    'last_checked_at' => ($checkedAt = self::nullableString($a, 'check_last_at')) === null ? null : self::time($checkedAt),
+                    'last_result' => self::nullableString($a, 'check_last_result'),
+                    'last_error' => self::nullableString($a, 'check_last_error'),
+                ],
             ], $this->repository->fetchAll(
                 "SELECT a.reference, a.gateway, a.state, a.currency, a.amount_minor, a.surcharge_minor, a.paid_minor, a.paid_currency, a.fee_minor,
                         a.gateway_transaction_id, a.failure_reason, a.created_at, a.paid_at, a.state_changed_at,
+                        c.requested_at AS check_requested_at, (c.due_at IS NOT NULL AND c.due_at <= UTC_TIMESTAMP(6)) AS check_queued,
+                        c.last_checked_at AS check_last_at, c.last_result AS check_last_result, c.last_error AS check_last_error,
                         (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r
                          WHERE r.attempt_id = a.id AND r.state IN ('pending_approval', 'approved', 'submitted', 'completed', 'failed'))
                         + (SELECT COALESCE(SUM(x.amount_minor), 0) FROM external_refunds x WHERE x.attempt_id = a.id AND x.status <> 'failed') AS live_refunds_minor
-                 FROM payment_attempts a WHERE a.invoice_id = :invoice ORDER BY a.created_at DESC, a.id DESC",
+                 FROM payment_attempts a LEFT JOIN external_refund_checks c ON c.attempt_id = a.id
+                 WHERE a.invoice_id = :invoice ORDER BY a.created_at DESC, a.id DESC",
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));
             // PY-26: the invoice's refunds and credit notes. Never the internal note, which stays on the Refunds screen.

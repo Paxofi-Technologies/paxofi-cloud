@@ -381,4 +381,84 @@ describe('OrdersPage (PY-21)', () => {
       expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
     });
   });
+
+  describe('Check the gateway for refunds (Payments ER-7, ER-8)', () => {
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const paid = { ...detail, attempts: [{ ...detail.attempts[0], state: 'succeeded', refundable_minor: 2_012_818 }], refunds: [] };
+    const label = 'Check the gateway for refunds on PXC-01JEXAMP00000000000000000Z';
+
+    it('is offered only with refund access, and only on a paid payment with a gateway transaction', async () => {
+      const user = userEvent.setup();
+      const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: paid } };
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      first.unmount();
+
+      const unpaid = { ...paid, attempts: [{ ...paid.attempts[0], state: 'amount_mismatch' }] };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: unpaid } })} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+    });
+
+    it('queues a check, says so and reloads the order', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: paid },
+        'POST /admin-api/v1/refunds/external-check': { status: 200, body: { status: 'queued' } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: label }));
+
+      expect(await screen.findByText(/A gateway check for PXC-01JEXAMP00000000000000000Z is queued/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ payment_reference: 'PXC-01JEXAMP00000000000000000Z' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
+
+    it('explains a refusal and a throttle', async () => {
+      const user = userEvent.setup();
+      const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: paid } };
+      const first = render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'POST /admin-api/v1/refunds/external-check': { status: 409, body: { code: 'payment_not_checkable' } } })}
+          session={member(['customer.view', 'billing.refund.issue'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: label }));
+      expect(await screen.findByText(/Only a paid payment with a gateway transaction can be checked/)).toBeInTheDocument();
+      first.unmount();
+
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'POST /admin-api/v1/refunds/external-check': { status: 429, body: { code: 'throttled' } } })}
+          session={member(['customer.view', 'billing.refund.issue'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: label }));
+      expect(await screen.findByText(/Too many checks asked for/)).toBeInTheDocument();
+    });
+
+    it('shows the last check outcome in words', async () => {
+      const user = userEvent.setup();
+      const checked = {
+        ...paid,
+        attempts: [
+          {
+            ...paid.attempts[0],
+            refund_check: { queued: false, requested_at: '2026-12-10T08:59:00+00:00', last_checked_at: '2026-12-10T09:00:00+00:00', last_result: 'failed', last_error: 'transport' },
+          },
+        ],
+      };
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: checked } })} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText(/the gateway did not answer \(transport\)/)).toBeInTheDocument();
+    });
+  });
 });

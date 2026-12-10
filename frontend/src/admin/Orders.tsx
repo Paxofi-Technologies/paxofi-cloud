@@ -4,7 +4,8 @@ import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { describeWait } from '../lib/api';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, requestRefundCheck, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 
@@ -246,7 +247,31 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [version, setVersion] = useState(0);
   const [refunding, setRefunding] = useState<RefundStart | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Payments ER-7: the outcome of the last "Check the gateway for refunds".
+  const [checkMessage, setCheckMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
+
+  async function checkGateway(reference: string) {
+    if (session === undefined) return;
+    setNotice(null);
+    setCheckMessage(null);
+    setChecking(reference);
+    const r = await requestRefundCheck(session.csrfToken, reference, fetchImpl);
+    setChecking(null);
+    if (r.kind === 'ok') {
+      setCheckMessage({ tone: 'success', text: `A gateway check for ${reference} is queued. The payments worker runs it within a minute or two; reload to see the result.` });
+      setVersion((v) => v + 1);
+    } else if (r.kind === 'throttled') {
+      setCheckMessage({ tone: 'danger', text: `Too many checks asked for. Try again in ${describeWait(r.retryAfterSeconds)}.` });
+    } else if (r.kind === 'rejected' && r.code === 'payment_not_checkable') {
+      setCheckMessage({ tone: 'danger', text: 'Only a paid payment with a gateway transaction can be checked.' });
+    } else if (r.kind === 'rejected' && r.code === 'permission_denied') {
+      setCheckMessage({ tone: 'danger', text: 'Your roles do not include refunds.' });
+    } else {
+      setCheckMessage({ tone: 'danger', text: 'The check could not be queued. Try again shortly.' });
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -285,10 +310,13 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   return (
     <>
       {notice && <Alert tone="success">{notice}</Alert>}
+      {checkMessage && <Alert tone={checkMessage.tone}>{checkMessage.text}</Alert>}
       <OrderDetailBody
         detail={result.detail}
         back={back}
         fetchImpl={fetchImpl}
+        checking={checking}
+        onCheck={mayRefund ? (reference) => void checkGateway(reference) : undefined}
         onRefund={
           mayRefund
             ? (start) => {
@@ -395,7 +423,21 @@ function PdfButton({ path, number, label, fetchImpl }: { path: string; number: s
   );
 }
 
-function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminOrderDetail; back: ReactNode; onRefund?: ((start: RefundStart) => void) | undefined; fetchImpl?: typeof fetch | undefined }) {
+function OrderDetailBody({
+  detail,
+  back,
+  onRefund,
+  onCheck,
+  checking = null,
+  fetchImpl,
+}: {
+  detail: AdminOrderDetail;
+  back: ReactNode;
+  onRefund?: ((start: RefundStart) => void) | undefined;
+  onCheck?: ((reference: string) => void) | undefined;
+  checking?: string | null;
+  fetchImpl?: typeof fetch | undefined;
+}) {
   const { order, lines, invoice, attempts, refunds, outsideRefunds, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
@@ -518,7 +560,7 @@ function OrderDetailBody({ detail, back, onRefund, fetchImpl }: { detail: AdminO
               </thead>
               <tbody>
                 {attempts.map((attempt) => (
-                  <AttemptRow key={attempt.reference} attempt={attempt} onRefund={onRefund} />
+                  <AttemptRow key={attempt.reference} attempt={attempt} onRefund={onRefund} onCheck={onCheck} checking={checking === attempt.reference} />
                 ))}
               </tbody>
             </table>
@@ -636,8 +678,40 @@ function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetch
   );
 }
 
-function AttemptRow({ attempt, onRefund }: { attempt: AdminPaymentAttempt; onRefund?: ((start: RefundStart) => void) | undefined }) {
+const CHECKABLE_STATES = ['succeeded', 'partially_refunded', 'refunded'];
+
+/** Payments ER-8: the last outside-refund check, in words. */
+function refundCheckText(check: RefundCheckStatus): string {
+  if (check.queued) return check.requestedAt !== null ? `Gateway check queued (asked ${formatWhen(check.requestedAt)}).` : 'Gateway check queued.';
+  if (check.lastCheckedAt === null || check.lastResult === null) return 'Gateway check not run yet.';
+  const when = `Checked ${formatWhen(check.lastCheckedAt)}`;
+  switch (check.lastResult) {
+    case 'none':
+      return `${when}: no refunds made outside PaxofiCloud.`;
+    case 'found':
+      return `${when}: refunds made outside PaxofiCloud were found (listed below).`;
+    case 'unverifiable':
+      return `${when}: this gateway cannot be checked, so Billing was told to look in its dashboard.`;
+    case 'no_transaction':
+      return `${when}: there is no gateway transaction to check.`;
+    case 'failed':
+      return `${when}: the gateway did not answer${check.lastError !== null ? ` (${check.lastError})` : ''}. It is tried again later.`;
+  }
+}
+
+function AttemptRow({
+  attempt,
+  onRefund,
+  onCheck,
+  checking = false,
+}: {
+  attempt: AdminPaymentAttempt;
+  onRefund?: ((start: RefundStart) => void) | undefined;
+  onCheck?: ((reference: string) => void) | undefined;
+  checking?: boolean;
+}) {
   const money = (minor: number, currency = attempt.currency) => formatMoney({ minor, currency });
+  const checkable = attempt.gatewayTransactionId !== null && CHECKABLE_STATES.includes(attempt.state);
   const refundable = attempt.refundableMinor;
   const refundCurrency = attempt.paidCurrency ?? attempt.currency;
   return (
@@ -691,6 +765,20 @@ function AttemptRow({ attempt, onRefund }: { attempt: AdminPaymentAttempt; onRef
               aria-label={`Refund payment ${attempt.reference}`}
             >
               Refund this payment
+            </Button>
+          </>
+        )}
+        {attempt.refundCheck !== null && (
+          <>
+            <br />
+            <span className="pc-small pc-muted">{refundCheckText(attempt.refundCheck)}</span>
+          </>
+        )}
+        {onCheck !== undefined && checkable && (
+          <>
+            <br />
+            <Button variant="ghost" size="sm" loading={checking} onClick={() => onCheck(attempt.reference)} aria-label={`Check the gateway for refunds on ${attempt.reference}`}>
+              Check the gateway for refunds
             </Button>
           </>
         )}

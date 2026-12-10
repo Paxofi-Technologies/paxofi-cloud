@@ -54,35 +54,39 @@ final readonly class ExternalRefunds
         $done = 0;
         foreach ($this->store->dueChecks($this->clock->now(), self::MAX_CHECKS_PER_RUN) as $check) {
             $checksDone = $check->checksDone + 1;
+            $started = $this->clock->now();
+            $error = null;
             try {
-                $follow = $this->check($check);
+                [$follow, $result] = $this->check($check);
             } catch (\Throwable $e) {
-                // A failed lookup is tried again on the follow-up schedule.
+                // A failed lookup is tried again on the follow-up schedule; ER-8 keeps a short reason code, never the message.
+                $error = $e instanceof GatewayUnavailable ? $e->reason : 'error';
                 $this->logger->warning('refunds.external_check_failed', ['payment' => $check->attemptId, 'error' => $e instanceof GatewayUnavailable ? $e->reason : $e::class]);
                 $follow = true;
+                $result = 'failed';
             }
             $next = $follow && $checksDone <= count(self::FOLLOW_UP_SECONDS)
                 ? $this->clock->now()->modify('+' . self::FOLLOW_UP_SECONDS[$checksDone - 1] . ' seconds')
                 : null;
-            $this->store->reschedule($check->attemptId, min($checksDone, count(self::FOLLOW_UP_SECONDS) + 1), $next);
+            $this->store->reschedule($check->attemptId, min($checksDone, count(self::FOLLOW_UP_SECONDS) + 1), $next, $result, $error, $started);
             ++$done;
         }
 
         return $done;
     }
 
-    /** @return bool whether the payment should be looked at again */
-    private function check(ExternalRefundCheck $check): bool
+    /** @return array{bool, 'none'|'found'|'unverifiable'|'no_transaction'} whether to look again, and the outcome (ER-8) */
+    private function check(ExternalRefundCheck $check): array
     {
         if ($check->gatewayTransactionId === null) {
-            return false;
+            return [false, 'no_transaction'];
         }
         $listed = $this->gateways->for($check->gateway)->refundsFor($check->gatewayTransactionId, $check->currency);
         $ours = $this->store->ourRefunds($check->attemptId);
         if ($listed === null) {
             $this->unverified($check, $ours);
 
-            return false;
+            return [false, 'unverifiable'];
         }
 
         $ourGatewayIds = [];
@@ -98,6 +102,7 @@ final readonly class ExternalRefunds
         }
 
         $follow = false;
+        $found = false;
         foreach ($listed as $refund) {
             if ($refund->gatewayTransactionId !== null && $refund->gatewayTransactionId !== $check->gatewayTransactionId) {
                 continue;
@@ -114,6 +119,7 @@ final readonly class ExternalRefunds
                 $follow = true;
                 continue;
             }
+            $found = true;
             if ($this->store->record($check, $refund, $this->clock->now()) === 'new') {
                 $this->detected($check, $refund);
             }
@@ -122,7 +128,7 @@ final readonly class ExternalRefunds
             }
         }
 
-        return $follow;
+        return [$follow, $found ? 'found' : 'none'];
     }
 
     /** @param list<string> $ids */

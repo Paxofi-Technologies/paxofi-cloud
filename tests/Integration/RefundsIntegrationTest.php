@@ -39,6 +39,7 @@ use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
@@ -475,7 +476,7 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame([$this->orderId], array_column($attention, 'id'));
 
         // Rescheduling and the once-a-day alert.
-        $store->reschedule($check->attemptId, 1, null);
+        $store->reschedule($check->attemptId, 1, null, 'found', null, $at);
         self::assertSame([], $store->dueChecks($at->modify('+1 year'), 10));
         self::assertTrue($store->claimUnverifiedAlert($check->attemptId, $at));
         self::assertFalse($store->claimUnverifiedAlert($check->attemptId, $at->modify('+23 hours')));
@@ -486,6 +487,72 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         } catch (PDOException $e) {
             self::assertSame(3819, $e->errorInfo[1] ?? null);
         }
+    }
+
+    public function testACheckCanBeAskedForAndItsOutcomeIsKept(): void
+    {
+        $payment = $this->paid('pay-key-00000000002', '4099260517');
+        $container = AppFactory::create(self::basePath())->container();
+        $repository = Resolve::get($container, Repository::class);
+        $store = new MysqlExternalRefundStore(Resolve::get($container, Connection::class), $repository);
+        $at = $this->now->modify('+5 minutes');
+
+        // ER-7: only a known, settled payment with a gateway transaction qualifies; a request inserts one due row.
+        self::assertSame('not_found', $store->requestCheck('PXC-01JF0000000000000000000000', $at)['outcome']);
+        $queued = $store->requestCheck($payment->value, $at);
+        self::assertSame(['queued', self::ALICE], [$queued['outcome'], $queued['account_id']]);
+        $store->requestCheck($payment->value, $at);
+        self::assertSame(1, self::rowCount('SELECT COUNT(*) FROM external_refund_checks'));
+        $due = $store->dueChecks($at, 10);
+        self::assertCount(1, $due);
+        self::assertSame(0, $due[0]->checksDone);
+
+        // ER-8: the worker keeps the outcome; a bad reason code is not stored.
+        $store->reschedule($due[0]->attemptId, 1, null, 'failed', 'Not A Code!', $at);
+        self::assertSame(['failed', null, '0'], array_values(self::row('SELECT last_result, last_error, due_at IS NOT NULL FROM external_refund_checks')));
+        $store->reschedule($due[0]->attemptId, 1, null, 'failed', 'transport', $at);
+        self::assertSame('transport', self::column('SELECT last_error FROM external_refund_checks'));
+
+        // A request made while a check ran keeps the row due.
+        $store->requestCheck($payment->value, $at->modify('+2 minutes'));
+        $store->reschedule($due[0]->attemptId, 2, null, 'none', null, $at->modify('+1 minute'));
+        self::assertCount(1, $store->dueChecks($at->modify('+3 minutes'), 10));
+
+        // The order detail shows it.
+        $detail = (new MysqlAdminOrderSearch($repository))->detail($this->orderId);
+        self::assertIsArray($detail);
+        self::assertIsArray($detail['attempts']);
+        $attempt = $detail['attempts'][0] ?? null;
+        self::assertIsArray($attempt);
+        self::assertIsArray($attempt['refund_check']);
+        self::assertSame([true, 'none', null], [$attempt['refund_check']['queued'], $attempt['refund_check']['last_result'], $attempt['refund_check']['last_error']]);
+
+        try {
+            self::pdo()->exec("UPDATE external_refund_checks SET last_result = 'maybe'");
+            self::fail('the result is checked');
+        } catch (PDOException $e) {
+            self::assertSame(3819, $e->errorInfo[1] ?? null);
+        }
+    }
+
+    public function testWebhooksReceivedAreKeptPerGateway(): void
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $status = new MysqlWebhookStatusStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class));
+        $at = $this->now;
+
+        self::assertSame([null, null], [$status->all()[0]['last_genuine_at'], $status->all()[0]['last_rejected_at']]);
+        $status->genuine(Gateway::Paystack, 'refund.processed', $at);
+        $status->genuine(Gateway::Paystack, null, $at->modify('+1 minute'));
+        $status->rejected(Gateway::Paystack, 'signature_invalid', $at->modify('+2 minutes'));
+        $status->rejected(Gateway::Flutterwave, '<script>', $at);
+
+        $all = $status->all();
+        self::assertSame(['paystack', 'flutterwave'], array_column($all, 'gateway'));
+        self::assertSame([null, 'signature_invalid'], [$all[0]['last_genuine_event'], $all[0]['last_rejected_reason']]);
+        self::assertSame($at->modify('+1 minute')->format('Y-m-d H:i'), $all[0]['last_genuine_at']?->format('Y-m-d H:i'));
+        self::assertSame('other', $all[1]['last_rejected_reason'], 'PT-72: only our own codes are stored');
+        self::assertSame(2, self::rowCount('SELECT COUNT(*) FROM gateway_webhook_status'));
     }
 
     public function testTheTableRefusesAnUnscheduledSubmissionOrAFourthTry(): void

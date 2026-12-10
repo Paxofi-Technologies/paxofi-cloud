@@ -71,6 +71,7 @@ import { ConfirmWithCode, StaffDevices } from './StaffDevices';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField, StepUpPasskeyProvider } from './StepUpCode';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
+import { GatewayWebhooks } from './GatewayWebhooks';
 import { PaymentFeesPage } from './PaymentFees';
 import { SellerDetailsPage } from './SellerDetails';
 import { OrdersPage } from './Orders';
@@ -782,7 +783,12 @@ function Dashboard({
           {page === 'staff' && <StaffManagement session={session} fetchImpl={fetchImpl} />}
           {page === 'providers-domains' && <ProviderConnections category="domains" session={session} fetchImpl={fetchImpl} />}
           {page === 'providers-servers' && <ProviderConnections category="servers" session={session} fetchImpl={fetchImpl} />}
-          {page === 'providers-payments' && <ProviderConnections category="payments" session={session} fetchImpl={fetchImpl} />}
+          {page === 'providers-payments' && (
+            <>
+              <ProviderConnections category="payments" session={session} fetchImpl={fetchImpl} />
+              <GatewayWebhooks fetchImpl={fetchImpl} />
+            </>
+          )}
           {page === 'domain-extensions' && <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
           {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}

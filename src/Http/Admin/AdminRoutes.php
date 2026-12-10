@@ -23,6 +23,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
@@ -54,9 +55,10 @@ final class AdminRoutes
      * @param \Closure(): AdminOrdersController $orders
      * @param \Closure(): AdminRefundsController $refunds
      * @param \Closure(): AdminSellerDetailsController $sellerDetails
+     * @param \Closure(): AdminGatewayChecksController $gatewayChecks
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -162,6 +164,9 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/refunds/approve', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/reject', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->reject($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/retry', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->retry($r, $c)),
+            // Payments §13.3: ask the worker to check a payment for outside refunds now (ER-7); webhooks received per gateway (ER-9).
+            new AdminRoute('POST', '/admin-api/v1/refunds/external-check', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->refundCheck($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/payment-gateways/webhooks', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->webhooks($r, $c)),
 
             // Audit log: read-only; full IPs only for staff managers; every look is itself audited (§6.24).
             new AdminRoute('GET', '/admin-api/v1/audit-events', $auditView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $auditLog()->list($r, $c)),
