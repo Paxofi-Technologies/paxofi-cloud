@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Go54;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
+use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Operation;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Token;
@@ -48,14 +49,48 @@ final class Go54ClientTest extends TestCase
         return new Go54Client($this->transport, $credentials, 'go54-staging', new RegistrarWriteGuard(false, $trail), $clock);
     }
 
-    public function testEveryOperationIsAFixedRead(): void
+    public function testTheApiCheckOnlyProbesFixedReads(): void
     {
         self::assertSame(['credits', 'tlds', 'tld_pricing'], $this->client()->operations());
-        foreach (Go54Operation::cases() as $op) {
+        foreach (Go54Operation::probes() as $op) {
             [$method, , $action] = $op->spec();
             self::assertSame('GET', $method, 'go54 documents every one as GET');
             self::assertFalse($action->isWrite(), 'GO-10: the check only reads');
         }
+        // PV-24: the registration calls are never probed.
+        $this->expectException(\InvalidArgumentException::class);
+        $this->client()->probe('register');
+    }
+
+    public function testOnlyRegisterIsAWriteAndItIsRefusedWithWritesOff(): void
+    {
+        foreach (Go54Operation::cases() as $op) {
+            [$method, , $action] = $op->spec();
+            self::assertSame($op === Go54Operation::Register, $action->isWrite(), $op->value);
+            self::assertSame($op === Go54Operation::Register ? 'POST' : 'GET', $method, $op->value);
+        }
+        try {
+            $this->client()->call(Go54Operation::Register, null, ['domain' => 'example.com.ng']);
+            self::fail('a write went out with writes disabled');
+        } catch (RegistrarWritesDisabled) {
+            self::assertSame([], $this->transport->sent);
+        }
+    }
+
+    public function testADomainReachesThePathOnlyWhenItIsAValidName(): void
+    {
+        // PV-24, PV-T15.
+        foreach (['../credits', 'example.com/x', 'Example.com', 'example', 'a.com?x=1', ''] as $bad) {
+            try {
+                $this->client()->call(Go54Operation::DomainInformation, $bad);
+                self::fail($bad . ' reached a path');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+        $this->transport->expect('GET', '/domains/example.com.ng/information', 200, ['domain' => 'example.com.ng']);
+        self::assertSame(200, $this->client()->call(Go54Operation::DomainInformation, 'example.com.ng')->status);
+        self::assertSame([], $this->transport->sent[0]['request']->query);
     }
 
     public function testThePriceCallIsAPlainGetWithNoParameter(): void
@@ -170,7 +205,7 @@ final class Go54ClientTest extends TestCase
     public function testAnUnknownOperationIsRefused(): void
     {
         $this->expectException(\ValueError::class);
-        $this->client()->probe('register');
+        $this->client()->probe('version');
     }
 
     /** @return array<string, mixed> one item in the shape the API check recorded (GO-11) */

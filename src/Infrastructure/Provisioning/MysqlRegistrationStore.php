@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Infrastructure\Provisioning;
+
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationStore;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Infrastructure\Persistence\Row;
+
+/**
+ * The registration handler's reads and its one write (THREAT-MODEL-PROVISIONING.md
+ * PV-17, PV-23): the paid line with the invoice's frozen bill-to and the
+ * account owner's email; and the `domains` row, once per order line.
+ */
+final readonly class MysqlRegistrationStore implements RegistrationStore
+{
+    private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
+
+    public function __construct(private Connection $connection, private Repository $repository)
+    {
+    }
+
+    public function line(string $orderId, int $lineNo): ?RegistrationLine
+    {
+        $row = $this->repository->fetchAll(
+            "SELECT l.domain, l.years, l.price_minor, l.registrar, o.account_id, i.currency,
+                    i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region,
+                    i.bill_to_postcode, i.bill_to_country, i.bill_to_phone,
+                    (SELECT idn.email FROM account_members m JOIN identities idn ON idn.id = m.identity_id
+                     WHERE m.account_id = o.account_id AND m.role = 'owner' ORDER BY m.created_at, idn.id LIMIT 1) AS owner_email
+             FROM order_lines l
+             JOIN orders o ON o.id = l.order_id
+             JOIN invoices i ON i.order_id = l.order_id
+             WHERE l.order_id = :order_id AND l.line_no = :line_no",
+            ['order_id' => $orderId, 'line_no' => $lineNo],
+        )[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        $currency = Currency::tryFrom(Row::string($row, 'currency'));
+        if ($currency === null) {
+            return null;
+        }
+
+        return new RegistrationLine(
+            $orderId,
+            $lineNo,
+            Row::string($row, 'account_id'),
+            Row::string($row, 'domain'),
+            Row::int($row, 'years'),
+            Row::int($row, 'price_minor'),
+            $currency,
+            Row::string($row, 'registrar'),
+            Row::string($row, 'bill_to_name'),
+            self::nullable($row, 'bill_to_company'),
+            Row::string($row, 'bill_to_line1'),
+            self::nullable($row, 'bill_to_line2'),
+            Row::string($row, 'bill_to_city'),
+            Row::string($row, 'bill_to_region'),
+            self::nullable($row, 'bill_to_postcode'),
+            Row::string($row, 'bill_to_country'),
+            Row::string($row, 'bill_to_phone'),
+            self::nullable($row, 'owner_email'),
+        );
+    }
+
+    public function record(RegisteredDomain $domain): void
+    {
+        // PV-23: the unique order line makes a second record a no-op.
+        $this->connection->execute(
+            'INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+             VALUES (:id, :account_id, :order_id, :line_no, :name, :registrar, :ref, :simulated, :registered, :expires)
+             ON DUPLICATE KEY UPDATE id = id',
+            [
+                'id' => $domain->id,
+                'account_id' => $domain->accountId,
+                'order_id' => $domain->orderId,
+                'line_no' => $domain->lineNo,
+                'name' => $domain->name,
+                'registrar' => $domain->registrar,
+                'ref' => $domain->providerRef,
+                'simulated' => $domain->simulated ? 1 : 0,
+                'registered' => self::utc($domain->registeredAt),
+                'expires' => self::utc($domain->expiresAt),
+            ],
+        );
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function nullable(array $row, string $column): ?string
+    {
+        $value = $row[$column] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    private static function utc(\DateTimeImmutable $at): string
+    {
+        return $at->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT);
+    }
+}

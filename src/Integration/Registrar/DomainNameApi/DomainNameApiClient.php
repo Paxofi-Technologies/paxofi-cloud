@@ -15,6 +15,7 @@ use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\ProviderRequest;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
 use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
@@ -123,14 +124,14 @@ final readonly class DomainNameApiClient implements DomainPriceFeed, Availabilit
 
     /**
      * The single path to the network. The guard runs before the credential is
-     * even loaded, so a refused write has no side effect at all.
+     * even loaded, so a refused write has no side effect at all. Returns the
+     * raw reply for callers that classify statuses themselves (PV-21).
      *
      * @param array<string, string|int> $query
      * @param array<array-key, mixed>|null $json
-     * @return array<array-key, mixed>
-     * @throws RegistrarUnavailable
+     * @throws RegistrarUnavailable|\PaxofiCloud\Application\Registrar\RegistrarWritesDisabled
      */
-    public function send(DomainNameApiOperation $operation, array $query = [], ?array $json = null): array
+    public function call(DomainNameApiOperation $operation, array $query = [], ?array $json = null): ProviderResponse
     {
         [$method, $path, $action] = $operation->spec();
         $this->guard->check($action, self::PROVIDER);
@@ -143,7 +144,7 @@ final readonly class DomainNameApiClient implements DomainPriceFeed, Availabilit
         $credential = DomainNameApiCredential::from($stored);
 
         try {
-            $response = $this->transport->send(
+            return $this->transport->send(
                 $this->environment->baseUrl(),
                 new ProviderRequest($method, $path, $query, $json, ['__reseller' => $credential->resellerId]),
                 $credential->apiKey,
@@ -151,6 +152,20 @@ final readonly class DomainNameApiClient implements DomainPriceFeed, Availabilit
         } catch (TransportFailure) {
             throw new RegistrarUnavailable('transport');
         }
+    }
+
+    /**
+     * A call through call() with the statuses mapped to RegistrarUnavailable
+     * reasons and the JSON body decoded: the path of every read.
+     *
+     * @param array<string, string|int> $query
+     * @param array<array-key, mixed>|null $json
+     * @return array<array-key, mixed>
+     * @throws RegistrarUnavailable
+     */
+    public function send(DomainNameApiOperation $operation, array $query = [], ?array $json = null): array
+    {
+        $response = $this->call($operation, $query, $json);
 
         $status = $response->status;
         if (in_array($status, [301, 302, 401, 403], true)) {

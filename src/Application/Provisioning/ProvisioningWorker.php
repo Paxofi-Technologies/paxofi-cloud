@@ -72,6 +72,7 @@ final readonly class ProvisioningWorker
         try {
             // Only kinds with a handler are claimed (PV-10); a missing one never reached a provider.
             $outcome = $handler === null ? JobOutcome::retry('no_handler') : $handler->run($job);
+            $uncertain = $uncertain || $outcome->uncertain;
         } catch (\Throwable) {
             // The call may have reached the provider before failing (PV-8).
             $outcome = JobOutcome::retry('handler_error');

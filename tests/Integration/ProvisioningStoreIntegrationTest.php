@@ -36,11 +36,13 @@ use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
+use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PDOException;
 
 /**
- * Migration 0041 and MysqlProvisioningJobStore on MySQL 8.4
- * (THREAT-MODEL-PROVISIONING.md PV-1 to PV-12; PV-T1 to PV-T4). The order has
+ * Migrations 0041-0042, MysqlProvisioningJobStore and MysqlRegistrationStore on
+ * MySQL 8.4 (THREAT-MODEL-PROVISIONING.md PV-1 to PV-12, PV-17, PV-23; PV-T1 to PV-T4). The order has
  * two domain lines and is paid through the real payment store.
  */
 final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
@@ -51,6 +53,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
     private const int TOTAL = 107_500_000;
 
     private MysqlProvisioningJobStore $jobs;
+    private MysqlRegistrationStore $registrations;
     private MysqlPaymentAttemptStore $attempts;
     private MysqlRefundStore $refunds;
     private string $orderId;
@@ -107,6 +110,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
         $this->refunds = new MysqlRefundStore($connection, $repository, $transactions, $ledger);
         $this->jobs = new MysqlProvisioningJobStore($connection, $repository, $transactions);
+        $this->registrations = new MysqlRegistrationStore($connection, $repository);
     }
 
     private function pay(): PaymentReference
@@ -227,5 +231,38 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertNotFalse($statement);
 
         return $statement->fetchColumn();
+    }
+
+    public function testTheRegistrationStoreReadsTheFrozenBillToAndRecordsADomainOnce(): void
+    {
+        // PV-17: the line, the invoice's bill-to and the owner's email.
+        $line = $this->registrations->line($this->orderId, 2);
+        self::assertNotNull($line);
+        self::assertSame(['paxofi-test.com.ng', 1, 50_000_000, Currency::NGN, 'go54', self::ALICE], [$line->domain, $line->years, $line->priceMinor, $line->currency, $line->registrar, $line->accountId]);
+        self::assertSame(['Alice Test', '1 Test Street', 'Ikeja', 'Lagos', 'NG', '+2348000000000', 'alice@example.test'], [$line->billToName, $line->billToLine1, $line->billToCity, $line->billToRegion, $line->billToCountry, $line->billToPhone, $line->ownerEmail]);
+        self::assertNull($line->billToPostcode);
+        self::assertNull($this->registrations->line($this->orderId, 9));
+
+        // PV-23: recording the same line twice keeps the first row.
+        $at = new \DateTimeImmutable('2026-12-11 09:00:00 UTC');
+        $order = $this->orderId;
+        $domain = static fn (string $id, ?string $ref): RegisteredDomain => new RegisteredDomain($id, self::ALICE, $order, 2, 'paxofi-test.com.ng', 'go54', $ref, true, $at, $at->modify('+1 year'));
+        $this->registrations->record($domain(str_repeat('a', 32), 'SIM-1'));
+        $this->registrations->record($domain(str_repeat('b', 32), 'SIM-2'));
+        self::assertEquals(1, self::column("SELECT COUNT(*) FROM domains WHERE order_id = '{$this->orderId}'"));
+        self::assertSame('SIM-1', self::column("SELECT provider_ref FROM domains WHERE order_id = '{$this->orderId}'"));
+        self::assertEquals(1, self::column("SELECT simulated FROM domains WHERE order_id = '{$this->orderId}'"));
+        self::assertSame('2027-12-11 09:00:00.000000', self::column("SELECT expires_at FROM domains WHERE order_id = '{$this->orderId}'"));
+
+        // The database refuses a malformed name or reference even if the code did not.
+        foreach (["'Bad Name.com'", "'x.com', provider_ref = 'has space'"] as $i => $bad) {
+            try {
+                self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES ('" . str_repeat((string) $i, 32) . "', '" . self::ALICE . "', '{$this->orderId}', 1, " . (str_contains($bad, 'provider_ref') ? "'x.com', 'go54', 'has space'" : "{$bad}, 'go54', NULL") . ", 0, NOW(6), NOW(6) + INTERVAL 1 YEAR)");
+                self::fail('accepted ' . $bad);
+            } catch (PDOException) {
+                self::addToAssertionCount(1);
+            }
+        }
     }
 }

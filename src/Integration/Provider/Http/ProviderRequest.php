@@ -71,7 +71,8 @@ final class ProviderRequest
                 throw new \InvalidArgumentException('A provider request carries a JSON body or a non-empty form body, not both.');
             }
             foreach ($form as $name => $value) {
-                if (preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}$/', (string) $name) !== 1
+                // Plain names, or up to two plain bracket segments for nested forms (go54, PV-24).
+                if (preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}(?:\[[A-Za-z0-9_]{1,32}\]){0,2}$/', (string) $name) !== 1
                     || strlen($value) > 1024 || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
                     throw new \InvalidArgumentException('Provider form fields must be plain names with short single-line values.');
                 }

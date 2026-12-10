@@ -141,6 +141,24 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state'], 'PV-T8: money may have been spent');
     }
 
+    public function testAnUncertainRetryFromTheHandlerIsKeptAndEndsWithStaff(): void
+    {
+        // PV-22: a timeout after sending is uncertain without an exception.
+        $this->started();
+        $worker = $this->worker(array_fill(0, 6, JobOutcome::retryUncertain('transport')));
+        for ($attempt = 1; $attempt <= 6; $attempt++) {
+            $worker->runOnce();
+            self::assertTrue($this->store->jobs['o1-1']['uncertain'], 'attempt ' . $attempt);
+            $next = $this->store->jobs['o1-1']['next'];
+            if ($next !== null) {
+                $this->clock->setTo($next);
+            }
+        }
+
+        self::assertTrue($this->seen[1]->uncertain, 'the next attempt is told to check first');
+        self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state'], 'never failed: money may have been spent');
+    }
+
     public function testAKilledWorkersJobIsReclaimedAsUncertainAndRunAgain(): void
     {
         $this->started();

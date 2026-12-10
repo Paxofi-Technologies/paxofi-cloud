@@ -74,6 +74,17 @@ final class ProviderRequestTest extends TestCase
         yield 'newline in value' => [['ApiKey' => "a\r\nX-Injected: 1"]];
         yield 'odd field name' => [['Api Key' => 'a']];
         yield 'too long' => [['ApiKey' => str_repeat('a', 1025)]];
+        yield 'three bracket levels' => [['a[b][c][d]' => 'x']];
+        yield 'odd bracket' => [['a[b c]' => 'x']];
+        yield 'empty bracket' => [['a[]' => 'x']];
+        yield 'unclosed bracket' => [['a[b' => 'x']];
+    }
+
+    public function testNestedFormNamesUpToTwoLevelsAreAccepted(): void
+    {
+        // go54 takes its contacts as nested form fields (PV-24).
+        $request = ProviderRequest::postForm('/order/domains/register', ['domain' => 'a.ng', 'addons[idprotection]' => '0', 'contacts[registrant][firstname]' => 'Ada']);
+        self::assertSame('Ada', $request->form['contacts[registrant][firstname]'] ?? null);
     }
 
     /** @param array<string, string> $form */

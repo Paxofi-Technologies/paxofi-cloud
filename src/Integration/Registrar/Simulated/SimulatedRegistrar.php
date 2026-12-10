@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Integration\Registrar\Simulated;
+
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Domain\Provisioning\JobOutcome;
+
+/**
+ * The registrar staging uses instead of a real one (THREAT-MODEL-PROVISIONING.md
+ * PV-16, CEO decision 11 Dec 2026). It makes no network call and spends
+ * nothing; it answers as the named registrar would, so the whole flow can be
+ * tested. Names starting `simulate-taken-` are refused and names starting
+ * `simulate-timeout-` behave like a timeout. It cannot be built in production.
+ */
+final readonly class SimulatedRegistrar implements DomainRegistrar
+{
+    public const string TAKEN = 'simulate-taken-';
+    public const string TIMEOUT = 'simulate-timeout-';
+
+    public function __construct(private string $provider, string $appEnv)
+    {
+        if ($appEnv === 'production') {
+            throw new \LogicException('The simulated registrar is never used in production.');
+        }
+    }
+
+    public function provider(): string
+    {
+        return $this->provider;
+    }
+
+    public function simulated(): bool
+    {
+        return true;
+    }
+
+    public function register(RegistrationRequest $request): JobOutcome
+    {
+        if (str_starts_with($request->domain, self::TAKEN)) {
+            return JobOutcome::failed('registrar_refused');
+        }
+        if (str_starts_with($request->domain, self::TIMEOUT)) {
+            return JobOutcome::retryUncertain('transport');
+        }
+
+        return JobOutcome::succeeded(self::reference($request->domain));
+    }
+
+    public function find(string $domain): JobOutcome
+    {
+        // A simulated timeout never completed, so the lookup finds nothing (the R-5 path, ending with staff).
+        return str_starts_with($domain, self::TIMEOUT) || str_starts_with($domain, self::TAKEN)
+            ? JobOutcome::retryUncertain('registration_unconfirmed')
+            : JobOutcome::succeeded(self::reference($domain));
+    }
+
+    private static function reference(string $domain): string
+    {
+        return 'SIM-' . substr(hash('sha256', $domain), 0, 16);
+    }
+}

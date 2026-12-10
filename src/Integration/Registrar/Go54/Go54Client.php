@@ -7,6 +7,7 @@ namespace PaxofiCloud\Integration\Registrar\Go54;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainPriceFeed;
 use PaxofiCloud\Application\Contracts\RegistrarApiProbe;
+use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
 use PaxofiCloud\Application\Registrar\ApiProbeResult;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -65,12 +66,15 @@ final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
 
     public function operations(): array
     {
-        return array_map(static fn (Go54Operation $o): string => $o->value, Go54Operation::cases());
+        return array_map(static fn (Go54Operation $o): string => $o->value, Go54Operation::probes());
     }
 
     public function probe(string $operation): ApiProbeResult
     {
         $op = Go54Operation::from($operation);
+        if (!in_array($op, Go54Operation::probes(), true)) {
+            throw new \InvalidArgumentException('Only the API check reads can be probed.');
+        }
         try {
             $response = $this->send($op);
         } catch (TransportFailure) {
@@ -151,13 +155,25 @@ final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
     }
 
     /**
-     * The single path to the network: write guard, credential, hourly token, one fixed operation.
+     * The single path to the network: write guard, credential, hourly token,
+     * one fixed operation. `{domain}` in a path is filled only with a name
+     * DomainNames accepts (PV-24); a form body is only sent with a POST.
      *
-     * @throws RegistrarUnavailable|TransportFailure
+     * @param array<string, string>|null $form
+     * @throws RegistrarUnavailable|TransportFailure|\PaxofiCloud\Application\Registrar\RegistrarWritesDisabled
      */
-    private function send(Go54Operation $op): ProviderResponse
+    public function call(Go54Operation $op, ?string $domain = null, ?array $form = null): ProviderResponse
     {
         [$method, $path, $action] = $op->spec();
+        if (str_contains($path, '{domain}')) {
+            if ($domain === null || !DomainNames::isValid($domain)) {
+                throw new \InvalidArgumentException('A go54 domain call needs a valid domain name.');
+            }
+            $path = str_replace('{domain}', $domain, $path);
+        }
+        if ($form !== null && $method !== 'POST') {
+            throw new \InvalidArgumentException('Only a POST carries a form body.');
+        }
         $this->guard->check($action, self::PROVIDER);
         try {
             $stored = $this->credentials->load($this->credentialId);
@@ -168,9 +184,15 @@ final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
 
         return $this->transport->send(
             self::BASE_URL,
-            new ProviderRequest($method, $path, [], null, ['username' => $headers['username']]),
+            new ProviderRequest($method, $path, [], null, ['username' => $headers['username']], $form),
             new ProviderCredential($this->credentialId, $headers['token']),
         );
+    }
+
+    /** @throws RegistrarUnavailable|TransportFailure */
+    private function send(Go54Operation $op): ProviderResponse
+    {
+        return $this->call($op);
     }
 
     private static function result(Go54Operation $op, ProviderResponse $response): ApiProbeResult
