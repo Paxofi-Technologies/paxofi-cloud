@@ -59,6 +59,8 @@ function failure(result: ApiResult, fallback: string): string {
   if (result.kind === 'rejected' && result.code === 'invalid') return 'Some values are out of range. Check them and try again.';
   if (result.kind === 'rejected' && result.code === 'below_floor')
     return 'One of your prices is below the registrar cost plus your minimum margin, or that action is not sold for this extension. Raise it or leave it empty.';
+  if (result.kind === 'rejected' && result.code === 'registrar_not_allowed')
+    return 'Nigerian extensions are sold through go54 only. Choose go54 or Cheapest automatically.';
   return fallback;
 }
 
@@ -299,7 +301,10 @@ function ExtensionForm({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const [pin, setPin] = useState(row.pinnedRegistrar ?? '');
+  // GO-13: a pin stored before the go54-only rule is not offered again; saving clears it.
+  const [pin, setPin] = useState(
+    row.pinnedRegistrar !== null && (row.onlyRegistrar === null || row.pinnedRegistrar === row.onlyRegistrar) ? row.pinnedRegistrar : '',
+  );
   const [order, setOrder] = useState(row.featuredOrder === null ? '' : String(row.featuredOrder));
   const [label, setLabel] = useState(row.label);
   const [graceDays, setGraceDays] = useState(String(row.graceDays));
@@ -378,16 +383,23 @@ function ExtensionForm({
             </label>
             <select id={`pin-${row.tld}`} className="pc-input" value={pin} onChange={(e) => setPin(e.target.value)}>
               <option value="">Cheapest automatically</option>
-              {data.registrars.map((r) => (
+              {data.registrars.filter((r) => row.onlyRegistrar === null || r === row.onlyRegistrar).map((r) => (
                 <option key={r} value={r}>
                   Always {REGISTRARS[r] ?? r}
                 </option>
               ))}
             </select>
+            {row.onlyRegistrar !== null && (
+              <span className="pc-field__hint">Nigerian extension: sold through {REGISTRARS[row.onlyRegistrar] ?? row.onlyRegistrar} only, never another registrar.</span>
+            )}
           </div>
         </div>
         {row.offers.length === 0 ? (
-          <p className="pc-muted">No registrar has a fresh price list for this extension.</p>
+          <p className="pc-muted">
+            {row.onlyRegistrar !== null
+              ? `${REGISTRARS[row.onlyRegistrar] ?? row.onlyRegistrar} has no fresh price for this extension, so it is not on sale.`
+              : 'No registrar has a fresh price list for this extension.'}
+          </p>
         ) : (
           <table className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
             <thead>

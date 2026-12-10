@@ -69,7 +69,7 @@ final readonly class ExtensionsAdmin
      *     fx: ?array{fetched_at: string, source: string}, total: int, page: int, page_size: int,
      *     rows: list<array{
      *         tld: string, featured_order: ?int, label: string, pinned_registrar: ?string, pin_unavailable: bool,
-     *         chosen_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string}>,
+     *         chosen_registrar: ?string, only_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string}>,
      *         cost: ?array<string, ?int>, usd: ?array<string, ?int>, ngn: ?array<string, ?int>, grace_days: int, grace_fee: int,
      *         redemption_days: int, redemption_fee: ?int, lifecycle_set: bool, category: ?string, category_shown: string,
      *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>
@@ -125,6 +125,7 @@ final readonly class ExtensionsAdmin
                 'pinned_registrar' => $own->pinnedRegistrar,
                 'pin_unavailable' => $choice->pinUnavailable,
                 'chosen_registrar' => $choice->chosen?->registrar,
+                'only_registrar' => RegistrarChoice::onlyRegistrar($tld),
                 'offers' => array_map(static fn (RegistrarOffer $o): array => [
                     'registrar' => $o->registrar,
                     'register' => $o->cost->register->minor,
@@ -194,6 +195,10 @@ final readonly class ExtensionsAdmin
             );
         } catch (\InvalidArgumentException) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);
+        }
+        $only = RegistrarChoice::onlyRegistrar($next->tld->value);
+        if ($only !== null && $next->pinnedRegistrar !== null && $next->pinnedRegistrar !== $only) {
+            throw new ExtensionChangeRefused(ExtensionChangeRefused::REGISTRAR_NOT_ALLOWED);
         }
         $this->refuseBelowFloor($next);
         $this->settings->save($next, $staffId, $this->clock->now());

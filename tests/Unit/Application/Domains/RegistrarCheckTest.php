@@ -63,8 +63,8 @@ final class RegistrarCheckTest extends TestCase
     private function web(?ScriptedRateLimiter $limiter = null): RegistrarCheck
     {
         $costs = new InMemoryDomainCostStore();
-        $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900, 'com.ng' => 900]), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $this->settings, $this->rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')));
+        ScriptedPriceFeed::saveSplit($costs, ['com' => 1000, 'ng' => 900, 'com.ng' => 900], new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $this->rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')));
 
         return new RegistrarCheck($quotes, $this->redis, $limiter ?? new ScriptedRateLimiter());
     }

@@ -47,11 +47,11 @@ final class DomainPriceListTest extends TestCase
             $this->settings->pricing = new DomainPricingSettings(new Markup(1000), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
         }
         $costs = new InMemoryDomainCostStore();
-        $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900, 'org' => 1100, 'xyz' => 199]), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        ScriptedPriceFeed::saveSplit($costs, ['com' => 1000, 'ng' => 900, 'org' => 1100, 'xyz' => 199], new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
 
-        return new DomainPriceList(new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'))), $this->limiter);
+        return new DomainPriceList(new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'))), $this->limiter);
     }
 
     public function testFeaturedCardsInOrderThenEveryExtensionAlphabeticalWithSellingPricesOnly(): void
