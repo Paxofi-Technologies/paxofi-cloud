@@ -133,7 +133,7 @@ final class StaffRoleChangesTest extends TestCase
             self::assertSame($role->needsSecondApprover(), $entry['second_approver']);
             self::assertSame(array_map(static fn (Permission $p): string => $p->value, $role->permissions()), $entry['permissions']);
         }
-        $finance = $catalogue[array_search('finance', array_column($catalogue, 'role'), true)];
+        $finance = array_values(array_filter($catalogue, static fn (array $e): bool => $e['role'] === 'finance'))[0] ?? ['permissions' => []];
         self::assertContains('billing.refund.issue', $finance['permissions']);
         self::assertNotContains('billing.refund.approve', $finance['permissions']);
     }
