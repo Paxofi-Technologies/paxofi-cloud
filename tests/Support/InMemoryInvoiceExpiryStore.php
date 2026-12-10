@@ -15,6 +15,8 @@ final class InMemoryInvoiceExpiryStore implements InvoiceExpiryStore
     public array $reversed = [];
     /** Makes the next expire() throw, as a failed transaction would. */
     public bool $failNext = false;
+    /** @var array<string, array{account_id: string, order_number: string, invoice_number: string, owner_email: ?string, owner_name: string}> by order ID */
+    public array $contexts = [];
     /** Simulates a payment that settles between the listing and the update. */
     public ?string $paidConcurrently = null;
 
@@ -86,5 +88,10 @@ final class InMemoryInvoiceExpiryStore implements InvoiceExpiryStore
     private function expirable(array $i, \DateTimeImmutable $now): bool
     {
         return $i['status'] === 'unpaid' && $i['expires'] <= $now && !$i['open'];
+    }
+
+    public function cancelContext(string $orderId): ?array
+    {
+        return $this->contexts[$orderId] ?? null;
     }
 }

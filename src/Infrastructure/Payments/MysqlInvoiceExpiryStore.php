@@ -99,6 +99,31 @@ final readonly class MysqlInvoiceExpiryStore implements InvoiceExpiryStore
         });
     }
 
+    public function cancelContext(string $orderId): ?array
+    {
+        $row = $this->repository->fetchAll(
+            "SELECT i.account_id, o.number AS order_number, i.number AS invoice_number, idn.email, idn.full_name FROM orders o
+             JOIN invoices i ON i.order_id = o.id
+             LEFT JOIN account_members m ON m.account_id = i.account_id AND m.role = 'owner'
+             LEFT JOIN identities idn ON idn.id = m.identity_id AND idn.status = 'active'
+             WHERE o.id = :order ORDER BY idn.id IS NULL, m.created_at LIMIT 1",
+            ['order' => $orderId],
+        )[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        $email = $row['email'] ?? null;
+        $name = $row['full_name'] ?? null;
+
+        return [
+            'account_id' => Row::string($row, 'account_id'),
+            'order_number' => Row::string($row, 'order_number'),
+            'invoice_number' => Row::string($row, 'invoice_number'),
+            'owner_email' => is_string($email) && $email !== '' ? $email : null,
+            'owner_name' => is_string($name) ? $name : '',
+        ];
+    }
+
     /** Inside the caller's transaction: order pending_payment → expired or cancelled, then the issue entry is reversed (at most once). */
     private function closeOrder(string $invoiceId, string $status, \DateTimeImmutable $now): void
     {

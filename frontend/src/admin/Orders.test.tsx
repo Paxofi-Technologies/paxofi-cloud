@@ -461,4 +461,88 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/the gateway did not answer \(transport\)/)).toBeInTheDocument();
     });
   });
+  describe('Staff cancel actions (Payments SC-1 to SC-5)', () => {
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const unpaid = { ...detail, attempts: [{ ...detail.attempts[0], state: 'failed', refundable_minor: null }], refunds: [] };
+    const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: unpaid } };
+
+    it('offers Cancel order only with refund access, on an unpaid order', async () => {
+      const user = userEvent.setup();
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
+      first.unmount();
+
+      const paid = { ...unpaid, order: { ...unpaid.order, status: 'paid' }, invoice: { ...unpaid.invoice, status: 'paid' } };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: paid } })} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
+    });
+
+    it('cancels with a reason and a fresh code, then reloads the order', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({ ...routes, 'POST /admin-api/v1/orders/cancel': { status: 200, body: { status: 'cancelled' } } });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/the reason is not sent to them/)).toBeInTheDocument();
+      await user.selectOptions(within(dialog).getByLabelText('Reason'), 'duplicate_order');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+      expect(within(dialog).getByText(/Enter the 6-digit code/)).toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+      expect(await screen.findByText(/Order PXO-2026-000002 is cancelled and its invoice too/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ order_id: ORDER_ID, reason: 'duplicate_order', code: '123456' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
+
+    it('explains a payment in progress', async () => {
+      const user = userEvent.setup();
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'POST /admin-api/v1/orders/cancel': { status: 409, body: { code: 'payment_in_progress' } } })}
+          session={member(['customer.view', 'billing.refund.issue'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+      expect(await within(dialog).findByText(/still in progress/)).toBeInTheDocument();
+    });
+
+    it('opens the refund form for the full amount on a paid order', async () => {
+      const user = userEvent.setup();
+      const paid = {
+        ...detail,
+        order: { ...detail.order, status: 'paid' },
+        invoice: { ...detail.invoice, status: 'paid' },
+        attempts: [{ ...detail.attempts[0], state: 'succeeded', refundable_minor: 2_012_818 }],
+        refunds: [],
+      };
+      render(
+        <OrdersPage
+          fetchImpl={api({
+            'GET /admin-api/v1/orders': { status: 200, body: list() },
+            'GET /admin-api/v1/orders/detail': { status: 200, body: paid },
+            'GET /admin-api/v1/refunds': { status: 200, body: { can_approve: false, threshold_minor: { NGN: 50_000_000, USD: 50_000 }, reasons: [{ code: 'customer_request', label: 'Customer request' }], refunds: [] } },
+          })}
+          session={member(['customer.view', 'billing.refund.issue'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
+      await user.click(await screen.findByRole('button', { name: 'Cancel and refund in full' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByLabelText('Amount (NGN)')).toHaveValue('20128.18');
+    });
+  });
 });
