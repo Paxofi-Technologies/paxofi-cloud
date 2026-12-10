@@ -288,6 +288,23 @@ final class EmailTemplatesTest extends TestCase
         self::assertSame(EmailTemplates::PAYMENT_CREDITED, $message->tag);
     }
 
+    public function testOrderCancelledByStaffEmailCarriesOnlyTheNumbers(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ORDER_CANCELLED_BY_STAFF, [
+            'name' => 'Ada Obi', 'order' => 'PXO-2026-000009', 'invoice' => 'PXC-2026-000009',
+        ], 'k1');
+
+        self::assertSame('Your order PXO-2026-000009 was cancelled', $message->subject);
+        self::assertStringContainsString('Hi Ada Obi,', $message->textBody);
+        self::assertStringContainsString('PXC-2026-000009', $message->textBody);
+        self::assertStringContainsString('nothing is owed', $message->htmlBody);
+        self::assertStringNotContainsStringIgnoringCase('fraud', $message->textBody . $message->htmlBody, 'PT-76: no staff reason');
+        self::assertSame(EmailTemplates::ORDER_CANCELLED_BY_STAFF, $message->tag);
+
+        $this->expectException(\InvalidArgumentException::class);
+        (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ORDER_CANCELLED_BY_STAFF, ['order' => '<b>', 'invoice' => 'PXC-2026-000009'], 'k2');
+    }
+
     public function testPaymentMismatchEmailShowsBothAmounts(): void
     {
         $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::PAYMENT_AMOUNT_MISMATCH, [

@@ -123,6 +123,9 @@ use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
+use PaxofiCloud\Application\Payments\StaffOrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Application\Payments\ExternalRefundCheckRequests;
 use PaxofiCloud\Application\Payments\GatewayWebhookStatus;
@@ -716,6 +719,25 @@ final class IdentityProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                Resolve::get($c, Logger::class),
+            ));
+        });
+
+        // Payments §14: staff cancel an unpaid order (SC-1 to SC-3): the customer's rules, a fresh code, a fixed reason, audited, the owner emailed.
+        $container->singleton(AdminOrderCancelController::class, static function (Container $c): AdminOrderCancelController {
+            $secondFactor = self::staffSecondFactor($c);
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+
+            return new AdminOrderCancelController(new StaffOrderCancellation(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlInvoiceExpiryStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, EmailOutbox::class),
                 Resolve::get($c, Logger::class),
             ));
