@@ -172,4 +172,78 @@ final class Go54ClientTest extends TestCase
         $this->expectException(\ValueError::class);
         $this->client()->probe('register');
     }
+
+    /** @return array<string, mixed> one item in the shape the API check recorded (GO-11) */
+    private static function price(string $tld, string $currency = 'NGN', string $register = '4500.00'): array
+    {
+        return [
+            'tld' => $tld, 'registrationPrice' => $register, 'renewalPrice' => '5000.00', 'transferPrice' => '4500.00', 'graceFee' => '0.00',
+            'graceDays' => 30, 'redemptionDays' => 30, 'redemptionFee' => '25000.00', 'currencyCode' => $currency, 'years' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        ];
+    }
+
+    public function testThePriceFeedKeepsNairaItemsOnlyAndCountsTheRest(): void
+    {
+        // go54 labels its JSON text/html; the body is read whatever the label says.
+        $body = json_encode([self::price('.com.ng'), self::price('.com.ng', 'USD', '3.00'), self::price('.ng'), self::price('.ng'), self::price('.org.ng', 'NGN', '0.00')], JSON_THROW_ON_ERROR);
+        $this->transport->expectRaw('GET', '/tlds/pricing', 200, $body, ['Content-Type' => 'text/html; charset=UTF-8']);
+
+        $list = $this->client()->fetchAll();
+
+        self::assertSame('go54', $this->client()->provider());
+        self::assertSame(['com.ng', 'ng'], array_values(array_map(static fn ($c): string => $c->tld->value, $list->items)));
+        self::assertSame(['bad_price' => 1, 'duplicate' => 1, 'other_currency' => 1], $list->refused);
+        self::assertSame(['ng:duplicate', 'org.ng:bad_price'], array_map(static fn ($s): string => $s->name . ':' . $s->reason, $list->skipped), 'another currency is expected, so it is counted but not listed');
+        self::assertSame('live', $list->environment);
+        $request = $this->transport->sent[0]['request'];
+        self::assertSame([], $request->query);
+        $this->transport->assertScriptConsumed();
+    }
+
+    /** @return iterable<string, array{int, string, string}> */
+    public static function failedFeeds(): iterable
+    {
+        yield 'refused key' => [401, '[]', 'unauthorised'];
+        yield 'forbidden' => [403, '{"error":"Action is not allowed"}', 'unauthorised'];
+        yield 'rate limited' => [429, '', 'rate_limited'];
+        yield 'server error' => [502, '', 'provider_error'];
+        yield 'error object' => [200, '{"error":"Invalid token"}', 'provider_error'];
+        yield 'not json' => [200, '<html>maintenance</html>', 'malformed'];
+        yield 'an object' => [200, '{"tlds":[]}', 'malformed'];
+        yield 'no naira item' => [200, json_encode([self::price('.com', 'USD', '9.00')], JSON_THROW_ON_ERROR), 'malformed'];
+        yield 'empty list' => [200, '[]', 'malformed'];
+    }
+
+    #[DataProvider('failedFeeds')]
+    public function testAFailedPriceFetchStoresNothingAndSaysWhyInAFixedWord(int $status, string $body, string $reason): void
+    {
+        $this->transport->expectRaw('GET', '/tlds/pricing', $status, $body, ['Content-Type' => 'text/html']);
+        try {
+            $this->client()->fetchAll();
+            self::fail('Expected the fetch to fail.');
+        } catch (RegistrarUnavailable $e) {
+            self::assertSame($reason, $e->reason);
+            self::assertStringNotContainsString('Invalid token', $e->getMessage());
+        }
+    }
+
+    public function testTooManyItemsFailTheFetch(): void
+    {
+        $this->transport->expectRaw('GET', '/tlds/pricing', 200, json_encode(array_fill(0, Go54Client::MAX_ITEMS + 1, self::price('.ng')), JSON_THROW_ON_ERROR));
+        $this->expectExceptionObject(new RegistrarUnavailable('too_many_pages'));
+        $this->client()->fetchAll();
+    }
+
+    public function testAPriceFetchWithoutAConnectionOrNetworkFailsCleanly(): void
+    {
+        try {
+            $this->client('')->fetchAll();
+            self::fail('Expected a refusal.');
+        } catch (RegistrarUnavailable $e) {
+            self::assertSame('credential_missing', $e->reason);
+        }
+        $this->transport->expectFailure('GET', '/tlds/pricing');
+        $this->expectExceptionObject(new RegistrarUnavailable('transport'));
+        $this->client()->fetchAll();
+    }
 }

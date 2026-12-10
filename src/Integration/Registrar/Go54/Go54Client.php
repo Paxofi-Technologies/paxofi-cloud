@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Registrar\Go54;
 
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\DomainPriceFeed;
 use PaxofiCloud\Application\Contracts\RegistrarApiProbe;
 use PaxofiCloud\Application\Registrar\ApiProbeResult;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
+use PaxofiCloud\Domain\Registrar\FeedFieldInventory;
+use PaxofiCloud\Domain\Registrar\SkippedTld;
+use PaxofiCloud\Domain\Registrar\TldCostList;
+use PaxofiCloud\Integration\Provider\Http\ExactJson;
+use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\ProviderRequest;
 use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
@@ -24,13 +30,17 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * token goes in the endpoint's `token` header and the account email in
  * `username`; the API key is never sent (GO-2).
  *
- * Today it makes only the read-only API check (GO-10): fixed read calls whose
- * replies are reduced to status, outcome, content family, size and a
- * value-free shape. No value from a reply is kept or returned.
+ * It makes the read-only API check (GO-10): fixed read calls whose replies
+ * are reduced to status, outcome, content family, size and a value-free
+ * shape. And it is the go54 price feed (GO-11): one `GET /tlds/pricing`,
+ * parsed strictly, naira items only.
  */
-final readonly class Go54Client implements RegistrarApiProbe
+final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
 {
     public const string PROVIDER = 'go54';
+    /** GO-11: go54 has no test system; its snapshots are always from the live account. */
+    public const string ENVIRONMENT = 'live';
+    public const int MAX_ITEMS = 2000;
     public const string BASE_URL = 'https://whogohost.com/host/modules/addons/DomainsReseller/api/index.php';
     public const int MAX_RESPONSE_BYTES = 2_097_152;
 
@@ -61,6 +71,92 @@ final readonly class Go54Client implements RegistrarApiProbe
     public function probe(string $operation): ApiProbeResult
     {
         $op = Go54Operation::from($operation);
+        try {
+            $response = $this->send($op);
+        } catch (TransportFailure) {
+            return new ApiProbeResult($op->value, 0, 'transport', 'none', 0, null);
+        }
+
+        return self::result($op, $response);
+    }
+
+    public function fetchAll(): TldCostList
+    {
+        try {
+            $response = $this->send(Go54Operation::TldPricing);
+        } catch (TransportFailure) {
+            throw new RegistrarUnavailable('transport');
+        }
+        $status = $response->status;
+        if ($status === 401 || $status === 403) {
+            throw new RegistrarUnavailable('unauthorised');
+        }
+        if ($status === 429) {
+            throw new RegistrarUnavailable('rate_limited');
+        }
+        if ($status < 200 || $status > 299) {
+            throw new RegistrarUnavailable('provider_error');
+        }
+        // go54 labels its JSON text/html, so the body is parsed whatever the content type says.
+        try {
+            $document = ExactJson::decode($response->body);
+        } catch (MalformedProviderResponse) {
+            throw new RegistrarUnavailable('malformed');
+        }
+        if (array_key_exists('error', $document)) {
+            throw new RegistrarUnavailable('provider_error');
+        }
+        if (!array_is_list($document)) {
+            throw new RegistrarUnavailable('malformed');
+        }
+        if (count($document) > self::MAX_ITEMS) {
+            throw new RegistrarUnavailable('too_many_pages');
+        }
+
+        $items = [];
+        $refused = [];
+        $skipped = [];
+        $seen = [];
+        $naira = 0;
+        $fields = new FeedFieldInventory();
+        foreach ($document as $raw) {
+            $fields->add($raw);
+            if (is_array($raw) && is_string($raw['currencyCode'] ?? null) && strtoupper(trim($raw['currencyCode'])) === Go54TldParser::CURRENCY) {
+                $naira++;
+            }
+            $result = Go54TldParser::parse($raw);
+            if ($result instanceof SkippedTld) {
+                $refused[$result->reason] = ($refused[$result->reason] ?? 0) + 1;
+                // Items in another currency are counted, not listed: they are expected, not faults.
+                if ($result->reason !== 'other_currency') {
+                    $skipped[] = $result;
+                }
+                continue;
+            }
+            if (isset($seen[$result->tld->value])) {
+                $refused['duplicate'] = ($refused['duplicate'] ?? 0) + 1;
+                $skipped[] = new SkippedTld($result->tld->value, 'duplicate');
+                continue;
+            }
+            $seen[$result->tld->value] = true;
+            $items[] = $result;
+        }
+        // GO-11: a reply with no naira item at all is not a price list we understand.
+        if ($naira === 0) {
+            throw new RegistrarUnavailable('malformed');
+        }
+        ksort($refused, SORT_STRING);
+
+        return new TldCostList($items, $refused, self::ENVIRONMENT, $skipped, $fields->fields());
+    }
+
+    /**
+     * The single path to the network: write guard, credential, hourly token, one fixed operation.
+     *
+     * @throws RegistrarUnavailable|TransportFailure
+     */
+    private function send(Go54Operation $op): ProviderResponse
+    {
         [$method, $path, $action] = $op->spec();
         $this->guard->check($action, self::PROVIDER);
         try {
@@ -70,17 +166,11 @@ final readonly class Go54Client implements RegistrarApiProbe
         }
         $headers = Go54Credential::from($stored)->headers($this->clock->now());
 
-        try {
-            $response = $this->transport->send(
-                self::BASE_URL,
-                new ProviderRequest($method, $path, [], null, ['username' => $headers['username']]),
-                new ProviderCredential($this->credentialId, $headers['token']),
-            );
-        } catch (TransportFailure) {
-            return new ApiProbeResult($op->value, 0, 'transport', 'none', 0, null);
-        }
-
-        return self::result($op, $response);
+        return $this->transport->send(
+            self::BASE_URL,
+            new ProviderRequest($method, $path, [], null, ['username' => $headers['username']]),
+            new ProviderCredential($this->credentialId, $headers['token']),
+        );
     }
 
     private static function result(Go54Operation $op, ProviderResponse $response): ApiProbeResult

@@ -94,6 +94,7 @@ use PaxofiCloud\Infrastructure\Registrar\MysqlDomainCostStore;
 use PaxofiCloud\Infrastructure\Registrar\MysqlProviderSyncRequests;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotClient;
+use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Infrastructure\Secrets\MysqlCredentialIntake;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStatus;
@@ -571,6 +572,16 @@ final class IdentityProvider implements Provider
                 DynadotClient::PROVIDER => new DomainCostAdmin(
                     DynadotClient::PROVIDER,
                     getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+                    $authorizer,
+                    $store,
+                    $requests,
+                    new SystemClock(),
+                    $audit,
+                ),
+                // GO-11: shown and synced here; not yet used to choose a registrar (GO-4).
+                Go54Client::PROVIDER => new DomainCostAdmin(
+                    Go54Client::PROVIDER,
+                    Go54Client::ENVIRONMENT,
                     $authorizer,
                     $store,
                     $requests,

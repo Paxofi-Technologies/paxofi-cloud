@@ -1738,6 +1738,7 @@ const SYNC_REASONS: Record<string, string> = {
 const UNAUTHORISED_HINTS: Record<string, string> = {
   namecheap: ' Also check that the server IP address is whitelisted in Namecheap.',
   dynadot: ' Use the production key and secret, not the sandbox ones.',
+  go54: ' Check the reseller email and API key under API providers → Domain registrars.',
   spaceship: ' Check that the Spaceship key has the domains:read scope.',
 };
 
@@ -1751,7 +1752,7 @@ function syncReason(reason: string, provider: string): string | undefined {
 const TRIGGERS: Record<string, string> = { schedule: 'Daily', manual: 'Sync now', cli: 'Operator' };
 
 /** Registrar names as staff know them. */
-const REGISTRAR_NAMES: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot' };
+const REGISTRAR_NAMES: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', go54: 'go54' };
 
 /** Extensions per page in the cost list. */
 export const COST_PAGE_SIZE = 15;
@@ -1770,8 +1771,8 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
   const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; text: string } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [provider, setProvider] = useState<string | undefined>(undefined);
-  // A registrar tab without a price list: Spaceship's price check (SP-3) or go54's API check (GO-10).
-  const [extraTab, setExtraTab] = useState<'' | 'spaceship' | 'go54'>('');
+  // A registrar tab without a price list: Spaceship's price check (SP-3).
+  const [extraTab, setExtraTab] = useState<'' | 'spaceship'>('');
 
   useEffect(() => {
     let active = true;
@@ -1857,9 +1858,6 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
       <Button variant={extraTab === 'spaceship' ? 'primary' : 'secondary'} role="tab" aria-selected={extraTab === 'spaceship'} onClick={() => setExtraTab('spaceship')}>
         Spaceship
       </Button>
-      <Button variant={extraTab === 'go54' ? 'primary' : 'secondary'} role="tab" aria-selected={extraTab === 'go54'} onClick={() => setExtraTab('go54')}>
-        go54
-      </Button>
     </div>
   );
 
@@ -1867,7 +1865,7 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
     return (
       <Card title="Domain costs">
         {tabs}
-        {extraTab === 'spaceship' ? <SpaceshipPriceCheckPanel session={session} fetchImpl={fetchImpl} /> : <Go54ApiCheckPanel session={session} fetchImpl={fetchImpl} />}
+        <SpaceshipPriceCheckPanel session={session} fetchImpl={fetchImpl} />
       </Card>
     );
   }
@@ -1879,6 +1877,11 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
         What each extension costs us at {registrar} ({costs.environment === 'live' ? 'live prices' : 'test environment'}), before our markup. Internal: never shown to
         customers. Updated daily at {costs.dailyAt}.
       </p>
+      {costs.provider === 'go54' && (
+        <Alert tone="info">
+          go54 bills in naira, so these costs are in NGN. They are not yet used to choose the registrar for an extension: that needs them converted to US dollars first, which comes next.
+        </Alert>
+      )}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {costs.quarantined && (
         <Alert tone="warning">
@@ -1960,6 +1963,12 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
       {costs.skipped.length > 0 && <SkippedExtensions skipped={costs.skipped} />}
       {costs.availabilityCheck && <AvailabilityCheckLine check={costs.availabilityCheck} />}
       {costs.feedFields.length > 0 && <FeedFields fields={costs.feedFields} />}
+      {costs.provider === 'go54' && (
+        <details>
+          <summary>API check</summary>
+          <Go54ApiCheckPanel session={session} fetchImpl={fetchImpl} />
+        </details>
+      )}
       {costs.runs.length > 0 && (
         <details>
           <summary>Recent syncs</summary>
@@ -2241,6 +2250,8 @@ function SpaceshipPriceCheckPanel({ session, fetchImpl }: { session: StaffSessio
 
 const SKIP_REASONS: Record<string, string> = {
   unsupported_currency: 'Priced in a currency we do not accept yet',
+  other_currency: 'Also listed in another currency (only the naira price is used)',
+  bad_currency: 'A currency we could not read',
   no_register_price: 'No one-year registration price',
   no_renew_price: 'No one-year renewal price',
   mixed_currency: 'Prices in more than one currency',
