@@ -23,6 +23,7 @@ enum Go54Operation: string
     case TldPricing = 'tld_pricing';
     case Register = 'register';
     case DomainInformation = 'domain_information';
+    case Lookup = 'lookup';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -36,6 +37,8 @@ enum Go54Operation: string
             // PV-24: the calls go54's own WHMCS module makes to register and to look a domain up.
             self::Register => ['POST', '/order/domains/register', RegistrarAction::Register],
             self::DomainInformation => ['GET', '/domains/{domain}/information', RegistrarAction::DomainDetails],
+            // GO-14: the availability lookup go54's module makes; a POST, but a read.
+            self::Lookup => ['POST', '/domains/lookup', RegistrarAction::Availability],
         };
     }
 
