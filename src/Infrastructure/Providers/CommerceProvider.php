@@ -40,6 +40,7 @@ use PaxofiCloud\Application\Payments\WebhookReceiver;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
 use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
@@ -227,6 +228,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
+                new MysqlWebhookStatusStore($connection, $repository),
             ));
         });
         // Public price list (DS-11): selling prices only, cacheable.

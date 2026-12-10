@@ -1422,6 +1422,67 @@ export interface AdminPaymentAttempt {
   stateChangedAt: string;
   /** What may still be refunded on this payment (PY-26); null when it cannot be refunded. */
   refundableMinor: number | null;
+  /** Payments ER-7, ER-8: the outside-refund check; null when none was ever asked for. */
+  refundCheck: RefundCheckStatus | null;
+}
+
+export type RefundCheckResult = 'none' | 'found' | 'unverifiable' | 'failed' | 'no_transaction';
+
+export interface RefundCheckStatus {
+  /** Waiting for the payments worker's next run. */
+  queued: boolean;
+  requestedAt: string | null;
+  lastCheckedAt: string | null;
+  lastResult: RefundCheckResult | null;
+  lastError: string | null;
+}
+
+const CHECK_RESULTS: readonly RefundCheckResult[] = ['none', 'found', 'unverifiable', 'failed', 'no_transaction'];
+
+function refundCheckStatus(raw: unknown): RefundCheckStatus | null {
+  const c = obj(raw);
+  if (!c) return null;
+  return {
+    queued: c.queued === true,
+    requestedAt: nullableString(c.requested_at),
+    lastCheckedAt: nullableString(c.last_checked_at),
+    lastResult: CHECK_RESULTS.includes(c.last_result as RefundCheckResult) ? (c.last_result as RefundCheckResult) : null,
+    lastError: nullableString(c.last_error),
+  };
+}
+
+/** ER-7: asks the payments worker to check one payment for outside refunds on its next run. */
+export const requestRefundCheck = (csrfToken: string, paymentReference: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/refunds/external-check`, { payment_reference: paymentReference }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** ER-9: per gateway, the webhook URL and the last genuine and rejected webhook. */
+export interface GatewayWebhookStatus {
+  gateway: string;
+  webhookUrl: string;
+  lastGenuineAt: string | null;
+  lastGenuineEvent: string | null;
+  lastRejectedAt: string | null;
+  lastRejectedReason: string | null;
+}
+
+export async function fetchWebhookStatus(fetchImpl: typeof fetch = fetch): Promise<GatewayWebhookStatus[] | null> {
+  const result = await getJson(`${ADMIN_API}/payment-gateways/webhooks`, fetchImpl);
+  const body = obj(result?.data);
+  if (!body || !Array.isArray(body.gateways)) return null;
+  return body.gateways.flatMap((raw): GatewayWebhookStatus[] => {
+    const g = obj(raw);
+    if (!g || typeof g.gateway !== 'string' || typeof g.webhook_url !== 'string') return [];
+    return [
+      {
+        gateway: g.gateway,
+        webhookUrl: g.webhook_url,
+        lastGenuineAt: nullableString(g.last_genuine_at),
+        lastGenuineEvent: nullableString(g.last_genuine_event),
+        lastRejectedAt: nullableString(g.last_rejected_at),
+        lastRejectedReason: nullableString(g.last_rejected_reason),
+      },
+    ];
+  });
 }
 
 /** One refund as the order detail shows it (PY-26): never the internal note. */
@@ -1510,6 +1571,7 @@ function attemptRow(raw: unknown): AdminPaymentAttempt | null {
     paidAt: nullableString(a.paid_at),
     stateChangedAt: a.state_changed_at,
     refundableMinor: minor(a.refundable_minor),
+    refundCheck: refundCheckStatus(a.refund_check),
   };
 }
 

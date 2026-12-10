@@ -18,6 +18,7 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FixedClock;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryGatewayEventStore;
+use PaxofiCloud\Tests\Support\InMemoryWebhookStatusStore;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedPaymentGateways;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
@@ -34,6 +35,7 @@ final class WebhookReceiverTest extends TestCase
     private ScriptedRateLimiter $limiter;
     private InMemoryAuditLog $audit;
     private RecordingLogger $logger;
+    private InMemoryWebhookStatusStore $status;
     private PaymentReference $reference;
 
     protected function setUp(): void
@@ -43,12 +45,13 @@ final class WebhookReceiverTest extends TestCase
         $this->limiter = new ScriptedRateLimiter();
         $this->audit = new InMemoryAuditLog();
         $this->logger = new RecordingLogger();
+        $this->status = new InMemoryWebhookStatusStore();
         $this->reference = PaymentReference::generate(new \DateTimeImmutable('2026-10-31T10:00:00Z'));
     }
 
     private function receiver(): WebhookReceiver
     {
-        return new WebhookReceiver($this->gateways, $this->events, $this->limiter, AuditFixtures::trail($this->audit), new FixedClock(new \DateTimeImmutable('2026-10-31T10:02:00Z')), $this->logger);
+        return new WebhookReceiver($this->gateways, $this->events, $this->limiter, AuditFixtures::trail($this->audit), new FixedClock(new \DateTimeImmutable('2026-10-31T10:02:00Z')), $this->logger, $this->status);
     }
 
     private function receive(Gateway $gateway = Gateway::Paystack, string $body = self::BODY): int
@@ -71,6 +74,7 @@ final class WebhookReceiverTest extends TestCase
         self::assertSame([$this->reference->value], $this->events->broughtForward);
         $event = array_values($this->events->events)[0];
         self::assertSame(hash('sha256', self::BODY), $event['payload'], 'PT-15: only the payload hash is kept');
+        self::assertSame([['genuine', 'paystack', 'charge.success']], $this->status->writes, 'ER-9');
     }
 
     public function testARefundEventOnlyBringsTheRefundCheckForward(): void
@@ -125,6 +129,18 @@ final class WebhookReceiverTest extends TestCase
         }
 
         self::assertCount(1, $this->audit->events);
+        self::assertSame([['rejected', 'paystack', 'signature_invalid']], $this->status->writes, 'PT-72: written only when audited');
+    }
+
+    public function testTheWebhookAnswerNeverDependsOnTheStatusTable(): void
+    {
+        $this->status->fail = true;
+        $this->genuine();
+        self::assertSame(200, $this->receive());
+        self::assertCount(1, $this->events->events);
+
+        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
+        self::assertSame(401, $this->receive());
     }
 
     public function testAnEventWeDoNotActOnIsAcknowledged(): void
@@ -133,6 +149,7 @@ final class WebhookReceiverTest extends TestCase
 
         self::assertSame(200, $this->receive());
         self::assertSame([], $this->events->events);
+        self::assertSame([['genuine', 'paystack', null]], $this->status->writes, 'genuine, so the URL and key are right');
     }
 
     public function testAMissingGatewayKeyAsksTheGatewayToRetry(): void

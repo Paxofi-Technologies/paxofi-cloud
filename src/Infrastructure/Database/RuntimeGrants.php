@@ -45,7 +45,9 @@ final readonly class RuntimeGrants
         // Credit notes (PY-24, INV-004): issued once, never changed or removed.
         'credit_notes' => ['SELECT', 'INSERT'],
         // Refunds made outside PaxofiCloud (payments §13): a check per payment; a sighting is written once, then only its status moves.
-        'external_refund_checks' => ['SELECT', 'INSERT', 'UPDATE (due_at, checks, requested_at, alerted_at)'],
+        'external_refund_checks' => ['SELECT', 'INSERT', 'UPDATE (due_at, checks, requested_at, alerted_at, last_checked_at, last_result, last_error)'],
+        // Webhooks received per gateway (payments ER-9): one row per gateway, updated in place, never removed.
+        'gateway_webhook_status' => ['SELECT', 'INSERT', 'UPDATE'],
         'external_refunds' => ['SELECT', 'INSERT', 'UPDATE (status, last_seen_at)'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.
         'ledger_accounts' => ['SELECT'],

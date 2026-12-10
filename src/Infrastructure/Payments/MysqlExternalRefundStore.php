@@ -126,12 +126,50 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
         return 'new';
     }
 
-    public function reschedule(string $attemptId, int $checksDone, ?\DateTimeImmutable $nextAt): void
+    public function reschedule(string $attemptId, int $checksDone, ?\DateTimeImmutable $nextAt, string $result, ?string $error, \DateTimeImmutable $checkedAt): void
     {
+        // A request made while the check ran (ER-7) keeps the row due: never push a due time that is already sooner.
         $this->connection->execute(
-            'UPDATE external_refund_checks SET checks = :checks, due_at = :due WHERE attempt_id = :attempt',
-            ['checks' => max(0, min(5, $checksDone)), 'due' => $nextAt === null ? null : self::time($nextAt), 'attempt' => $attemptId],
+            'UPDATE external_refund_checks
+             SET checks = :checks,
+                 due_at = CASE WHEN requested_at > :checked THEN due_at ELSE :due END,
+                 last_checked_at = :checked2, last_result = :result, last_error = :error
+             WHERE attempt_id = :attempt',
+            [
+                'checks' => max(0, min(5, $checksDone)),
+                'due' => $nextAt === null ? null : self::time($nextAt),
+                'checked' => self::time($checkedAt),
+                'checked2' => self::time($checkedAt),
+                'result' => $result,
+                'error' => $error !== null && preg_match('/^[a-z0-9_]{1,32}$/', $error) === 1 ? $error : null,
+                'attempt' => $attemptId,
+            ],
         );
+    }
+
+    public function requestCheck(string $reference, \DateTimeImmutable $now): array
+    {
+        $attempt = $this->repository->fetchAll(
+            'SELECT id, account_id, state, gateway_transaction_id FROM payment_attempts WHERE reference = :reference',
+            ['reference' => $reference],
+        )[0] ?? null;
+        if ($attempt === null) {
+            return ['outcome' => 'not_found', 'attempt_id' => null, 'account_id' => null];
+        }
+        $id = Row::string($attempt, 'id');
+        $account = Row::string($attempt, 'account_id');
+        $tx = $attempt['gateway_transaction_id'] ?? null;
+        if (!in_array(Row::string($attempt, 'state'), ['succeeded', 'partially_refunded', 'refunded'], true) || !is_string($tx) || $tx === '') {
+            return ['outcome' => 'not_eligible', 'attempt_id' => $id, 'account_id' => $account];
+        }
+        $at = self::time($now);
+        $this->connection->execute(
+            'INSERT INTO external_refund_checks (attempt_id, due_at, checks, requested_at) VALUES (:attempt, :due, 0, :requested)
+             ON DUPLICATE KEY UPDATE due_at = :due2, requested_at = :requested2',
+            ['attempt' => $id, 'due' => $at, 'requested' => $at, 'due2' => $at, 'requested2' => $at],
+        );
+
+        return ['outcome' => 'queued', 'attempt_id' => $id, 'account_id' => $account];
     }
 
     public function claimUnverifiedAlert(string $attemptId, \DateTimeImmutable $now): bool
