@@ -53,4 +53,15 @@ final class RuntimeGrantsPolicyTest extends TestCase
         }
         self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['tax_rates'], 'rates are only added, never edited or deleted (CD-28)');
     }
+
+    public function testProvisioningJobsKeepTheirLineAndTheTimelineIsAppendOnly(): void
+    {
+        // PV-4, PV-12: a job's order, line and kind never change; events are never edited or removed.
+        $jobs = RuntimeGrants::POLICY['provisioning_jobs'];
+        self::assertSame(['SELECT', 'INSERT'], array_slice($jobs, 0, 2));
+        self::assertStringNotContainsString('order_id', $jobs[2]);
+        self::assertStringNotContainsString('line_no', $jobs[2]);
+        self::assertStringNotContainsString('kind', $jobs[2]);
+        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['provisioning_job_events']);
+    }
 }

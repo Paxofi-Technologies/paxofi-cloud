@@ -307,6 +307,52 @@ describe('OrdersPage (PY-21)', () => {
     expect(screen.queryByRole('table', { name: 'Refunds made outside PaxofiCloud' })).not.toBeInTheDocument();
   });
 
+  it('shows each line’s provisioning job with its state, result and timeline, and skips a malformed job', async () => {
+    const user = userEvent.setup();
+    const withJobs = {
+      ...detail,
+      provisioning: [
+        {
+          id: 'j1', line_no: 1, domain: 'paxofi-test.com', kind: 'domain_register', state: 'retry_wait', attempts: 2, uncertain: true,
+          next_attempt_at: '2026-12-09T10:05:00+00:00', last_code: 'rate_limited', provider_ref: null,
+          events: [
+            { at: '2026-12-09T10:00:00+00:00', event: 'created', attempt: 0, code: null },
+            { at: '2026-12-09T10:00:01+00:00', event: 'lease_expired', attempt: 1, code: 'worker_lost' },
+          ],
+        },
+        { id: 'j2', line_no: 2, domain: 'paxofi-test.ng', kind: 'domain_register', state: 'deleted', attempts: 0, events: [] },
+      ],
+    };
+    const fetchImpl = api({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: withJobs },
+    });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    const table = await screen.findByRole('table', { name: 'Provisioning jobs for this order, by line' });
+    expect(table).toHaveTextContent('paxofi-test.com');
+    expect(table).toHaveTextContent('Retrying');
+    expect(table).toHaveTextContent('May have reached the registrar');
+    expect(table).toHaveTextContent('rate_limited');
+    expect(table).toHaveTextContent('lease expired (attempt 1)');
+    expect(table).not.toHaveTextContent('paxofi-test.ng');
+  });
+
+  it('says nothing is provisioned until payment when an order has no jobs', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = api({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: detail },
+    });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByText('Nothing is provisioned until the order is paid.')).toBeInTheDocument();
+  });
+
   it('says when an order does not exist', async () => {
     const user = userEvent.setup();
     render(

@@ -1535,6 +1535,22 @@ export interface AdminOutsideRefund {
   awaitingApproval: boolean;
 }
 
+/** One provisioning job of an order and its timeline (THREAT-MODEL-PROVISIONING.md PV-12, PV-13). */
+export interface AdminProvisioningJob {
+  id: string;
+  lineNo: number;
+  domain: string;
+  kind: string;
+  state: 'queued' | 'running' | 'retry_wait' | 'succeeded' | 'failed' | 'needs_staff';
+  attempts: number;
+  /** PV-7: the last attempt may have reached the provider. */
+  uncertain: boolean;
+  nextAttemptAt: string | null;
+  lastCode: string | null;
+  providerRef: string | null;
+  events: { at: string; event: string; attempt: number; code: string | null }[];
+}
+
 export interface AdminOrderDetail {
   order: {
     id: string;
@@ -1568,6 +1584,7 @@ export interface AdminOrderDetail {
   attempts: AdminPaymentAttempt[];
   refunds: AdminOrderRefund[];
   outsideRefunds: AdminOutsideRefund[];
+  provisioning: AdminProvisioningJob[];
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
 }
 
@@ -1595,6 +1612,33 @@ function attemptRow(raw: unknown): AdminPaymentAttempt | null {
     stateChangedAt: a.state_changed_at,
     refundableMinor: minor(a.refundable_minor),
     refundCheck: refundCheckStatus(a.refund_check),
+  };
+}
+
+const JOB_STATES = ['queued', 'running', 'retry_wait', 'succeeded', 'failed', 'needs_staff'] as const;
+
+function provisioningJobRow(raw: unknown): AdminProvisioningJob | null {
+  const r = obj(raw);
+  const state = JOB_STATES.find((s) => s === r?.state);
+  if (!r || state === undefined || typeof r.id !== 'string' || typeof r.domain !== 'string' || typeof r.kind !== 'string' || typeof r.line_no !== 'number' || typeof r.attempts !== 'number') return null;
+  const events = (Array.isArray(r.events) ? r.events : []).flatMap((e) => {
+    const ev = obj(e);
+    return ev && typeof ev.at === 'string' && typeof ev.event === 'string' && typeof ev.attempt === 'number'
+      ? [{ at: ev.at, event: ev.event, attempt: ev.attempt, code: nullableString(ev.code) }]
+      : [];
+  });
+  return {
+    id: r.id,
+    lineNo: r.line_no,
+    domain: r.domain,
+    kind: r.kind,
+    state,
+    attempts: r.attempts,
+    uncertain: r.uncertain === true,
+    nextAttemptAt: nullableString(r.next_attempt_at),
+    lastCode: nullableString(r.last_code),
+    providerRef: nullableString(r.provider_ref),
+    events,
   };
 }
 
@@ -1694,6 +1738,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       attempts: (Array.isArray(body?.attempts) ? body.attempts : []).map(attemptRow).filter((a): a is AdminPaymentAttempt => a !== null),
       refunds: (Array.isArray(body?.refunds) ? body.refunds : []).map(orderRefundRow).filter((r): r is AdminOrderRefund => r !== null),
       outsideRefunds: (Array.isArray(body?.outside_refunds) ? body.outside_refunds : []).map(outsideRefundRow).filter((r): r is AdminOutsideRefund => r !== null),
+      provisioning: (Array.isArray(body?.provisioning) ? body.provisioning : []).map(provisioningJobRow).filter((r): r is AdminProvisioningJob => r !== null),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
     },
   };

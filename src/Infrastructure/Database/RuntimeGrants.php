@@ -49,6 +49,9 @@ final readonly class RuntimeGrants
         // Webhooks received per gateway (payments ER-9): one row per gateway, updated in place, never removed.
         'gateway_webhook_status' => ['SELECT', 'INSERT', 'UPDATE'],
         'external_refunds' => ['SELECT', 'INSERT', 'UPDATE (status, last_seen_at, refund_id, recorded_at)'],
+        // Provisioning (PV-12): jobs change state columns only; the timeline is append-only.
+        'provisioning_jobs' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, uncertain, next_attempt_at, lease_token, lease_expires_at, last_code, provider_ref, state_changed_at)'],
+        'provisioning_job_events' => ['SELECT', 'INSERT'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.
         'ledger_accounts' => ['SELECT'],
         'journal_entries' => ['SELECT', 'INSERT'],

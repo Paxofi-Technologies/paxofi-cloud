@@ -1,0 +1,99 @@
+# Threat Model — Provisioning Job Engine
+
+| | |
+|---|---|
+| Epics | Service lifecycle and provisioning orchestration (WS-10) |
+| Method | STRIDE per element of the data-flow diagram |
+| Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
+| Standard | OWASP ASVS 5.0 — Level 2 |
+| Status | First version, written **before** the engine code (10 Dec 2026). The domain registration handler, compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
+
+## 1. Scope
+
+In scope:
+
+- Starting fulfilment when an order is paid: one durable job per order line.
+- The job table, its states and the worker that runs jobs: claiming, leases, retries with backoff, error classification, recovery after a worker dies.
+- Rolling job results up into the order's status.
+- The staff view of an order's jobs.
+
+Out of scope, each with its own section or model:
+
+- What a handler does at a provider (domain registration: THREAT-MODEL-DOMAIN-REGISTRAR.md and a PV section before that code; hosting and VPS later).
+- Compensation and refunds after a failure (refund rules: THREAT-MODEL-PAYMENTS.md).
+- Customer-facing service screens.
+
+## 2. Assets
+
+| Asset | Why it matters |
+|---|---|
+| Paid orders | Customers paid; every paid line must be delivered once, or failed visibly |
+| Provider spend | A duplicated registration or server costs real money at the provider |
+| Order and job state | Decides what is delivered, refunded or shown to staff and customers |
+| Provider credentials | Held only by the provider worker (PC-6); jobs never carry them |
+
+## 3. Data flow and trust boundaries
+
+```
+payments worker / webhook ── order paid (status 'paid', in the payment transaction)
+provider worker loop
+   ├─ FulfilmentStarter: paid order ──(one transaction, invoice row locked)──▶ status fulfilling + one job per line
+   │                       └─ flagged order ──▶ status fraud_review, no jobs
+   ├─ reclaim: running job whose lease ran out ──▶ retry_wait, marked uncertain
+   └─ ProvisioningWorker: claim one due job (FOR UPDATE SKIP LOCKED, lease token)
+          ──▶ handler (outside the transaction; provider calls through ProviderHttpClient)
+          ──▶ record outcome only while the lease token still matches ──▶ events, order roll-up
+admin console ── read-only: an order's jobs and their timeline (orders.view)
+```
+
+Boundaries:
+
+1. Job rows hold **references** (order id, line number, kind), never copies of customer data or credentials. A handler reads the immutable order line when it runs.
+2. Provider replies are untrusted. Only fixed outcome codes reach the job table, never provider text.
+3. The web tier never runs jobs, and nothing a customer sends can create, change or retry one.
+
+## 4. Design decisions
+
+| ID | Decision |
+|---|---|
+| PV-1 | **The order status is the outbox.** A payment sets the order to `paid` (unchanged). The provider worker's `FulfilmentStarter` picks up paid orders and, in one transaction, locks the invoice row, moves the order `paid → fulfilling` with a conditional update, and inserts one job per order line. So either the order is fulfilling and all its jobs exist, or nothing changed. A crash between payment and start loses nothing: the order is still `paid` and is started on the next loop. |
+| PV-2 | **No fulfilment for money that is being given back.** The starter runs only when the invoice is `paid` and the invoice has no refund in `pending_approval`, `approved` or `submitted`. Refunds lock the same invoice row (PT-46), so a full refund and the start cannot both win: either the order is cancelled before it starts, or it starts and the refund leaves it as it is (the existing rule). An order waiting on a refund decision is not started; it starts once the refund is rejected or cancelled. |
+| PV-3 | **Fraud hold (ORD-005).** An order placed with `flagged_for_review` moves `paid → fraud_review` instead, with no jobs, and the hold is audited. Releasing it (back to `paid`, then started as normal) is a staff action built with its own section. |
+| PV-4 | **One job per line and kind, enforced by the database.** `UNIQUE (order_id, line_no, kind)`, so a second start, a replay or a race inserts nothing. Jobs have a ULID-style random id; kinds are a fixed list (`domain_register` today) checked by a CHECK constraint. |
+| PV-5 | **States.** `queued → running → succeeded | retry_wait | failed | needs_staff`; `retry_wait → running`; `running → retry_wait` when its lease runs out. `succeeded` and `failed` are final. `needs_staff` stays open until staff act (a later section). Any other change throws, and every write is a conditional update on the expected state. |
+| PV-6 | **Leases, not locks held across provider calls.** A worker claims one due job with `SELECT … FOR UPDATE SKIP LOCKED`, sets it `running` with a fresh random lease token, a 10-minute lease and `attempts + 1`, and commits **before** calling the handler. The outcome is written only `WHERE id = ? AND state = 'running' AND lease_token = ?`, so a worker that was presumed dead cannot overwrite a newer attempt. Two workers never run the same job at once while its lease holds. |
+| PV-7 | **A killed worker loses nothing (PRV-003).** Each loop first moves `running` jobs whose lease has run out to `retry_wait`, due now, with `uncertain = 1` and the code `worker_lost`. *Uncertain* tells the handler that the last attempt may have reached the provider, so it must check the provider's state before acting again (for registration: look the domain up in our account first). An uncertain job that has used all its attempts goes to `needs_staff`, never to `failed`, because money may have been spent. |
+| PV-8 | **Error classification (PRV-004).** A handler returns exactly one outcome: `succeeded` (with an optional provider reference of at most 64 safe characters), `retry` (transient: transport, timeout, rate limit, provider 5xx), `failed` (permanent and certain that nothing was bought: e.g. the name is taken, the extension is not offered), or `needs_staff` (only a person can fix it: credential refused, provider balance too low, writes disabled, state unknown). An exception from a handler counts as `retry` with `handler_error`, and, because it may have happened after a provider call, it also marks the job uncertain. A `failed` result on an uncertain job becomes `needs_staff`. Outcome codes match `^[a-z][a-z_]{0,31}$`; anything else is stored as `invalid_code`. Provider bodies, headers and customer data are never stored or logged. |
+| PV-9 | **Backoff (PRV-005).** At most 6 attempts. Waits after attempts 1–5: 1, 5, 15, 60 and 240 minutes, each with up to 20% random jitter, so failures do not retry in step. A `retry` after the last attempt becomes `failed`, or `needs_staff` if the job is uncertain (PV-7). |
+| PV-10 | **Only kinds with a handler are claimed.** The worker claims only kinds it has a handler for. Until the registration handler ships, paid domain orders move to `fulfilling` and their jobs wait `queued`; nothing is marked failed for lack of code. |
+| PV-11 | **Roll-up (ORD-003).** After each outcome, in the same transaction, the order is finished once none of its jobs is open (`queued`, `running`, `retry_wait`, `needs_staff`): all succeeded → `fulfilled`; none succeeded → `failed`; otherwise → `partially_fulfilled`. The update is conditional on `fulfilling`. |
+| PV-12 | **Timeline (OPS-011, PRV-006).** Every change appends a row to `provisioning_job_events` (job, time, event, attempt, code). The runtime user may only SELECT and INSERT there; jobs get SELECT, INSERT and UPDATE of the state columns only. |
+| PV-13 | **Staff view.** The admin order detail lists the order's jobs: line, domain, kind, state, attempts, next attempt, last code, uncertain flag and the timeline. Same `orders.view` permission as the rest of the page; no new write endpoints in this change. |
+| PV-14 | **Where it runs.** The engine runs in the provider worker, the only service with the provider credential key and egress (PC-6). The database is the source of truth; the worker polls it every loop (about every second). Redis dispatch is not used: at our volume it adds a second source of truth without a real gain, and a lost Redis message could never lose a job anyway. |
+
+## 5. Threats (STRIDE)
+
+| ID | STRIDE | Threat | L | I | Mitigation | Test |
+|---|---|---|---|---|---|---|
+| PV-T1 | T | The same line is provisioned twice (double start, replayed webhook, two workers), spending twice at the provider | 2 | 3 | PV-1 conditional start, PV-4 unique key, PV-6 SKIP LOCKED + lease token | `FulfilmentStarterTest`, `ProvisioningWorkerTest`, `ProvisioningStoreIntegrationTest` |
+| PV-T2 | D | A worker dies mid-job and the paid line is never delivered | 2 | 3 | PV-7 lease expiry → retry, uncertain → check first; PV-1 start survives a crash | `ProvisioningWorkerTest`, integration |
+| PV-T3 | T | A stale worker that was presumed dead overwrites a newer attempt's result | 1 | 2 | PV-6 outcome written only with the matching lease token | `ProvisioningStoreIntegrationTest` |
+| PV-T4 | E | An order whose money is being refunded, or one flagged as fraud, is delivered anyway | 2 | 3 | PV-2 invoice lock and refund check, PV-3 fraud hold | `FulfilmentStarterTest`, integration |
+| PV-T5 | D | A failing provider is hammered by tight retries, or a bad job loops forever | 2 | 2 | PV-9 bounded attempts with backoff and jitter | `ProvisioningWorkerTest` |
+| PV-T6 | R | Nobody can tell what happened to a paid order | 2 | 2 | PV-12 append-only timeline, PV-13 staff view, PV-3 audit | `ProvisioningWorkerTest`, `AdminOrdersTest` |
+| PV-T7 | I | Provider replies or customer data leak into job rows, logs or the admin view | 2 | 2 | PV-8 fixed codes only, references not copies (boundary 1) | `ProvisioningWorkerTest` |
+| PV-T8 | T | A job is marked failed (and later refunded) although the provider did act | 2 | 3 | PV-7/PV-8: uncertain jobs never become `failed`, exceptions mark uncertain | `ProvisioningWorkerTest` |
+| PV-T9 | E | A customer or staff request creates or changes jobs | 1 | 3 | Boundary 3: no write endpoints; jobs created only by the starter | `AdminRouteCoverageTest` |
+
+## 6. Residual risks
+
+| ID | Risk | Owner / action |
+|---|---|---|
+| R-1 | Until the registration handler ships, paid domain orders wait in `fulfilling` with queued jobs. | Claude: registration handler is the next PR. |
+| R-2 | `needs_staff` jobs have no staff action yet (retry, give up). | Claude: staff actions and alerts with compensation. |
+
+## 7. Review log
+
+| Date | Change |
+|---|---|
+| 10 Dec 2026 | First version before code: PV-1 to PV-14, PV-T1 to PV-T9. |

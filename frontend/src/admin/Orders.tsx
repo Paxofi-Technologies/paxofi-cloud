@@ -5,7 +5,7 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -63,6 +63,23 @@ const ATTEMPT_STATE_TONES: Record<string, Tone> = {
 
 const GATEWAY_LABELS: Record<string, string> = { paystack: 'Paystack', flutterwave: 'Flutterwave' };
 
+
+const JOB_LABELS: Record<AdminProvisioningJob['state'], string> = {
+  queued: 'Queued',
+  running: 'Running',
+  retry_wait: 'Retrying',
+  succeeded: 'Done',
+  failed: 'Failed',
+  needs_staff: 'Needs staff',
+};
+const JOB_TONES: Record<AdminProvisioningJob['state'], 'neutral' | 'warning' | 'success' | 'danger'> = {
+  queued: 'neutral',
+  running: 'neutral',
+  retry_wait: 'warning',
+  succeeded: 'success',
+  failed: 'danger',
+  needs_staff: 'danger',
+};
 function OrderStatus({ status }: { status: string }) {
   return <Badge tone={ORDER_STATUS_TONES[status] ?? 'neutral'}>{ORDER_STATUS_LABELS[status] ?? status}</Badge>;
 }
@@ -620,7 +637,7 @@ function OrderDetailBody({
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
-  const { order, lines, invoice, attempts, refunds, outsideRefunds, customer } = detail;
+  const { order, lines, invoice, attempts, refunds, outsideRefunds, provisioning, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
   // Payments SC-5: offered only where the server would allow it; the server checks again.
@@ -760,6 +777,61 @@ function OrderDetailBody({
               <tbody>
                 {attempts.map((attempt) => (
                   <AttemptRow key={attempt.reference} attempt={attempt} onRefund={onRefund} onCheck={onCheck} checking={checking === attempt.reference} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Provisioning">
+        {provisioning.length === 0 ? (
+          <p className="pc-muted">{order.status === 'fraud_review' ? 'Held for fraud review: nothing is provisioned until it is released.' : 'Nothing is provisioned until the order is paid.'}</p>
+        ) : (
+          <div className="pc-table-scroll">
+            <table className="pc-table">
+              <caption className="pc-visually-hidden">Provisioning jobs for this order, by line</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Domain</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Attempts</th>
+                  <th scope="col">Last result</th>
+                  <th scope="col">Timeline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {provisioning.map((job) => (
+                  <tr key={job.id}>
+                    <td>{job.domain}</td>
+                    <td>
+                      <Badge tone={JOB_TONES[job.state]}>{JOB_LABELS[job.state]}</Badge>
+                      {job.uncertain && job.state !== 'succeeded' && (
+                        <span className="pc-muted"> May have reached the registrar; checked before trying again.</span>
+                      )}
+                    </td>
+                    <td>
+                      {job.attempts}
+                      {job.state === 'retry_wait' && job.nextAttemptAt !== null && <span className="pc-muted"> · next {formatWhen(job.nextAttemptAt)}</span>}
+                    </td>
+                    <td>
+                      {job.providerRef !== null ? <code>{job.providerRef}</code> : job.lastCode !== null ? <code>{job.lastCode}</code> : <span className="pc-muted">—</span>}
+                    </td>
+                    <td>
+                      <details>
+                        <summary>{job.events.length} events</summary>
+                        <ol className="pc-muted">
+                          {job.events.map((e, i) => (
+                            <li key={i}>
+                              {formatWhen(e.at)} · {e.event.replace('_', ' ')}
+                              {e.attempt > 0 && ` (attempt ${e.attempt})`}
+                              {e.code !== null && <> · <code>{e.code}</code></>}
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    </td>
+                  </tr>
                 ))}
               </tbody>
             </table>
