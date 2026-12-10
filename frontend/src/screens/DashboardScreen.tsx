@@ -1,30 +1,65 @@
+import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
+import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
-import { sampleBalance, sampleCustomer, sampleNextInvoice, sampleServices } from '../mocks/sample';
 
 export interface DashboardScreenProps {
   onFindDomain: () => void;
-  /** The signed-in customer's name; the services below are still sample data. */
-  fullName?: string;
+  /** Opens Billing, where unpaid invoices are paid. */
+  onBilling: () => void;
+  /** The signed-in customer's name. */
+  fullName: string;
   /** Real two-step verification state; the banner shows only when it is off. */
   mfaEnabled?: boolean;
   onSetUpMfa?: () => void;
+  fetchImpl?: typeof fetch | undefined;
 }
 
-export function DashboardScreen({ onFindDomain, fullName = sampleCustomer.name, mfaEnabled = sampleCustomer.mfaEnrolled, onSetUpMfa }: DashboardScreenProps) {
-  const firstName = fullName.split(' ')[0] ?? fullName;
-  const counts = {
-    domains: sampleServices.filter((s) => s.kind === 'Domain').length,
-    hosting: sampleServices.filter((s) => s.kind === 'Hosting').length,
-    vps: sampleServices.filter((s) => s.kind === 'VPS').length,
-  };
+const PAID = new Set(['paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled']);
+
+const formatDate = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
+};
+
+const statusTone = (status: string) => (status === 'pending_payment' ? 'warning' : status === 'fulfilled' ? 'success' : PAID.has(status) ? 'info' : 'neutral');
+
+/**
+ * The customer's home page (THREAT-MODEL-COMMERCE.md CD-29). Every figure comes from the
+ * account's own orders; nothing is invented while services are not provisioned yet.
+ */
+export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled = true, onSetUpMfa, fetchImpl }: DashboardScreenProps) {
+  const firstName = fullName.split(' ')[0] || fullName;
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchOrders(1, fetchImpl).then((r) => {
+      if (!active) return;
+      if (r.kind === 'ok') {
+        setOrders(r.orders);
+        setHasMore(r.hasMore);
+      } else setError(r.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl]);
+
+  const unpaid = (orders ?? []).filter((o) => o.status === 'pending_payment');
+  const paid = (orders ?? []).filter((o) => PAID.has(o.status));
+  const domainsOrdered = paid.reduce((n, o) => n + o.lines.length, 0);
+  // Orders come newest first, so the last unpaid one is the oldest and due first.
+  const next = unpaid.length > 0 ? unpaid[unpaid.length - 1] : undefined;
 
   return (
     <div className="pc-stack">
       <div className="pc-page-header">
         <div>
           <h1>Welcome back, {firstName}</h1>
-          <p className="pc-muted">Here is everything running on your account.</p>
+          <p className="pc-muted">Here is what is happening on your account.</p>
         </div>
         <Button onClick={onFindDomain}>Register a domain</Button>
       </div>
@@ -43,52 +78,88 @@ export function DashboardScreen({ onFindDomain, fullName = sampleCustomer.name, 
         </Alert>
       )}
 
-      <div className="pc-stats" role="list">
-        <Stat label="Domains" value={String(counts.domains)} />
-        <Stat label="Hosting plans" value={String(counts.hosting)} />
-        <Stat label="Cloud servers" value={String(counts.vps)} />
-        <Stat label="Account credit" value={formatMoney(sampleBalance)} />
-      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {orders === null && !error && (
+        <p className="pc-muted" role="status">
+          Loading your account…
+        </p>
+      )}
 
-      <div className="pc-grid-2">
-        <Card title="Your services" actions={<Button variant="ghost" size="sm">View all</Button>}>
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Service</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Renews</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sampleServices.map((service) => (
-                  <tr key={service.name}>
-                    <td className="pc-table__primary">{service.name}</td>
-                    <td>{service.kind}</td>
-                    <td>
-                      <Badge tone={service.status.tone}>{service.status.label}</Badge>
-                    </td>
-                    <td>{service.renews}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {orders !== null && (
+        <>
+          <div className="pc-stats" role="list">
+            <Stat label="Awaiting payment" value={String(unpaid.length)} />
+            <Stat label="Paid orders" value={String(paid.length)} />
+            <Stat label="Domains ordered" value={String(domainsOrdered)} />
           </div>
-        </Card>
+          {hasMore && <p className="pc-small pc-muted">Figures cover your 20 most recent orders. Billing lists them all.</p>}
 
-        <Card title="Next invoice">
-          <p className="pc-amount">{formatMoney(sampleNextInvoice.amount)}</p>
-          <p className="pc-muted">Due {sampleNextInvoice.due} · includes VAT</p>
-          <div className="pc-card__footer">
-            <Button variant="secondary" block>
-              Pay now
-            </Button>
-            <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
+          <div className="pc-grid-2">
+            <Card title="Recent orders" actions={orders.length > 0 ? <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
+              {orders.length === 0 ? (
+                <div className="pc-stack">
+                  <p className="pc-muted">You have no orders yet. Find a domain name to get started.</p>
+                  <div>
+                    <Button variant="secondary" onClick={onFindDomain}>
+                      Find a domain
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="pc-table-scroll">
+                  <table className="pc-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Order</th>
+                        <th scope="col">Items</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Placed</th>
+                        <th scope="col" className="pc-num">
+                          Total
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orders.slice(0, 5).map((o) => (
+                        <tr key={o.id}>
+                          <td className="pc-table__primary">{o.number}</td>
+                          <td>{o.lines.map((l) => l.domain).join(', ')}</td>
+                          <td>
+                            <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
+                          </td>
+                          <td>{formatDate(o.placedAt)}</td>
+                          <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            <Card title="Next invoice">
+              {next ? (
+                <>
+                  <p className="pc-amount">{formatMoney({ minor: next.total, currency: next.currency })}</p>
+                  <p className="pc-muted">
+                    Invoice {next.invoiceNumber} · order {next.number}
+                    {next.tax > 0 ? ` · includes ${next.taxName || 'tax'}` : ''}
+                  </p>
+                  <div className="pc-card__footer">
+                    <Button variant="secondary" block onClick={onBilling}>
+                      Pay now
+                    </Button>
+                    {unpaid.length > 1 && <p className="pc-small pc-muted">You have {unpaid.length} unpaid invoices.</p>}
+                    <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
+                  </div>
+                </>
+              ) : (
+                <p className="pc-muted">Nothing to pay right now.</p>
+              )}
+            </Card>
           </div>
-        </Card>
-      </div>
+        </>
+      )}
     </div>
   );
 }

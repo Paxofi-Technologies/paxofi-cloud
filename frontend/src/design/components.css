@@ -94,6 +94,14 @@
   border-left: 4px solid currentColor;
   font-size: var(--pc-font-size-sm);
 }
+.pc-alert__body { flex: 1 1 16rem; min-width: 0; overflow-wrap: break-word; }
+.pc-alert__action { flex: 0 0 auto; }
+.pc-alert__action .pc-button { white-space: normal; text-align: center; padding-block: var(--pc-space-2); }
+@media (max-width: 640px) {
+  .pc-alert { flex-direction: column; align-items: stretch; gap: var(--pc-space-3); padding: var(--pc-space-4); }
+  .pc-alert__body { flex: none; }
+  .pc-alert__action .pc-button { width: 100%; }
+}
 .pc-alert__title { font-weight: var(--pc-font-weight-semibold); margin-bottom: var(--pc-space-1); }
 .pc-alert--info { background: var(--pc-semantic-feedback-infoSurface); color: var(--pc-semantic-feedback-infoText); }
 .pc-alert--success { background: var(--pc-semantic-feedback-successSurface); color: var(--pc-semantic-feedback-successText); }

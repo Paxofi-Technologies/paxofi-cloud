@@ -1,12 +1,76 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { DashboardScreen } from './DashboardScreen';
 
-describe('DashboardScreen', () => {
-  it('puts the services table in a horizontal scroll box, so it never widens the page on a phone', () => {
-    render(<DashboardScreen onFindDomain={() => undefined} />);
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-    const table = screen.getByRole('table');
+const order = (n: number, status: string, total: number, domains: string[]) => ({
+  id: String(n).padStart(32, 'a'),
+  number: `ORD-2026-00${n}`,
+  status,
+  currency: 'NGN',
+  subtotal: total,
+  tax: 0,
+  total,
+  tax_name: 'VAT',
+  tax_rate_bp: 750,
+  placed_at: '2026-12-0' + String(n) + 'T10:00:00Z',
+  invoice_number: `INV-2026-00${n}`,
+  invoice_status: status === 'pending_payment' ? 'unpaid' : 'paid',
+  lines: domains.map((domain) => ({ domain, years: 1, price: total, tax: 0, total, renewal_price: total })),
+});
+
+function setup(body: unknown, status = 200) {
+  const fetchImpl = vi.fn(() => Promise.resolve(json(status, body))) as unknown as typeof fetch;
+  const onBilling = vi.fn();
+  const onFindDomain = vi.fn();
+  render(<DashboardScreen fullName="Ada Obi" onFindDomain={onFindDomain} onBilling={onBilling} fetchImpl={fetchImpl} />);
+  return { fetchImpl, onBilling, onFindDomain };
+}
+
+describe('DashboardScreen', () => {
+  it('shows figures from the account orders only, never sample data (CD-29)', async () => {
+    const { fetchImpl, onBilling } = setup({
+      orders: [order(3, 'pending_payment', 1_500_000, ['new.ng']), order(2, 'fulfilled', 700_000, ['a.com.ng', 'b.com.ng']), order(1, 'pending_payment', 2_000_000, ['old.com'])],
+      has_more: false,
+    });
+
+    const stats = await screen.findByRole('list');
+    expect(within(stats).getByText('Awaiting payment').nextSibling).toHaveTextContent('2');
+    expect(within(stats).getByText('Paid orders').nextSibling).toHaveTextContent('1');
+    expect(within(stats).getByText('Domains ordered').nextSibling).toHaveTextContent('2');
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/orders?page=1', expect.anything());
+    expect(screen.queryByText(/okafordesigns/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Account credit')).not.toBeInTheDocument();
+
+    // The oldest unpaid invoice is the next one to pay.
+    expect(screen.getByText(/Invoice INV-2026-001/)).toBeInTheDocument();
+    expect(screen.getAllByText('₦20,000.00').some((el) => el.classList.contains('pc-amount'))).toBe(true);
+    expect(screen.getByText('You have 2 unpaid invoices.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pay now' }));
+    expect(onBilling).toHaveBeenCalled();
+  });
+
+  it('puts the orders table in a horizontal scroll box, so it never widens the page on a phone', async () => {
+    setup({ orders: [order(1, 'paid', 700_000, ['a.ng'])], has_more: false });
+
+    const table = await screen.findByRole('table');
     expect(table.parentElement).toHaveClass('pc-table-scroll');
+  });
+
+  it('invites a new customer to find a domain and shows nothing to pay', async () => {
+    const { onFindDomain } = setup({ orders: [], has_more: false });
+
+    expect(await screen.findByText('Nothing to pay right now.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Find a domain' }));
+    expect(onFindDomain).toHaveBeenCalled();
+  });
+
+  it('shows an error, not made-up figures, when orders cannot be loaded', async () => {
+    setup({}, 500);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your orders could not be loaded');
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });
