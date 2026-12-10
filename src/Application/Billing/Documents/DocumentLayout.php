@@ -171,13 +171,45 @@ final class DocumentLayout
 
     private static function statusBanner(PdfWriter $pdf, float $y, string $status, string $detail): float
     {
-        $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, $detail === '' ? 30 : 44, 0.92);
+        // The line under the status wraps (at most three lines) instead of being cut short.
+        $lines = $detail === '' ? [] : self::wrap($detail, 8.5, self::RIGHT - self::LEFT - 20, 3);
+        $height = $lines === [] ? 30.0 : 32.0 + 12.0 * count($lines);
+        $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, $height, 0.92);
         $pdf->text(self::LEFT + 10, $y + 21, $status, 15, true);
-        if ($detail !== '') {
-            $pdf->text(self::LEFT + 10, $y + 36, $detail, 8.5, false, 'left', self::RIGHT - self::LEFT - 20);
+        foreach ($lines as $i => $line) {
+            $pdf->text(self::LEFT + 10, $y + 36 + 12 * $i, $line, 8.5, false, 'left', self::RIGHT - self::LEFT - 20);
         }
 
-        return $y + ($detail === '' ? 30 : 44) + 18;
+        return $y + $height + 18;
+    }
+
+    /**
+     * Splits text at spaces into lines no wider than $width. Past $maxLines the last line is cut by
+     * PdfWriter::text, so a document never runs into the next block.
+     *
+     * @return list<string>
+     */
+    private static function wrap(string $text, float $size, float $width, int $maxLines): array
+    {
+        $lines = [];
+        $current = '';
+        foreach (preg_split('/\s+/', trim($text)) ?: [] as $word) {
+            $candidate = $current === '' ? $word : $current . ' ' . $word;
+            if ($current !== '' && PdfWriter::width($candidate, $size) > $width) {
+                $lines[] = $current;
+                $current = $word;
+            } else {
+                $current = $candidate;
+            }
+        }
+        if ($current !== '') {
+            $lines[] = $current;
+        }
+        if (count($lines) > $maxLines) {
+            $lines = [...array_slice($lines, 0, $maxLines - 1), implode(' ', array_slice($lines, $maxLines - 1))];
+        }
+
+        return $lines;
     }
 
     private static function billTo(PdfWriter $pdf, float $y, BillTo $billTo): float
