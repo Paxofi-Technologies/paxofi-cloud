@@ -188,6 +188,7 @@ printf '' | run staff-reset-sign-in 2>/dev/null && fail "staff-reset-sign-in ran
 # The first admin has not finished setup (still invited), so the app refuses: exit 2.
 reset_rc=0; reset_out="$(printf 'EMAIL=first-admin@example.invalid\n' | run staff-reset-sign-in 2>&1)" || reset_rc=$?
 [ "$reset_rc" = 2 ] || fail "staff-reset-sign-in did not refuse a member who is not active (exit $reset_rc)"
+grep -q 'staff-reset-sign-in: refused: not_active (' <<<"$reset_out" || fail "staff-reset-sign-in did not say why it refused"
 grep -qF 'first-admin@example.invalid' <<<"$reset_out" && fail "staff-reset-sign-in printed the email address"
 grep -qF 'first-admin@example.invalid' "$root/var/log/paxoficloud/deploy.log" && fail "the reset address reached the deploy log"
 
