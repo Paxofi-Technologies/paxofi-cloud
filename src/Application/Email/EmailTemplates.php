@@ -66,7 +66,21 @@ final readonly class EmailTemplates
     ];
 
     /** Roles the founder bootstrap can add (§6.23), with how they read. */
-    private const array ROLE_LABELS = ['catalogue' => 'Catalogue (products, prices and provider costs)'];
+    /**
+     * Plain-language names for every staff role (identity §6.23), so a roles
+     * notice can name whatever a grant added. EmailTemplatesTest checks every
+     * StaffRole has one, so a new role cannot leave the notice unrenderable.
+     */
+    public const array ROLE_LABELS = [
+        'support' => 'Support (customer look-up and replies)',
+        'billing' => 'Billing (refund approval and billing suspensions)',
+        'provisioning_operator' => 'Provisioning operator (provisioning jobs and operational suspensions)',
+        'abuse' => 'Abuse (abuse suspensions and terminations)',
+        'catalogue' => 'Catalogue (products, prices and provider costs)',
+        'finance' => 'Finance (refund requests and reports)',
+        'security_admin' => 'Security admin (staff access and provider credentials)',
+        'super_admin' => 'Super admin (every permission)',
+    ];
 
     /** Problems the price-sync alert can report (DR-8, DR-9), with how they read. */
     public const array PRICE_SYNC_PROBLEMS = [
