@@ -157,8 +157,10 @@ Hosts installed before this verb existed answer exit 64: run Infra Staging plan
 
 While you are the **only** active staff member, nobody else can grant you a
 role. Run the same `action: staff-bootstrap` again (same secret and variable):
-it adds the founder roles (today: Catalogue, for products, prices and provider
-costs) to your account. It never grants Super Admin. Every grant is audited and
+it adds the founder roles to your account: Catalogue (products, prices and
+provider costs) and Provisioning Operator (acting on provisioning jobs that need
+staff). If you already hold Catalogue, running it again adds only Provisioning
+Operator. It never grants Super Admin. Every grant is audited and
 you get a "Roles were added to your staff account" email; that email is the
 confirmation (hosts set up before this change log "invitation queued" even
 when roles were granted). It refuses (exit 2) as soon as a second staff member

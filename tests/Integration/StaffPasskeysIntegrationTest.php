@@ -149,12 +149,13 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
 
         // Bootstrap is now refused for anyone else: an active staff manager exists (§6.23).
         self::assertSame(2, $command->execute(['bob@example.test', 'Bob']));
-        // The sole founder, with their own email, gets the Catalogue role once.
+        // The sole founder, with their own email, gets the founder roles once.
         self::assertSame(0, $command->execute(['ADA@example.test', 'Ada Lovelace']));
-        self::assertStringContainsString('founder roles granted: catalogue', $streams->output());
+        self::assertStringContainsString('founder roles granted: catalogue,provisioning_operator', $streams->output());
         self::assertSame(0, $command->execute(['ada@example.test', 'Ada Lovelace']));
         self::assertStringContainsString('founder already holds the founder roles', $streams->output());
         $this->authorizer->authorize($staffId, Permission::CatalogueManage, $this->client);
+        $this->authorizer->authorize($staffId, Permission::ProvisioningJobManage, $this->client);
 
         // Password, authenticator code, emailed code; the ticket lives in Redis between steps.
         self::assertSame($staffId, $this->signInWithCodes($staffId));
@@ -178,6 +179,7 @@ final class StaffPasskeysIntegrationTest extends IntegrationTestCase
             AuditEventType::STAFF_INVITATION_REFUSED,
             AuditEventType::STAFF_ROLE_CHANGE_REFUSED,
             AuditEventType::STAFF_INVITATION_REFUSED,
+            AuditEventType::STAFF_ROLE_GRANTED,
             AuditEventType::STAFF_ROLE_GRANTED,
             AuditEventType::STAFF_INVITATION_REFUSED,
             AuditEventType::STAFF_PASSWORD_ACCEPTED,

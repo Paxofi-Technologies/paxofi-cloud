@@ -19,7 +19,7 @@ use PaxofiCloud\Domain\Staff\StaffRole;
  *
  * Once a staff manager exists, the same command is the founder bootstrap
  * (§6.23): if that person is the only active staff member and the email is
- * theirs, it adds the founder roles (Catalogue); anything else is refused.
+ * theirs, it adds the founder roles (Catalogue, Provisioning Operator); anything else is refused.
  */
 final readonly class StaffBootstrapCommand implements Command
 {
