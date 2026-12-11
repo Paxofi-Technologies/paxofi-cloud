@@ -1,0 +1,75 @@
+# Production go-live checklist
+
+There is no production deployment yet; only staging runs (`deploy/staging/`).
+This is the running list of what must be done, and in what order, when
+production is set up. Every change that behaves differently in production adds
+its step here in the same pull request, so nothing depends on anyone's memory.
+
+Production is selected by `APP_ENV=production`. That alone changes behaviour
+the staging stack never shows; the sections below say what each change needs.
+
+## 1. Settings production refuses to start without
+
+The app throws at start-up rather than run in production without these, so
+they must be in the host's env files before the first release:
+
+| Setting | Container | Why |
+|---|---|---|
+| `MFA_SECRET_KEYS`, `MFA_SECRET_ACTIVE_KEY`, `MFA_RECOVERY_KEY` | `php` | Two-step verification (identity threat model §6.13). Back up `identity-keys.env` with the host: losing it locks every customer who turned on two-step verification out of it. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | `php` | The sign-up and sign-in challenge cannot be turned off in production (§6.12). Use a Turnstile widget for the production host names. |
+| `BREACHED_PASSWORD_CHECK` | `php` | Leave unset (it defaults to `pwnedpasswords`); `off` is refused in production. |
+
+## 2. Behaviour that changes on its own in production
+
+| What | Staging | Production | Check before go-live |
+|---|---|---|---|
+| Email recipients | Only `EMAIL_RECIPIENT_ALLOWLIST` | Everyone (the allow-list is ignored) | A real provider token is set and the sending domain is verified. |
+| Payment gateways | Test mode; only test keys accepted | Live mode; only live keys accepted (PY-4) | Live keys are entered under Admin → API providers → Payment gateways, and the gateway dashboards point their webhooks at the production `/webhooks/paystack` and `/webhooks/flutterwave` URLs. |
+| Registrar sandboxes | Allowed | DomainNameAPI OTE, Namecheap and Dynadot sandboxes are refused | Registrar credentials are entered under Admin → API providers → Domain registrars. |
+| Domain registration | Always the simulated registrar; nothing is bought | Real registrars, but only with the switch in §3 | See §3. |
+
+## 3. Turning on real domain registrations (DR-4, PV-16)
+
+Without this switch, paid domain orders in production stop at "needs staff"
+with the code `writes_disabled`, and no money is spent at a registrar. Turn it
+on only when someone is ready to watch the first real registration (start with
+a cheap `.name.ng`).
+
+1. On the production server, create `/etc/paxoficloud/registrar-writes.env`,
+   owned by root and readable by root only (mode 0600), containing exactly one
+   line:
+
+   ```
+   REGISTRAR_WRITES=enabled
+   ```
+
+2. Add that file to the **`provider-worker` service only**, under its
+   `env_file` list in the production compose file. No other container gets it:
+   the web tier, the payments containers and the mail worker never call a
+   registrar.
+3. Restart the provider worker. On every start it checks that `APP_ENV` is
+   `production` and that `REGISTRAR_WRITES` is `enabled` before allowing any
+   registration. Staging ignores the setting, even if it is present.
+
+To switch registrations off again, remove the file (or the line) and restart
+the provider worker. Jobs waiting on it then stop at "needs staff" again.
+
+Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
+the name servers new domains get. When it is empty, DomainNameAPI uses its own
+parking name servers and go54 uses its default.
+
+## 4. After the first release
+
+- Create the first staff Security Admin as on staging (`staff-bootstrap`), then
+  invite the rest of the team from the console.
+- Run the go54 API check from the console, and confirm that domain costs and
+  exchange rates are current, before taking the first order (the loss guard
+  holds every registration whose cost or rate is missing).
+- Place one real order for a cheap domain with registrations switched on (§3)
+  and watch its job on the order page until it succeeds.
+
+## Review log
+
+| Date | Change |
+|---|---|
+| 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
