@@ -5,17 +5,24 @@ declare(strict_types=1);
 namespace PaxofiCloud\Cli;
 
 use Paxofi\Core\Contracts\Command;
+use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 
 /**
  * `bin/paxoficloud mail:work [--once] [--max-seconds=N]` — sends queued email.
  * Runs for a bounded time (default one hour) and exits so the container
- * restarts it with fresh memory and configuration.
+ * restarts it with fresh memory and configuration. Once per process, during
+ * the daily retention hour, it also deletes old finished rows (email threat
+ * model E-16); a retention failure is reported and sending carries on.
  */
 final readonly class MailWorkCommand implements Command
 {
-    /** @param \Closure(): EmailWorker $worker built lazily so secrets are read only when it runs */
-    public function __construct(private \Closure $worker, private Console $console, private ?\Closure $sleep = null)
+    /**
+     * @param \Closure(): EmailWorker $worker built lazily so secrets are read only when it runs
+     * @param (\Closure(int): void)|null $sleep
+     * @param (\Closure(): EmailRetention)|null $retention the daily clean-up (E-16), also built lazily
+     */
+    public function __construct(private \Closure $worker, private Console $console, private ?\Closure $sleep = null, private ?\Closure $retention = null)
     {
     }
 
@@ -46,8 +53,23 @@ final readonly class MailWorkCommand implements Command
             sleep($seconds);
         };
         $deadline = time() + $maxSeconds;
+        $retention = null;
+        $retentionDone = $once || $this->retention === null;
         do {
             $processed = $worker->runOnce();
+            if (!$retentionDone && $this->retention !== null) {
+                try {
+                    $retention ??= ($this->retention)();
+                    if ($retention->isDue()) {
+                        $retentionDone = true;
+                        $this->retain($retention);
+                    }
+                } catch (\Throwable $e) {
+                    // Mail keeps flowing; the next process tries again (M-27).
+                    $retentionDone = true;
+                    $this->console->error('Email retention failed: ' . $e::class);
+                }
+            }
             if ($once) {
                 $this->console->line(sprintf('Processed %d email(s).', $processed));
 
@@ -59,5 +81,13 @@ final readonly class MailWorkCommand implements Command
         } while (time() < $deadline);
 
         return 0;
+    }
+
+    private function retain(EmailRetention $retention): void
+    {
+        $run = $retention->run();
+        if ($run->failed) {
+            $this->console->error('Email retention stopped early; see the email.retention_failed log line.');
+        }
     }
 }
