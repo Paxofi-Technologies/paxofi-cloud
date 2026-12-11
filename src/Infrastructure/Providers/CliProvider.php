@@ -13,6 +13,8 @@ use PaxofiCloud\Application\Domains\LookupHealth;
 use PaxofiCloud\Application\Domains\LookupProbe;
 use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
+use PaxofiCloud\Application\Domains\RoutedAvailabilityChecker;
+use PaxofiCloud\Integration\Registrar\Go54\Go54Availability;
 use PaxofiCloud\Application\Domains\WhoisAvailability;
 use PaxofiCloud\Application\Domains\WhoisServerDirectory;
 use PaxofiCloud\Infrastructure\RateLimit\RedisRateLimiter;
@@ -324,18 +326,31 @@ final readonly class CliProvider implements Provider
             };
             // Registrar availability check for customer search (DS-13): answered by the provider worker,
             // which can open the DomainNameAPI key; the web tier only queues names in Redis.
-            // The DomainNameAPI availability checker, or null while it is not connected; opened in the worker only.
+            // GO-14: DomainNameAPI answers most names and go54 answers Nigerian extensions; null while
+            // neither is connected. Opened in the worker only.
             $availabilityChecker = static function () use ($c, $appEnv, $domainNameApi): ?AvailabilityChecker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
                 $configured = (new MysqlProviderCredentialStatus($repository))->configured();
-                if (!isset($configured[ProviderConnection::DomainNameApi->credentialId(ProviderConnection::environmentFor($appEnv))])) {
+                $environment = ProviderConnection::environmentFor($appEnv);
+                $hasDna = isset($configured[ProviderConnection::DomainNameApi->credentialId($environment)]);
+                $hasGo54 = isset($configured[ProviderConnection::Go54->credentialId($environment)]);
+                if (!$hasDna && !$hasGo54) {
                     return null;
                 }
+                $credentials = new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment()));
+                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class));
 
-                return $domainNameApi(
-                    new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
-                    new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class)),
+                return new RoutedAvailabilityChecker(
+                    $hasDna ? $domainNameApi($credentials, $guard) : null,
+                    $hasGo54 ? [Go54Client::PROVIDER => new Go54Availability(new Go54Client(
+                        // GO-14 (4): inside the 14-second job budget.
+                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144),
+                        $credentials,
+                        ProviderConnection::Go54->credentialId($environment),
+                        $guard,
+                        new SystemClock(),
+                    ))] : [],
                 );
             };
             $registrarCheck = static function () use ($c, $availabilityChecker): RegistrarCheckWorker {
