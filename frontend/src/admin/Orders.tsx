@@ -5,7 +5,7 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, ORDER_CANCEL_REASONS, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, ORDER_CANCEL_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -80,6 +80,37 @@ const JOB_TONES: Record<AdminProvisioningJob['state'], 'neutral' | 'warning' | '
   failed: 'danger',
   needs_staff: 'danger',
 };
+/** PV-32: each job code as a sentence a member can act on; the code stays beside it. */
+export const JOB_CODE_TEXT: Record<string, string> = {
+  writes_disabled: 'Real registrations are switched off on this server. Turn them on (go-live checklist §3), then retry.',
+  loss_hold: 'The registrar now costs more than the customer paid. Approve the price to register at a loss, or give up and refund.',
+  cost_unknown: 'No current registrar cost or exchange rate, so the price could not be checked. Sync costs and rates, then retry, or approve the price.',
+  registrar_unsupported: 'This domain was priced at a registrar we cannot register with automatically yet.',
+  registrant_invalid: "The invoice's bill-to details are incomplete (name, address, country or phone), so the registrar would refuse them.",
+  nameservers_invalid: 'The default name-server setting on the server is invalid. Fix it, then retry.',
+  period_unsupported: 'Only one-year registrations are automatic today.',
+  credential_missing: 'No registrar credential is saved. Add it under API providers, then retry.',
+  registrar_unauthorised: 'The registrar refused our credential. Check it under API providers, then retry.',
+  registrar_refused: 'The registrar refused the registration (for example, the name is taken).',
+  registration_unconfirmed: 'The domain was not found in our registrar account after an attempt that may have reached it.',
+  registrar_error: 'The registrar had an error after the request was sent.',
+  reply_unreadable: "The registrar's reply could not be read.",
+  transport: 'The registrar could not be reached in time.',
+  rate_limited: 'The registrar asked us to slow down.',
+  worker_lost: 'The worker stopped during an attempt.',
+  handler_error: 'An unexpected error happened during an attempt.',
+  line_missing: 'The order line or its domain could not be read.',
+  no_handler: 'Nothing on this server handles this kind of job yet.',
+  staff_gave_up: 'A staff member gave up on this job.',
+};
+
+const JOB_ACTION_LABELS: Record<StaffJobAction, string> = {
+  retry: 'Retry',
+  approve_price: 'Approve the price',
+  register_again: 'Register again',
+  give_up: 'Give up',
+};
+
 function OrderStatus({ status }: { status: string }) {
   return <Badge tone={ORDER_STATUS_TONES[status] ?? 'neutral'}>{ORDER_STATUS_LABELS[status] ?? status}</Badge>;
 }
@@ -277,6 +308,9 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [checking, setChecking] = useState<string | null>(null);
   // Payments SC-1: the "Cancel order" dialog.
   const [cancelling, setCancelling] = useState(false);
+  // Provisioning PV-25: the job action dialog.
+  const [jobAction, setJobAction] = useState<{ job: AdminProvisioningJob; action: StaffJobAction } | null>(null);
+  const mayManageJobs = session !== undefined && session.permissions.includes('provisioning.job.manage');
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
   const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
 
@@ -370,7 +404,40 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onJobAction={
+          mayManageJobs
+            ? (job, action) => {
+                setNotice(null);
+                setCheckMessage(null);
+                setJobAction({ job, action });
+              }
+            : undefined
+        }
       />
+      {session !== undefined && (
+        <Modal
+          open={jobAction !== null}
+          title={jobAction !== null ? `${JOB_ACTION_LABELS[jobAction.action]}: ${jobAction.job.domain}` : 'Job action'}
+          description="Only the job changes here; the provider worker runs it within a minute."
+          onClose={() => setJobAction(null)}
+        >
+          {jobAction !== null && (
+            <JobActionForm
+              key={`${jobAction.job.id}-${jobAction.action}`}
+              job={jobAction.job}
+              action={jobAction.action}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setJobAction(null)}
+              onDone={(message) => {
+                setJobAction(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
       {session !== undefined && (
         <Modal open={recording !== null} title="Record this refund" description="Asks to book a refund already made in the gateway's dashboard. A second staff member approves it; nothing is paid out again." onClose={() => setRecording(null)}>
           {recording !== null && (
@@ -625,6 +692,7 @@ function OrderDetailBody({
   onCheck,
   onRecord,
   onCancelOrder,
+  onJobAction,
   checking = null,
   fetchImpl,
 }: {
@@ -634,6 +702,7 @@ function OrderDetailBody({
   onRecord?: ((outside: AdminOutsideRefund) => void) | undefined;
   onCheck?: ((reference: string) => void) | undefined;
   onCancelOrder?: (() => void) | undefined;
+  onJobAction?: ((job: AdminProvisioningJob, action: StaffJobAction) => void) | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
@@ -798,6 +867,7 @@ function OrderDetailBody({
                   <th scope="col">Attempts</th>
                   <th scope="col">Last result</th>
                   <th scope="col">Timeline</th>
+                  {onJobAction !== undefined && <th scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -815,7 +885,17 @@ function OrderDetailBody({
                       {job.state === 'retry_wait' && job.nextAttemptAt !== null && <span className="pc-muted"> · next {formatWhen(job.nextAttemptAt)}</span>}
                     </td>
                     <td>
-                      {job.providerRef !== null ? <code>{job.providerRef}</code> : job.lastCode !== null ? <code>{job.lastCode}</code> : <span className="pc-muted">—</span>}
+                      {job.providerRef !== null ? (
+                        <code>{job.providerRef}</code>
+                      ) : job.lastCode !== null ? (
+                        <>
+                          {JOB_CODE_TEXT[job.lastCode] !== undefined && <span>{JOB_CODE_TEXT[job.lastCode]} </span>}
+                          <code>{job.lastCode}</code>
+                        </>
+                      ) : (
+                        <span className="pc-muted">—</span>
+                      )}
+                      {job.lossApproved && job.state !== 'succeeded' && <span className="pc-muted"> Price approved by staff.</span>}
                     </td>
                     <td>
                       <details>
@@ -831,6 +911,21 @@ function OrderDetailBody({
                         </ol>
                       </details>
                     </td>
+                    {onJobAction !== undefined && (
+                      <td>
+                        {job.actions.length === 0 ? (
+                          <span className="pc-muted">—</span>
+                        ) : (
+                          <div className="pc-row">
+                            {job.actions.map((action) => (
+                              <Button key={action} variant={action === 'give_up' ? 'danger' : 'secondary'} onClick={() => onJobAction(job, action)}>
+                                {JOB_ACTION_LABELS[action]}
+                              </Button>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1166,6 +1261,111 @@ function CancelOrderForm({
         </Button>
         <Button type="submit" variant="danger" loading={saving}>
           Cancel order
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const JOB_ACTION_EXPLAINED: Record<StaffJobAction, string> = {
+  retry: 'Queues the job again with a fresh set of attempts. Use it once the cause is fixed. If the last attempt may have reached the registrar, the worker only looks the domain up; it never registers it again.',
+  approve_price: "Lets this one job register even though the registrar's cost is above the price paid, or unknown. Every other check still runs.",
+  register_again: 'Clears the "may have reached the registrar" mark and queues the job, so the worker registers the domain again.',
+  give_up: 'Marks the job failed and finishes the order if nothing else is open. It does not refund: refund the customer from the payment below.',
+};
+
+/** Provisioning PV-25 to PV-30: one action on a job that needs staff, with the confirmation where it is required and the member's own fresh code. */
+function JobActionForm({
+  job,
+  action,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  job: AdminProvisioningJob;
+  action: StaffJobAction;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  // PV-29, PV-30: on an uncertain job these two need a stated check of the registrar account.
+  const needsConfirm = job.uncertain && (action === 'register_again' || action === 'give_up');
+  const [confirmed, setConfirmed] = useState(false);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (needsConfirm && !confirmed) {
+      setError('Confirm that you checked the registrar account first.');
+      return;
+    }
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await actOnProvisioningJob(session.csrfToken, { job_id: job.id, action, confirm_not_registered: needsConfirm && confirmed, code }, fetchImpl);
+    setSaving(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      onDone(
+        action === 'give_up'
+          ? `The job for ${job.domain} is given up. Refund the customer from the payment on this order if they paid for it.`
+          : `The job for ${job.domain} is queued. The provider worker picks it up within a minute; reload to see the result.`,
+      );
+      return;
+    }
+    setError(
+      result.kind === 'throttled'
+        ? `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`
+        : result.kind === 'rejected' && result.code === 'step_up_failed'
+          ? STEP_UP_CODE_WRONG
+          : result.kind === 'rejected' && result.code === 'job_not_waiting'
+            ? 'This job is no longer waiting for staff. Reload the order to see what happened.'
+            : result.kind === 'rejected' && result.code === 'confirm_required'
+              ? 'Confirm that you checked the registrar account first.'
+              : result.kind === 'rejected' && result.code === 'action_not_allowed'
+                ? 'This action does not fit the job any more. Reload the order.'
+                : result.kind === 'rejected' && result.code === 'permission_denied'
+                  ? 'Your roles do not include provisioning jobs.'
+                  : 'The job could not be changed. Try again shortly.',
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label={`${JOB_ACTION_LABELS[action]} for ${job.domain}`}>
+      <fieldset className="pc-form-section">
+        <legend>{job.domain}</legend>
+        <p className="pc-muted">{JOB_ACTION_EXPLAINED[action]}</p>
+        {job.lastCode !== null && (
+          <p>
+            Waiting because: {JOB_CODE_TEXT[job.lastCode] ?? 'see the code'} <code>{job.lastCode}</code>
+          </p>
+        )}
+        {needsConfirm && (
+          <Checkbox
+            label="I looked in the registrar account and this domain is not there."
+            checked={confirmed}
+            onChange={() => setConfirmed((v) => !v)}
+          />
+        )}
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Keep it waiting
+        </Button>
+        <Button type="submit" variant={action === 'give_up' ? 'danger' : 'primary'} loading={saving}>
+          {JOB_ACTION_LABELS[action]}
         </Button>
       </div>
     </form>

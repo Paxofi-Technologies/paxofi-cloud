@@ -30,7 +30,7 @@ use PaxofiCloud\Tests\Support\PricingFixtures;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23; PV-T10, PV-T12, PV-T13. */
+/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28; PV-T10, PV-T12, PV-T13, PV-T19. */
 final class DomainRegisterHandlerTest extends TestCase
 {
     private InMemoryDomainCostStore $costs;
@@ -259,5 +259,20 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $this->registered);
         self::assertCount(2, $this->audit->events);
         self::assertArrayNotHasKey('cost_minor', $this->audit->events[0]->details);
+    }
+
+    public function testAnApprovedPriceSkipsOnlyTheLossGuard(): void
+    {
+        // PV-28: staff approved this job's price; the cost is still above the price paid.
+        $this->cost('go54', 'com.ng', 350_000);
+        $approved = new ClaimedJob('job1', 'o1', 1, JobKind::DomainRegister, 1, false, str_repeat('a', 32), lossApproved: true);
+
+        self::assertSame(JobOutcome::SUCCEEDED, $this->handler([JobOutcome::succeeded()])->run($approved)->result);
+        self::assertCount(1, $this->registered);
+        self::assertSame([], $this->audit->types(), 'no new hold is recorded');
+
+        // Every other check still runs.
+        $this->line = self::line(years: 2);
+        self::assertSame('period_unsupported', $this->handler()->run($approved)->code);
     }
 }

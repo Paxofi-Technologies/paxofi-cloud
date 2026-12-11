@@ -6,18 +6,20 @@ namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Provisioning\StaffJobAction;
 
-/** The provisioning job store's rules (PV-1 to PV-12) without a database; MysqlProvisioningJobStore is tested against MySQL. */
+/** The provisioning job store's rules (PV-1 to PV-12, PV-26) without a database; MysqlProvisioningJobStore is tested against MySQL. */
 final class InMemoryProvisioningJobStore implements ProvisioningJobStore
 {
     /** @var array<string, array{status: OrderStatus, account: string, flagged: bool, invoice_paid: bool, open_refund: bool, lines: array<int, string>}> */
     public array $orders = [];
 
-    /** @var array<string, array{order_id: string, line_no: int, kind: JobKind, state: JobState, attempts: int, uncertain: bool, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, code: ?string, ref: ?string}> */
+    /** @var array<string, array{order_id: string, line_no: int, kind: JobKind, state: JobState, attempts: int, uncertain: bool, approved?: bool, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, code: ?string, ref: ?string}> */
     public array $jobs = [];
 
     /** @var list<array{job: string, event: string, attempt: int, code: ?string}> */
@@ -97,7 +99,7 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         $this->jobs[$id] = ['state' => $job['state']->to(JobState::Running), 'attempts' => $attempt, 'token' => $token, 'until' => $now->modify('+' . $leaseSeconds . ' seconds'), 'next' => null] + $job;
         $this->events[] = ['job' => $id, 'event' => 'claimed', 'attempt' => $attempt, 'code' => null];
 
-        return new ClaimedJob((string) $id, $job['order_id'], $job['line_no'], $job['kind'], $attempt, $job['uncertain'], $token);
+        return new ClaimedJob((string) $id, $job['order_id'], $job['line_no'], $job['kind'], $attempt, $job['uncertain'], $token, $job['approved'] ?? false);
     }
 
     public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool
@@ -108,17 +110,50 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         }
         $this->jobs[$job->id] = ['state' => JobState::Running->to($state), 'uncertain' => $uncertain, 'code' => $code, 'ref' => $providerRef ?? $row['ref'], 'next' => $state === JobState::RetryWait ? $nextAttemptAt : null, 'token' => null, 'until' => null] + $row;
         $this->events[] = ['job' => $job->id, 'event' => $state === JobState::RetryWait ? 'retry' : $state->value, 'attempt' => $job->attempt, 'code' => $code];
-        $mine = array_filter($this->jobs, static fn (array $j): bool => $j['order_id'] === $job->orderId);
+        $this->rollUp($job->orderId);
+
+        return true;
+    }
+
+    public function staffAction(string $jobId, StaffJobAction $action, bool $confirmed, \DateTimeImmutable $now): StaffActionResult
+    {
+        $row = $this->jobs[$jobId] ?? null;
+        if ($row === null) {
+            return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+        }
+        $account = $this->orders[$row['order_id']]['account'] ?? 'acc-unknown';
+        $result = static fn (string $r): StaffActionResult => new StaffActionResult($r, $row['order_id'], $account, $row['code'], $row['uncertain']);
+        if ($row['state'] !== JobState::NeedsStaff) {
+            return $result(StaffActionResult::JOB_NOT_WAITING);
+        }
+        $refusal = $action->refusal($row['code'], $row['uncertain'], $confirmed);
+        if ($refusal !== null) {
+            return $result($refusal);
+        }
+        $state = JobState::NeedsStaff->to($action->nextState());
+        $this->jobs[$jobId] = $state === JobState::Failed
+            ? ['state' => $state, 'code' => StaffJobAction::GAVE_UP_CODE, 'next' => null] + $row
+            : ['state' => $state, 'attempts' => 0, 'next' => $now, 'uncertain' => $action === StaffJobAction::RegisterAgain ? false : $row['uncertain'],
+                'approved' => ($row['approved'] ?? false) || $action === StaffJobAction::ApprovePrice] + $row;
+        $this->events[] = ['job' => $jobId, 'event' => 'staff_action', 'attempt' => 0, 'code' => $action->value];
+        if ($state === JobState::Failed) {
+            $this->rollUp($row['order_id']);
+        }
+
+        return $result(StaffActionResult::ACTED);
+    }
+
+    private function rollUp(string $orderId): void
+    {
+        $mine = array_filter($this->jobs, static fn (array $j): bool => $j['order_id'] === $orderId);
         foreach ($mine as $j) {
             if ($j['state']->isOpen()) {
-                return true;
+                return;
             }
         }
         $succeeded = count(array_filter($mine, static fn (array $j): bool => $j['state'] === JobState::Succeeded));
         $final = $succeeded === count($mine) ? OrderStatus::Fulfilled : ($succeeded === 0 ? OrderStatus::Failed : OrderStatus::PartiallyFulfilled);
-        $this->orders[$job->orderId]['status'] = $this->orders[$job->orderId]['status']->to($final);
-
-        return true;
+        $this->orders[$orderId]['status'] = $this->orders[$orderId]['status']->to($final);
     }
 
     public function forOrder(string $orderId): array

@@ -26,7 +26,9 @@ enum JobState: string
             self::Queued, self::RetryWait => [self::Running],
             // A running job whose lease ran out goes back to retry_wait, or to needs_staff once its attempts are used (PV-7).
             self::Running => [self::Succeeded, self::RetryWait, self::Failed, self::NeedsStaff],
-            self::NeedsStaff, self::Succeeded, self::Failed => [],
+            // Only a staff action leaves needs_staff: queued again, or given up (PV-26).
+            self::NeedsStaff => [self::Queued, self::Failed],
+            self::Succeeded, self::Failed => [],
         };
     }
 

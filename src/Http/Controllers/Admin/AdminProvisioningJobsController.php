@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Http\Controllers\Admin;
+
+use Paxofi\Core\Contracts\HttpRequest;
+use Paxofi\Core\Contracts\HttpResponse;
+use PaxofiCloud\Application\Provisioning\StaffJobActionRefused;
+use PaxofiCloud\Application\Provisioning\StaffJobActions;
+use PaxofiCloud\Application\Staff\StaffPermissionDenied;
+use PaxofiCloud\Http\Admin\AdminContext;
+use PaxofiCloud\Http\JsonBody;
+use PaxofiCloud\Http\ProblemDetails;
+use PaxofiCloud\Http\RequestClient;
+use PaxofiCloud\Http\RequestId;
+
+/** Staff act on a provisioning job that needs staff (THREAT-MODEL-PROVISIONING.md §4.2, PV-25 to PV-31). */
+final readonly class AdminProvisioningJobsController
+{
+    public function __construct(private StaffJobActions $actions)
+    {
+    }
+
+    /** POST /admin-api/v1/orders/jobs/action */
+    public function action(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        if ($data === null) {
+            return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
+        }
+        try {
+            $action = $this->actions->act($context->staffId(), RequestClient::of($request), $data);
+        } catch (StaffPermissionDenied) {
+            return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
+        } catch (StaffJobActionRefused $e) {
+            return match ($e->reason) {
+                StaffJobActionRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
+                StaffJobActionRefused::STEP_UP => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
+                StaffJobActionRefused::JOB_NOT_FOUND => ProblemDetails::response(404, $e->reason, RequestId::of($request)),
+                StaffJobActionRefused::JOB_NOT_WAITING, StaffJobActionRefused::NOT_ALLOWED, StaffJobActionRefused::CONFIRM_REQUIRED => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+                default => ProblemDetails::response(422, 'validation_failed', RequestId::of($request)),
+            };
+        }
+
+        return AdminJson::ok(['action' => $action->value]);
+    }
+}

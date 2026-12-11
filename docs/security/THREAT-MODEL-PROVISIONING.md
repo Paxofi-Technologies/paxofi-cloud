@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
 | Standard | OWASP ASVS 5.0 — Level 2 |
-| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
+| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
 
 ## 1. Scope
 
@@ -88,6 +88,21 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 | PV-23 | **Domain record.** A registered domain gets one row in `domains`: account, order line, name, registrar, provider reference, `simulated` flag, registration time and expiry, which is computed from our clock plus the line's years. `UNIQUE (order_id, line_no)` makes the insert idempotent: a crash between the insert and the job outcome leaves an uncertain job, which finds the domain and records nothing new. The runtime user may only SELECT and INSERT. |
 | PV-24 | **go54 write calls.** Two new fixed operations: `POST /order/domains/register` (form body, declared as a Register write) and `GET /domains/{domain}/information` (declared as a DomainDetails read). The domain is put in the path only after it is checked as a lower-case name of LDH or punycode labels; no other value reaches a path. |
 
+### 4.2 Staff actions on jobs that need staff (PV-25 to PV-32)
+
+A job in `needs_staff` waits for a person (PV-5). These are the only ways a person changes a job. Compensation (an automatic refund for a failed line), alerts, the circuit breaker and the fraud-review release add their own sections.
+
+| ID | Decision |
+|---|---|
+| PV-25 | **Who and how.** One endpoint, `POST /admin-api/v1/orders/jobs/action`, with the job id, one fixed action, the member's own fresh authenticator code and, where PV-29 asks for it, a confirmation flag. It needs `provisioning.job.manage` (the Provisioning Operator role), checked on the route and again in the service. Limits per member: 30 actions an hour, and 5 code attempts in 15 minutes. The shape is checked before the code, so a malformed request never spends a recovery code. Only the provider worker ever runs a job; an action only changes the job row, so the web tier still never calls a provider (PC-6, boundary 3). |
+| PV-26 | **Only on `needs_staff`, in one transaction.** The order row and then the job row are locked (the PV-11 lock order). The action applies only if the job is still `needs_staff`; otherwise it is refused with `job_not_waiting` and nothing changes. So two members acting at once, or an action racing the worker, change the job once. The state machine gains exactly two moves: `needs_staff → queued` and `needs_staff → failed`. |
+| PV-27 | **Retry.** `needs_staff → queued`, due now, with a fresh budget of attempts (the count restarts at 0, so PV-9 applies again). The uncertain flag is **kept**: an uncertain job still only looks the domain up (PV-20). Use it once the cause is fixed: a credential, the registrar balance, the name-server setting, the write switch, a registrar outage. |
+| PV-28 | **Approve the price.** Only when the last code is `loss_hold` or `cost_unknown` and the job is not uncertain. It sets `loss_approved` on the job and queues it as in PV-27. The handler then skips the loss guard (PV-19) for that job only; every other check still runs. The approval is audited with the actor; the cost and price were audited when the job was held. |
+| PV-29 | **Register again (uncertain jobs).** Only on an uncertain job, and only with `confirm_not_registered: true`: the member states they looked in the registrar account and the domain is not there. It clears the uncertain flag and queues the job as in PV-27, so the worker calls `register` again. This is the one action that can lead to a second register call, so it needs the confirmation, the fresh code and the audit record. A registry never registers one name twice, so being wrong costs a refusal rather than a second domain. |
+| PV-30 | **Give up.** `needs_staff → failed` with the code `staff_gave_up`, and the order is rolled up (PV-11). On an uncertain job it also needs `confirm_not_registered: true`, because a failed line is refunded and money may have been spent (PV-T8). Giving up does not refund by itself; until compensation ships, staff refund from the order's payment (PY-22). |
+| PV-31 | **Record.** Each action appends one `staff_action` event to the job's timeline, with the action as its code, and one audit record: `provisioning.job_action` (actor, order, job, action, the code the job was waiting on and whether it was uncertain). Every refusal is audited as `provisioning.job_action_refused` with a fixed reason. Neither holds customer data. The runtime user may update the new `loss_approved` column too; nothing else changes in the grants. |
+| PV-32 | **Plain words.** The order page shows each job's last code as a sentence a member can act on (for example `writes_disabled`: "Real registrations are switched off on this server"), with the code kept beside it. The actions a job allows are the only buttons shown for it, and only to members with the permission; the server checks everything again. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -107,6 +122,11 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 | PV-T13 | I | Registrant contact data leaks into job rows, logs, audit or the admin view | 2 | 2 | PV-17: contacts sent only to the registrar; fixed codes only (PV-8) | `DomainRegisterHandlerTest` |
 | PV-T14 | T | A refusal is read as success (customer told the domain is theirs) or a success as a refusal (refund for a bought domain) | 2 | 3 | PV-21 strict classification; go54 success confirmed with `find`; unclear replies are uncertain, never failed | `DomainNameApiRegistrarTest`, `Go54RegistrarTest` |
 | PV-T15 | T | A crafted domain name changes the go54 request path | 1 | 3 | PV-24 name checked before it reaches the path; fixed operations only | `Go54RegistrarTest` |
+| PV-T16 | E | Someone without the provisioning role, or with a stolen session, retries, approves or gives up a job | 2 | 3 | PV-25 permission on route and service, fresh code, limits, audit | `StaffJobActionsTest`, `AdminRouteCoverageTest` |
+| PV-T17 | T | A staff action makes the same domain be bought twice, or a bought domain be refunded | 2 | 3 | PV-27 keeps the uncertain flag; PV-29 and PV-30 need a stated check of the registrar account on uncertain jobs | `StaffJobActionsTest`, `ProvisioningStoreIntegrationTest` |
+| PV-T18 | T | An action races the worker or another member and changes a job that is no longer waiting | 2 | 2 | PV-26 locks and the `needs_staff` condition | `ProvisioningStoreIntegrationTest` |
+| PV-T19 | T | A loss is approved by mistake or without trace | 2 | 2 | PV-28 only on held jobs, per job, fresh code, audited with the actor | `StaffJobActionsTest`, `DomainRegisterHandlerTest` |
+| PV-T20 | R | Nobody can tell who changed a job or why | 2 | 2 | PV-31 timeline event and audit record for every action and refusal | `StaffJobActionsTest` |
 
 ## 6. Residual risks
 
@@ -117,7 +137,9 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 | R-4 | Registrants without a postcode (common in Nigeria) are sent an empty postcode, which a registry may refuse (`registrar_refused`). | Claude: watch the first real registrations; add a fallback only if a registry needs one. |
 | R-5 | A worker that dies before its register call reached the registrar leaves an uncertain job, which ends in `needs_staff` although nothing was bought. | Accepted: rare, and staff can see the domain is not in our account. |
 | R-6 | Only DomainNameAPI and go54 can register. Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`. | Claude: add those adapters, or pin those extensions to a supported registrar. |
-| R-2 | `needs_staff` jobs have no staff action yet (retry, give up). | Claude: staff actions and alerts with compensation. |
+| R-2 | ~~`needs_staff` jobs have no staff action yet.~~ Closed by section 4.2. Alerts come with compensation. | — |
+| R-7 | Giving up a line does not refund it yet, and nobody is alerted when a job needs staff; staff see it on the order page. | Claude: compensation and alerts next. |
+| R-8 | The founder roles do not include Provisioning Operator, so while there is only one active staff member nobody can use these actions. | CEO: grant the role from the Staff page once a second manager exists, or decide to add it to the founder roles. |
 
 ## 7. Review log
 
@@ -125,3 +147,4 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 |---|---|
 | 10 Dec 2026 | First version before code: PV-1 to PV-14, PV-T1 to PV-T9. |
 | 11 Dec 2026 | Domain registration handler before code: PV-15 to PV-24, PV-T10 to PV-T15, R-3 to R-6; R-1 closed. CEO chose a simulated registrar on staging. |
+| 11 Dec 2026 | Staff actions before code: PV-25 to PV-32, PV-T16 to PV-T20, R-7, R-8; R-2 closed. |

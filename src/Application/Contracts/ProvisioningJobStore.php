@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Provisioning\StaffJobAction;
 
 /** Provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1 to PV-13). */
 interface ProvisioningJobStore
@@ -56,11 +58,20 @@ interface ProvisioningJobStore
     public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool;
 
     /**
-     * The staff view of an order's jobs, by line (PV-13).
+     * PV-26 to PV-31, in one transaction with the order and then the job
+     * locked: applies a staff action to a job that is still `needs_staff`,
+     * appends a `staff_action` event and, when the job is given up, rolls
+     * the order up (PV-11). Nothing changes on a refusal.
+     */
+    public function staffAction(string $jobId, StaffJobAction $action, bool $confirmed, \DateTimeImmutable $now): StaffActionResult;
+
+    /**
+     * The staff view of an order's jobs, by line (PV-13), with the actions
+     * each job that needs staff allows (PV-32).
      *
      * @return list<array{
      *     id: string, line_no: int, domain: string, kind: string, state: string, attempts: int, uncertain: bool,
-     *     next_attempt_at: ?string, last_code: ?string, provider_ref: ?string, created_at: string, state_changed_at: string,
+     *     loss_approved: bool, actions: list<string>, next_attempt_at: ?string, last_code: ?string, provider_ref: ?string, created_at: string, state_changed_at: string,
      *     events: list<array{at: string, event: string, attempt: int, code: ?string}>
      * }>
      */

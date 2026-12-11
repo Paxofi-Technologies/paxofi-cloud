@@ -80,7 +80,8 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         if ($registrant === null) {
             return JobOutcome::needsStaff('registrant_invalid');
         }
-        $hold = $this->lossGuard($line);
+        // PV-28: a member approved this job's price; every other check still ran.
+        $hold = $job->lossApproved ? null : $this->lossGuard($line);
         if ($hold !== null) {
             return $hold;
         }
