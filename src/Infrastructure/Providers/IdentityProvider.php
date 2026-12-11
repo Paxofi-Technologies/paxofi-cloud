@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Audit\AuditLogViewer;
+use PaxofiCloud\Application\Email\Delivery\DeliveryReports;
+use PaxofiCloud\Application\Email\Delivery\EmailDeliveryViewer;
+use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
+use PaxofiCloud\Http\Controllers\EmailWebhookController;
+use PaxofiCloud\Infrastructure\Email\DeliveryReportSources;
+use PaxofiCloud\Infrastructure\Email\MysqlEmailDeliveryEvents;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\AuditLog;
@@ -848,6 +854,26 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
             ));
         });
+
+        // Email delivery reports (email E-15): webhook receivers on the web tier, and the staff view.
+        $container->singleton(EmailWebhookController::class, static function (Container $c): EmailWebhookController {
+            $events = new MysqlEmailDeliveryEvents(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+
+            return new EmailWebhookController(new DeliveryReports(
+                DeliveryReportSources::fromEnvironment(static fn (string $name): string|false => getenv($name)),
+                $events,
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                Resolve::get($c, Logger::class),
+            ));
+        });
+        $container->singleton(AdminEmailDeliveriesController::class, static fn (Container $c): AdminEmailDeliveriesController => new AdminEmailDeliveriesController(new EmailDeliveryViewer(
+            Resolve::get($c, StaffAuthorizer::class),
+            new MysqlEmailDeliveryEvents(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            Resolve::get($c, AuditTrail::class),
+        )));
 
         $container->singleton(HumanVerification::class, static fn (Container $c): HumanVerification => self::humanVerification($c));
         $container->singleton(ChallengeGate::class, static fn (Container $c): ChallengeGate => new ChallengeGate(Resolve::get($c, HumanVerification::class)));

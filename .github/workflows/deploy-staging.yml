@@ -217,11 +217,23 @@ jobs:
         env:
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          # Email delivery-report webhook secrets (email threat model E-15),
+          # each sent only when set: older agents refuse unknown names.
+          EMAIL_WEBHOOK_BREVO_TOKEN: ${{ secrets.EMAIL_WEBHOOK_BREVO_TOKEN }}
+          EMAIL_WEBHOOK_POSTMARK_SECRET: ${{ secrets.EMAIL_WEBHOOK_POSTMARK_SECRET }}
+          EMAIL_WEBHOOK_RESEND_SECRET: ${{ secrets.EMAIL_WEBHOOK_RESEND_SECRET }}
         run: |
           set -uo pipefail
-          printf 'TURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SITE_KEY" "$TURNSTILE_SECRET_KEY" \
-            | ssh -F "$RUNNER_TEMP/ssh_config" staging web-secrets
+          {
+            printf 'TURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SITE_KEY" "$TURNSTILE_SECRET_KEY"
+            if [ -n "$EMAIL_WEBHOOK_BREVO_TOKEN" ]; then printf 'EMAIL_WEBHOOK_BREVO_TOKEN=%s\n' "$EMAIL_WEBHOOK_BREVO_TOKEN"; fi
+            if [ -n "$EMAIL_WEBHOOK_POSTMARK_SECRET" ]; then printf 'EMAIL_WEBHOOK_POSTMARK_SECRET=%s\n' "$EMAIL_WEBHOOK_POSTMARK_SECRET"; fi
+            if [ -n "$EMAIL_WEBHOOK_RESEND_SECRET" ]; then printf 'EMAIL_WEBHOOK_RESEND_SECRET=%s\n' "$EMAIL_WEBHOOK_RESEND_SECRET"; fi
+          } | ssh -F "$RUNNER_TEMP/ssh_config" staging web-secrets
           rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 64 ] && [ -n "$EMAIL_WEBHOOK_BREVO_TOKEN$EMAIL_WEBHOOK_POSTMARK_SECRET$EMAIL_WEBHOOK_RESEND_SECRET" ]; then
+            echo "::error::The staging host refused the web settings. If an EMAIL_WEBHOOK_* secret is new, run Infra Staging (plan + apply) so the host gets a deploy agent that knows it, then deploy again."
+          fi
           if [ "$rc" -eq 64 ]; then
             echo "::warning::This staging host's deploy agent predates Turnstile. Run Infra Staging plan + apply (replaces the server) and deploy again; until then the challenge is off."
           elif [ "$rc" -ne 0 ]; then

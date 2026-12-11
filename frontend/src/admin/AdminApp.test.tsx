@@ -1258,7 +1258,7 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/domain-costs', ['catalogue.view'])).toBe('domain-costs');
     expect(adminPageForPath('/domain-costs', ['ticket.reply'])).toBe('overview');
     expect(adminPageForPath('/nope', ['catalogue.view'])).toBe('overview');
-    expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/orders']);
+    expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/orders', '/email-delivery']);
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/refunds']);
     expect(adminPageForPath('/refunds', ['customer.view'])).toBe('overview');

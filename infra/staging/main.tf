@@ -152,11 +152,13 @@ resource "cloudflare_zero_trust_access_application" "web" {
   ]
 }
 
-# Gateway webhooks (payments threat model PY-7, PY-18): Paystack and
-# Flutterwave cannot sign in to Access, so exactly these two paths bypass it.
-# Nothing else on the host does (a more specific path wins in Access). The
-# app checks the gateway's signature before reading the body; nginx accepts
-# only POST up to 64 KiB there and sends it to payments-web alone.
+# Provider webhooks cannot sign in to Access, so exactly these paths bypass
+# it; nothing else on the host does (a more specific path wins in Access).
+# Gateways (payments threat model PY-7, PY-18): the app checks the gateway's
+# signature before reading the body; nginx accepts only POST up to 64 KiB and
+# sends it to payments-web alone. Email delivery reports (email threat model
+# E-15, M-19): the app checks the provider's token or signature first and
+# answers 404 while no secret is set; nginx accepts only POST up to 64 KiB.
 resource "cloudflare_zero_trust_access_policy" "webhooks" {
   account_id = local.account_id
   name       = "${local.name}-webhooks-bypass"
@@ -165,9 +167,9 @@ resource "cloudflare_zero_trust_access_policy" "webhooks" {
 }
 
 resource "cloudflare_zero_trust_access_application" "webhooks" {
-  for_each             = toset(["paystack", "flutterwave"])
+  for_each             = toset(["paystack", "flutterwave", "email/brevo", "email/postmark", "email/resend"])
   account_id           = local.account_id
-  name                 = "${local.name}-webhook-${each.key}"
+  name                 = "${local.name}-webhook-${replace(each.key, "/", "-")}"
   type                 = "self_hosted"
   domain               = "${local.web_host}/webhooks/${each.key}"
   session_duration     = "15m"

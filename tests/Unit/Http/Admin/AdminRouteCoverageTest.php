@@ -16,6 +16,7 @@ use PaxofiCloud\Http\Admin\AdminRoute;
 use PaxofiCloud\Http\Admin\AdminRoutes;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuditLogController;
+use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCodeSignInController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
@@ -124,6 +125,8 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/orders/credit-note/pdf' => 'customer.view',
         'POST /admin-api/v1/orders/cancel' => 'billing.refund.issue',
         'POST /admin-api/v1/orders/jobs/action' => 'provisioning.job.manage',
+        'GET /admin-api/v1/email-deliveries' => 'customer.view',
+        'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
         'GET /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/cancel' => 'billing.refund.issue',
@@ -289,6 +292,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminGatewayChecksController => throw new ReachedController(),
             static fn (): AdminOrderCancelController => throw new ReachedController(),
             static fn (): AdminProvisioningJobsController => throw new ReachedController(),
+            static fn (): AdminEmailDeliveriesController => throw new ReachedController(),
         );
     }
 }
