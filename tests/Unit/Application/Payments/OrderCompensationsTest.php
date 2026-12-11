@@ -102,6 +102,7 @@ final class OrderCompensationsTest extends TestCase
         $billing = array_values(array_filter($this->outbox->queued, static fn (array $q): bool => $q['to'] === 'billing@paxofi.example'))[0];
         self::assertSame('requested', $billing['parameters']['event']);
         self::assertSame('', $billing['parameters']['actor_name'], 'no staff member asked for it');
+        self::assertSame('1', $billing['parameters']['automatic']);
     }
 
     public function testARefundWaitingForApprovalTellsStaffButNotTheCustomerYet(): void

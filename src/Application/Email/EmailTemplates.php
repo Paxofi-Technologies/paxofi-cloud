@@ -777,7 +777,8 @@ final readonly class EmailTemplates
         };
         $reason = RefundReason::tryFrom($parameters['reason'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown refund reason.');
         $actor = trim($parameters['actor_name'] ?? '');
-        $actor = $actor === '' ? (str_starts_with($event, 'payout_') ? 'none (the payments worker)' : 'not recorded') : self::personName($actor);
+        $actor = $actor === '' ? (str_starts_with($event, 'payout_') ? 'none (the payments worker)'
+            : (($parameters['automatic'] ?? '') === '1' ? 'none (automatic refund of lines that could not be delivered)' : 'not recorded')) : self::personName($actor);
         $link = $this->adminUrl . '/refunds';
         $lead = "A refund of {$amount} for invoice {$invoice} {$what}. Staff member: {$actor}.";
         $text = <<<TXT
