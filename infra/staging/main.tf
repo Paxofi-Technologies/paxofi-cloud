@@ -208,6 +208,19 @@ resource "hcloud_firewall" "staging" {
   labels = local.labels
 }
 
+# The deploy agent ships gzip+base64 (cloud-init `gz+b64`): Hetzner caps
+# user data at 32 KiB, and the plain agent with YAML indentation exceeds it.
+locals {
+  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    tunnel_token          = data.cloudflare_zero_trust_tunnel_cloudflared_token.staging.token
+    cloudflared_image     = local.cloudflared_image
+    deploy_ssh_public_key = trimspace(var.deploy_ssh_public_key)
+    deploy_agent_gz_b64   = base64gzip(file("${path.module}/../../deploy/staging/host/paxoficloud-deploy"))
+    # The compose file ships inside each release's php image (deploy threat
+    # model P-14), so a container change is a deploy, not a new server.
+  })
+}
+
 resource "hcloud_server" "staging" {
   name         = local.name
   server_type  = var.server_type
@@ -224,18 +237,18 @@ resource "hcloud_server" "staging" {
     ipv6_enabled = true
   }
 
-  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-    tunnel_token          = data.cloudflare_zero_trust_tunnel_cloudflared_token.staging.token
-    cloudflared_image     = local.cloudflared_image
-    deploy_ssh_public_key = trimspace(var.deploy_ssh_public_key)
-    deploy_agent          = file("${path.module}/../../deploy/staging/host/paxoficloud-deploy")
-    # The compose file ships inside each release's php image (deploy threat
-    # model P-14), so a container change is a deploy, not a new server.
-  })
+  user_data = local.user_data
 
   lifecycle {
     # A changed host definition (user_data) replaces the server; the plan shows
     # it before anyone approves the apply. New image builds never do.
     ignore_changes = [image]
+
+    # Hetzner refuses user data over 32 KiB only at apply time, after the
+    # plan was approved; fail the plan instead.
+    precondition {
+      condition     = length(local.user_data) <= 32768
+      error_message = "Rendered cloud-init is over Hetzner's 32 KiB user-data limit; shrink the deploy agent or the template."
+    }
   }
 }
