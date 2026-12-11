@@ -20,7 +20,8 @@ final readonly class RefundOutcome
         public Money $amount,
         public RefundDestination $destination,
         public RefundReason $reason,
-        public string $requestedBy,
+        /** Null for an automatic refund of undelivered lines (AC-1). */
+        public ?string $requestedBy,
         public ?string $creditNoteId = null,
         public ?string $creditNoteNumber = null,
         public bool $invoiceFullyCredited = false,

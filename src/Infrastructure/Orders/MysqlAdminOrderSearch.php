@@ -204,9 +204,11 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'failure_reason' => self::nullableString($r, 'failure_reason'),
                 'requested_at' => self::time(Row::string($r, 'requested_at')),
                 'completed_at' => ($completedAt = self::nullableString($r, 'completed_at')) === null ? null : self::time($completedAt),
+                // PV-40: an automatic refund of undelivered lines.
+                'automatic' => Row::string($r, 'requested_via') === 'compensation',
             ], $this->repository->fetchAll(
                 'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.id AS credit_note_id, cn.number AS credit_note_number,
-                        r.failure_reason, r.requested_at, r.completed_at
+                        r.failure_reason, r.requested_at, r.completed_at, r.requested_via
                  FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
                  WHERE r.invoice_id = :invoice ORDER BY r.requested_at DESC, r.id DESC LIMIT 100',
                 ['invoice' => Row::string($invoiceRow, 'id')],
@@ -262,11 +264,34 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'outside_refunds' => $outsideRefunds,
             // PV-13: the order's provisioning jobs and their timeline.
             'provisioning' => (new MysqlProvisioningTimeline($this->repository))->forOrder(Row::string($order, 'id')),
+            // PV-40: what the automatic refund of undelivered lines did, once it ran.
+            'compensation' => $this->compensation(Row::string($order, 'id')),
             'customer' => [
                 'account_id' => $account,
                 'owner_name' => $owner['name'] ?? null,
                 'owner_email' => $owner['email'] ?? null,
             ],
+        ];
+    }
+
+    /** @return array{outcome: string, code: ?string, refund_id: ?string, amount_minor: ?int, currency: ?string, created_at: string}|null */
+    private function compensation(string $orderId): ?array
+    {
+        $row = $this->repository->fetchAll(
+            'SELECT outcome, code, refund_id, amount_minor, currency, created_at FROM order_compensations WHERE order_id = :id',
+            ['id' => $orderId],
+        )[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+
+        return [
+            'outcome' => Row::string($row, 'outcome'),
+            'code' => self::nullableString($row, 'code'),
+            'refund_id' => self::nullableString($row, 'refund_id'),
+            'amount_minor' => ($row['amount_minor'] ?? null) === null ? null : Row::int($row, 'amount_minor'),
+            'currency' => self::nullableString($row, 'currency'),
+            'created_at' => self::time(Row::string($row, 'created_at')),
         ];
     }
 

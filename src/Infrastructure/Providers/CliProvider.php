@@ -48,6 +48,8 @@ use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\PaymentNotices;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
+use PaxofiCloud\Application\Payments\OrderCompensations;
+use PaxofiCloud\Application\Payments\RefundCustomerNotice;
 use PaxofiCloud\Application\Payments\RefundPayouts;
 use PaxofiCloud\Application\Payments\ExternalRefunds;
 use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
@@ -509,7 +511,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, static fn (): RefundPayouts => self::paymentSteps($c)[2]));
+            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c)));
             $registry->register(new StaffBootstrapCommand(
                 static fn (): StaffInvitations => Resolve::get($c, StaffInvitations::class),
                 $console,
@@ -601,6 +603,26 @@ final readonly class CliProvider implements Provider
                 $logger,
             )),
         ];
+    }
+
+    /** PV-34: automatic refunds of undelivered lines; database only, the payout step sends the money. */
+    private static function compensations(Container $c): OrderCompensations
+    {
+        $connection = Resolve::get($c, Connection::class);
+        $repository = Resolve::get($c, Repository::class);
+        $transactions = Resolve::get($c, TransactionManager::class);
+        $refunds = new MysqlRefundStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
+        $logger = Resolve::get($c, Logger::class);
+        $outbox = Resolve::get($c, EmailOutbox::class);
+
+        return new OrderCompensations(
+            $refunds,
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            $logger,
+            new RefundStaffNotices($refunds, Resolve::get($c, StaffDirectory::class), $outbox, $logger),
+            new RefundCustomerNotice($refunds, $outbox, $logger),
+        );
     }
 
     public function boot(Application $application): void

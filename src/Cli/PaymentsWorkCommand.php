@@ -7,6 +7,7 @@ namespace PaxofiCloud\Cli;
 use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
+use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundPayouts;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
@@ -35,6 +36,7 @@ final readonly class PaymentsWorkCommand implements Command
      * @param (\Closure(): PaymentVerifier)|null $verifier built lazily, like the intake
      * @param (\Closure(): InvoiceExpiry)|null $expiry built lazily, like the intake
      * @param (\Closure(): RefundPayouts)|null $refunds built lazily, like the intake
+     * @param (\Closure(): OrderCompensations)|null $compensations built lazily, like the intake (PV-34)
      */
     public function __construct(
         private \Closure $intake,
@@ -44,6 +46,7 @@ final readonly class PaymentsWorkCommand implements Command
         private ?\Closure $verifier = null,
         private ?\Closure $expiry = null,
         private ?\Closure $refunds = null,
+        private ?\Closure $compensations = null,
     ) {
     }
 
@@ -70,6 +73,7 @@ final readonly class PaymentsWorkCommand implements Command
             $verifier = $this->verifier !== null ? ($this->verifier)() : null;
             $expiry = $this->expiry !== null ? ($this->expiry)() : null;
             $refunds = $this->refunds !== null ? ($this->refunds)() : null;
+            $compensations = $this->compensations !== null ? ($this->compensations)() : null;
         } catch (\InvalidArgumentException $e) {
             $this->console->error('Payments worker is not configured: ' . $e->getMessage());
 
@@ -102,6 +106,12 @@ final readonly class PaymentsWorkCommand implements Command
             } catch (\Throwable $e) {
                 $this->console->error('Refund step failed: ' . $e::class);
             }
+            $compensated = 0;
+            try {
+                $compensated = $compensations?->runOnce() ?? 0;
+            } catch (\Throwable $e) {
+                $this->console->error('Compensation step failed: ' . $e::class);
+            }
             $expired = 0;
             if ($expiry !== null && ($once || time() >= $nextExpiry)) {
                 $nextExpiry = time() + self::EXPIRY_EVERY_SECONDS;
@@ -112,11 +122,11 @@ final readonly class PaymentsWorkCommand implements Command
                 }
             }
             if ($once) {
-                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $expired));
+                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s), %d compensated order(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $compensated, $expired));
 
                 return 0;
             }
-            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $expired === 0) {
+            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $compensated === 0 && $expired === 0) {
                 $sleep(1);
             }
         } while (time() < $deadline);

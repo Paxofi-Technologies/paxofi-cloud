@@ -58,6 +58,8 @@ final readonly class RefundStaffNotices
                     'destination' => $outcome->destination->value,
                     'reason' => $outcome->reason->value,
                     'actor_name' => $actorName,
+                    // PV-39: no staff member asked for an automatic refund of undelivered lines.
+                    'automatic' => $actorId === null && $outcome->requestedBy === null ? '1' : '0',
                 ]);
             }
         } catch (\Throwable $e) {

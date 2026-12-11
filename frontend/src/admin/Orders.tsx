@@ -104,6 +104,15 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   staff_gave_up: 'A staff member gave up on this job.',
 };
 
+/** PV-35, PV-40: why an automatic refund was left to staff, in plain words. */
+export const COMPENSATION_CODE_TEXT: Record<string, string> = {
+  no_payment: 'No card or bank payment paid this invoice, so nothing could be sent back automatically.',
+  several_payments: 'More than one payment paid this invoice. Refund the failed lines by hand from the right payment.',
+  currency_mismatch: "The payment was not in the invoice's currency. Refund the failed lines by hand.",
+  refund_exists: 'This payment already had a refund, so the failed lines were not refunded automatically. Check what is left and refund by hand if needed.',
+  not_refundable: 'The amount for the failed lines does not fit what is left to refund on the payment. Refund by hand if needed.',
+};
+
 const JOB_ACTION_LABELS: Record<StaffJobAction, string> = {
   retry: 'Retry',
   approve_price: 'Approve the price',
@@ -706,7 +715,7 @@ function OrderDetailBody({
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
-  const { order, lines, invoice, attempts, refunds, outsideRefunds, provisioning, customer } = detail;
+  const { order, lines, invoice, attempts, refunds, outsideRefunds, provisioning, compensation, customer } = detail;
   const money = (minor: number) => formatMoney({ minor, currency: order.currency });
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
   // Payments SC-5: offered only where the server would allow it; the server checks again.
@@ -932,6 +941,23 @@ function OrderDetailBody({
             </table>
           </div>
         )}
+        {compensation !== null && (
+          <p className={compensation.outcome === 'needs_staff' ? undefined : 'pc-muted'} role={compensation.outcome === 'needs_staff' ? 'status' : undefined}>
+            {compensation.outcome === 'requested' && compensation.amountMinor !== null && compensation.currency !== null ? (
+              <>
+                Lines that could not be delivered were refunded automatically: {formatMoney({ minor: compensation.amountMinor, currency: compensation.currency })} to the card or bank account that paid
+                ({formatWhen(compensation.createdAt)}). See Refunds below.
+              </>
+            ) : compensation.outcome === 'nothing_left' ? (
+              <>Nothing was refunded automatically: the payment had already been refunded in full.</>
+            ) : (
+              <>
+                <strong>Needs staff:</strong> {(compensation.code !== null ? COMPENSATION_CODE_TEXT[compensation.code] : undefined) ?? 'The failed lines were not refunded automatically.'}{' '}
+                {compensation.code !== null && <code>{compensation.code}</code>}
+              </>
+            )}
+          </p>
+        )}
       </Card>
 
       <Card title="Refunds">
@@ -1028,6 +1054,12 @@ function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetch
         {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
         <br />
         <span className="pc-muted">{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</span>
+        {refund.automatic && (
+          <>
+            <br />
+            <span className="pc-small">Automatic: lines not delivered</span>
+          </>
+        )}
       </td>
       <td>
         <RefundState state={refund.state} />

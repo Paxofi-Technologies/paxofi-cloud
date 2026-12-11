@@ -22,7 +22,7 @@ use PaxofiCloud\Domain\Payments\RefundState;
  *
  * @phpstan-type RefundRow array{id: string, state: string, destination: string, reason: string, note: ?string, amount_minor: int, currency: string,
  *     needs_approval: bool, payment_reference: string, gateway: string, invoice_number: string, order_id: string, order_number: string,
- *     requested_by: string, requested_by_name: string, requested_at: string, approved_by_name: ?string, approved_at: ?string,
+ *     requested_by: ?string, requested_by_name: string, automatic: bool, requested_at: string, approved_by_name: ?string, approved_at: ?string,
  *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool}
  */
 interface RefundStore

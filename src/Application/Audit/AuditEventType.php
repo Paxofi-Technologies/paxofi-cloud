@@ -95,6 +95,8 @@ final class AuditEventType
     // Provisioning PV-31: a staff action on a job that needs staff, and every refusal of one.
     public const string PROVISIONING_JOB_ACTION = 'provisioning.job_action';
     public const string PROVISIONING_JOB_ACTION_REFUSED = 'provisioning.job_action_refused';
+    /** PV-39: an order with undelivered lines was compensated (or sent to staff). */
+    public const string PROVISIONING_COMPENSATED = 'provisioning.compensated';
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';

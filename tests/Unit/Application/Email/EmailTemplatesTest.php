@@ -89,6 +89,17 @@ final class EmailTemplatesTest extends TestCase
         $templates->render($to, 'verify-email', ['token' => 'short"><a href=x>'], 'k');
     }
 
+    public function testAnAutomaticRefundSaysNoStaffMemberAskedForIt(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', adminUrl: 'https://admin.paxofi.com');
+        $parameters = ['name' => 'Bola', 'event' => 'requested', 'invoice' => 'PXC-2026-000042', 'amount_minor' => '2150000', 'currency' => 'NGN',
+            'destination' => 'gateway', 'reason' => 'provisioning_failed', 'actor_name' => ''];
+        $to = new EmailAddress('billing@example.ng');
+
+        self::assertStringContainsString('Staff member: none (automatic refund of lines that could not be delivered).', $templates->render($to, EmailTemplates::BILLING_REFUND, $parameters + ['automatic' => '1'], 'k1')->textBody);
+        self::assertStringContainsString('Staff member: not recorded.', $templates->render($to, EmailTemplates::BILLING_REFUND, $parameters + ['automatic' => '0'], 'k2')->textBody, 'the reason alone does not make it automatic');
+    }
+
     public function testSignInAlertsShowDeviceLocationIpAndNigerianTime(): void
     {
         $templates = new EmailTemplates('https://cloud.paxofi.com');

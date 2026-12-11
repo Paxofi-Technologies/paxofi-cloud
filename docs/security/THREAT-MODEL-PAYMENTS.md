@@ -265,6 +265,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-10 | §13.3, written before the code (CEO request after the staging dashboard refund showed nothing): ER-7 "Check the gateway for refunds" on the order detail (the web tier only makes the check due; the worker calls the gateway), ER-8 the last check's outcome, ER-9 last genuine and rejected webhook per gateway on the Payment gateways page; threats PT-70 to PT-72 | Claude (security engineering) |
 | 2026-12-10 | §14 staff cancel actions, written before the code (CEO request): SC-1 cancel an unpaid order from the admin order detail under the customer's rules, with `billing.refund.issue`, a fresh code and a fixed reason; SC-3 audit and customer email without the reason; SC-4 "Cancel and refund in full" reuses the refund form; threats PT-73 to PT-76 | Claude (security engineering) |
 | 2026-12-10 | §13.4 recording an outside refund, written before the code (CEO request): ER-10 marker on the Orders list, ER-11 "Record this refund" asked by a member with `billing.refund.issue` and a fresh code for a completed outside refund, always approved by a second member (CEO decision), ER-12 the approval books it as a completed refund in one transaction (credit note, ledger, attempt, invoice, order) and never as payable, ER-13 counted once; threats PT-77 to PT-80. Migration 0039 adds `external_refunds.refund_id`. | Claude (security engineering) |
+| 2026-12-11 | Section 15 (automatic refunds for undelivered lines, AC-1 to AC-4, PT-81 to PT-83), written before the code. A refund may be requested by the system (`requested_via = 'compensation'`, no staff requester); every refund rule applies unchanged. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -386,3 +387,25 @@ Staff could see an order but not cancel it for the customer, and a refund was th
 | PT-74 | T | A staff cancel throws away a payment that is on its way, or cancels a paid order without a refund | 2 | 3 | SC-1: same guarded update as the customer's cancel (unpaid invoice, no open attempt, in one transaction); a paid order can only be undone by a refund (SC-4) | `StaffOrderCancellationTest`, `StaffOrderCancellationIntegrationTest` |
 | PT-75 | R | A customer disputes a cancel they did not ask for and nobody can say who did it or why | 2 | 2 | SC-2, SC-3: fixed reason, audited with actor and reason; the customer is told at once | `StaffOrderCancellationTest` |
 | PT-76 | I | The staff reason (for example suspected fraud) is shown to the customer | 2 | 2 | SC-3: the customer email carries only order and invoice numbers; the reason stays in the audit log | `EmailTemplatesTest` |
+
+## 15. Automatic refunds for lines that could not be delivered (CEO decision 11 Dec 2026)
+
+The decisions are in THREAT-MODEL-PROVISIONING.md section 4.3 (PV-33 to PV-40). What changes on the payments side:
+
+### 15.1 Design decisions
+
+| ID | Decision |
+|---|---|
+| AC-1 | **A refund with no staff requester.** `refunds.requested_via` is `staff` or `compensation`; `requested_by` is set exactly when it is `staff` (a CHECK). Every rule of PY-22 to PY-31 applies unchanged: the refundable check under the attempt lock, the PY-23 threshold per payment, credit notes, the ledger and the payout steps. |
+| AC-2 | **Four-eyes.** The PY-23 table CHECK still holds: an approved refund that needed approval has an approver. With no requester, any member with `billing.refund.approve` may approve; only approvers may cancel. A refund for a line a member gave up always needs approval (PV-37). |
+| AC-3 | **Only to where the money came from.** Destination is always `gateway`, on the payment that paid the invoice; nothing about the destination or amount comes from a request. |
+| AC-4 | **One per order.** `order_compensations` (insert-only, keyed by order) is written in the same transaction as the refund. |
+
+### 15.2 Threats
+
+| ID | STRIDE | Threat | L | I | Mitigation | Test |
+|---|---|---|---|---|---|---|
+| PT-81 | T | An automatic refund is created twice, or on top of a staff refund, so more is returned than was paid for the failed lines | 2 | 3 | AC-4; PV-35 any existing refund sends the order to staff; PY-22 under the attempt lock | `CompensationIntegrationTest` |
+| PT-82 | E | Removing the staff requester weakens four-eyes (a member approves a refund they caused) | 2 | 2 | AC-2: the table CHECK is unchanged; a given-up line always needs an approver; R-9 in the provisioning model | `CompensationIntegrationTest`, `RefundsIntegrationTest` |
+| PT-83 | R | Nobody can tell who asked for an automatic refund | 2 | 2 | AC-1: `requested_via = 'compensation'`; audited with the actor `system` and the order (PV-39) | `OrderCompensationsTest` |
+
