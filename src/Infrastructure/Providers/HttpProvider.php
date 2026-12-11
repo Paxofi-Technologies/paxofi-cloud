@@ -60,6 +60,8 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
+use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
+use PaxofiCloud\Http\Controllers\EmailWebhookController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
 use PaxofiCloud\Http\Middleware\ApiWriteGuardMiddleware;
@@ -91,6 +93,11 @@ final class HttpProvider implements Provider
             $dispatcher = new ControllerDispatcher($c);
             $router->controller('GET', '/health/live', LivenessController::class, $dispatcher);
             $router->controller('GET', '/health/ready', ReadinessController::class, $dispatcher);
+            // Email delivery reports (email E-15): display-only, each path 404 until its secret is set.
+            $emailWebhooks = static fn (): EmailWebhookController => Resolve::get($c, EmailWebhookController::class);
+            $router->post('/webhooks/email/brevo', static fn (HttpRequest $r): HttpResponse => $emailWebhooks()->brevo($r));
+            $router->post('/webhooks/email/postmark', static fn (HttpRequest $r): HttpResponse => $emailWebhooks()->postmark($r));
+            $router->post('/webhooks/email/resend', static fn (HttpRequest $r): HttpResponse => $emailWebhooks()->resend($r));
             $router->controller('POST', '/api/v1/auth/register', RegisterController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/verify-email', VerifyEmailController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/resend-verification', ResendVerificationController::class, $dispatcher);
@@ -195,6 +202,7 @@ final class HttpProvider implements Provider
             static fn (): AdminGatewayChecksController => Resolve::get($c, AdminGatewayChecksController::class),
             static fn (): AdminOrderCancelController => Resolve::get($c, AdminOrderCancelController::class),
             static fn (): AdminProvisioningJobsController => Resolve::get($c, AdminProvisioningJobsController::class),
+            static fn (): AdminEmailDeliveriesController => Resolve::get($c, AdminEmailDeliveriesController::class),
         );
     }
 

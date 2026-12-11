@@ -145,12 +145,23 @@ grep -qF -- "$brevo_smtp_key" "$root/var/log/paxoficloud/deploy.log" && fail "th
 echo "== web secrets"
 printf 'EMAIL_PROVIDER=smtp\n' | run web-secrets 2>/dev/null && fail "web-secrets accepted a mail setting"
 printf 'TURNSTILE_SECRET_KEY=abc def;id\n' | run web-secrets 2>/dev/null && fail "web-secrets accepted a malformed key"
+printf 'EMAIL_WEBHOOK_BREVO_TOKEN=tooshort\n' | run web-secrets 2>/dev/null && fail "web-secrets accepted a short webhook token"
+printf 'EMAIL_WEBHOOK_RESEND_SECRET=not-a-svix-secret-aaaaaaaaaaaaaaaa\n' | run web-secrets 2>/dev/null && fail "web-secrets accepted a malformed Resend secret"
+printf 'BREVO_API_KEY=xkeysib-%s\n' "$(openssl rand -hex 20)" | run web-secrets 2>/dev/null && fail "web-secrets accepted a sending key"
 [ -s "$root/etc/paxoficloud/web.env" ] && fail "a refused web update was written"
 turnstile="0x4AAAAAAA$(openssl rand -hex 12)"
-printf 'TURNSTILE_SITE_KEY=0x4AAAAAAAsitekey01\nTURNSTILE_SECRET_KEY=%s\n' "$turnstile" | run web-secrets 2>/dev/null || fail "web-secrets refused valid keys"
+brevo_hook="$(openssl rand -hex 24)"
+postmark_hook="$(openssl rand -hex 24)"
+resend_hook="whsec_$(openssl rand -base64 24)"
+printf 'TURNSTILE_SITE_KEY=0x4AAAAAAAsitekey01\nTURNSTILE_SECRET_KEY=%s\nEMAIL_WEBHOOK_BREVO_TOKEN=%s\nEMAIL_WEBHOOK_POSTMARK_SECRET=%s\nEMAIL_WEBHOOK_RESEND_SECRET=%s\n' \
+  "$turnstile" "$brevo_hook" "$postmark_hook" "$resend_hook" | run web-secrets 2>/dev/null || fail "web-secrets refused valid keys"
 [ "$(stat -c %a "$root/etc/paxoficloud/web.env")" = 600 ] || fail "web.env is not 0600"
 grep -qxF "TURNSTILE_SECRET_KEY=$turnstile" "$root/etc/paxoficloud/web.env" || fail "Turnstile secret not stored"
 grep -qF -- "$turnstile" "$root/var/log/paxoficloud/deploy.log" && fail "the Turnstile secret reached the deploy log"
+grep -qxF "EMAIL_WEBHOOK_RESEND_SECRET=$resend_hook" "$root/etc/paxoficloud/web.env" || fail "Resend webhook secret not stored"
+for hook in "$brevo_hook" "$postmark_hook" "$resend_hook"; do
+  grep -qF -- "$hook" "$root/var/log/paxoficloud/deploy.log" && fail "an email webhook secret reached the deploy log"
+done
 
 echo "== staff bootstrap (§6.19)"
 printf 'EMAIL=ada@example.invalid\nNAME=Ada $(id)\n' | run staff-bootstrap 2>/dev/null && fail "staff-bootstrap accepted a shell-looking name"

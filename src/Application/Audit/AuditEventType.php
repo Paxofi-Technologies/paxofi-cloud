@@ -112,6 +112,10 @@ final class AuditEventType
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment.amount_mismatch';
     public const string PAYMENT_ABANDONED = 'payment.abandoned';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';
+    // Email delivery reports (email threat model E-15): provider and fixed reason only.
+    public const string EMAIL_WEBHOOK_REJECTED = 'email.webhook_rejected';
+    // A staff lookup of one address's delivery history (M-23): actor and a hash prefix, never the address.
+    public const string EMAIL_DELIVERY_LOOKUP = 'email.delivery_lookup';
     public const string TAX_RATE_CHANGED = 'tax_rate.changed';
     public const string DOMAIN_SEARCH_SETTINGS_CHANGED = 'domain_search.settings_changed';
     public const string EXTENSION_LOOKUP_CHANGED = 'domain_search.lookup_changed';

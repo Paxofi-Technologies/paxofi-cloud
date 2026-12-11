@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -75,6 +75,7 @@ import { GatewayWebhooks } from './GatewayWebhooks';
 import { PaymentFeesPage } from './PaymentFees';
 import { SellerDetailsPage } from './SellerDetails';
 import { OrdersPage } from './Orders';
+import { EmailDeliveriesPage } from './EmailDeliveries';
 import { RefundsPage } from './Refunds';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
@@ -622,7 +623,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'email-delivery' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -654,6 +655,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view' },
   { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue' },
+  { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view' },
   { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
   {
     id: 'providers-domains',
@@ -797,6 +799,7 @@ function Dashboard({
           {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'email-delivery' && <EmailDeliveriesPage fetchImpl={fetchImpl} />}
           {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
         </div>
       </StepUpPasskeyProvider>

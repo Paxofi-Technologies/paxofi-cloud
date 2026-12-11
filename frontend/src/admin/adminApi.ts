@@ -1920,3 +1920,96 @@ export const recordOutsideRefund = (
 /** Cancel a pending refund: no code, because nothing is paid. */
 export const cancelRefund = (csrfToken: string, refundId: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/refunds/cancel`, { refund_id: refundId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One sent message on the "Email delivery" page (email threat model E-15): never an address. */
+export interface EmailDeliveryRow {
+  id: string;
+  template: string;
+  status: string;
+  provider: string | null;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  reports: number;
+  outcome: string | null;
+  reason: string | null;
+  outcomeAt: string | null;
+}
+
+export interface EmailDeliveryFilters {
+  email?: string;
+  status?: string;
+  outcome?: string;
+  before?: string | null;
+}
+
+export type EmailDeliveriesResult =
+  | { kind: 'loaded'; messages: EmailDeliveryRow[]; nextBefore: string | null }
+  | { kind: 'invalid_filter' }
+  | { kind: 'forbidden' }
+  | { kind: 'failed' };
+
+export interface EmailDeliveryEvent {
+  provider: string;
+  outcome: string;
+  reason: string | null;
+  occurredAt: string;
+  receivedAt: string;
+}
+
+function emailDeliveryRow(raw: unknown): EmailDeliveryRow | null {
+  const r = obj(raw);
+  const attempts = minor(r?.attempts);
+  const reports = minor(r?.reports);
+  if (!r || typeof r.id !== 'string' || typeof r.template !== 'string' || typeof r.status !== 'string' || typeof r.created_at !== 'string' || attempts === null || reports === null) {
+    return null;
+  }
+  return {
+    id: r.id,
+    template: r.template,
+    status: r.status,
+    provider: nullableString(r.provider),
+    attempts,
+    lastError: nullableString(r.last_error),
+    createdAt: r.created_at,
+    sentAt: nullableString(r.sent_at),
+    reports,
+    outcome: nullableString(r.outcome),
+    reason: nullableString(r.reason),
+    outcomeAt: nullableString(r.outcome_at),
+  };
+}
+
+export async function fetchEmailDeliveries(filters: EmailDeliveryFilters, fetchImpl: typeof fetch = fetch): Promise<EmailDeliveriesResult> {
+  const query = new URLSearchParams();
+  if (filters.email) query.set('email', filters.email);
+  if (filters.status) query.set('status', filters.status);
+  if (filters.outcome) query.set('outcome', filters.outcome);
+  if (filters.before) query.set('before', filters.before);
+  const qs = query.toString();
+  const result = await getJson(`${ADMIN_API}/email-deliveries${qs === '' ? '' : `?${qs}`}`, fetchImpl);
+  if (result?.status === 422) return { kind: 'invalid_filter' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.messages)) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    messages: body.messages.map(emailDeliveryRow).filter((m): m is EmailDeliveryRow => m !== null),
+    nextBefore: nullableString(body.next_before),
+  };
+}
+
+export async function fetchEmailDeliveryEvents(id: string, fetchImpl: typeof fetch = fetch): Promise<EmailDeliveryEvent[] | null> {
+  const result = await getJson(`${ADMIN_API}/email-deliveries/events?id=${encodeURIComponent(id)}`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.events)) return null;
+  const events: EmailDeliveryEvent[] = [];
+  for (const raw of body.events) {
+    const e = obj(raw);
+    if (e && typeof e.provider === 'string' && typeof e.outcome === 'string' && typeof e.occurred_at === 'string' && typeof e.received_at === 'string') {
+      events.push({ provider: e.provider, outcome: e.outcome, reason: nullableString(e.reason), occurredAt: e.occurred_at, receivedAt: e.received_at });
+    }
+  }
+  return events;
+}

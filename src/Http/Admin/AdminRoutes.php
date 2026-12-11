@@ -9,6 +9,7 @@ use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuditLogController;
+use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCodeSignInController;
@@ -60,9 +61,10 @@ final class AdminRoutes
      * @param \Closure(): AdminGatewayChecksController $gatewayChecks
      * @param \Closure(): AdminOrderCancelController $orderCancel
      * @param \Closure(): AdminProvisioningJobsController $jobs
+     * @param \Closure(): AdminEmailDeliveriesController $emailDeliveries
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $spaceship, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -165,6 +167,9 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/orders/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orderCancel()->cancel($r, $c)),
             // Provisioning PV-25: act on a job that needs staff (fresh code; the service checks the permission and the job again).
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/action', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->action($r, $c)),
+            // Email delivery (email E-15, M-23): sent mail and provider reports, never an address; an address lookup is audited.
+            new AdminRoute('GET', '/admin-api/v1/email-deliveries', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $emailDeliveries()->list($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/email-deliveries/events', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $emailDeliveries()->events($r, $c)),
 
             // Refunds (PY-22 to PY-26, PY-31): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request, and retries a failed payout.
             new AdminRoute('GET', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->list($r, $c)),

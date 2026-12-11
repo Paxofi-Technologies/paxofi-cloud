@@ -188,6 +188,11 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$base/webhooks/paystack")" = 403
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$base/webhooks/stripe")" = 404 || fail "an unknown webhook path is routed"
 test "$(head -c 70000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-binary @- "$base/webhooks/paystack")" = 413 || fail "webhook body limit not enforced"
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "${admin[@]}" "$base/webhooks/paystack")" = 403 || fail "webhooks served on the admin host"
+# Email delivery reports (email E-15): no webhook secret here, so the receivers do not exist.
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$base/webhooks/email/brevo")" = 404 || fail "an unconfigured email webhook answered"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/webhooks/email/postmark")" = 403 || fail "email webhook path accepts GET"
+test "$(head -c 70000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-binary @- "$base/webhooks/email/resend")" = 413 || fail "email webhook body limit not enforced"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$base/webhooks/email/sendgrid")" = 404 || fail "an unknown email webhook path is routed"
 payments_web_env="$("${compose[@]}" exec -T payments-web env)"
 grep -q '^APP_ROLE=payments-web$' <<<"$payments_web_env" || fail "payments-web role not set"
 grep -q '^PAYMENTS_CREDENTIAL_KEYS=.' <<<"$payments_web_env" || fail "payments-web lacks the payments key ring"

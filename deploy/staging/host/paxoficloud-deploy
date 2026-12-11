@@ -241,6 +241,11 @@ cmd_web_secrets() {
     case "$name" in
       TURNSTILE_SITE_KEY|TURNSTILE_SECRET_KEY)
         [[ "$value" =~ ^([A-Za-z0-9_-]{8,128})?$ ]] || die "web-secrets: $name has an unexpected format" ;;
+      # Email delivery-report webhook secrets (email threat model E-15): label rows only, never send mail.
+      EMAIL_WEBHOOK_BREVO_TOKEN|EMAIL_WEBHOOK_POSTMARK_SECRET)
+        [[ "$value" =~ ^([A-Za-z0-9_-]{32,128})?$ ]] || die "web-secrets: $name has an unexpected format" ;;
+      EMAIL_WEBHOOK_RESEND_SECRET)
+        [[ "$value" =~ ^(whsec_[A-Za-z0-9+/]{16,256}={0,2})?$ ]] || die "web-secrets: $name has an unexpected format" ;;
       *) die "web-secrets: refused name" ;;
     esac
     printf '%s=%s\n' "$name" "$value" >> "$out"
