@@ -41,6 +41,24 @@ MAX_IMAGE_STREAM_BYTES=$((2 * 1024 * 1024 * 1024))
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG_FILE" >&2; }
 die() { log "ERROR $*"; exit 1; }
+# The app's refusal code for a staff command, with a plain explanation (§6.23, §6.30).
+# Only a code from this fixed list is ever printed: the CLI output itself (which can
+# hold a staff ID) stays in the host log, and nothing here contains an address.
+app_refusal() {
+  local code
+  code="$(grep -oE "^$1 refused: [a-z_]{1,32}$" "$2" | tail -n 1 | sed 's/.*refused: //')" || true
+  case "$code" in
+    not_sole_founder) echo "not_sole_founder (more than one staff member is active, so the founder bootstrap is closed; grant roles from the Staff page)" ;;
+    founder_mismatch) echo "founder_mismatch (the address is not the only active Security Admin's)" ;;
+    already_staff) echo "already_staff (that address already belongs to a staff member)" ;;
+    not_invited) echo "not_invited (no active staff member has that address)" ;;
+    not_active) echo "not_active (no active staff member has that address; a member still setting up needs a new invitation instead)" ;;
+    invalid_input) echo "invalid_input (the address or name was not accepted)" ;;
+    throttled) echo "throttled (too many tries; wait and run it again)" ;;
+    role_needs_approval) echo "role_needs_approval" ;;
+    *) echo "reason not recognised (see the host deploy log)" ;;
+  esac
+}
 
 # The mail worker (compose profile "mail") runs only once a provider token exists.
 mail_profile() {
@@ -248,7 +266,7 @@ cmd_staff_bootstrap() {
   # stdin: exactly EMAIL= and NAME= lines (§6.19). Neither value is logged:
   # this output reaches the public Actions log. The invitation link goes only
   # to the address, by email; the app refuses once a staff manager is active.
-  local input line name value email="" full_name="" current status=0
+  local input line name value email="" full_name="" current status=0 out reason
   local LC_ALL=C
   input="$(head -c 1024)"
   while IFS= read -r line || [ -n "$line" ]; do
@@ -264,10 +282,13 @@ cmd_staff_bootstrap() {
   current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
   [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "staff-bootstrap: no release is running"
   # Arguments go to the CLI as argv (no shell); its output (staff ID) stays in the host log.
-  compose "$current" exec -T php bin/paxoficloud staff:bootstrap "$email" "$full_name" >>"$LOG_FILE" 2>&1 || status=$?
+  out="$(mktemp)"; chmod 600 "$out"
+  compose "$current" exec -T php bin/paxoficloud staff:bootstrap "$email" "$full_name" >"$out" 2>&1 || status=$?
+  cat "$out" >>"$LOG_FILE"
+  reason="$(app_refusal 'staff:bootstrap' "$out")"; rm -f "$out"
   case "$status" in
     0) log "staff-bootstrap: done: first-admin invitation queued (link by email only, valid 24 hours), or founder roles granted (confirmed by email)" ;;
-    2) log "staff-bootstrap: refused (another staff member is active, the address is not the founder's, or it is already staff)"; exit 2 ;;
+    2) log "staff-bootstrap: refused: $reason"; exit 2 ;;
     *) die "staff-bootstrap: failed (exit $status)" ;;
   esac
 }
@@ -276,7 +297,7 @@ cmd_staff_reset_sign_in() {
   # stdin: exactly one EMAIL= line (§6.30, T-64). The address is never logged:
   # this output reaches the public Actions log. The setup link goes only to the
   # member's stored address, by email; the app refuses anyone not active.
-  local input line name value email="" current status=0
+  local input line name value email="" current status=0 out reason
   local LC_ALL=C
   input="$(head -c 512)"
   while IFS= read -r line || [ -n "$line" ]; do
@@ -291,10 +312,13 @@ cmd_staff_reset_sign_in() {
   current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
   [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "staff-reset-sign-in: no release is running"
   # The address goes to the CLI as argv (no shell); its output (staff ID) stays in the host log.
-  compose "$current" exec -T php bin/paxoficloud staff:reset-sign-in "$email" >>"$LOG_FILE" 2>&1 || status=$?
+  out="$(mktemp)"; chmod 600 "$out"
+  compose "$current" exec -T php bin/paxoficloud staff:reset-sign-in "$email" >"$out" 2>&1 || status=$?
+  cat "$out" >>"$LOG_FILE"
+  reason="$(app_refusal 'staff:reset-sign-in' "$out")"; rm -f "$out"
   case "$status" in
     0) log "staff-reset-sign-in: done: sign-in reset, sessions ended, setup link sent by email (valid 24 hours)" ;;
-    2) log "staff-reset-sign-in: refused (no active staff member has that address)"; exit 2 ;;
+    2) log "staff-reset-sign-in: refused: $reason"; exit 2 ;;
     *) die "staff-reset-sign-in: failed (exit $status)" ;;
   esac
 }
