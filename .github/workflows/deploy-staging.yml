@@ -167,6 +167,12 @@ jobs:
         env:
           POSTMARK_SERVER_TOKEN: ${{ secrets.POSTMARK_SERVER_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          # Brevo transactional API key (xkeysib-...), E-14.
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          # Brevo SMTP relay login and SMTP key (xsmtpsib-...), kept apart
+          # from SMTP_* (our own mail server) so either can be chosen at will.
+          BREVO_SMTP_LOGIN: ${{ secrets.BREVO_SMTP_LOGIN }}
+          BREVO_SMTP_KEY: ${{ secrets.BREVO_SMTP_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
@@ -174,21 +180,32 @@ jobs:
           # Optional: certificate name when it is a parent domain of SMTP_HOST
           # (cPanel: connect to mail.example.com, certificate for example.com).
           SMTP_TLS_NAME: ${{ secrets.SMTP_TLS_NAME }}
-          # postmark | resend | smtp; empty = postmark when configured, else
-          # whichever provider has credentials (threat model E-1, E-13).
+          # postmark | resend | brevo (Brevo API) | brevo-smtp (Brevo relay) |
+          # smtp (our own mail server); empty = postmark when configured, else
+          # whichever provider has credentials (threat model E-1, E-13, E-14).
           EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER }}
+          # Optional fallback: any of the above or none; empty =
+          # the first other provider with credentials.
+          EMAIL_FAILOVER_PROVIDER: ${{ vars.EMAIL_FAILOVER_PROVIDER }}
           ALLOWLIST: ${{ secrets.STAGING_ALLOWED_EMAILS }}
         run: |
           set -euo pipefail
-          # SMTP_TLS_NAME is sent only when set: hosts created before the agent
-          # learned that name refuse unknown names (deploy README).
+          # SMTP_TLS_NAME and the Brevo and failover settings are sent
+          # only when set: hosts created before the agent learned those names
+          # refuse unknown names (deploy README).
           {
             printf 'POSTMARK_SERVER_TOKEN=%s\nRESEND_API_KEY=%s\nSMTP_HOST=%s\nSMTP_PORT=%s\nSMTP_USERNAME=%s\nSMTP_PASSWORD=%s\nEMAIL_PROVIDER=%s\nEMAIL_RECIPIENT_ALLOWLIST=%s\n' \
               "$POSTMARK_SERVER_TOKEN" "$RESEND_API_KEY" "$SMTP_HOST" "$SMTP_PORT" "$SMTP_USERNAME" "$SMTP_PASSWORD" "$EMAIL_PROVIDER" "$ALLOWLIST"
             if [ -n "$SMTP_TLS_NAME" ]; then printf 'SMTP_TLS_NAME=%s\n' "$SMTP_TLS_NAME"; fi
-          } | ssh -F "$RUNNER_TEMP/ssh_config" staging mail-secrets
-          if [ -z "$POSTMARK_SERVER_TOKEN$RESEND_API_KEY" ] && [ -z "$SMTP_HOST" -o -z "$SMTP_PASSWORD" ]; then
-            echo "::warning::No email provider is configured (Postmark, Resend or SMTP); the mail worker stays off until one is added."
+            if [ -n "$BREVO_API_KEY" ]; then printf 'BREVO_API_KEY=%s\n' "$BREVO_API_KEY"; fi
+            if [ -n "$BREVO_SMTP_LOGIN$BREVO_SMTP_KEY" ]; then printf 'BREVO_SMTP_LOGIN=%s\nBREVO_SMTP_KEY=%s\n' "$BREVO_SMTP_LOGIN" "$BREVO_SMTP_KEY"; fi
+            if [ -n "$EMAIL_FAILOVER_PROVIDER" ]; then printf 'EMAIL_FAILOVER_PROVIDER=%s\n' "$EMAIL_FAILOVER_PROVIDER"; fi
+          } | ssh -F "$RUNNER_TEMP/ssh_config" staging mail-secrets || {
+            echo "::error::The staging host refused the mail settings. If a Brevo setting, EMAIL_FAILOVER_PROVIDER or EMAIL_PROVIDER=brevo/brevo-smtp is new, run Infra Staging (plan + apply) so the host gets a deploy agent that knows them, then deploy again."
+            exit 1
+          }
+          if [ -z "$POSTMARK_SERVER_TOKEN$RESEND_API_KEY$BREVO_API_KEY" ] && [ -z "$SMTP_HOST" -o -z "$SMTP_PASSWORD" ] && [ -z "$BREVO_SMTP_LOGIN" -o -z "$BREVO_SMTP_KEY" ]; then
+            echo "::warning::No email provider is configured (Postmark, Resend, Brevo or SMTP); the mail worker stays off until one is added."
           fi
 
       # Turnstile keys (identity threat model §6.12) go to the PHP web tier only.

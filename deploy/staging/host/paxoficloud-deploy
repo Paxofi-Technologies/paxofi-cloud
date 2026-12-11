@@ -63,7 +63,8 @@ app_refusal() {
 # The mail worker (compose profile "mail") runs only once a provider token exists.
 mail_profile() {
   local f="$ENV_DIR/mail-providers.env"
-  if grep -Eqs '^(POSTMARK_SERVER_TOKEN|RESEND_API_KEY)=.' "$f" \
+  if grep -Eqs '^(POSTMARK_SERVER_TOKEN|RESEND_API_KEY|BREVO_API_KEY)=.' "$f" \
+     || { grep -Eqs '^BREVO_SMTP_LOGIN=.' "$f" && grep -Eqs '^BREVO_SMTP_KEY=.' "$f"; } \
      || { grep -Eqs '^SMTP_HOST=.' "$f" && grep -Eqs '^SMTP_PASSWORD_B64=.' "$f"; }; then echo mail; fi
 }
 compose_file() { printf '%s/%s.yaml' "$COMPOSE_DIR" "$1"; }
@@ -221,8 +222,12 @@ cmd_mail_secrets() {
     case "$name" in
       POSTMARK_SERVER_TOKEN) [[ "$value" =~ ^[A-Za-z0-9-]{0,128}$ ]] || die "mail-secrets: $name has an unexpected format" ;;
       RESEND_API_KEY)        [[ "$value" =~ ^(re_[A-Za-z0-9_]{8,128})?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
+      BREVO_API_KEY)         [[ "$value" =~ ^(xkeysib-[A-Za-z0-9-]{16,160})?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
+      BREVO_SMTP_LOGIN)      [[ "$value" =~ ^[A-Za-z0-9@._+-]{0,254}$ ]] || die "mail-secrets: $name has an unexpected format" ;;
+      BREVO_SMTP_KEY)        [[ "$value" =~ ^(xsmtpsib-[A-Za-z0-9-]{16,160})?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
       EMAIL_RECIPIENT_ALLOWLIST) [[ "$value" =~ ^[A-Za-z0-9@._+,\ -]{0,2000}$ ]] || die "mail-secrets: $name has an unexpected format" ;;
-      EMAIL_PROVIDER)        [[ "$value" =~ ^(postmark|resend|smtp)?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
+      EMAIL_PROVIDER)        [[ "$value" =~ ^(postmark|resend|brevo|brevo-smtp|smtp)?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
+      EMAIL_FAILOVER_PROVIDER) [[ "$value" =~ ^(postmark|resend|brevo|brevo-smtp|smtp|none)?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
       SMTP_HOST)             [[ "$value" =~ ^([a-z0-9-]{1,63}\.)+[a-z]{2,63}$ || -z "$value" ]] || die "mail-secrets: $name has an unexpected format" ;;
       SMTP_TLS_NAME)         [[ "$value" =~ ^([a-z0-9-]{1,63}\.)+[a-z]{2,63}$ || -z "$value" ]] || die "mail-secrets: $name has an unexpected format" ;;
       SMTP_PORT)             [[ "$value" =~ ^(465|587)?$ ]] || die "mail-secrets: $name has an unexpected format" ;;
@@ -413,10 +418,11 @@ cmd_status() {
 # Mail diagnostics for the (public) Actions log: setting names, the provider
 # choice and counts only. No values, hosts or addresses are printed.
 mail_status() {
-  local f="$ENV_DIR/mail-providers.env" provider allowed current
-  provider="$(sed -n 's/^EMAIL_PROVIDER=\(postmark\|resend\|smtp\)$/\1/p' "$f" 2>/dev/null | tail -n 1)"
+  local f="$ENV_DIR/mail-providers.env" provider failover allowed current
+  provider="$(sed -n 's/^EMAIL_PROVIDER=\(postmark\|resend\|brevo\|brevo-smtp\|smtp\)$/\1/p' "$f" 2>/dev/null | tail -n 1)"
+  failover="$(sed -n 's/^EMAIL_FAILOVER_PROVIDER=\(postmark\|resend\|brevo\|brevo-smtp\|smtp\|none\)$/\1/p' "$f" 2>/dev/null | tail -n 1)"
   allowed="$(sed -n 's/^EMAIL_RECIPIENT_ALLOWLIST=//p' "$f" 2>/dev/null | tail -n 1 | tr ',' '\n' | grep -c '@' || true)"
-  printf 'mail worker=%s provider=%s allowlist_entries=%s\n' "$([ -n "$(mail_profile)" ] && echo enabled || echo disabled)" "${provider:-default}" "${allowed:-0}"
+  printf 'mail worker=%s provider=%s failover=%s allowlist_entries=%s\n' "$([ -n "$(mail_profile)" ] && echo enabled || echo disabled)" "${provider:-default}" "${failover:-default}" "${allowed:-0}"
   printf 'mail settings set: %s\n' "$(grep -Eo '^[A-Z0-9_]+=.' "$f" 2>/dev/null | cut -d= -f1 | tr '\n' ' ')"
   current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
   if [[ "$current" =~ ^[0-9a-f]{40}$ ]]; then

@@ -85,7 +85,7 @@ secret_key="$(cut -d= -f2- "$root/etc/paxoficloud/outbox-secret.env")"
 grep -qF -- "$secret_key" "$root/var/log/paxoficloud/deploy.log" && fail "the outbox secret key reached the deploy log"
 docker ps --format '{{.Names}}' | has mail-worker && fail "mail worker started without a provider token"
 status_out="$(run status 2>/dev/null)" || fail "status failed"
-grep -qx 'mail worker=disabled provider=default allowlist_entries=0' <<<"$status_out" || fail "status did not report the disabled mail worker"
+grep -qx 'mail worker=disabled provider=default failover=default allowlist_entries=0' <<<"$status_out" || fail "status did not report the disabled mail worker"
 grep -q '^outbox pending=0 sending=0 sent=0 dead=0$' <<<"$status_out" || fail "status did not report the outbox"
 
 echo "== broken release rolls back"
@@ -122,17 +122,25 @@ printf 'SMTP_HOST=mail.example.invalid;id\n' | run mail-secrets 2>/dev/null && f
 printf 'SMTP_PASSWORD=has space\n' | run mail-secrets 2>/dev/null && fail "accepted an SMTP password with a space"
 printf 'SMTP_TLS_NAME=example.invalid;id\n' | run mail-secrets 2>/dev/null && fail "accepted an SMTP TLS name with shell characters"
 printf 'EMAIL_PROVIDER=sendmail\n' | run mail-secrets 2>/dev/null && fail "accepted an unknown EMAIL_PROVIDER"
+printf 'EMAIL_FAILOVER_PROVIDER=sendmail\n' | run mail-secrets 2>/dev/null && fail "accepted an unknown EMAIL_FAILOVER_PROVIDER"
+printf 'BREVO_API_KEY=xsmtpsib-not-an-api-key\n' | run mail-secrets 2>/dev/null && fail "accepted a Brevo SMTP key as the API key"
+printf 'BREVO_SMTP_KEY=xkeysib-not-an-smtp-key\n' | run mail-secrets 2>/dev/null && fail "accepted a Brevo API key as the SMTP key"
 [ -s "$root/etc/paxoficloud/mail-providers.env" ] && fail "a refused update was written"
-# SMTP only (staging's real setup), with a password full of characters an
-# env file could misread. Postmark/Resend stay empty.
+# Own SMTP server as primary, Brevo's API and Brevo's relay stored beside it
+# and Brevo's relay as the failover (E-14), and a password full
+# of characters an env file could misread. Postmark/Resend stay empty.
 password="p\$a\"s#s'w0rd-$(openssl rand -hex 8)"
-printf 'POSTMARK_SERVER_TOKEN=\nRESEND_API_KEY=\nSMTP_HOST=mail.example.invalid\nSMTP_PORT=465\nSMTP_USERNAME=no-reply@example.invalid\nSMTP_PASSWORD=%s\nSMTP_TLS_NAME=example.invalid\nEMAIL_PROVIDER=smtp\nEMAIL_RECIPIENT_ALLOWLIST=@example.invalid\n' "$password" \
+brevo_key="xkeysib-$(openssl rand -hex 32)-$(openssl rand -hex 8)"
+brevo_smtp_key="xsmtpsib-$(openssl rand -hex 32)-$(openssl rand -hex 8)"
+printf 'POSTMARK_SERVER_TOKEN=\nRESEND_API_KEY=\nBREVO_API_KEY=%s\nSMTP_HOST=mail.example.invalid\nSMTP_PORT=465\nSMTP_USERNAME=no-reply@example.invalid\nSMTP_PASSWORD=%s\nSMTP_TLS_NAME=example.invalid\nEMAIL_PROVIDER=smtp\nEMAIL_RECIPIENT_ALLOWLIST=@example.invalid\nEMAIL_FAILOVER_PROVIDER=brevo-smtp\nBREVO_SMTP_LOGIN=relay@smtp-brevo.invalid\nBREVO_SMTP_KEY=%s\n' "$brevo_key" "$password" "$brevo_smtp_key" \
   | run mail-secrets 2>/dev/null || fail "mail-secrets refused valid SMTP input"
 providers="$root/etc/paxoficloud/mail-providers.env"
 [ "$(stat -c %a "$providers")" = 600 ] || fail "mail-providers.env is not 0600"
 grep -qxF "SMTP_PASSWORD_B64=$(printf '%s' "$password" | base64 -w0)" "$providers" || fail "SMTP password not stored base64-encoded"
 grep -qF -- "$password" "$providers" && fail "SMTP password stored in plain text"
 grep -qF -- "$password" "$root/var/log/paxoficloud/deploy.log" && fail "the SMTP password reached the deploy log"
+grep -qF -- "$brevo_key" "$root/var/log/paxoficloud/deploy.log" && fail "the Brevo API key reached the deploy log"
+grep -qF -- "$brevo_smtp_key" "$root/var/log/paxoficloud/deploy.log" && fail "the Brevo SMTP key reached the deploy log"
 
 echo "== web secrets"
 printf 'EMAIL_PROVIDER=smtp\n' | run web-secrets 2>/dev/null && fail "web-secrets accepted a mail setting"
@@ -189,12 +197,12 @@ worker="$(docker ps --filter name=paxoficloud-mail-worker --format '{{.Names}}' 
 
 echo "== status shows mail diagnostics without values"
 status_out="$(run status 2>/dev/null)" || fail "status failed"
-grep -qx 'mail worker=enabled provider=smtp allowlist_entries=1' <<<"$status_out" || fail "status did not report the SMTP mail worker"
-grep -q '^mail settings set: .*SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD_B64 SMTP_TLS_NAME EMAIL_PROVIDER EMAIL_RECIPIENT_ALLOWLIST' <<<"$status_out" \
+grep -qx 'mail worker=enabled provider=smtp failover=brevo-smtp allowlist_entries=1' <<<"$status_out" || fail "status did not report the SMTP mail worker"
+grep -q '^mail settings set: .*BREVO_API_KEY SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD_B64 SMTP_TLS_NAME EMAIL_PROVIDER EMAIL_RECIPIENT_ALLOWLIST EMAIL_FAILOVER_PROVIDER BREVO_SMTP_LOGIN BREVO_SMTP_KEY' <<<"$status_out" \
   || fail "status did not list the configured mail settings"
 grep -q 'POSTMARK_SERVER_TOKEN' <<<"$status_out" && fail "status listed an empty setting"
 grep -q '^outbox ' <<<"$status_out" || fail "status did not report the outbox"
-for leak in "$password" "$(printf '%s' "$password" | base64 -w0)" example.invalid; do
+for leak in "$password" "$(printf '%s' "$password" | base64 -w0)" "$brevo_key" "$brevo_smtp_key" example.invalid; do
   grep -qF -- "$leak" <<<"$status_out" && fail "status printed a mail setting value"
 done
 
