@@ -253,7 +253,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
 
         $view = $this->jobs->forOrder($this->orderId);
         $events = array_merge(...array_map(static fn (array $job): array => $job['events'], $view));
-        $actions = array_values(array_column(array_filter($events, static fn (array $e): bool => $e['event'] === 'staff_action'), 'code'));
+        $actions = array_column(array_filter($events, static fn (array $e): bool => $e['event'] === 'staff_action'), 'code');
         sort($actions);
         self::assertSame(['approve_price', 'give_up'], $actions);
         self::assertSame([[], []], array_column($view, 'actions'), 'finished jobs offer nothing');
