@@ -25,8 +25,8 @@ use PaxofiCloud\Domain\Staff\StaffRole;
  */
 final readonly class FounderBootstrap
 {
-    /** Never Super Admin. */
-    public const array FOUNDER_ROLES = [StaffRole::Catalogue];
+    /** Never Super Admin. Provisioning Operator added by CEO decision, 11 Dec 2026 (provisioning R-8). */
+    public const array FOUNDER_ROLES = [StaffRole::Catalogue, StaffRole::ProvisioningOperator];
 
     public function __construct(
         private StaffDirectory $directory,

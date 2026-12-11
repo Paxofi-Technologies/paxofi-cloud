@@ -16,7 +16,7 @@ use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PHPUnit\Framework\TestCase;
 
-/** Founder bootstrap of the Catalogue role (threat model §6.23; CEO decision 24 Oct 2026). */
+/** Founder bootstrap of the Catalogue and Provisioning Operator roles (threat model §6.23; CEO decisions 24 Oct and 11 Dec 2026). */
 final class FounderBootstrapTest extends TestCase
 {
     private const string FOUNDER = 'a0000000000000000000000000000000';
@@ -43,19 +43,28 @@ final class FounderBootstrapTest extends TestCase
         );
     }
 
-    public function testSoleSecurityAdminGetsCatalogueOnceAuditedAndEmailed(): void
+    public function testSoleSecurityAdminGetsTheFounderRolesOnceAuditedAndEmailed(): void
     {
-        self::assertSame([StaffRole::Catalogue], $this->founder->grantFounderRoles('ADA@example.ng', AuditFixtures::client()));
+        self::assertSame([StaffRole::Catalogue, StaffRole::ProvisioningOperator], $this->founder->grantFounderRoles('ADA@example.ng', AuditFixtures::client()));
 
-        self::assertSame([StaffRole::SecurityAdmin, StaffRole::Catalogue], $this->directory->activeRoles(self::FOUNDER));
-        self::assertSame([AuditEventType::STAFF_ROLE_GRANTED], $this->audit->types());
+        self::assertSame([StaffRole::SecurityAdmin, StaffRole::Catalogue, StaffRole::ProvisioningOperator], $this->directory->activeRoles(self::FOUNDER));
+        self::assertSame([AuditEventType::STAFF_ROLE_GRANTED, AuditEventType::STAFF_ROLE_GRANTED], $this->audit->types());
         self::assertSame(['subject' => self::FOUNDER, 'role' => 'catalogue', 'via' => 'founder_bootstrap'], $this->audit->events[0]->details);
-        self::assertSame([['to' => 'ada@example.ng', 'template' => EmailTemplates::STAFF_ROLES_ADDED, 'parameters' => ['name' => 'Ada Lovelace', 'roles' => 'catalogue']]], $this->outbox->queued);
+        self::assertSame(['subject' => self::FOUNDER, 'role' => 'provisioning_operator', 'via' => 'founder_bootstrap'], $this->audit->events[1]->details);
+        self::assertSame([['to' => 'ada@example.ng', 'template' => EmailTemplates::STAFF_ROLES_ADDED, 'parameters' => ['name' => 'Ada Lovelace', 'roles' => 'catalogue,provisioning_operator']]], $this->outbox->queued);
 
         // Idempotent: a second run grants, audits and emails nothing.
         self::assertSame([], $this->founder->grantFounderRoles('ada@example.ng', AuditFixtures::client()));
-        self::assertCount(1, $this->audit->events);
+        self::assertCount(2, $this->audit->events);
         self::assertCount(1, $this->outbox->queued);
+    }
+
+    public function testAFounderWhoAlreadyHoldsCatalogueGetsOnlyTheNewRole(): void
+    {
+        // A founder bootstrapped before 11 Dec 2026 runs the same action again.
+        $this->directory->addGrant(str_repeat('9', 32), self::FOUNDER, StaffRole::Catalogue, 'active', null, new \DateTimeImmutable('2026-10-24 09:00:00 UTC'));
+        self::assertSame([StaffRole::ProvisioningOperator], $this->founder->grantFounderRoles('ada@example.ng', AuditFixtures::client()));
+        self::assertSame('provisioning_operator', $this->outbox->queued[0]['parameters']['roles']);
     }
 
     public function testRefusedOnceASecondStaffMemberIsActive(): void
@@ -68,7 +77,7 @@ final class FounderBootstrapTest extends TestCase
     {
         $this->directory->add(self::OTHER, 'invited');
         $this->directory->add('c0000000000000000000000000000000', 'disabled', StaffRole::SecurityAdmin);
-        self::assertSame([StaffRole::Catalogue], $this->founder->grantFounderRoles('ada@example.ng', AuditFixtures::client()));
+        self::assertSame([StaffRole::Catalogue, StaffRole::ProvisioningOperator], $this->founder->grantFounderRoles('ada@example.ng', AuditFixtures::client()));
     }
 
     public function testRefusedForAnotherEmailOrAMalformedOne(): void

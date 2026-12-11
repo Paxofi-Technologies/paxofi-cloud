@@ -513,7 +513,7 @@ Problem: the only staff member is the founding Security Admin. Nobody may grant 
 
 Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staff-bootstrap` deploy action and `staff:bootstrap` CLI.
 
-- When `staff:bootstrap <email> <name>` runs and staff managers already exist, it no longer simply refuses. If **all** of the following hold, it grants the founder roles instead. Today that is **Catalogue** only.
+- When `staff:bootstrap <email> <name>` runs and staff managers already exist, it no longer simply refuses. If **all** of the following hold, it grants the founder roles instead: **Catalogue** (CEO decision 24 Oct 2026) and **Provisioning Operator** (CEO decision 11 Dec 2026, so the founder can act on provisioning jobs that need staff; provisioning threat model §4.2, R-8). A founder who already holds Catalogue gets only the missing role when the action runs again.
   - Exactly **one** staff member is active.
   - That member holds the active Security Admin role.
   - That member's email matches the email given to the command.
@@ -522,7 +522,7 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 - The path closes by itself as soon as a second staff member is active. From then on, roles come only from another staff manager (§6.16 two-person rule).
 - Super Admin is never a founder role.
 - Each grant is audited (`staff.role.granted`, `via = founder_bootstrap`) and the founder is emailed that the role was added.
-- **Residual (R-6):** someone with deploy-workflow access and the staging environment approval could run it, but only for the sole existing Security Admin's own email, and only to add Catalogue. Both controls are already required to deploy.
+- **Residual (R-6):** someone with deploy-workflow access and the staging environment approval could run it, but only for the sole existing Security Admin's own email, and only to add Catalogue and Provisioning Operator. Both controls are already required to deploy.
 
 ## 8. Residual risks
 
@@ -533,7 +533,7 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | R-3 | A malicious insider with database and backup access could rewrite the audit chain between anchors | Daily anchoring limits the window to 24 h; tighter anchoring when an external log store is chosen | Engineering | Sprint 9 |
 | R-4 | XSS in the SPA can act as the user within the session even without stealing the cookie | Strict CSP and output encoding; independent penetration test before launch | Engineering | Sprint 11 |
 | R-5 | Staff code sign-in (password + TOTP + email code) can be relayed by a real-time phishing proxy; passkeys could not | CEO decision 19 Oct 2026: passkey setup friction. Cloudflare Access gate in front of the admin host, the email code names the device/location/IP signing in, short staff sessions, passkeys offered as the stronger option. Revisit before production staff onboarding | CEO | Sprint 11 |
-| R-6 | Founder bootstrap (§6.23) lets the sole Security Admin hold Catalogue as well, without a second person | CEO decision 24 Oct 2026: one-person company today. Limited to the sole active member's own email and to Catalogue, audited and emailed, closes automatically when a second staff member is active | CEO | When the first engineer joins |
+| R-6 | Founder bootstrap (§6.23) lets the sole Security Admin hold Catalogue and Provisioning Operator as well, without a second person | CEO decisions 24 Oct and 11 Dec 2026: one-person company today. Limited to the sole active member's own email and to those two roles, audited and emailed, closes automatically when a second staff member is active | CEO | When the first engineer joins |
 
 ## 9. Open items
 
@@ -575,3 +575,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-08 | §6.29 passkey at staff step-up (CEO choice in §6.28): usernameless ceremony bound to the member with user verification required, own passkey only, then a single-use 2-minute step-up token accepted in the existing code field; T-63; written before the code | Claude (security engineering) |
 | 2026-12-08 | §6.30 operator reset of a staff member's sign-in (CEO request: lost phone, no codes, no passkey): CLI and deploy-agent verb only, active members only, password, authenticator, codes removed and passkeys disabled in one transaction, sessions ended, roles kept, fresh 24-hour link to the stored address; T-64; written before the code | Claude (security engineering) |
 | 2026-12-10 | §6.31 role changes on the Staff page (CEO request, staging finding): add and remove roles in the console with a fresh code (authenticator, recovery code or passkey), 5 tries per 15 minutes; the role catalogue served from code and shown as a table; fixed roles kept, no custom roles; Finance gains `billing.refund.issue` (not approve). T-65. Written before the code. | Claude (security engineering) |
+| 2026-12-11 | §6.23 founder roles gain Provisioning Operator (CEO decision; provisioning threat model R-8), so the sole founder can act on provisioning jobs that need staff; R-6 updated; written before the code | Claude (security engineering) |
