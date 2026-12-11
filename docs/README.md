@@ -12,6 +12,7 @@ Do not copy uncontrolled product requirements into this repository.
 
 - [Local development](engineering/LOCAL-DEVELOPMENT.md) — the Docker stack (PHP-FPM, Nginx, MySQL, Redis), first-run steps and everyday commands.
 - [Database migrations](engineering/MIGRATIONS.md) — writing migrations and the rules `bin/paxoficloud migrate` enforces.
+- [Production go-live checklist](engineering/PRODUCTION-GO-LIVE.md) — settings, switches and checks needed before and after the first production release, including turning on real domain registrations.
 
 ## Security
 
