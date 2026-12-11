@@ -13,8 +13,9 @@ use PaxofiCloud\Integration\Email\Sender;
 use PaxofiCloud\Integration\Provider\ProviderCredential;
 
 /**
- * Relays through our own mail server (CEO decision 2026-10-17, threat model
- * E-13). TLS is mandatory before AUTH: on port 587 the client stops if the
+ * Relays through an SMTP submission server: our own mail server ("smtp", CEO
+ * decision 2026-10-17, threat model E-13) or Brevo's relay ("brevo-smtp",
+ * E-14); the name is what the outbox records and what EMAIL_PROVIDER picks. TLS is mandatory before AUTH: on port 587 the client stops if the
  * server does not offer STARTTLS, so the password is never sent in clear
  * (M-12). Failures carry only reply codes, never the server's text.
  */
@@ -30,7 +31,11 @@ final readonly class SmtpEmailSender implements TransactionalEmailSender
         private ProviderCredential $password,
         private Sender $from,
         private ?\Closure $now = null,
+        private string $name = 'smtp',
     ) {
+        if (!in_array($name, ['smtp', 'brevo-smtp'], true)) {
+            throw new \InvalidArgumentException('SMTP sender name must be "smtp" or "brevo-smtp".');
+        }
         if ($username === '' || strlen($username) > 254 || preg_match('/[\x00-\x20\x7f]/', $username) === 1) {
             throw new \InvalidArgumentException('SMTP_USERNAME must be a non-empty value without spaces or control characters.');
         }
@@ -38,7 +43,7 @@ final readonly class SmtpEmailSender implements TransactionalEmailSender
 
     public function name(): string
     {
-        return 'smtp';
+        return $this->name;
     }
 
     public function send(EmailMessage $message): EmailReceipt

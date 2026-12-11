@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Email\DeliveryFailureKind;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailDeliveryFailed;
 use PaxofiCloud\Application\Email\EmailMessage;
+use PaxofiCloud\Integration\Email\BrevoEmailSender;
 use PaxofiCloud\Integration\Email\PostmarkEmailSender;
 use PaxofiCloud\Integration\Email\ResendEmailSender;
 use PaxofiCloud\Integration\Email\Sender;
@@ -40,6 +41,45 @@ final class EmailProviderSendersTest extends TestCase
     {
         self::assertSame('X-Postmark-Server-Token: secret', PostmarkEmailSender::endpoint()->authorization('secret'));
         self::assertSame('Authorization: Bearer secret', ResendEmailSender::endpoint()->authorization('secret'));
+        self::assertSame('api-key: secret', BrevoEmailSender::endpoint()->authorization('secret'));
+        self::assertSame('api.brevo.com', BrevoEmailSender::endpoint()->host);
+    }
+
+    public function testBrevoSendsTheOutboxIdForIdempotencyAndDeliveryReports(): void
+    {
+        $transport = (new FakeProviderTransport())->expect('POST', '/smtp/email', 201, ['messageId' => '<202612110101.123@smtp-relay.mailin.fr>']);
+        $receipt = $this->brevo($transport)->send(self::message());
+
+        self::assertSame(['brevo', '<202612110101.123@smtp-relay.mailin.fr>'], [$receipt->provider, $receipt->messageId]);
+        $sent = $transport->sent[0];
+        self::assertSame(BrevoEmailSender::BASE_URL, $sent['baseUrl']);
+        self::assertSame('brevo-api', $sent['credentialId']);
+        $json = $sent['request']->json ?? [];
+        self::assertSame(['name' => 'PaxofiCloud', 'email' => 'no-reply@paxofi.com'], $json['sender']);
+        self::assertSame([['email' => 'ada@example.ng']], $json['to']);
+        self::assertSame(['text', '<p>html</p>'], [$json['textContent'], $json['htmlContent']]);
+        self::assertSame(['verify-email'], $json['tags']);
+        self::assertSame(['idempotencyKey' => 'outbox-1', 'X-Mailin-custom' => 'outbox:outbox-1'], $json['headers']);
+    }
+
+    public function testBrevoOutOfCreditsFailsOverInsteadOfDeadLettering(): void
+    {
+        $transport = (new FakeProviderTransport())->expect('POST', '/smtp/email', 402, ['code' => 'not_enough_credits', 'message' => 'ada@example.ng']);
+        try {
+            $this->brevo($transport)->send(self::message());
+            self::fail('Expected a delivery failure');
+        } catch (EmailDeliveryFailed $e) {
+            self::assertSame(DeliveryFailureKind::Transient, $e->kind);
+            self::assertStringContainsString('out of email credits', $e->getMessage());
+            self::assertStringNotContainsString('ada@example.ng', $e->getMessage());
+        }
+    }
+
+    public function testBrevoSuccessWithoutAMessageIdIsNotTreatedAsSent(): void
+    {
+        $transport = (new FakeProviderTransport())->expect('POST', '/smtp/email', 201, ['messageId' => "bad\nid"]);
+        $this->expectException(EmailDeliveryFailed::class);
+        $this->brevo($transport)->send(self::message());
     }
 
     public function testResendSendsWithTheOutboxIdAsIdempotencyKey(): void
@@ -66,10 +106,10 @@ final class EmailProviderSendersTest extends TestCase
     #[DataProvider('statuses')]
     public function testFailuresAreClassifiedForRetryAndFailover(int $status, DeliveryFailureKind $kind): void
     {
-        foreach (['postmark', 'resend'] as $provider) {
-            $transport = (new FakeProviderTransport())->expect('POST', $provider === 'postmark' ? '/email' : '/emails', $status, ['ErrorCode' => 300, 'Message' => 'secret detail ada@example.ng']);
+        foreach (['postmark' => '/email', 'resend' => '/emails', 'brevo' => '/smtp/email'] as $provider => $path) {
+            $transport = (new FakeProviderTransport())->expect('POST', $path, $status, ['ErrorCode' => 300, 'Message' => 'secret detail ada@example.ng']);
             try {
-                ($provider === 'postmark' ? $this->postmark($transport) : $this->resend($transport))->send(self::message());
+                $this->{$provider}($transport)->send(self::message());
                 self::fail('Expected a delivery failure');
             } catch (EmailDeliveryFailed $e) {
                 self::assertSame($kind, $e->kind, $provider);
@@ -104,6 +144,11 @@ final class EmailProviderSendersTest extends TestCase
     private function resend(FakeProviderTransport $transport): ResendEmailSender
     {
         return new ResendEmailSender($transport, new ProviderCredential('resend-sending', 're_token'), self::from());
+    }
+
+    private function brevo(FakeProviderTransport $transport): BrevoEmailSender
+    {
+        return new BrevoEmailSender($transport, new ProviderCredential('brevo-api', 'xkeysib-token'), self::from());
     }
 
     private static function from(): Sender

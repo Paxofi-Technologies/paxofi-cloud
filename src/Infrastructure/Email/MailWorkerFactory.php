@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Email\FailoverEmailSender;
 use PaxofiCloud\Infrastructure\Time\SystemClock;
+use PaxofiCloud\Integration\Email\BrevoEmailSender;
 use PaxofiCloud\Integration\Email\PostmarkEmailSender;
 use PaxofiCloud\Integration\Email\ResendEmailSender;
 use PaxofiCloud\Integration\Email\Sender;
@@ -26,8 +27,14 @@ use PaxofiCloud\Integration\Provider\ProviderCredential;
  * Builds the mail worker from configuration plus secrets read from the
  * worker's process environment only (threat model E-6):
  *   EMAIL_OUTBOX_PUBLIC_KEY, EMAIL_OUTBOX_SECRET_KEY, POSTMARK_SERVER_TOKEN,
- *   RESEND_API_KEY, SMTP_HOST/SMTP_PORT/SMTP_USERNAME/SMTP_PASSWORD[_B64]/SMTP_TLS_NAME (each
- *   provider is optional; at least one is required).
+ *   RESEND_API_KEY, BREVO_API_KEY, BREVO_SMTP_LOGIN/BREVO_SMTP_KEY (Brevo's
+ *   relay), SMTP_HOST/SMTP_PORT/SMTP_USERNAME/SMTP_PASSWORD[_B64]/SMTP_TLS_NAME
+ *   (our own mail server). Each provider is optional; at least one is required.
+ *
+ * EMAIL_PROVIDER picks the primary and EMAIL_FAILOVER_PROVIDER the secondary
+ * (threat model E-14). Every provider keeps its own credentials, so switching
+ * between Brevo's API, Brevo's SMTP relay, our own mail server, Postmark and
+ * Resend is one variable and never touches a secret or the code.
  */
 final class MailWorkerFactory
 {
@@ -50,11 +57,16 @@ final class MailWorkerFactory
         );
     }
 
+    public const array PROVIDERS = ['postmark', 'resend', 'brevo', 'brevo-smtp', 'smtp'];
+
+    /** Brevo's SMTP relay (E-14): fixed host, STARTTLS submission port. */
+    public const string BREVO_SMTP_HOST = 'smtp-relay.brevo.com';
+
     /** @param \Closure(string): (string|false) $getenv */
     public static function sender(Configuration $config, \Closure $getenv): TransactionalEmailSender
     {
         $from = new Sender(self::string($config, 'mail.from_name'), new EmailAddress(self::string($config, 'mail.from_address')));
-        $transport = new ProviderHttpClient([PostmarkEmailSender::endpoint(), ResendEmailSender::endpoint()]);
+        $transport = new ProviderHttpClient([PostmarkEmailSender::endpoint(), ResendEmailSender::endpoint(), BrevoEmailSender::endpoint()]);
 
         $senders = [];
         $postmark = $getenv('POSTMARK_SERVER_TOKEN');
@@ -64,6 +76,24 @@ final class MailWorkerFactory
         $resend = $getenv('RESEND_API_KEY');
         if (is_string($resend) && $resend !== '') {
             $senders['resend'] = new ResendEmailSender($transport, new ProviderCredential('resend-sending', $resend), $from);
+        }
+        $brevo = $getenv('BREVO_API_KEY');
+        if (is_string($brevo) && $brevo !== '') {
+            $senders['brevo'] = new BrevoEmailSender($transport, new ProviderCredential('brevo-api', $brevo), $from);
+        }
+
+        $brevoLogin = $getenv('BREVO_SMTP_LOGIN');
+        $brevoSmtpKey = $getenv('BREVO_SMTP_KEY');
+        if (is_string($brevoLogin) && $brevoLogin !== '' && is_string($brevoSmtpKey) && $brevoSmtpKey !== '') {
+            $senders['brevo-smtp'] = new SmtpEmailSender(
+                new StreamSmtpConnector(),
+                new SmtpServer(self::BREVO_SMTP_HOST, SmtpServer::STARTTLS_PORT),
+                $brevoLogin,
+                new ProviderCredential('brevo-smtp', $brevoSmtpKey),
+                $from,
+                null,
+                'brevo-smtp',
+            );
         }
 
         $smtpHost = $getenv('SMTP_HOST');
@@ -86,18 +116,35 @@ final class MailWorkerFactory
         }
 
         $primaryName = self::string($config, 'mail.provider');
-        if (!in_array($primaryName, ['postmark', 'resend', 'smtp'], true)) {
-            throw new \InvalidArgumentException('EMAIL_PROVIDER must be "postmark", "resend" or "smtp".');
+        if (!in_array($primaryName, self::PROVIDERS, true)) {
+            throw new \InvalidArgumentException('EMAIL_PROVIDER must be "postmark", "resend", "brevo", "brevo-smtp" or "smtp".');
         }
+        $failoverName = self::optionalString($config, 'mail.failover_provider');
+        if ($failoverName !== null && $failoverName !== 'none' && !in_array($failoverName, self::PROVIDERS, true)) {
+            throw new \InvalidArgumentException('EMAIL_FAILOVER_PROVIDER must be "postmark", "resend", "brevo", "brevo-smtp", "smtp", "none" or empty.');
+        }
+        if ($failoverName === $primaryName) {
+            throw new \InvalidArgumentException('EMAIL_FAILOVER_PROVIDER must differ from EMAIL_PROVIDER.');
+        }
+        if ($failoverName !== null && $failoverName !== 'none' && !isset($senders[$failoverName])) {
+            // A named failover that cannot send would silently remove the fallback (M-16).
+            throw new \InvalidArgumentException(sprintf('EMAIL_FAILOVER_PROVIDER is "%s" but that provider has no credentials.', $failoverName));
+        }
+
         $primary = $senders[$primaryName] ?? null;
         unset($senders[$primaryName]);
-        $secondary = $senders === [] ? null : array_values($senders)[0];
+        $secondary = match ($failoverName) {
+            null => $senders === [] ? null : array_values($senders)[0],
+            'none' => null,
+            default => $senders[$failoverName] ?? null,
+        };
         if ($primary === null) {
-            if ($secondary === null) {
-                throw new \InvalidArgumentException('No email provider credentials: set POSTMARK_SERVER_TOKEN, RESEND_API_KEY or SMTP_HOST plus SMTP_PASSWORD.');
+            if ($senders === []) {
+                throw new \InvalidArgumentException('No email provider credentials: set POSTMARK_SERVER_TOKEN, RESEND_API_KEY, BREVO_API_KEY, BREVO_SMTP_LOGIN plus BREVO_SMTP_KEY, or SMTP_HOST plus SMTP_PASSWORD.');
             }
-            // The chosen primary has no key yet: run on the other one alone.
-            return $secondary;
+            // The chosen primary has no key yet: run on the failover (or the
+            // first configured provider) alone.
+            return $secondary ?? array_values($senders)[0];
         }
 
         return new FailoverEmailSender($primary, $secondary);

@@ -8,13 +8,15 @@ use Paxofi\Core\Configuration\Repository;
 use PaxofiCloud\Application\Contracts\TransactionalEmailSender;
 use PaxofiCloud\Application\Email\FailoverEmailSender;
 use PaxofiCloud\Infrastructure\Email\MailWorkerFactory;
+use PaxofiCloud\Integration\Email\BrevoEmailSender;
 use PaxofiCloud\Integration\Email\Smtp\SmtpEmailSender;
 use PHPUnit\Framework\TestCase;
 
-/** Provider switching (threat model E-1, E-13). */
+/** Provider switching (threat model E-1, E-13, E-14). */
 final class MailWorkerFactoryTest extends TestCase
 {
     private const array SMTP = ['SMTP_HOST' => 'mail.example.ng', 'SMTP_PORT' => '465', 'SMTP_USERNAME' => 'no-reply@paxofi.com', 'SMTP_PASSWORD' => 'relay-pass'];
+    private const array BREVO_SMTP = ['BREVO_SMTP_LOGIN' => 'relay@smtp-brevo.com', 'BREVO_SMTP_KEY' => 'xsmtpsib-key'];
 
     public function testSmtpAloneIsUsedDirectly(): void
     {
@@ -101,14 +103,91 @@ final class MailWorkerFactoryTest extends TestCase
     public function testUnknownProviderIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('"postmark", "resend" or "smtp"');
+        $this->expectExceptionMessage('"postmark", "resend", "brevo", "brevo-smtp" or "smtp"');
         $this->sender('sendmail', self::SMTP);
     }
 
-    /** @param array<string, string> $env */
-    private function sender(string $provider, array $env): TransactionalEmailSender
+    public function testBrevoApiIsAProviderOfItsOwn(): void
     {
-        $config = new Repository(['mail' => ['provider' => $provider, 'from_name' => 'PaxofiCloud', 'from_address' => 'no-reply@paxofi.com']]);
+        $sender = $this->sender('brevo', ['BREVO_API_KEY' => 'xkeysib-key']);
+        self::assertInstanceOf(FailoverEmailSender::class, $sender);
+
+        self::assertInstanceOf(BrevoEmailSender::class, (new \ReflectionProperty($sender, 'primary'))->getValue($sender));
+        self::assertSame(['brevo'], $this->chain($sender));
+    }
+
+    public function testEveryProviderKeepsItsOwnCredentialsSoSwitchingIsOneSetting(): void
+    {
+        $env = self::SMTP + self::BREVO_SMTP + ['BREVO_API_KEY' => 'xkeysib-key'];
+
+        self::assertSame(['brevo', 'brevo-smtp'], $this->chain($this->sender('brevo', $env)));
+        self::assertSame(['brevo-smtp', 'brevo'], $this->chain($this->sender('brevo-smtp', $env)));
+        self::assertSame(['smtp', 'brevo'], $this->chain($this->sender('smtp', $env)));
+        self::assertSame(['smtp', 'brevo-smtp'], $this->chain($this->sender('smtp', $env, 'brevo-smtp')));
+    }
+
+    public function testBrevoSmtpRelayUsesBrevosHostAndItsOwnLogin(): void
+    {
+        $sender = $this->sender('brevo-smtp', self::SMTP + self::BREVO_SMTP, 'none');
+        self::assertInstanceOf(FailoverEmailSender::class, $sender);
+        $relay = (new \ReflectionProperty($sender, 'primary'))->getValue($sender);
+        self::assertInstanceOf(SmtpEmailSender::class, $relay);
+        $server = (new \ReflectionProperty($relay, 'server'))->getValue($relay);
+        self::assertInstanceOf(\PaxofiCloud\Integration\Email\Smtp\SmtpServer::class, $server);
+
+        self::assertSame(['smtp-relay.brevo.com', 587], [$server->host, $server->port]);
+        self::assertSame('relay@smtp-brevo.com', (new \ReflectionProperty($relay, 'username'))->getValue($relay));
+        self::assertSame('brevo-smtp', $relay->name());
+    }
+
+    public function testFailoverProviderIsChosenExplicitly(): void
+    {
+        $env = self::SMTP + ['POSTMARK_SERVER_TOKEN' => 'pm-token', 'BREVO_API_KEY' => 'xkeysib-key'];
+
+        // Without a choice the first other configured provider (postmark) is the fallback.
+        self::assertSame(['brevo', 'postmark'], $this->chain($this->sender('brevo', $env)));
+        self::assertSame(['brevo', 'smtp'], $this->chain($this->sender('brevo', $env, 'smtp')));
+    }
+
+    public function testFailoverCanBeTurnedOff(): void
+    {
+        $sender = $this->sender('brevo', self::SMTP + ['BREVO_API_KEY' => 'xkeysib-key'], 'none');
+
+        self::assertSame(['brevo'], $this->chain($sender));
+    }
+
+    public function testFailoverWithoutCredentialsIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('no credentials');
+        $this->sender('smtp', self::SMTP, 'brevo');
+    }
+
+    public function testFailoverEqualToThePrimaryIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('must differ');
+        $this->sender('smtp', self::SMTP, 'smtp');
+    }
+
+    public function testUnknownFailoverIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('EMAIL_FAILOVER_PROVIDER must be');
+        $this->sender('smtp', self::SMTP, 'sendmail');
+    }
+
+    public function testMissingPrimaryRunsOnTheChosenFailover(): void
+    {
+        $env = self::SMTP + ['POSTMARK_SERVER_TOKEN' => 'pm-token'];
+
+        self::assertInstanceOf(SmtpEmailSender::class, $this->sender('brevo', $env, 'smtp'));
+    }
+
+    /** @param array<string, string> $env */
+    private function sender(string $provider, array $env, string $failover = ''): TransactionalEmailSender
+    {
+        $config = new Repository(['mail' => ['provider' => $provider, 'failover_provider' => $failover, 'from_name' => 'PaxofiCloud', 'from_address' => 'no-reply@paxofi.com']]);
 
         return MailWorkerFactory::sender($config, static fn (string $name): string|false => $env[$name] ?? false);
     }

@@ -149,7 +149,7 @@ echo "== mail worker"
 # M-02/E-6: the web tier holds the outbox PUBLIC key only, never provider tokens or the secret key.
 web_env="$("${compose[@]}" exec -T php env)"
 grep -q '^EMAIL_OUTBOX_PUBLIC_KEY=.' <<<"$web_env" || fail "web tier lacks the outbox public key"
-grep -qE '^(EMAIL_OUTBOX_SECRET_KEY|POSTMARK_SERVER_TOKEN|RESEND_API_KEY|SMTP_[A-Z_]+)=' <<<"$web_env" && fail "email secrets present in the php container"
+grep -qE '^(EMAIL_OUTBOX_SECRET_KEY|POSTMARK_SERVER_TOKEN|RESEND_API_KEY|BREVO_[A-Z_]+|SMTP_[A-Z_]+)=' <<<"$web_env" && fail "email secrets present in the php container"
 # §6.12: the Turnstile secret reaches the web tier and nothing else.
 grep -q '^TURNSTILE_SECRET_KEY=.' <<<"$web_env" || fail "web tier lacks the Turnstile secret"
 grep -q '^MFA_RECOVERY_KEY=.' <<<"$web_env" || fail "web tier lacks the MFA keys"
