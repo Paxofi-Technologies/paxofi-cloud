@@ -139,7 +139,7 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | R-6 | Only DomainNameAPI and go54 can register. Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`. | Claude: add those adapters, or pin those extensions to a supported registrar. |
 | R-2 | ~~`needs_staff` jobs have no staff action yet.~~ Closed by section 4.2. Alerts come with compensation. | — |
 | R-7 | Giving up a line does not refund it yet, and nobody is alerted when a job needs staff; staff see it on the order page. | Claude: compensation and alerts next. |
-| R-8 | The founder roles do not include Provisioning Operator, so while there is only one active staff member nobody can use these actions. | CEO: grant the role from the Staff page once a second manager exists, or decide to add it to the founder roles. |
+| R-8 | ~~The founder roles do not include Provisioning Operator.~~ Closed: CEO decision 11 Dec 2026 adds it to the founder roles (identity threat model §6.23). The founder runs `staff-bootstrap` again to receive it. | — |
 
 ## 7. Review log
 
@@ -148,3 +148,4 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | 10 Dec 2026 | First version before code: PV-1 to PV-14, PV-T1 to PV-T9. |
 | 11 Dec 2026 | Domain registration handler before code: PV-15 to PV-24, PV-T10 to PV-T15, R-3 to R-6; R-1 closed. CEO chose a simulated registrar on staging. |
 | 11 Dec 2026 | Staff actions before code: PV-25 to PV-32, PV-T16 to PV-T20, R-7, R-8; R-2 closed. |
+| 11 Dec 2026 | R-8 closed: CEO added Provisioning Operator to the founder roles. |
