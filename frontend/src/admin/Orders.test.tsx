@@ -681,4 +681,96 @@ describe('OrdersPage (PY-21)', () => {
       expect(await within(dialog).findByLabelText('Amount (NGN)')).toHaveValue('20128.18');
     });
   });
+
+  describe('Staff actions on provisioning jobs (Provisioning PV-25 to PV-32)', () => {
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const JOB_ID = 'f1000000000000000000000000000001';
+    const job = (over: Record<string, unknown>) => ({
+      id: JOB_ID, line_no: 1, domain: 'paxofi-test.com.ng', kind: 'domain_register', state: 'needs_staff', attempts: 6, uncertain: false,
+      loss_approved: false, actions: ['retry', 'approve_price', 'give_up'], next_attempt_at: null, last_code: 'loss_hold', provider_ref: null, events: [],
+      ...over,
+    });
+    const routes = (j: Record<string, unknown>) => ({
+      'GET /admin-api/v1/orders': { status: 200, body: list() },
+      'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, provisioning: [job(j)] } },
+    });
+
+    it('explains the code in plain words and offers the actions only with the provisioning role', async () => {
+      const user = userEvent.setup();
+      const first = render(<OrdersPage fetchImpl={api(routes({}))} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Provisioning jobs for this order, by line' });
+      expect(table).toHaveTextContent('The registrar now costs more than the customer paid');
+      expect(table).toHaveTextContent('loss_hold');
+      expect(within(table).queryByRole('button', { name: 'Retry' })).toBeNull();
+      first.unmount();
+
+      render(<OrdersPage fetchImpl={api(routes({ actions: ['retry', 'delete', 'give_up'] }))} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const again = await screen.findByRole('table', { name: 'Provisioning jobs for this order, by line' });
+      expect(within(again).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(within(again).getByRole('button', { name: 'Give up' })).toBeInTheDocument();
+      expect(within(again).queryByRole('button', { name: 'Approve the price' })).toBeNull();
+      expect(within(again).getAllByRole('button')).toHaveLength(2);
+    });
+
+    it('approves the price with a fresh code and reloads the order', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({ ...routes({}), 'POST /admin-api/v1/orders/jobs/action': { status: 200, body: { action: 'approve_price' } } });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Approve the price' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByRole('checkbox')).toBeNull();
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Approve the price' }));
+
+      expect(await screen.findByText(/The job for paxofi-test.com.ng is queued/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ job_id: JOB_ID, action: 'approve_price', confirm_not_registered: false, code: '123456' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
+
+    it('asks for the registrar check before giving up an uncertain job', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({
+        ...routes({ uncertain: true, last_code: 'worker_lost', actions: ['retry', 'register_again', 'give_up'] }),
+        'POST /admin-api/v1/orders/jobs/action': { status: 200, body: { action: 'give_up' } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Give up' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/It does not refund/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Give up' }));
+      expect(within(dialog).getByText(/checked the registrar account first/)).toBeInTheDocument();
+      expect(fetchImpl.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+
+      await user.click(within(dialog).getByRole('checkbox', { name: /this domain is not there/ }));
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Give up' }));
+      expect(await screen.findByText(/is given up. Refund the customer/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toMatchObject({ action: 'give_up', confirm_not_registered: true });
+    });
+
+    it('explains a job that is no longer waiting', async () => {
+      const user = userEvent.setup();
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes({}), 'POST /admin-api/v1/orders/jobs/action': { status: 409, body: { code: 'job_not_waiting' } } })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+      expect(await within(dialog).findByText(/no longer waiting for staff/)).toBeInTheDocument();
+    });
+  });
 });

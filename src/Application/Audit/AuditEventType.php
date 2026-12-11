@@ -92,6 +92,9 @@ final class AuditEventType
     public const string ORDER_FRAUD_HOLD = 'order.fraud_hold';
     // Provisioning PV-19 (DX-7): a registration held because the registrar's cost is above the price paid, or unknown.
     public const string PROVISIONING_LOSS_HOLD = 'provisioning.loss_hold';
+    // Provisioning PV-31: a staff action on a job that needs staff, and every refusal of one.
+    public const string PROVISIONING_JOB_ACTION = 'provisioning.job_action';
+    public const string PROVISIONING_JOB_ACTION_REFUSED = 'provisioning.job_action_refused';
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';

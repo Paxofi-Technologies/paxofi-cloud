@@ -26,6 +26,8 @@ use PaxofiCloud\Domain\Payments\RefundDestination;
 use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Provisioning\StaffJobAction;
+use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -215,6 +217,65 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
 
         $this->expectException(PDOException::class);
         self::pdo()->exec("UPDATE provisioning_jobs SET last_code = 'Provider said <b>no</b>' WHERE id = '{$job->id}'");
+    }
+
+    public function testStaffActionsChangeOnlyAWaitingJobAndRollTheOrderUp(): void
+    {
+        // PV-26 to PV-31, PV-T17, PV-T18.
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $kinds = [JobKind::DomainRegister];
+        $a = $this->jobs->claim($kinds, $this->now, 600);
+        $b = $this->jobs->claim($kinds, $this->now, 600);
+        self::assertNotNull($a);
+        self::assertNotNull($b);
+        self::assertTrue($this->jobs->finish($a, JobState::NeedsStaff, 'loss_hold', null, false, null, $this->now));
+        self::assertTrue($this->jobs->finish($b, JobState::NeedsStaff, 'registration_unconfirmed', null, true, null, $this->now));
+
+        self::assertSame(StaffActionResult::JOB_NOT_FOUND, $this->jobs->staffAction(str_repeat('0', 32), StaffJobAction::Retry, false, $this->now)->result);
+        self::assertSame(StaffJobAction::NOT_ALLOWED, $this->jobs->staffAction($b->id, StaffJobAction::ApprovePrice, true, $this->now)->result);
+        self::assertSame(StaffJobAction::CONFIRM_REQUIRED, $this->jobs->staffAction($b->id, StaffJobAction::GiveUp, false, $this->now)->result);
+        self::assertSame('needs_staff', self::column("SELECT state FROM provisioning_jobs WHERE id = '{$b->id}'"), 'a refusal changes nothing');
+
+        $approved = $this->jobs->staffAction($a->id, StaffJobAction::ApprovePrice, false, $this->now);
+        self::assertSame([StaffActionResult::ACTED, $this->orderId, self::ALICE, 'loss_hold', false], [$approved->result, $approved->orderId, $approved->accountId, $approved->lastCode, $approved->uncertain]);
+        self::assertSame(StaffActionResult::JOB_NOT_WAITING, $this->jobs->staffAction($a->id, StaffJobAction::GiveUp, false, $this->now)->result, 'acted on once');
+        $again = $this->jobs->claim($kinds, $this->now, 600);
+        self::assertNotNull($again);
+        self::assertSame([$a->id, 1, true, false], [$again->id, $again->attempt, $again->lossApproved, $again->uncertain], 'fresh attempts, approved price');
+
+        // Give up the uncertain one with the stated check: the other job is still running, so the order stays fulfilling.
+        self::assertSame(StaffActionResult::ACTED, $this->jobs->staffAction($b->id, StaffJobAction::GiveUp, true, $this->now)->result);
+        self::assertSame(['failed', 'staff_gave_up'], [self::column("SELECT state FROM provisioning_jobs WHERE id = '{$b->id}'"), self::column("SELECT last_code FROM provisioning_jobs WHERE id = '{$b->id}'")]);
+        self::assertSame('fulfilling', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertTrue($this->jobs->finish($again, JobState::Succeeded, null, 'DNA-9', false, null, $this->now));
+        self::assertSame('partially_fulfilled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+
+        $view = $this->jobs->forOrder($this->orderId);
+        $events = array_merge(...array_map(static fn (array $job): array => $job['events'], $view));
+        $actions = array_column(array_filter($events, static fn (array $e): bool => $e['event'] === 'staff_action'), 'code');
+        sort($actions);
+        self::assertSame(['approve_price', 'give_up'], $actions);
+        self::assertSame([[], []], array_column($view, 'actions'), 'finished jobs offer nothing');
+    }
+
+    public function testAWaitingJobOffersItsActions(): void
+    {
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $job = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($job);
+        self::assertTrue($this->jobs->finish($job, JobState::NeedsStaff, 'worker_lost', null, true, null, $this->now));
+
+        $view = $this->jobs->forOrder($this->orderId)[$job->lineNo - 1];
+        self::assertSame(['retry', 'register_again', 'give_up'], $view['actions']);
+        self::assertFalse($view['loss_approved']);
+        self::assertSame(StaffActionResult::ACTED, $this->jobs->staffAction($job->id, StaffJobAction::RegisterAgain, true, $this->now)->result);
+        self::assertSame(['queued', 0, 0], [
+            self::column("SELECT state FROM provisioning_jobs WHERE id = '{$job->id}'"),
+            self::rows("SELECT uncertain FROM provisioning_jobs WHERE id = '{$job->id}'"),
+            self::rows("SELECT attempts FROM provisioning_jobs WHERE id = '{$job->id}'"),
+        ]);
     }
 
     private static function rows(string $sql): int

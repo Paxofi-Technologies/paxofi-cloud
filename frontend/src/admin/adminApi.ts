@@ -1545,11 +1545,25 @@ export interface AdminProvisioningJob {
   attempts: number;
   /** PV-7: the last attempt may have reached the provider. */
   uncertain: boolean;
+  /** PV-28: a member approved this job's price; the loss guard is skipped for it. */
+  lossApproved: boolean;
+  /** PV-32: the staff actions this job allows (only while it needs staff). */
+  actions: StaffJobAction[];
   nextAttemptAt: string | null;
   lastCode: string | null;
   providerRef: string | null;
   events: { at: string; event: string; attempt: number; code: string | null }[];
 }
+
+export const STAFF_JOB_ACTIONS = ['retry', 'approve_price', 'register_again', 'give_up'] as const;
+export type StaffJobAction = (typeof STAFF_JOB_ACTIONS)[number];
+
+/** Provisioning PV-25: one action on a job that needs staff, with the member's own fresh code. */
+export const actOnProvisioningJob = (
+  csrfToken: string,
+  body: { job_id: string; action: StaffJobAction; confirm_not_registered: boolean; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/orders/jobs/action`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export interface AdminOrderDetail {
   order: {
@@ -1635,6 +1649,8 @@ function provisioningJobRow(raw: unknown): AdminProvisioningJob | null {
     state,
     attempts: r.attempts,
     uncertain: r.uncertain === true,
+    lossApproved: r.loss_approved === true,
+    actions: (Array.isArray(r.actions) ? r.actions : []).flatMap((a) => STAFF_JOB_ACTIONS.filter((known) => known === a)),
     nextAttemptAt: nullableString(r.next_attempt_at),
     lastCode: nullableString(r.last_code),
     providerRef: nullableString(r.provider_ref),

@@ -9,10 +9,12 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Provisioning\StaffJobAction;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -148,7 +150,7 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
         /** @var ?ClaimedJob */
         return $this->transactions->transaction(function () use ($params, $names, $now, $leaseSeconds): ?ClaimedJob {
             $row = $this->repository->fetchAll(
-                "SELECT id, order_id, line_no, kind, state, attempts, uncertain FROM provisioning_jobs
+                "SELECT id, order_id, line_no, kind, state, attempts, uncertain, loss_approved FROM provisioning_jobs
                  WHERE state IN ('queued', 'retry_wait') AND next_attempt_at <= :now AND kind IN (" . implode(', ', $names) . ')
                  ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED',
                 $params,
@@ -182,6 +184,7 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
                 $attempt,
                 Row::int($row, 'uncertain') === 1,
                 $token,
+                Row::int($row, 'loss_approved') === 1,
             );
         });
     }
@@ -217,6 +220,69 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
             $this->rollUp($job->orderId, $at);
 
             return true;
+        });
+    }
+
+    public function staffAction(string $jobId, StaffJobAction $action, bool $confirmed, \DateTimeImmutable $now): StaffActionResult
+    {
+        /** @var StaffActionResult */
+        return $this->transactions->transaction(function () use ($jobId, $action, $confirmed, $now): StaffActionResult {
+            $found = $this->repository->fetchAll(
+                'SELECT j.order_id, o.account_id FROM provisioning_jobs j JOIN orders o ON o.id = j.order_id WHERE j.id = :id',
+                ['id' => $jobId],
+            )[0] ?? null;
+            if ($found === null) {
+                return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+            }
+            $orderId = Row::string($found, 'order_id');
+            $accountId = Row::string($found, 'account_id');
+            // PV-26: the PV-11 lock order, order then job, so an action and the worker's roll-up never cross.
+            $this->repository->fetchAll('SELECT status FROM orders WHERE id = :id FOR UPDATE', ['id' => $orderId]);
+            $job = $this->repository->fetchAll(
+                'SELECT state, uncertain, last_code FROM provisioning_jobs WHERE id = :id FOR UPDATE',
+                ['id' => $jobId],
+            )[0] ?? null;
+            if ($job === null) {
+                return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+            }
+            $lastCode = isset($job['last_code']) && is_string($job['last_code']) && $job['last_code'] !== '' ? $job['last_code'] : null;
+            $uncertain = Row::int($job, 'uncertain') === 1;
+            if (Row::string($job, 'state') !== JobState::NeedsStaff->value) {
+                return new StaffActionResult(StaffActionResult::JOB_NOT_WAITING, $orderId, $accountId, $lastCode, $uncertain);
+            }
+            $refusal = $action->refusal($lastCode, $uncertain, $confirmed);
+            if ($refusal !== null) {
+                return new StaffActionResult($refusal, $orderId, $accountId, $lastCode, $uncertain);
+            }
+            $state = JobState::NeedsStaff->to($action->nextState());
+            $at = self::utc($now);
+            if ($state === JobState::Failed) {
+                $this->connection->execute(
+                    "UPDATE provisioning_jobs SET state = 'failed', last_code = :code, next_attempt_at = NULL, state_changed_at = :at
+                     WHERE id = :id AND state = 'needs_staff'",
+                    ['code' => StaffJobAction::GAVE_UP_CODE, 'at' => $at, 'id' => $jobId],
+                );
+            } else {
+                // PV-27: a fresh budget of attempts. PV-28 approves the price; PV-29 clears uncertain; a retry keeps it.
+                $this->connection->execute(
+                    "UPDATE provisioning_jobs SET state = 'queued', attempts = 0, next_attempt_at = :at, state_changed_at = :at2,
+                        uncertain = :uncertain, loss_approved = GREATEST(loss_approved, :approved)
+                     WHERE id = :id AND state = 'needs_staff'",
+                    [
+                        'at' => $at,
+                        'at2' => $at,
+                        'uncertain' => $action === StaffJobAction::RegisterAgain ? 0 : ($uncertain ? 1 : 0),
+                        'approved' => $action === StaffJobAction::ApprovePrice ? 1 : 0,
+                        'id' => $jobId,
+                    ],
+                );
+            }
+            $this->event($jobId, 'staff_action', 0, $action->value, $at);
+            if ($state === JobState::Failed) {
+                $this->rollUp($orderId, $at);
+            }
+
+            return new StaffActionResult(StaffActionResult::ACTED, $orderId, $accountId, $lastCode, $uncertain);
         });
     }
 
