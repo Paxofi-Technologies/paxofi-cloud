@@ -90,7 +90,7 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 
 ### 4.2 Staff actions on jobs that need staff (PV-25 to PV-32)
 
-A job in `needs_staff` waits for a person (PV-5). These are the only ways a person changes a job. Compensation (an automatic refund for a failed line), alerts, the circuit breaker and the fraud-review release add their own sections.
+A job in `needs_staff` waits for a person (PV-5). These are the only ways a person changes a job. Compensation (section 4.3), alerts, the circuit breaker and the fraud-review release add their own sections.
 
 | ID | Decision |
 |---|---|
@@ -99,9 +99,24 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | PV-27 | **Retry.** `needs_staff → queued`, due now, with a fresh budget of attempts (the count restarts at 0, so PV-9 applies again). The uncertain flag is **kept**: an uncertain job still only looks the domain up (PV-20). Use it once the cause is fixed: a credential, the registrar balance, the name-server setting, the write switch, a registrar outage. |
 | PV-28 | **Approve the price.** Only when the last code is `loss_hold` or `cost_unknown` and the job is not uncertain. It sets `loss_approved` on the job and queues it as in PV-27. The handler then skips the loss guard (PV-19) for that job only; every other check still runs. The approval is audited with the actor; the cost and price were audited when the job was held. |
 | PV-29 | **Register again (uncertain jobs).** Only on an uncertain job, and only with `confirm_not_registered: true`: the member states they looked in the registrar account and the domain is not there. It clears the uncertain flag and queues the job as in PV-27, so the worker calls `register` again. This is the one action that can lead to a second register call, so it needs the confirmation, the fresh code and the audit record. A registry never registers one name twice, so being wrong costs a refusal rather than a second domain. |
-| PV-30 | **Give up.** `needs_staff → failed` with the code `staff_gave_up`, and the order is rolled up (PV-11). On an uncertain job it also needs `confirm_not_registered: true`, because a failed line is refunded and money may have been spent (PV-T8). Giving up does not refund by itself; until compensation ships, staff refund from the order's payment (PY-22). |
+| PV-30 | **Give up.** `needs_staff → failed` with the code `staff_gave_up`, and the order is rolled up (PV-11). On an uncertain job it also needs `confirm_not_registered: true`, because a failed line is refunded and money may have been spent (PV-T8). Once the order is finished, the line is refunded automatically (section 4.3). |
 | PV-31 | **Record.** Each action appends one `staff_action` event to the job's timeline, with the action as its code, and one audit record: `provisioning.job_action` (actor, order, job, action, the code the job was waiting on and whether it was uncertain). Every refusal is audited as `provisioning.job_action_refused` with a fixed reason. Neither holds customer data. The runtime user may update the new `loss_approved` column too; nothing else changes in the grants. |
 | PV-32 | **Plain words.** The order page shows each job's last code as a sentence a member can act on (for example `writes_disabled`: "Real registrations are switched off on this server"), with the code kept beside it. The actions a job allows are the only buttons shown for it, and only to members with the permission; the server checks everything again. |
+
+### 4.3 Automatic refund of failed lines (PV-33 to PV-40)
+
+CEO decision, 11 Dec 2026: a line that could not be delivered is refunded automatically to the card or bank account that paid for it, under the staff refund rules (THREAT-MODEL-PAYMENTS.md PY-22 to PY-31, section 15).
+
+| ID | Decision |
+|---|---|
+| PV-33 | **When.** Once per order, after it is finished (PV-11): status `failed` or `partially_fulfilled`, with at least one `failed` job, and no compensation recorded for it yet. Both statuses are final, so the lines to refund cannot change afterwards. `needs_staff` jobs are never refunded: the order is not finished while one is open. |
+| PV-34 | **Where it runs.** The payments worker, the service that already pays refunds out (PY-27), takes at most 5 orders a loop. It writes rows only; the money leaves through the existing payout steps. The provider worker and the web tier are not changed. |
+| PV-35 | **Which payment.** The invoice's one payment attempt that paid it (PY-9: a `payment` ledger entry for the attempt) and is `succeeded`, in the invoice's currency. No such payment, more than one, or one that already has a refund that counts (PY-22, ER-5: any live refund or unclaimed outside refund) means nothing is refunded automatically and the order is marked `needs_staff` with a fixed code, so a person decides. |
+| PV-36 | **How much.** A `failed` order: everything still refundable on the payment, which includes the processing fee (PY-20), because nothing was delivered. A `partially_fulfilled` order: the sum of the failed lines' totals including VAT, from the stored order lines; the fee is kept because part of the order was delivered. The amount is worked out and checked again under the payment-attempt lock (PY-22), in the same transaction as the refund it creates. |
+| PV-37 | **The refund.** One refund with destination `gateway` and reason `provisioning_failed`, marked as requested by `compensation` instead of a staff member. At or below the PY-23 threshold it is approved at once: credit note, ledger entry, and the payments worker pays it out (PY-27). Above the threshold it waits in `pending_approval` for any member with `billing.refund.approve`. If any failed line was given up by a member (PV-30, code `staff_gave_up`), the refund always waits for an approver, whatever the amount, so a member's decision to give up and the money leaving are two separate steps. |
+| PV-38 | **Once only.** The compensation row is keyed by the order and written in the same transaction as the refund, under the attempt lock. A second worker, a crash or a replay finds the row and does nothing. The outcome is one of `requested` (with the refund), `nothing_left` (the payment was already fully refunded) or `needs_staff` (with a code). Rows are insert-only for the runtime user. |
+| PV-39 | **Record and notices.** Each compensation is audited as `provisioning.compensated` (order, outcome, code, refund, amount, currency), and the refund as `refund.requested` with the actor `system`; an approved refund also records `refund.approved` and `credit_note.issued`. Billing and the staff managers get the usual refund notice; the customer gets the usual refund email with the credit note once it is approved (PY-26). A `needs_staff` result is logged as a warning and shown on the order page. |
+| PV-40 | **Staff view.** The order page shows the compensation: outcome, code in plain words, and the refund it created. The Refunds screen shows "PaxofiCloud (automatic)" as the requester. Any approver may approve or reject an automatic refund; nobody can be "the requester" of one, so the own-refund rule does not apply, and only approvers can cancel it. A rejected or cancelled automatic refund is not created again; staff refund by hand if needed. |
 
 ## 5. Threats (STRIDE)
 
@@ -127,6 +142,11 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | PV-T18 | T | An action races the worker or another member and changes a job that is no longer waiting | 2 | 2 | PV-26 locks and the `needs_staff` condition | `ProvisioningStoreIntegrationTest` |
 | PV-T19 | T | A loss is approved by mistake or without trace | 2 | 2 | PV-28 only on held jobs, per job, fresh code, audited with the actor | `StaffJobActionsTest`, `DomainRegisterHandlerTest` |
 | PV-T20 | R | Nobody can tell who changed a job or why | 2 | 2 | PV-31 timeline event and audit record for every action and refusal | `StaffJobActionsTest` |
+| PV-T21 | T | A failed line is refunded twice (two workers, a crash, a replay), or refunded on top of a staff refund | 2 | 3 | PV-38 one row per order under the attempt lock; PV-35 any existing refund sends the order to staff; PY-22 check under the lock | `OrderCompensationsTest`, `CompensationIntegrationTest` |
+| PV-T22 | T | A delivered line is refunded, or more than the failed lines cost | 2 | 3 | PV-33 only `failed` jobs of finished orders; PV-36 amounts from stored lines, the fee only when nothing was delivered; uncertain jobs never become `failed` (PV-7, PV-30) | `CompensationIntegrationTest` |
+| PV-T23 | E | A member gives up a job and the money leaves on their decision alone | 2 | 2 | PV-37 a given-up line always waits for an approver with `billing.refund.approve` | `CompensationIntegrationTest` |
+| PV-T24 | T | Money is sent somewhere other than where it came from | 1 | 3 | PV-37 destination is always the paying card or bank account through the gateway (PY-27); no account or destination is ever taken from input | `CompensationIntegrationTest` |
+| PV-T25 | R | A customer is not told, or nobody can say why money was returned | 2 | 2 | PV-39 audit, staff notice and customer email; PV-40 order page | `OrderCompensationsTest` |
 
 ## 6. Residual risks
 
@@ -138,8 +158,10 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | R-5 | A worker that dies before its register call reached the registrar leaves an uncertain job, which ends in `needs_staff` although nothing was bought. | Accepted: rare, and staff can see the domain is not in our account. |
 | R-6 | Only DomainNameAPI and go54 can register. Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`. | Claude: add those adapters, or pin those extensions to a supported registrar. |
 | R-2 | ~~`needs_staff` jobs have no staff action yet.~~ Closed by section 4.2. Alerts come with compensation. | — |
-| R-7 | Giving up a line does not refund it yet, and nobody is alerted when a job needs staff; staff see it on the order page. | Claude: compensation and alerts next. |
+| R-7 | ~~Giving up a line does not refund it yet.~~ Closed by section 4.3. Nobody is alerted when a job or a compensation needs staff; staff see it on the order page. | Claude: alerts next. |
 | R-8 | The founder roles do not include Provisioning Operator, so while there is only one active staff member nobody can use these actions. | CEO: grant the role from the Staff page once a second manager exists, or decide to add it to the founder roles. |
+| R-9 | A member who holds both Provisioning Operator and a role with `billing.refund.approve` can give up a job and approve its refund. The founder roles do not include refund approval. | CEO: keep the two roles with different people once there are enough staff. |
+| R-10 | An automatic refund above the threshold waits until someone with `billing.refund.approve` exists and acts; today the founder has no such role. | CEO: grant Billing to a second manager before launch. |
 
 ## 7. Review log
 
@@ -148,3 +170,4 @@ A job in `needs_staff` waits for a person (PV-5). These are the only ways a pers
 | 10 Dec 2026 | First version before code: PV-1 to PV-14, PV-T1 to PV-T9. |
 | 11 Dec 2026 | Domain registration handler before code: PV-15 to PV-24, PV-T10 to PV-T15, R-3 to R-6; R-1 closed. CEO chose a simulated registrar on staging. |
 | 11 Dec 2026 | Staff actions before code: PV-25 to PV-32, PV-T16 to PV-T20, R-7, R-8; R-2 closed. |
+| 11 Dec 2026 | Automatic refund of failed lines before code: PV-33 to PV-40, PV-T21 to PV-T25, R-9, R-10; R-7 narrowed to alerts. CEO chose refunds to the paying card or bank account. |
