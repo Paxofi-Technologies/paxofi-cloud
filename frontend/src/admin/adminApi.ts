@@ -1518,6 +1518,18 @@ export interface AdminOrderRefund {
   failureReason: string | null;
   requestedAt: string;
   completedAt: string | null;
+  /** PV-40: an automatic refund of lines that could not be delivered. */
+  automatic: boolean;
+}
+
+/** PV-38, PV-40: what the automatic refund of undelivered lines did for an order, once it ran. */
+export interface AdminOrderCompensation {
+  outcome: 'requested' | 'nothing_left' | 'needs_staff';
+  code: string | null;
+  refundId: string | null;
+  amountMinor: number | null;
+  currency: 'NGN' | 'USD' | null;
+  createdAt: string;
 }
 
 /** A refund made in a gateway's dashboard, not through PaxofiCloud (THREAT-MODEL-PAYMENTS.md §13). */
@@ -1599,6 +1611,7 @@ export interface AdminOrderDetail {
   refunds: AdminOrderRefund[];
   outsideRefunds: AdminOutsideRefund[];
   provisioning: AdminProvisioningJob[];
+  compensation: AdminOrderCompensation | null;
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
 }
 
@@ -1686,6 +1699,22 @@ function orderRefundRow(raw: unknown): AdminOrderRefund | null {
     failureReason: nullableString(r.failure_reason),
     requestedAt: r.requested_at,
     completedAt: nullableString(r.completed_at),
+    automatic: r.automatic === true,
+  };
+}
+
+function compensationRow(raw: unknown): AdminOrderCompensation | null {
+  const r = obj(raw);
+  if (!r || typeof r.created_at !== 'string') return null;
+  const outcome = r.outcome === 'requested' || r.outcome === 'nothing_left' || r.outcome === 'needs_staff' ? r.outcome : null;
+  if (outcome === null) return null;
+  return {
+    outcome,
+    code: nullableString(r.code),
+    refundId: nullableString(r.refund_id),
+    amountMinor: minor(r.amount_minor),
+    currency: currency(r.currency),
+    createdAt: r.created_at,
   };
 }
 
@@ -1755,6 +1784,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       refunds: (Array.isArray(body?.refunds) ? body.refunds : []).map(orderRefundRow).filter((r): r is AdminOrderRefund => r !== null),
       outsideRefunds: (Array.isArray(body?.outside_refunds) ? body.outside_refunds : []).map(outsideRefundRow).filter((r): r is AdminOutsideRefund => r !== null),
       provisioning: (Array.isArray(body?.provisioning) ? body.provisioning : []).map(provisioningJobRow).filter((r): r is AdminProvisioningJob => r !== null),
+      compensation: compensationRow(body?.compensation),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
     },
   };

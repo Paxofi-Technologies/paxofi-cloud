@@ -353,6 +353,58 @@ describe('OrdersPage (PY-21)', () => {
     expect(await screen.findByText('Nothing is provisioned until the order is paid.')).toBeInTheDocument();
   });
 
+  it('shows what the automatic refund of undelivered lines did (PV-40)', async () => {
+    const user = userEvent.setup();
+    const refund = {
+      id: 'a0000000000000000000000000000009',
+      payment_reference: 'PXC-01JEXAMP00000000000000000Z',
+      state: 'approved',
+      destination: 'gateway',
+      reason: 'provisioning_failed',
+      amount_minor: 2_150_000,
+      currency: 'NGN',
+      credit_note_id: null,
+      credit_note_number: 'CN-2026-000003',
+      failure_reason: null,
+      requested_at: '2026-12-11T10:00:00+00:00',
+      completed_at: null,
+      automatic: true,
+    };
+    const compensated = {
+      ...detail,
+      refunds: [refund],
+      compensation: { outcome: 'requested', code: null, refund_id: refund.id, amount_minor: 2_150_000, currency: 'NGN', created_at: '2026-12-11T10:00:00+00:00' },
+    };
+    const fetchImpl = api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: compensated } });
+    render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    expect(await screen.findByText(/Lines that could not be delivered were refunded automatically/)).toHaveTextContent('₦21,500.00');
+    expect(screen.getByText('Automatic: lines not delivered')).toBeInTheDocument();
+  });
+
+  it('says in plain words when an automatic refund was left to staff, and ignores a malformed one', async () => {
+    const user = userEvent.setup();
+    const left = { ...detail, compensation: { outcome: 'needs_staff', code: 'refund_exists', refund_id: null, amount_minor: null, currency: null, created_at: '2026-12-11T10:00:00+00:00' } };
+    const fetchImpl = api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: left } });
+    const { unmount } = render(<OrdersPage fetchImpl={fetchImpl} />);
+
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    const status = await screen.findByText(/This payment already had a refund/);
+    expect(status.closest('p')).toHaveTextContent('Needs staff:');
+    expect(status.closest('p')).toHaveTextContent('refund_exists');
+    unmount();
+
+    const bad = { ...detail, compensation: { outcome: 'paid_out', created_at: '2026-12-11T10:00:00+00:00' } };
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: bad } })} />);
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+    await screen.findByText('Nothing is provisioned until the order is paid.');
+    expect(screen.queryByText(/Needs staff:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/refunded automatically/)).not.toBeInTheDocument();
+  });
+
   it('says when an order does not exist', async () => {
     const user = userEvent.setup();
     render(

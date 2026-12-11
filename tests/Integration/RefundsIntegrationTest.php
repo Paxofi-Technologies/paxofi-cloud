@@ -737,7 +737,7 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame(['failed', 'gateway_refused'], [$byId[$failed->refundId]['state'], $byId[$failed->refundId]['failure_reason']]);
         self::assertSame('cancelled', $byId[$cancelled->refundId]['state']);
         self::assertSame(
-            ['id', 'payment_reference', 'state', 'destination', 'reason', 'amount_minor', 'currency', 'credit_note_id', 'credit_note_number', 'failure_reason', 'requested_at', 'completed_at'],
+            ['id', 'payment_reference', 'state', 'destination', 'reason', 'amount_minor', 'currency', 'credit_note_id', 'credit_note_number', 'failure_reason', 'requested_at', 'completed_at', 'automatic'],
             array_keys($byId[$small->refundId]),
             'an allow-list: never the internal note',
         );

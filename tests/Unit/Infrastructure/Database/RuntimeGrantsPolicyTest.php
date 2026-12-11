@@ -69,5 +69,6 @@ final class RuntimeGrantsPolicyTest extends TestCase
     {
         // PV-23: a recorded domain is never changed or removed by the application.
         self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['domains']);
+        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['order_compensations'], 'PV-38: written once');
     }
 }
