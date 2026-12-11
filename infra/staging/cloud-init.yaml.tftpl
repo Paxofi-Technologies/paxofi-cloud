@@ -39,11 +39,13 @@ write_files:
       Match User deploy
         ForceCommand /usr/local/sbin/paxoficloud-deploy
         PermitTTY no
+  # Compressed: Hetzner caps user data at 32 KiB and the agent alone is
+  # close to that. cloud-init unpacks it to the same bytes.
   - path: /usr/local/sbin/paxoficloud-deploy
     permissions: "0755"
     owner: root:root
-    content: |
-      ${indent(6, deploy_agent)}
+    encoding: gz+b64
+    content: ${deploy_agent_gz_b64}
   - path: /etc/cloudflared/tunnel.env
     permissions: "0600"
     owner: root:root
