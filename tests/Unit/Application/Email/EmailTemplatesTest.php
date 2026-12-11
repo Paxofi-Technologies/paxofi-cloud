@@ -6,6 +6,8 @@ namespace PaxofiCloud\Tests\Unit\Application\Email;
 
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Staff\FounderBootstrap;
+use PaxofiCloud\Domain\Staff\StaffRole;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -211,7 +213,26 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('href="https://admin.paxofi.com/staff"', $message->htmlBody);
 
         $this->expectException(\InvalidArgumentException::class);
-        $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_ROLES_ADDED, ['name' => 'Ada', 'roles' => 'super_admin'], 'k6');
+        $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_ROLES_ADDED, ['name' => 'Ada', 'roles' => 'owner'], 'k6');
+    }
+
+    /** The founder bootstrap's own grants render (a missing label dead-lettered this notice on staging). */
+    public function testStaffRolesAddedRendersTheFounderRoles(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $roles = implode(',', array_map(static fn (StaffRole $r): string => $r->value, FounderBootstrap::FOUNDER_ROLES));
+        $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_ROLES_ADDED, ['name' => 'Ada', 'roles' => $roles], 'k7');
+
+        self::assertStringContainsString('Catalogue (products, prices and provider costs), Provisioning operator (', $message->textBody);
+    }
+
+    /** Every staff role has a plain-language name, so any grant can be named in a notice. */
+    public function testEveryStaffRoleHasALabel(): void
+    {
+        foreach (StaffRole::cases() as $role) {
+            self::assertArrayHasKey($role->value, EmailTemplates::ROLE_LABELS, $role->value);
+        }
+        self::assertCount(count(StaffRole::cases()), EmailTemplates::ROLE_LABELS);
     }
 
     /** §6.25: staff session changes say what happened, from where, and link only to the admin sign-in page. */
