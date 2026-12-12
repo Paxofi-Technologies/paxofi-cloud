@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { availableIdeas, confirmWithRegistrar, DomainSearchScreen, MAX_IDEAS_SHOWN, mergeAnswers, type NameIdea, type SearchResult } from './DomainSearchScreen';
+import { availableIdeas, confirmWithRegistrar, DomainSearchScreen, MAX_IDEAS_SHOWN, mergeAnswers, whoisUrl, type NameIdea, type SearchResult } from './DomainSearchScreen';
 
 function api(status: number, body: unknown, headers: Record<string, string> = {}) {
   return vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }))) as unknown as typeof fetch &
@@ -26,7 +26,7 @@ describe('DomainSearchScreen', () => {
       name: 'acme',
       results: [
         result('acme.ng', 'available', { label: 'hot' }),
-        result('acme.com', 'taken'),
+        result('acme.com', 'taken', { label: 'sale' }),
         result('acme.org', 'unknown'),
         result('<img src=x>.com', 'available'),
         { domain: 'bad.com', status: 'available', register: { usd: 1.5, ngn: 1 } },
@@ -59,7 +59,14 @@ describe('DomainSearchScreen', () => {
     expect(ng.getByText('Nigeria')).toBeInTheDocument();
     expect(ng.getByText(/18,750\.00/)).toBeInTheDocument();
     expect(ng.getByText(/renews at/)).toBeInTheDocument();
-    expect(within(items[1] as HTMLElement).getByText('Already registered')).toBeInTheDocument();
+    expect(within(items[1] as HTMLElement).getByText(/Already registered/)).toBeInTheDocument();
+    // DS-32: no promotion on a taken name; a link to see who owns it instead.
+    expect(within(items[1] as HTMLElement).queryByText('SALE')).toBeNull();
+    const who = within(items[1] as HTMLElement).getByRole('link', { name: /Who owns acme\.com\?/ });
+    expect(who).toHaveAttribute('href', 'https://lookup.icann.org/en/lookup?name=acme.com');
+    expect(who).toHaveAttribute('target', '_blank');
+    expect(who).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(items[2] as HTMLElement).queryByRole('link')).toBeNull();
     expect(within(items[2] as HTMLElement).getByText("Couldn't check")).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
 
@@ -291,5 +298,14 @@ describe('name ideas (DS-23)', () => {
     const section = card.closest('section') ?? card.parentElement?.parentElement ?? document.body;
     expect(within(section as HTMLElement).getByText('getacme.com')).toBeTruthy();
     expect(screen.queryByText('acmehq.ng')).toBeNull();
+  });
+});
+
+describe('whoisUrl (DS-32)', () => {
+  it('links taken names to ICANN Lookup, encoded, and never Nigerian names', () => {
+    expect(whoisUrl({ domain: 'paxofi.com', tld: 'com' })).toBe('https://lookup.icann.org/en/lookup?name=paxofi.com');
+    expect(whoisUrl({ domain: 'a&b=c.com', tld: 'com' })).toBe('https://lookup.icann.org/en/lookup?name=a%26b%3Dc.com');
+    expect(whoisUrl({ domain: 'paxofi.ng', tld: 'ng' })).toBeNull();
+    expect(whoisUrl({ domain: 'paxofi.com.ng', tld: 'com.ng' })).toBeNull();
   });
 });
