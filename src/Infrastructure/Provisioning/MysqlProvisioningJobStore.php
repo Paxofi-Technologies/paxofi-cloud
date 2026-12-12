@@ -9,6 +9,7 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\FraudReleaseResult;
 use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
@@ -83,32 +84,83 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
             if ($flagged) {
                 return self::FRAUD_HOLD;
             }
-            foreach ($this->repository->fetchAll(
-                'SELECT line_no, kind FROM order_lines WHERE order_id = :id ORDER BY line_no',
-                ['id' => $orderId],
-            ) as $line) {
-                // A kind with no job type is a bug in the catalogue; it throws and nothing is started.
-                $kind = JobKind::from(Row::string($line, 'kind'));
-                $jobId = bin2hex(random_bytes(16));
-                $this->connection->execute(
-                    'INSERT INTO provisioning_jobs (id, order_id, line_no, kind, state, attempts, uncertain, next_attempt_at, created_at, state_changed_at)
-                     VALUES (:id, :order_id, :line_no, :kind, :state, 0, 0, :next, :created, :changed)',
-                    [
-                        'id' => $jobId,
-                        'order_id' => $orderId,
-                        'line_no' => Row::int($line, 'line_no'),
-                        'kind' => $kind->value,
-                        'state' => JobState::Queued->value,
-                        'next' => $at,
-                        'created' => $at,
-                        'changed' => $at,
-                    ],
-                );
-                $this->event($jobId, 'created', 0, null, $at);
-            }
+            $this->createJobs($orderId, $at);
 
             return self::STARTED;
         });
+    }
+
+    public function releaseFraudHold(string $orderId, \DateTimeImmutable $now): FraudReleaseResult
+    {
+        /** @var FraudReleaseResult */
+        return $this->transactions->transaction(function () use ($orderId, $now): FraudReleaseResult {
+            // PV-61: invoice, then order, the lock order of the starter and of refunds.
+            $invoice = $this->repository->fetchAll(
+                'SELECT i.id, i.status, ' . self::OPEN_REFUND . ' AS open_refund FROM invoices i WHERE i.order_id = :id FOR UPDATE',
+                ['id' => $orderId],
+            )[0] ?? null;
+            $order = $this->repository->fetchAll(
+                'SELECT status, account_id FROM orders WHERE id = :id FOR UPDATE',
+                ['id' => $orderId],
+            )[0] ?? null;
+            if ($order === null) {
+                return new FraudReleaseResult(FraudReleaseResult::NOT_FOUND);
+            }
+            $accountId = Row::string($order, 'account_id');
+            if (Row::string($order, 'status') !== OrderStatus::FraudReview->value) {
+                return new FraudReleaseResult(FraudReleaseResult::NOT_HELD, $accountId);
+            }
+            if ($invoice === null || Row::string($invoice, 'status') !== 'paid') {
+                return new FraudReleaseResult(FraudReleaseResult::NOT_PAID, $accountId);
+            }
+            if (Row::int($invoice, 'open_refund') === 1) {
+                return new FraudReleaseResult(FraudReleaseResult::REFUND_OPEN, $accountId);
+            }
+            // PV-62: checked as fraud_review -> paid -> fulfilling, written as one move, so the starter never sees it in 'paid' and holds it again.
+            $next = OrderStatus::FraudReview->to(OrderStatus::Paid)->to(OrderStatus::Fulfilling);
+            $at = self::utc($now);
+            $moved = $this->connection->execute(
+                'UPDATE orders SET status = :status, status_changed_at = :at WHERE id = :id AND status = :held',
+                ['status' => $next->value, 'at' => $at, 'id' => $orderId, 'held' => OrderStatus::FraudReview->value],
+            ) === 1;
+            if (!$moved) {
+                return new FraudReleaseResult(FraudReleaseResult::NOT_HELD, $accountId);
+            }
+
+            return new FraudReleaseResult(FraudReleaseResult::RELEASED, $accountId, $this->createJobs($orderId, $at));
+        });
+    }
+
+    /** PV-1, PV-4: one queued job per order line, each with its 'created' event; returns how many. */
+    private function createJobs(string $orderId, string $at): int
+    {
+        $created = 0;
+        foreach ($this->repository->fetchAll(
+            'SELECT line_no, kind FROM order_lines WHERE order_id = :id ORDER BY line_no',
+            ['id' => $orderId],
+        ) as $line) {
+            // A kind with no job type is a bug in the catalogue; it throws and nothing is started.
+            $kind = JobKind::from(Row::string($line, 'kind'));
+            $jobId = bin2hex(random_bytes(16));
+            $this->connection->execute(
+                'INSERT INTO provisioning_jobs (id, order_id, line_no, kind, state, attempts, uncertain, next_attempt_at, created_at, state_changed_at)
+                 VALUES (:id, :order_id, :line_no, :kind, :state, 0, 0, :next, :created, :changed)',
+                [
+                    'id' => $jobId,
+                    'order_id' => $orderId,
+                    'line_no' => Row::int($line, 'line_no'),
+                    'kind' => $kind->value,
+                    'state' => JobState::Queued->value,
+                    'next' => $at,
+                    'created' => $at,
+                    'changed' => $at,
+                ],
+            );
+            $this->event($jobId, 'created', 0, null, $at);
+            $created++;
+        }
+
+        return $created;
     }
 
     public function reclaimExpired(\DateTimeImmutable $now): array

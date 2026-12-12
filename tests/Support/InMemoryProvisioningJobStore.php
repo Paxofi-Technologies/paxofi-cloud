@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\FraudReleaseResult;
 use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
@@ -66,6 +67,31 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         }
 
         return self::STARTED;
+    }
+
+    public function releaseFraudHold(string $orderId, \DateTimeImmutable $now): FraudReleaseResult
+    {
+        $order = $this->orders[$orderId] ?? null;
+        if ($order === null) {
+            return new FraudReleaseResult(FraudReleaseResult::NOT_FOUND);
+        }
+        if ($order['status'] !== OrderStatus::FraudReview) {
+            return new FraudReleaseResult(FraudReleaseResult::NOT_HELD, $order['account']);
+        }
+        if (!$order['invoice_paid']) {
+            return new FraudReleaseResult(FraudReleaseResult::NOT_PAID, $order['account']);
+        }
+        if ($order['open_refund']) {
+            return new FraudReleaseResult(FraudReleaseResult::REFUND_OPEN, $order['account']);
+        }
+        $this->orders[$orderId]['status'] = OrderStatus::FraudReview->to(OrderStatus::Paid)->to(OrderStatus::Fulfilling);
+        foreach ($order['lines'] as $line => $kind) {
+            $id = $orderId . '-' . $line;
+            $this->jobs[$id] = ['order_id' => $orderId, 'line_no' => $line, 'kind' => JobKind::from($kind), 'state' => JobState::Queued, 'attempts' => 0, 'uncertain' => false, 'next' => $now, 'token' => null, 'until' => null, 'code' => null, 'ref' => null];
+            $this->events[] = ['job' => $id, 'event' => 'created', 'attempt' => 0, 'code' => null];
+        }
+
+        return new FraudReleaseResult(FraudReleaseResult::RELEASED, $order['account'], count($order['lines']));
     }
 
     public function reclaimExpired(\DateTimeImmutable $now): array

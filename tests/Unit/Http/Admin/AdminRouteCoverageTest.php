@@ -125,6 +125,7 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/orders/credit-note/pdf' => 'customer.view',
         'POST /admin-api/v1/orders/cancel' => 'billing.refund.issue',
         'POST /admin-api/v1/orders/jobs/action' => 'provisioning.job.manage',
+        'POST /admin-api/v1/orders/release' => 'provisioning.job.manage',
         'GET /admin-api/v1/email-deliveries' => 'customer.view',
         'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
         'GET /admin-api/v1/refunds' => 'billing.refund.issue',

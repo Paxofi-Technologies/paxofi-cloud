@@ -5,7 +5,7 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, ORDER_CANCEL_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -324,6 +324,8 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [checking, setChecking] = useState<string | null>(null);
   // Payments SC-1: the "Cancel order" dialog.
   const [cancelling, setCancelling] = useState(false);
+  // Provisioning PV-65: the "Release for delivery" dialog.
+  const [releasing, setReleasing] = useState(false);
   // Provisioning PV-25: the job action dialog.
   const [jobAction, setJobAction] = useState<{ job: AdminProvisioningJob; action: StaffJobAction } | null>(null);
   const mayManageJobs = session !== undefined && session.permissions.includes('provisioning.job.manage');
@@ -420,6 +422,15 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onRelease={
+          mayManageJobs
+            ? () => {
+                setNotice(null);
+                setCheckMessage(null);
+                setReleasing(true);
+              }
+            : undefined
+        }
         onJobAction={
           mayManageJobs
             ? (job, action) => {
@@ -465,6 +476,23 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               onCancel={() => setRecording(null)}
               onDone={(message) => {
                 setRecording(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
+      {session !== undefined && (
+        <Modal open={releasing} title="Release for delivery" description="Starts delivering this held order now. To reject it instead, cancel and refund it in full." onClose={() => setReleasing(false)}>
+          {releasing && (
+            <ReleaseOrderForm
+              detail={result.detail}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setReleasing(false)}
+              onDone={(message) => {
+                setReleasing(false);
                 setNotice(message);
                 setVersion((v) => v + 1);
               }}
@@ -708,6 +736,7 @@ function OrderDetailBody({
   onCheck,
   onRecord,
   onCancelOrder,
+  onRelease,
   onJobAction,
   checking = null,
   fetchImpl,
@@ -718,6 +747,7 @@ function OrderDetailBody({
   onRecord?: ((outside: AdminOutsideRefund) => void) | undefined;
   onCheck?: ((reference: string) => void) | undefined;
   onCancelOrder?: (() => void) | undefined;
+  onRelease?: (() => void) | undefined;
   onJobAction?: ((job: AdminProvisioningJob, action: StaffJobAction) => void) | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
@@ -727,6 +757,8 @@ function OrderDetailBody({
   const mismatch = attempts.some((a) => a.state === 'amount_mismatch');
   // Payments SC-5: offered only where the server would allow it; the server checks again.
   const cancellable = order.status === 'pending_payment' && invoice?.status === 'unpaid';
+  // Provisioning PV-65: a held order whose invoice is still paid; the server checks again, including open refunds.
+  const releasable = order.status === 'fraud_review' && invoice?.status === 'paid';
   const refundable = attempts.flatMap((a) => (a.refundableMinor !== null && a.refundableMinor > 0 ? [{ reference: a.reference, refundableMinor: a.refundableMinor, currency: a.currency }] : []));
   // SC-4: the whole order, so only when one payment holds all that is left to refund.
   const refundAll = order.status !== 'cancelled' && order.status !== 'expired' && refundable.length === 1 ? refundable[0] : undefined;
@@ -748,6 +780,7 @@ function OrderDetailBody({
               Cancel order
             </Button>
           )}
+          {onRelease !== undefined && releasable && <Button onClick={onRelease}>Release for delivery</Button>}
           {onRefund !== undefined && refundAll !== undefined && (
             <Button variant="danger" onClick={() => onRefund(refundAll)}>
               Cancel and refund in full
@@ -1300,6 +1333,96 @@ function CancelOrderForm({
         </Button>
         <Button type="submit" variant="danger" loading={saving}>
           Cancel order
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Provisioning PV-60, PV-65: why it was held, a fixed reason and the member's own fresh code. */
+function ReleaseOrderForm({
+  detail,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  detail: AdminOrderDetail;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [reason, setReason] = useState<string>(FRAUD_RELEASE_REASONS[0].code);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const reasonId = useId();
+  const { order } = detail;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await releaseHeldOrder(session.csrfToken, { order_id: order.id, reason, code }, fetchImpl);
+    setSaving(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      onDone(`Order ${order.number} is released. The provider worker picks up its jobs within a minute; reload to see them.`);
+      return;
+    }
+    setError(
+      result.kind === 'throttled'
+        ? `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`
+        : result.kind === 'rejected' && result.code === 'step_up_failed'
+          ? STEP_UP_CODE_WRONG
+          : result.kind === 'rejected' && result.code === 'refund_open'
+            ? 'A refund for this order is waiting or on its way. Cancel that refund first if the order should be delivered.'
+            : result.kind === 'rejected' && (result.code === 'not_held' || result.code === 'not_paid')
+              ? 'This order is no longer held with a paid invoice. Reload the order to see what happened.'
+              : result.kind === 'rejected' && result.code === 'permission_denied'
+                ? 'Your roles do not include provisioning jobs.'
+                : 'The order could not be released. Try again shortly.',
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label="Release the order for delivery">
+      <fieldset className="pc-form-section">
+        <legend>Order {order.number}</legend>
+        <p>
+          Held because the billing country ({order.billingCountry}) has a lower tax rate than where the customer was when ordering ({order.visitorCountry ?? 'unknown'}).
+        </p>
+        <p className="pc-muted">Releasing starts the registrations at once and cannot be undone. The customer is not emailed about the review.</p>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={reasonId}>
+            Reason
+          </label>
+          <select id={reasonId} className="pc-input" value={reason} onChange={(e) => setReason(e.target.value)}>
+            {FRAUD_RELEASE_REASONS.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <span className="pc-field__hint">Kept in the audit log for staff.</span>
+        </div>
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Keep it held
+        </Button>
+        <Button type="submit" loading={saving}>
+          Release for delivery
         </Button>
       </div>
     </form>

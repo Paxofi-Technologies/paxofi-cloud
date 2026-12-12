@@ -12,6 +12,8 @@ enum RefundReason: string
     case NotDelivered = 'not_delivered';
     case ProvisioningFailed = 'provisioning_failed';
     case Goodwill = 'goodwill';
+    // Provisioning PV-63: rejecting an order held for fraud review.
+    case SuspectedFraud = 'suspected_fraud';
     case Other = 'other';
 
     public function label(): string
@@ -22,6 +24,7 @@ enum RefundReason: string
             self::NotDelivered => 'Not delivered',
             self::ProvisioningFailed => 'Provisioning failed',
             self::Goodwill => 'Goodwill',
+            self::SuspectedFraud => 'Suspected fraud',
             self::Other => 'Other',
         };
     }

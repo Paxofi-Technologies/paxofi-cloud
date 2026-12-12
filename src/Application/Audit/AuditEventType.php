@@ -93,6 +93,9 @@ final class AuditEventType
     public const string ORDER_CANCEL_REFUSED = 'order.cancel_refused';
     // Provisioning PV-3: a paid order placed with the fraud flag is held instead of fulfilled.
     public const string ORDER_FRAUD_HOLD = 'order.fraud_hold';
+    // Provisioning PV-64: staff released a held order for delivery, and every refusal of one.
+    public const string ORDER_FRAUD_RELEASED = 'order.fraud_released';
+    public const string ORDER_FRAUD_RELEASE_REFUSED = 'order.fraud_release_refused';
     // Provisioning PV-19 (DX-7): a registration held because the registrar's cost is above the price paid, or unknown.
     public const string PROVISIONING_LOSS_HOLD = 'provisioning.loss_hold';
     // Provisioning PV-31: a staff action on a job that needs staff, and every refusal of one.
