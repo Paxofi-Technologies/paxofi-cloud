@@ -58,7 +58,7 @@ Boundaries:
 |---|---|
 | PV-1 | **The order status is the outbox.** A payment sets the order to `paid` (unchanged). The provider worker's `FulfilmentStarter` picks up paid orders and, in one transaction, locks the invoice row, moves the order `paid → fulfilling` with a conditional update, and inserts one job per order line. So either the order is fulfilling and all its jobs exist, or nothing changed. A crash between payment and start loses nothing: the order is still `paid` and is started on the next loop. |
 | PV-2 | **No fulfilment for money that is being given back.** The starter runs only when the invoice is `paid` and the invoice has no refund in `pending_approval`, `approved` or `submitted`. Refunds lock the same invoice row (PT-46), so a full refund and the start cannot both win: either the order is cancelled before it starts, or it starts and the refund leaves it as it is (the existing rule). An order waiting on a refund decision is not started; it starts once the refund is rejected or cancelled. |
-| PV-3 | **Fraud hold (ORD-005).** An order placed with `flagged_for_review` moves `paid → fraud_review` instead, with no jobs, and the hold is audited. Releasing it (back to `paid`, then started as normal) is a staff action built with its own section. |
+| PV-3 | **Fraud hold (ORD-005).** An order placed with `flagged_for_review` moves `paid → fraud_review` instead, with no jobs, and the hold is audited. Releasing it is a staff action that moves it straight to `fulfilling` and starts its jobs (section 4.7). |
 | PV-4 | **One job per line and kind, enforced by the database.** `UNIQUE (order_id, line_no, kind)`, so a second start, a replay or a race inserts nothing. Jobs have a ULID-style random id; kinds are a fixed list (`domain_register` today) checked by a CHECK constraint. |
 | PV-5 | **States.** `queued → running → succeeded | retry_wait | failed | needs_staff`; `retry_wait → running`; `running → retry_wait` when its lease runs out. `succeeded` and `failed` are final. `needs_staff` stays open until staff act (a later section). Any other change throws, and every write is a conditional update on the expected state. |
 | PV-6 | **Leases, not locks held across provider calls.** A worker claims one due job with `SELECT … FOR UPDATE SKIP LOCKED`, sets it `running` with a fresh random lease token, a 10-minute lease and `attempts + 1`, and commits **before** calling the handler. The outcome is written only `WHERE id = ? AND state = 'running' AND lease_token = ?`, so a worker that was presumed dead cannot overwrite a newer attempt. Two workers never run the same job at once while its lease holds. |
@@ -90,7 +90,7 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 
 ### 4.2 Staff actions on jobs that need staff (PV-25 to PV-32)
 
-A job in `needs_staff` waits for a person (PV-5). These are the only ways a person changes a job. Compensation (section 4.3), alerts, the circuit breaker and the fraud-review release add their own sections.
+A job in `needs_staff` waits for a person (PV-5). These are the only ways a person changes a job. Compensation (section 4.3), alerts, the circuit breaker and the fraud-review release (section 4.7) add their own sections.
 
 | ID | Decision |
 |---|---|
@@ -158,6 +158,19 @@ On 12 Dec 2026 go54 support pointed us to its list of approved reseller API acti
 | PV-58 | **What counts as "registered".** A sync reply proves the domain is in our account only when it is a 2xx JSON object with no `error` field **and** either `active` is true or `expirydate` is a real calendar date (`YYYY-MM-DD`, optionally with a time). Anything else (an error, an empty or HTML reply, a list, `active` false with no date) is *not confirmed*: the job stays uncertain and is retried with `find`, never marked succeeded. 401 or 403 needs staff (`registrar_unauthorised`), as before. Only `error`, `active` and `expirydate` are read; nothing from the reply is stored or logged. |
 | PV-59 | **Register sends every documented contact.** The documented register call lists `contacts[registrant]`, `[tech]`, `[billing]` and `[admin]` as required, each with `firstname`, `lastname`, `fullname`, `companyname`, `email`, `address1`, `address2`, `city`, `state`, `zipcode`, `country` and `phonenumber`. We send the same customer contact in all four (the order's registrant, exactly the data the customer entered for this domain), add `fullname` (first and last name) and `zipcode`, and keep `postcode` and `tax_id`, which go54's own WHMCS module sends. No other personal data is added, and nothing is sent to anyone but go54 (PV-21). |
 
+### 4.7 Fraud-review release (PV-60 to PV-65)
+
+An order placed with `flagged_for_review` (the billing country has a lower tax rate than where the visitor is, CD-12) waits in `fraud_review` once paid, with no jobs (PV-3). A person then decides: deliver it, or give the money back. Until now there was no way to deliver it, and giving the money back left the order "under review" for ever, because a full refund cancels only an order that is still `paid` (PY-24).
+
+| ID | Decision |
+|---|---|
+| PV-60 | **Who and how.** One endpoint, `POST /admin-api/v1/orders/release`, with the order id, one reason from a fixed list (`customer_confirmed`, `payment_confirmed`, `known_customer`, `other`) and the member's own fresh authenticator code. It needs `provisioning.job.manage` (the Provisioning Operator role, which the founder holds), checked on the route and again in the service: a release spends nothing by itself and delivers only what was paid, like a job retry. Limits per member: 20 releases an hour, and 5 code attempts in 15 minutes. The shape is checked before the code, so a malformed request never spends a recovery code. |
+| PV-61 | **One transaction, the starter's locks.** The invoice and then the order are locked (the PV-11 order, the same as refunds). The release applies only if the order is still `fraud_review`, its invoice is `paid` and no refund that may still give money back is open (PV-2); otherwise it is refused with `not_held`, `not_paid` or `refund_open` and nothing changes. Two members releasing at once, or a release racing a refund approval, change the order once. |
+| PV-62 | **Straight to delivery.** The order moves `fraud_review → fulfilling` in one conditional update (checked as `fraud_review → paid → fulfilling` against the CD-25 state machine, which is unchanged), and one queued job is created per line by the same code as a normal start (PV-1, PV-4 unique key). It never goes back to `paid`, because the starter would hold it again: `flagged_for_review` stays set as a record of why it was held, and the runtime user cannot change it (CD-24). No grant changes. Nothing here calls a provider; the worker runs the jobs as usual. |
+| PV-63 | **Rejecting is a refund.** There is no reject action. "Cancel and refund in full" (payments SC-4) is already offered on a held order, with every refund control (`billing.refund.issue`, fresh code, the second approver above the threshold). Refunds gain the reason `suspected_fraud` (a migration widens the reason check constraint). When the refund credits the invoice in full, the order is cancelled if it is still `paid` **or `fraud_review`** (PY-24 extended); an order already released stays as it is. While that refund is open, the order cannot be released (PV-61). |
+| PV-64 | **Record.** A release is audited as `order.fraud_released` (actor, order, reason) and each refusal as `order.fraud_release_refused` with a fixed reason. Neither holds customer data. The customer is not emailed: they were never told about the hold, and the normal delivery emails follow. |
+| PV-65 | **On the order page.** A held order shows "Release for delivery" beside "Cancel and refund in full", only to members with the permission and only while the order is `fraud_review` with a paid invoice; the server checks everything again. The dialog shows why it was flagged (billing and visitor country), the fixed reasons and the code field, and says that rejecting means refunding in full. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -199,6 +212,11 @@ On 12 Dec 2026 go54 support pointed us to its list of approved reseller API acti
 | PV-T35 | D | A Redis fault stops all registrations | 1 | 2 | PV-54 fail open, logged | `RegistrarCircuitTest` |
 | PV-T36 | T/R | `find` reads a go54 reply it does not understand as "registered", so an order line is marked done for a domain we never got | 2 | 3 | PV-58: success only on `active` true or a real expiry date with no error; everything else stays uncertain and is retried | `Go54RegistrarTest` |
 | PV-T37 | D | go54 refuses a call that is not on its approved list (as it did for the lookup), so uncertain registrations can never be confirmed, or registrations fail for missing contacts | 2 | 2 | PV-57 approved sync call; PV-59 every documented contact | `Go54RegistrarTest` |
+| PV-T38 | E | Someone without the provisioning role, or with a stolen session, releases a held order so a fraudulent order is delivered | 2 | 3 | PV-60 permission on route and service, fresh code, limits, fixed reason, audit | `FraudReleaseTest`, `AdminRouteCoverageTest` |
+| PV-T39 | T | A held order is delivered and also refunded (a release races the rejection refund) | 2 | 3 | PV-61 invoice-then-order locks, paid invoice and no open refund; PV-63 a full refund cancels only `paid` or `fraud_review` | `ProvisioningStoreIntegrationTest` |
+| PV-T40 | T | A release runs twice and the domains are ordered twice | 1 | 3 | PV-62 conditional update on `fraud_review`, PV-4 unique job key | `ProvisioningStoreIntegrationTest` |
+| PV-T41 | D/R | A rejected order stays "under review" for ever, or a released one is held again | 2 | 2 | PV-63 a full refund cancels a held order; PV-62 never back to `paid` | `ProvisioningStoreIntegrationTest` |
+| PV-T42 | R | Nobody can tell who released a held order or why | 2 | 2 | PV-64 audit with actor and fixed reason, every refusal audited | `FraudReleaseTest` |
 
 ## 6. Residual risks
 
@@ -217,6 +235,7 @@ On 12 Dec 2026 go54 support pointed us to its list of approved reseller API acti
 | R-11 | While Redis is down, no alert or summary is sent (PV-44). Jobs still wait safely and the Orders page lists them with "Needs attention only". | Accepted: Redis faults are already alerted by the host monitoring. |
 | R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
 | R-13 | The breaker is per registrar, not per call type or extension: a registrar whose `.ng` registry is down while others work pauses all its registrations. | Accepted: both registrars fail as a whole far more often than per extension. Revisit if a registry outage pauses other extensions. |
+| R-14 | Nobody is emailed when an order is held for review (PV-3); it waits until someone opens the Orders page, where "Needs attention only" lists it. | Claude: add it to the staff alerts (section 4.4) next. |
 
 ## 7. Review log
 
@@ -230,3 +249,4 @@ On 12 Dec 2026 go54 support pointed us to its list of approved reseller API acti
 | 12 Dec 2026 | Staff alerts before code: PV-41 to PV-48, PV-T26 to PV-T30, R-11, R-12; R-7 closed. |
 | 12 Dec 2026 | Registrar circuit breaker before code: PV-49 to PV-56, PV-T31 to PV-T35, R-13. |
 | 12 Dec 2026 | go54's approved API actions before code: PV-57 to PV-59, PV-T36, PV-T37; PV-24 amended (`find` moves to the approved domain sync; register sends all four documented contacts). |
+| 12 Dec 2026 | Fraud-review release before code: PV-60 to PV-65, PV-T38 to PV-T42, R-14; PV-3 amended (a release goes straight to `fulfilling`). Rejecting stays a full refund, which now also cancels a held order. |

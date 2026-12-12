@@ -745,6 +745,78 @@ describe('OrdersPage (PY-21)', () => {
     });
   });
 
+  describe('Release a held order (Provisioning PV-60 to PV-65)', () => {
+    const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
+    const held = {
+      ...detail,
+      order: { ...detail.order, status: 'fraud_review', flagged_for_review: true, billing_country: 'GB', visitor_country: 'NG' },
+      invoice: { ...detail.invoice, status: 'paid' },
+      provisioning: [],
+    };
+    const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: held } };
+
+    it('offers the release only with the provisioning role, on a held order with a paid invoice', async () => {
+      const user = userEvent.setup();
+      const first = render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'billing.refund.issue'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText(/Held for fraud review/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Release for delivery' })).toBeNull();
+      first.unmount();
+
+      const refunded = { ...held, invoice: { ...held.invoice, status: 'refunded' } };
+      const second = render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: refunded } })} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await screen.findByRole('heading', { name: /Order PXO-2026-000002/ });
+      expect(screen.queryByRole('button', { name: 'Release for delivery' })).toBeNull();
+      second.unmount();
+
+      render(<OrdersPage fetchImpl={api(routes)} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByRole('button', { name: 'Release for delivery' })).toBeInTheDocument();
+    });
+
+    it('releases with a reason and a fresh code, then reloads the order', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({ ...routes, 'POST /admin-api/v1/orders/release': { status: 200, body: { status: 'fulfilling', jobs: 1 } } });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Release for delivery' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/billing country \(GB\)/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/\(NG\)/)).toBeInTheDocument();
+      await user.selectOptions(within(dialog).getByLabelText('Reason'), 'payment_confirmed');
+      await user.click(within(dialog).getByRole('button', { name: 'Release for delivery' }));
+      expect(within(dialog).getByText(/Enter the 6-digit code/)).toBeInTheDocument();
+      expect(fetchImpl.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Release for delivery' }));
+
+      expect(await screen.findByText(/Order PXO-2026-000002 is released/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(String(post?.[0])).toBe('/admin-api/v1/orders/release');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ order_id: ORDER_ID, reason: 'payment_confirmed', code: '123456' });
+      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+    });
+
+    it('explains a refund that blocks the release', async () => {
+      const user = userEvent.setup();
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'POST /admin-api/v1/orders/release': { status: 409, body: { code: 'refund_open' } } })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      await user.click(await screen.findByRole('button', { name: 'Release for delivery' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Release for delivery' }));
+      expect(await within(dialog).findByText(/Cancel that refund first/)).toBeInTheDocument();
+    });
+  });
+
   describe('Staff actions on provisioning jobs (Provisioning PV-25 to PV-32)', () => {
     const member = (permissions: string[]) => ({ csrfToken: 'c'.repeat(43), permissions } as StaffSession);
     const JOB_ID = 'f1000000000000000000000000000001';

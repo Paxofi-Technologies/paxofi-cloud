@@ -41,7 +41,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * deadlock) and works out the refundable amount again under that lock, in
  * the same transaction as the change it allows (PT-40). Approval issues
  * the credit note, posts the ledger and, when the invoice is fully
- * credited, cancels an order that is still only paid (PT-46).
+ * credited, cancels an order that is still only paid or held for fraud
+ * review (PT-46, provisioning PV-63).
  *
  * The payments worker's payout steps (PY-27 to PY-29) follow the same lock
  * order and change a refund only from the state they expect, so a second
@@ -894,10 +895,13 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                     'UPDATE invoices SET status = :status, status_changed_at = :at WHERE id = :id AND status = :paid',
                     ['status' => InvoiceStatus::Paid->to(InvoiceStatus::Refunded)->value, 'at' => self::utc($now), 'id' => Row::string($invoice, 'id'), 'paid' => InvoiceStatus::Paid->value],
                 ) === 1;
-                // PT-46: nothing is provisioned for an order whose money was given back; once fulfilment has started the order stays as it is.
+                // PT-46: nothing is provisioned for an order whose money was given back, and a held order is rejected this way
+                // (provisioning PV-63); once fulfilment has started the order stays as it is.
+                OrderStatus::Paid->to(OrderStatus::Cancelled);
+                OrderStatus::FraudReview->to(OrderStatus::Cancelled);
                 $orderCancelled = $this->connection->execute(
-                    'UPDATE orders SET status = :status, status_changed_at = :at WHERE id = :id AND status = :paid',
-                    ['status' => OrderStatus::Paid->to(OrderStatus::Cancelled)->value, 'at' => self::utc($now), 'id' => Row::string($invoice, 'order_id'), 'paid' => OrderStatus::Paid->value],
+                    'UPDATE orders SET status = :status, status_changed_at = :at WHERE id = :id AND status IN (:paid, :held)',
+                    ['status' => OrderStatus::Cancelled->value, 'at' => self::utc($now), 'id' => Row::string($invoice, 'order_id'), 'paid' => OrderStatus::Paid->value, 'held' => OrderStatus::FraudReview->value],
                 ) === 1;
             }
         }
