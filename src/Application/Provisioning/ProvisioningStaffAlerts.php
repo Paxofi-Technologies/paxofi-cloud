@@ -35,6 +35,7 @@ final class ProvisioningStaffAlerts
 {
     public const string JOB = 'job';
     public const string COMPENSATION = 'compensation';
+    public const string REGISTRAR = 'registrar';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -67,6 +68,28 @@ final class ProvisioningStaffAlerts
     public function compensationNeedsStaff(string $orderId, string $code): void
     {
         $this->alert(self::COMPENSATION, $orderId, $code, false, null, Permission::RefundIssue);
+    }
+
+    /** PV-55: a registrar's circuit breaker has just opened; at most once per registrar per UTC day. */
+    public function registrarUnavailable(string $registrar, int $seconds): void
+    {
+        try {
+            if (preg_match('/^[a-z0-9_-]{1,32}$/', $registrar) !== 1 || $seconds < 1) {
+                throw new \InvalidArgumentException('Registrar alerts take a registrar code and a duration.');
+            }
+            $now = $this->utcNow();
+            if (!$this->claim(self::REGISTRAR, $registrar, $now)) {
+                return;
+            }
+            $sent = $this->send(Permission::ProvisioningJobManage, EmailTemplates::REGISTRAR_UNAVAILABLE, [
+                'registrar' => $registrar,
+                'minutes' => (string) max(1, intdiv($seconds + 59, 60)),
+                'time' => $now->format(self::TIME_FORMAT),
+            ]);
+            $this->record(['alert' => self::REGISTRAR, 'registrar' => $registrar, 'open_seconds' => $seconds, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::REGISTRAR, 'registrar' => $registrar, 'error' => $e::class]);
+        }
     }
 
     /**
@@ -114,12 +137,7 @@ final class ProvisioningStaffAlerts
                 throw new \InvalidArgumentException('Alert codes are fixed lowercase codes.');
             }
             $now = $this->utcNow();
-            if (!$this->redis->setIfAbsentEx(self::KEY_PREFIX . $type . ':' . $orderId . ':' . $now->format('Ymd'), self::CLAIM_SECONDS, '1')) {
-                return;
-            }
-            if ($this->limiter->hit('provisioning-staff-alerts', self::HOURLY_CAP, 3600) !== 0) {
-                $this->logger->warning('provisioning.staff_alert_suppressed', ['alert' => $type, 'order' => $orderId, 'code' => $code]);
-
+            if (!$this->claim($type, $orderId, $now)) {
                 return;
             }
             $number = $this->store->orderNumber($orderId) ?? throw new \UnexpectedValueException('Order not found.');
@@ -135,6 +153,21 @@ final class ProvisioningStaffAlerts
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => $type, 'order' => $orderId, 'error' => $e::class]);
         }
+    }
+
+    /** PV-44: one alert per subject and type per UTC day, then at most HOURLY_CAP an hour in all. */
+    private function claim(string $type, string $subject, \DateTimeImmutable $now): bool
+    {
+        if (!$this->redis->setIfAbsentEx(self::KEY_PREFIX . $type . ':' . $subject . ':' . $now->format('Ymd'), self::CLAIM_SECONDS, '1')) {
+            return false;
+        }
+        if ($this->limiter->hit('provisioning-staff-alerts', self::HOURLY_CAP, 3600) !== 0) {
+            $this->logger->warning('provisioning.staff_alert_suppressed', ['alert' => $type, 'subject' => $subject]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

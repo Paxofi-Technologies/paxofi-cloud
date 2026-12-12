@@ -63,7 +63,10 @@ use PaxofiCloud\Cli\ProvidersWorkCommand;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
+use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrarCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\NameServers;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
@@ -463,6 +466,10 @@ final readonly class CliProvider implements Provider
                         new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
                     ];
                 }
+
+                // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
+                $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
+                $registrars = array_map(static fn (DomainRegistrar $registrar): DomainRegistrar => new CircuitBreakingRegistrar($registrar, $circuit), $registrars);
 
                 return new DomainRegisterHandler(
                     new MysqlRegistrationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),

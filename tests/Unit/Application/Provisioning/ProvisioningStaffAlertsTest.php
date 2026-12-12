@@ -192,6 +192,25 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertNotContains('left@example.test', $this->recipients(), 'PV-T30');
     }
 
+    /** PV-55: a breaker that opens tells the operators once per registrar per day. */
+    public function testARegistrarPauseAlertsTheOperatorsOnceADay(): void
+    {
+        $alerts = $this->alerts();
+        $alerts->registrarUnavailable('go54', 300);
+        $alerts->registrarUnavailable('go54', 600);
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
+        self::assertSame(EmailTemplates::REGISTRAR_UNAVAILABLE, $this->outbox->queued[0]['template']);
+        self::assertSame(['registrar' => 'go54', 'minutes' => '5', 'time' => '2026-12-12T10:00:00Z'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'registrar', 'registrar' => 'go54', 'open_seconds' => 300, 'members' => 2], $this->audit->events[0]->details ?? null);
+
+        $alerts->registrarUnavailable('domainnameapi', 61);
+        self::assertSame('2', $this->outbox->queued[2]['parameters']['minutes'] ?? null, 'rounded up');
+
+        $alerts->registrarUnavailable('Bad Name', 60);
+        self::assertContains('provisioning.staff_alert_failed', $this->messages());
+    }
+
     public function testTheDailySummaryRunsOnceADayFromSevenUtcWhileJobsWait(): void
     {
         $this->store->waiting = new WaitingJobs(3, 1, new \DateTimeImmutable('2026-12-11T09:30:00Z'));

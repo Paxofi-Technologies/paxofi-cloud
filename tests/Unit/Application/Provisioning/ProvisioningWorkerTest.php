@@ -308,6 +308,43 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertSame(EmailTemplates::ORDER_JOBS_WAITING, $outbox->queued[0]['template'] ?? null);
     }
 
+    /** PV-52, PV-T31, PV-T34: a deferred job keeps its attempt and its uncertain flag, and is due when the breaker may close. */
+    public function testADeferredJobKeepsItsAttemptAndItsUncertainFlag(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+        $worker = $this->worker([new \RuntimeException('reset'), JobOutcome::deferred('circuit_open', 300), JobOutcome::deferred('circuit_open', 300), JobOutcome::succeeded()], $this->alerts($outbox));
+
+        $worker->runOnce();
+        self::assertSame([1, true], [$this->store->jobs['o1-1']['attempts'], $this->store->jobs['o1-1']['uncertain']]);
+
+        for ($i = 0; $i < 2; ++$i) {
+            $this->clock->setTo($this->store->jobs['o1-1']['next'] ?? throw new \LogicException('not due'));
+            $worker->runOnce();
+            self::assertSame(JobState::RetryWait, $this->store->jobs['o1-1']['state']);
+            self::assertSame(1, $this->store->jobs['o1-1']['attempts'], 'the deferral gave its attempt back');
+            self::assertTrue($this->store->jobs['o1-1']['uncertain'], 'still uncertain: it will only look the domain up');
+            self::assertEquals($this->clock->now()->modify('+300 seconds'), $this->store->jobs['o1-1']['next']);
+            self::assertSame('circuit_open', $this->store->jobs['o1-1']['code']);
+        }
+
+        $this->clock->setTo($this->store->jobs['o1-1']['next'] ?? throw new \LogicException('not due'));
+        $worker->runOnce();
+        self::assertSame(JobState::Succeeded, $this->store->jobs['o1-1']['state']);
+        self::assertSame(2, $this->seen[3]->attempt, 'the real call is the second attempt');
+        self::assertSame([], $outbox->queued, 'a deferral is not an alert');
+    }
+
+    public function testAJobOnItsLastAttemptIsNeverPushedToStaffByADeferral(): void
+    {
+        $this->started();
+        $this->store->jobs['o1-1'] = ['attempts' => 5] + $this->store->jobs['o1-1'];
+
+        $this->worker([JobOutcome::deferred('circuit_open', 60)])->runOnce();
+
+        self::assertSame([JobState::RetryWait, 5], [$this->store->jobs['o1-1']['state'], $this->store->jobs['o1-1']['attempts']]);
+    }
+
     public function testOnlyKindsWithAHandlerAreClaimed(): void
     {
         $this->started();

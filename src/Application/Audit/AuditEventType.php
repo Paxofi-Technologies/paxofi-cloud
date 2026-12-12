@@ -102,6 +102,8 @@ final class AuditEventType
     public const string PROVISIONING_COMPENSATED = 'provisioning.compensated';
     /** PV-47: staff were told that an order needs them, or got the daily summary of waiting jobs. */
     public const string PROVISIONING_STAFF_ALERT = 'provisioning.staff_alert';
+    /** PV-55: a registrar's circuit breaker opened; calls to it are paused. */
+    public const string PROVISIONING_CIRCUIT_OPENED = 'provisioning.circuit_opened';
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';

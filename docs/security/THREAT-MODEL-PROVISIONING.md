@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
 | Standard | OWASP ASVS 5.0 — Level 2 |
-| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Section 4.3, automatic refund, added before its code (11 Dec 2026). Section 4.4, staff alerts, added before its code (12 Dec 2026). The circuit breaker and the fraud-review release add their own sections before their code. |
+| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Section 4.3, automatic refund, added before its code (11 Dec 2026). Section 4.4, staff alerts, and section 4.5, the registrar circuit breaker, added before their code (12 Dec 2026). The fraud-review release adds its own section before its code. |
 
 ## 1. Scope
 
@@ -133,6 +133,21 @@ Closes R-7: until now a job or a compensation that needs a person waited silentl
 | PV-47 | **Evidence.** Each alert or summary sent logs `provisioning.staff_alert` and appends the audit event `provisioning.staff_alert` with codes and counts only: alert type, order id (not for the summary), code, uncertain flag, number of members emailed, and for the summary the waiting and uncertain counts. The job's own timeline already records the `needs_staff` event (PV-12). |
 | PV-48 | **Findable.** The Orders page's "Needs attention only" filter also lists orders with a job in `needs_staff`, so the order number in an alert leads straight to it. Compensations that needed staff are not in the filter: the record has no open or closed state (R-12). |
 
+### 4.5 Registrar circuit breaker (PV-49 to PV-56)
+
+PRV-011 and VPS D-13: when a registrar is down, stop calling it for a while instead of spending every waiting job's attempts against it. This section covers the registrars, the only providers the engine calls today; VPS providers will use the same breaker when their handlers ship.
+
+| ID | Decision |
+|---|---|
+| PV-49 | **Per registrar, shared by all workers.** One breaker per registrar name (`domainnameapi`, `go54`), wrapped around its `register` and `find` calls. The staging simulator is wrapped too, so the breaker can be tried there with `simulate-timeout-` names (PV-16). Its state is in Redis (PCF reference: "circuit breaker per provider, state in Redis"), so every provider worker sees the same state. Keys hold only the registrar name, counts and times. |
+| PV-50 | **What counts as a failure.** Only replies that say the registrar could not be reached or could not answer: the codes `transport`, `registrar_error`, `reply_unreadable` and `rate_limited`, and an exception thrown by the adapter. An answer, good or bad, is not a failure: success, `registrar_refused`, `registration_unconfirmed` (the domain is not in our account) and every `needs_staff` code (credentials, writes switched off) reset the count. So a registrar that refuses one domain, or a wrong setting, never trips the breaker. |
+| PV-51 | **When it opens.** After **5 failures in a row** (the count lives 2 hours). It opens for **5 minutes**; each time it opens again within 24 hours the time doubles (10, 20, 40), up to **60 minutes**. |
+| PV-52 | **While open: defer, do not spend.** A job whose registrar is open does not call it. The job goes back to `retry_wait` with the code `circuit_open`, due when the breaker may close plus up to 60 seconds of random spread, and **the attempt is given back**: the 6-attempt budget (PV-9) is for real calls. The uncertain flag is unchanged: an uncertain job still only looks the domain up (PV-20) when it runs again. The timeline gets a `retry` event with the code `circuit_open`. |
+| PV-53 | **Half-open probe.** When the open time is over, **one** job at a time may call the registrar, claimed with a Redis `SET NX` key that lives 120 seconds (longer than the call timeout). Others are deferred by 60 seconds. A probe that gets an answer closes the breaker (count and level cleared); a probe that fails opens it again for the next, longer time. |
+| PV-54 | **Fail open on Redis faults.** If Redis cannot be reached, calls go ahead as if there were no breaker and the fault is logged as `provisioning.circuit_failed`. The backoff (PV-9) still limits retries, and a Redis fault never stops registrations. |
+| PV-55 | **Staff are told.** Opening logs `provisioning.circuit_opened` and appends the audit event `provisioning.circuit_opened` (registrar, open seconds, level). Provisioning Operators and staff managers get one email per registrar per UTC day (PV-42 a recipients, PV-44 claim and hourly cap), with the template `registrar-unavailable`: the registrar's name, how long calls are paused and that jobs will retry by themselves. Closing logs `provisioning.circuit_closed`. |
+| PV-56 | **Plain words.** The order page shows `circuit_open` as "The registrar has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt." |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -167,6 +182,11 @@ Closes R-7: until now a job or a compensation that needs a person waited silentl
 | PV-T28 | I | An alert email exposes the customer, the domain or the registrant's details to a mailbox outside the admin | 2 | 2 | PV-43 order number and fixed codes only; details stay behind the admin sign-in | `EmailTemplatesTest`, `ProvisioningStaffAlertsTest` |
 | PV-T29 | T/D | An alert failure changes a job, blocks the worker or repeats the job | 1 | 3 | PV-46 alerts after commit, every failure caught and logged | `ProvisioningWorkerTest`, `OrderCompensationsTest` |
 | PV-T30 | E/I | A member who left or lost the role keeps getting order alerts | 1 | 2 | PV-42 active holders read at send time | `ProvisioningStaffAlertsTest` |
+| PV-T31 | D | A registrar outage burns every waiting job's attempts, so they all end `failed` or `needs_staff` and paid orders are refunded or stuck | 2 | 2 | PV-52 deferral gives the attempt back; PV-51 breaker | `CircuitBreakingRegistrarTest`, `ProvisioningWorkerTest` |
+| PV-T32 | D | Workers keep hammering a failing registrar and get our account rate-limited or blocked | 2 | 2 | PV-51 open after 5 failures, longer each time; PV-53 one probe at a time | `RegistrarCircuitTest` |
+| PV-T33 | D | A wrong setting or one bad domain trips the breaker and pauses every registration | 2 | 2 | PV-50 only "could not reach or answer" counts; an answer resets the count | `RegistrarCircuitTest` |
+| PV-T34 | T | A deferred job loses its uncertain flag and buys a domain twice | 1 | 3 | PV-52 flag unchanged; the deferral never calls the registrar | `ProvisioningWorkerTest` |
+| PV-T35 | D | A Redis fault stops all registrations | 1 | 2 | PV-54 fail open, logged | `RegistrarCircuitTest` |
 
 ## 6. Residual risks
 
@@ -184,6 +204,7 @@ Closes R-7: until now a job or a compensation that needs a person waited silentl
 | R-10 | An automatic refund above the threshold waits until someone with `billing.refund.approve` exists and acts; today the founder has no such role. | CEO: grant Billing to a second manager before launch. |
 | R-11 | While Redis is down, no alert or summary is sent (PV-44). Jobs still wait safely and the Orders page lists them with "Needs attention only". | Accepted: Redis faults are already alerted by the host monitoring. |
 | R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
+| R-13 | The breaker is per registrar, not per call type or extension: a registrar whose `.ng` registry is down while others work pauses all its registrations. | Accepted: both registrars fail as a whole far more often than per extension. Revisit if a registry outage pauses other extensions. |
 
 ## 7. Review log
 
@@ -195,3 +216,4 @@ Closes R-7: until now a job or a compensation that needs a person waited silentl
 | 11 Dec 2026 | R-8 closed: CEO added Provisioning Operator to the founder roles. |
 | 11 Dec 2026 | Automatic refund of failed lines before code: PV-33 to PV-40, PV-T21 to PV-T25, R-9, R-10; R-7 narrowed to alerts. CEO chose refunds to the paying card or bank account. |
 | 12 Dec 2026 | Staff alerts before code: PV-41 to PV-48, PV-T26 to PV-T30, R-11, R-12; R-7 closed. |
+| 12 Dec 2026 | Registrar circuit breaker before code: PV-49 to PV-56, PV-T31 to PV-T35, R-13. |

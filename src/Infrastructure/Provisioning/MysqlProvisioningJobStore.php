@@ -192,18 +192,22 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
         });
     }
 
-    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool
+    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now, bool $attemptUsed = true): bool
     {
         JobState::Running->to($state);
+        if (!$attemptUsed && $state !== JobState::RetryWait) {
+            throw new \InvalidArgumentException('Only a retry can give its attempt back (PV-52).');
+        }
 
         /** @var bool */
-        return $this->transactions->transaction(function () use ($job, $state, $code, $providerRef, $uncertain, $nextAttemptAt, $now): bool {
+        return $this->transactions->transaction(function () use ($job, $state, $code, $providerRef, $uncertain, $nextAttemptAt, $now, $attemptUsed): bool {
             $at = self::utc($now);
             // PV-11: the order row is locked first, so two jobs of one order finishing together roll up once.
             $this->repository->fetchAll('SELECT status FROM orders WHERE id = :id FOR UPDATE', ['id' => $job->orderId]);
             $written = $this->connection->execute(
                 "UPDATE provisioning_jobs SET state = :state, uncertain = :uncertain, last_code = :code, provider_ref = COALESCE(:ref, provider_ref),
-                    next_attempt_at = :next, lease_token = NULL, lease_expires_at = NULL, state_changed_at = :at
+                    next_attempt_at = :next, lease_token = NULL, lease_expires_at = NULL, state_changed_at = :at,
+                    attempts = GREATEST(attempts - :given_back, 0)
                  WHERE id = :id AND state = 'running' AND lease_token = :token",
                 [
                     'state' => $state->value,
@@ -214,6 +218,7 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
                     'at' => $at,
                     'id' => $job->id,
                     'token' => $job->leaseToken,
+                    'given_back' => $attemptUsed ? 0 : 1,
                 ],
             ) === 1;
             if (!$written) {

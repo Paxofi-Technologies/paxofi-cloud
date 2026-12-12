@@ -300,6 +300,34 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertTrue($rows[0]['needs_staff']);
     }
 
+    /** PV-52: a deferred job goes back to retry_wait with its attempt given back; only a retry may give one back. */
+    public function testADeferralGivesTheAttemptBack(): void
+    {
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $job = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($job);
+        self::assertSame(1, $job->attempt);
+
+        $due = $this->now->modify('+6 minutes');
+        self::assertTrue($this->jobs->finish($job, JobState::RetryWait, 'circuit_open', null, false, $due, $this->now, attemptUsed: false));
+        self::assertSame(['retry_wait', 0, 'circuit_open'], [
+            self::column("SELECT state FROM provisioning_jobs WHERE id = '{$job->id}'"),
+            self::rows("SELECT attempts FROM provisioning_jobs WHERE id = '{$job->id}'"),
+            self::column("SELECT last_code FROM provisioning_jobs WHERE id = '{$job->id}'"),
+        ]);
+        $other = $this->jobs->claim([JobKind::DomainRegister], $this->now->modify('+5 minutes'), 600);
+        self::assertNotNull($other);
+        self::assertNotSame($job->id, $other->id, 'the deferred job is not due before its time');
+
+        $again = $this->jobs->claim([JobKind::DomainRegister], $due, 600);
+        self::assertNotNull($again);
+        self::assertSame(1, $again->attempt, 'the first real call is still attempt 1');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->jobs->finish($again, JobState::Failed, 'name_taken', null, false, null, $due, attemptUsed: false);
+    }
+
     public function testAWaitingJobOffersItsActions(): void
     {
         $this->pay();
