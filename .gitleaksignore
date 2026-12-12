@@ -1,0 +1,3 @@
+# Reviewed false positives only, one exact finding per line (commit:file:rule:line).
+# 12 Dec 2026: a fake registrar reference ('SIM-' + 16 hex) in a test, matched by generic-api-key; replaced in the next commit.
+0062cf7cac1f63787f89045118759854b54a4317:tests/Integration/RuntimeGrantsIntegrationTest.php:generic-api-key:185

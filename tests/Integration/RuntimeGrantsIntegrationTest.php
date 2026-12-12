@@ -182,7 +182,7 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         $app = self::runtime();
         $store = new MysqlRegistrationStore(new PdoConnection($app), new PdoRepository($app));
         $at = new \DateTimeImmutable('2026-12-12 10:00:00 UTC');
-        $domain = static fn (): RegisteredDomain => new RegisteredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 1, 'grants-test.com', 'domainnameapi', 'SIM-0123456789abcdef', true, $at, $at->modify('+1 year'));
+        $domain = static fn (): RegisteredDomain => new RegisteredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 1, 'grants-test.com', 'domainnameapi', 'sim-ref-1', true, $at, $at->modify('+1 year'));
         $store->record($domain());
         $store->record($domain());
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domains'), 'a second record of the same line is a no-op');
