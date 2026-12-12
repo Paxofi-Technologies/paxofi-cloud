@@ -103,6 +103,7 @@ final readonly class RuntimeGrants
         // "Sync now" requests (DR-12): UPDATE only so the provider worker can mark a claim.
         'provider_sync_requests' => ['SELECT', 'INSERT', 'UPDATE'],
         'email_verification_tokens' => self::CRUD,
+        'password_reset_tokens' => self::CRUD,
         'identities' => self::CRUD,
         'identity_devices' => self::CRUD,
         'identity_recovery_codes' => self::CRUD,

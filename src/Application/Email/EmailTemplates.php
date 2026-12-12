@@ -30,6 +30,8 @@ final readonly class EmailTemplates
 {
     public const string VERIFY_EMAIL = 'verify-email';
     public const string ACCOUNT_EXISTS = 'account-exists';
+    /** IAM-012: a 30-minute, single-use link to set a new password (threat model §6.5). */
+    public const string PASSWORD_RESET = 'password-reset';
     public const string SIGN_IN_ALERT = 'sign-in-alert';
     public const string NEW_DEVICE_ALERT = 'new-device-alert';
     public const string SIGN_IN_ATTEMPTS_ALERT = 'sign-in-attempts-alert';
@@ -107,6 +109,7 @@ final readonly class EmailTemplates
         'recovery_codes_regenerated' => 'New recovery codes were created; the old ones no longer work',
         'session_revoked' => 'Another device was signed out of your account',
         'other_sessions_revoked' => 'All other devices were signed out of your account',
+        'password_reset' => 'Your password was reset and every device was signed out of your account',
     ];
 
     /** §6.25: staff session changes; the member's own action, or a security administrator's. */
@@ -134,7 +137,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM];
     }
 
     /** @param array<string, string> $parameters */
@@ -145,6 +148,7 @@ final readonly class EmailTemplates
         return match ($template) {
             self::VERIFY_EMAIL => $this->verifyEmail($to, $name, self::token($parameters), $idempotencyKey),
             self::ACCOUNT_EXISTS => $this->accountExists($to, $name, $idempotencyKey),
+            self::PASSWORD_RESET => $this->passwordReset($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_INVITATION => $this->staffInvitation($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_ACTIVATED => $this->staffActivated($to, $name, self::personName($parameters['staff_name'] ?? ''), $idempotencyKey),
@@ -528,6 +532,35 @@ final readonly class EmailTemplates
         }
 
         return $url;
+    }
+
+    private function passwordReset(EmailAddress $to, string $name, string $token, string $key): EmailMessage
+    {
+        // T-26: the link is built from APP_URL, never from the request's Host.
+        // The token sits in the fragment, so it reaches no server log or Referer (T-25).
+        $link = $this->appUrl . '/reset-password#token=' . $token;
+        $text = <<<TXT
+            Hi {$name},
+
+            Someone asked to reset the password of your {$this->productName} account. To choose a new password, open this link:
+
+            {$link}
+
+            This link works once and expires in 30 minutes. Resetting your password signs you out everywhere. If you use two-step verification, you will still need your authenticator app or a recovery code to sign in.
+
+            If you did not ask for this, ignore this email; your password has not changed.
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, "Reset your {$this->productName} password", $text, $this->html(
+            "Reset your {$this->productName} password",
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('Someone asked to reset the password of your %s account. To choose a new password, use the button below.', self::e($this->productName)),
+            'Choose a new password',
+            $link,
+            'This link works once and expires in 30 minutes. Resetting your password signs you out everywhere. If you use two-step verification, you will still need your authenticator app or a recovery code to sign in. If you did not ask for this, ignore this email; your password has not changed.',
+        ), self::PASSWORD_RESET, $key);
     }
 
     private function accountExists(EmailAddress $to, string $name, string $key): EmailMessage

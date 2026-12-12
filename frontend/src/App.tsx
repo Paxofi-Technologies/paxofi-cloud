@@ -7,6 +7,7 @@ import { DashboardScreen } from './screens/DashboardScreen';
 import { DomainSearchScreen } from './screens/DomainSearchScreen';
 import { PaymentReturnScreen } from './screens/PaymentReturnScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
+import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
 import { SecurityScreen } from './screens/SecurityScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
@@ -59,13 +60,14 @@ export interface AppProps {
 const assign = (to: string): void => window.location.assign(to);
 
 /**
- * Pages are chosen by path. Everything except sign-up, verification and
- * sign-in needs a session: the portal asks the API who is signed in and sends
+ * Pages are chosen by path. Everything except sign-up, verification,
+ * password reset and sign-in needs a session: the portal asks the API who is signed in and sends
  * anyone else to /sign-in (threat model §6.11).
  */
 export function App({ path = window.location.pathname, search = window.location.search, fetchImpl, navigate = assign }: AppProps) {
   if (path === '/register') return <RegisterScreen fetchImpl={fetchImpl} />;
   if (path === '/verify-email') return <VerifyEmailScreen fetchImpl={fetchImpl} />;
+  if (path === '/reset-password') return <ResetPasswordScreen fetchImpl={fetchImpl} />;
   if (path === '/sign-in') return <SignInScreen fetchImpl={fetchImpl} onSignedIn={() => navigate(returnPath(search))} />;
 
   return <Portal path={path} fetchImpl={fetchImpl} navigate={navigate} />;

@@ -37,6 +37,23 @@ final class SessionsTest extends TestCase
         }
     }
 
+    /** Password reset (threat model D-8): every session ends; only live ones are counted. */
+    public function testRevokeAllEndsEverySessionOfTheIdentityAndNoOneElses(): void
+    {
+        $client = ClientContext::from('198.51.100.7', 'UA', null, null, null, '');
+        $old = $this->sessions->issue('id-1', 'acct-1', $client);
+        $this->clock->advance('+31 minutes');
+        $live = $this->sessions->issue('id-1', 'acct-1', $client);
+        $other = $this->sessions->issue('id-2', 'acct-2', $client);
+
+        self::assertSame(1, $this->sessions->revokeAll('id-1'));
+
+        self::assertNull($this->sessions->resume($live->sessionId));
+        self::assertNull($this->sessions->resume($old->sessionId));
+        self::assertSame([], $this->store->forIdentity('id-1'), 'expired records are removed too');
+        self::assertNotNull($this->sessions->resume($other->sessionId));
+    }
+
     public function testActivityWithinTheIdleWindowKeepsTheSessionAlive(): void
     {
         $issued = $this->sessions->issue('id-1', 'acct-1', ClientContext::from('', '', null, null, null, ''));

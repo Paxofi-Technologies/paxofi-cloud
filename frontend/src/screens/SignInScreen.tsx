@@ -132,6 +132,9 @@ export function SignInScreen({ onSignedIn, fetchImpl }: SignInScreenProps) {
           error={errors.password}
           required
         />
+        <p className="pc-auth__footer">
+          <a href="/reset-password">Forgot your password?</a>
+        </p>
         {challenged && typeof siteKey === 'string' && (
           <Turnstile siteKey={siteKey} action="sign_in" onToken={setToken} resetSignal={resetSignal} />
         )}

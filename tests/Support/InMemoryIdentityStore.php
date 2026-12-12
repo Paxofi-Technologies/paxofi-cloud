@@ -5,15 +5,18 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\IdentityStore;
+use PaxofiCloud\Application\Contracts\PasswordResetStore;
 use PaxofiCloud\Application\Contracts\SignInStore;
 
 /** Mirrors MysqlIdentityStore's rules in memory (integration tests prove the SQL). */
-final class InMemoryIdentityStore implements IdentityStore, SignInStore
+final class InMemoryIdentityStore implements IdentityStore, SignInStore, PasswordResetStore
 {
     /** @var array<string, array{id: string, email: string, lookup: string, full_name: string, phone: string, password_hash: string, status: string, terms: string, verified_at: ?\DateTimeImmutable, account_id: string}> */
     public array $identities = [];
     /** @var array<string, array{identity_id: string, expires_at: \DateTimeImmutable, used_at: ?\DateTimeImmutable}> */
     public array $tokens = [];
+    /** @var array<string, array{identity_id: string, expires_at: \DateTimeImmutable, used_at: ?\DateTimeImmutable}> */
+    public array $resetTokens = [];
     public int $writes = 0;
 
     public function findByEmailLookupForUpdate(string $emailLookup): ?array
@@ -101,5 +104,42 @@ final class InMemoryIdentityStore implements IdentityStore, SignInStore
     public function passwordHash(string $identityId): ?string
     {
         return $this->identities[$identityId]['password_hash'] ?? null;
+    }
+
+    public function replaceResetToken(string $identityId, string $tokenHash, \DateTimeImmutable $expiresAt): void
+    {
+        $this->writes++;
+        $this->dropUnusedResetTokens($identityId);
+        $this->resetTokens[$tokenHash] = ['identity_id' => $identityId, 'expires_at' => $expiresAt, 'used_at' => null];
+    }
+
+    public function consumeResetToken(string $tokenHash, \DateTimeImmutable $now): ?string
+    {
+        $token = $this->resetTokens[$tokenHash] ?? null;
+        if ($token === null || $token['used_at'] !== null || $token['expires_at'] <= $now
+            || ($this->identities[$token['identity_id']]['status'] ?? null) !== 'active') {
+            return null;
+        }
+        $this->resetTokens[$tokenHash]['used_at'] = $now;
+
+        return $token['identity_id'];
+    }
+
+    public function completeReset(string $identityId, string $passwordHash): void
+    {
+        $this->writes++;
+        if (($this->identities[$identityId]['status'] ?? null) === 'active') {
+            $this->identities[$identityId]['password_hash'] = $passwordHash;
+        }
+        $this->dropUnusedResetTokens($identityId);
+    }
+
+    private function dropUnusedResetTokens(string $identityId): void
+    {
+        foreach ($this->resetTokens as $hash => $token) {
+            if ($token['identity_id'] === $identityId && $token['used_at'] === null) {
+                unset($this->resetTokens[$hash]);
+            }
+        }
     }
 }

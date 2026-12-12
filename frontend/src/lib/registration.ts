@@ -38,13 +38,20 @@ export function validate(form: RegistrationForm): FieldErrors {
   if (!EMAIL.test(form.email.trim())) errors.email = MESSAGES.email.invalid;
   if (form.phone.trim() === '') errors.phone = MESSAGES.phone.required;
   else if (normalisePhone(form.phone) === null) errors.phone = MESSAGES.phone.invalid_e164;
-  const length = passwordLength(form.password);
-  if (length === 0) errors.password = MESSAGES.password.required;
-  else if (CONTROL.test(form.password)) errors.password = MESSAGES.password.invalid_characters;
-  else if (length < PASSWORD_MIN) errors.password = MESSAGES.password.too_short;
-  else if (length > PASSWORD_MAX) errors.password = MESSAGES.password.too_long;
+  const passwordError = passwordProblem(form.password);
+  if (passwordError !== undefined) errors.password = passwordError;
   if (!form.acceptTerms) errors.acceptTerms = MESSAGES.accept_terms.must_accept;
   return errors;
+}
+
+/** The password rules (IAM-003), shared by sign-up and password reset; undefined when acceptable. */
+export function passwordProblem(password: string): string | undefined {
+  const length = passwordLength(password);
+  if (length === 0) return MESSAGES.password.required;
+  if (CONTROL.test(password)) return MESSAGES.password.invalid_characters;
+  if (length < PASSWORD_MIN) return MESSAGES.password.too_short;
+  if (length > PASSWORD_MAX) return MESSAGES.password.too_long;
+  return undefined;
 }
 
 /** The JSON the API expects: exactly these five fields (T-04). */

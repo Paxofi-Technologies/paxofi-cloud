@@ -76,14 +76,9 @@ final readonly class RegistrationInput
         }
 
         $password = $data['password'] ?? null;
-        if (!is_string($password)) {
-            $errors['password'] = 'required';
-        } elseif (!mb_check_encoding($password, 'UTF-8') || preg_match('/\p{Cc}/u', $password) === 1) {
-            $errors['password'] = 'invalid_characters';
-        } elseif (mb_strlen($password, 'UTF-8') < self::PASSWORD_MIN) {
-            $errors['password'] = 'too_short';
-        } elseif (mb_strlen($password, 'UTF-8') > self::PASSWORD_MAX) {
-            $errors['password'] = 'too_long';
+        $passwordError = self::passwordError($password);
+        if ($passwordError !== null) {
+            $errors['password'] = $passwordError;
         }
 
         if (($data['accept_terms'] ?? null) !== true) {
@@ -95,6 +90,22 @@ final readonly class RegistrationInput
         }
 
         return new self($fullName, $email, $phone, $password);
+    }
+
+    /**
+     * The password rules (IAM-003), shared by sign-up and password reset:
+     * 12 to 128 characters of valid UTF-8, no control characters. Returns the
+     * error code, or null when the password is acceptable.
+     */
+    public static function passwordError(#[\SensitiveParameter] mixed $password): ?string
+    {
+        return match (true) {
+            !is_string($password) => 'required',
+            !mb_check_encoding($password, 'UTF-8') || preg_match('/\p{Cc}/u', $password) === 1 => 'invalid_characters',
+            mb_strlen($password, 'UTF-8') < self::PASSWORD_MIN => 'too_short',
+            mb_strlen($password, 'UTF-8') > self::PASSWORD_MAX => 'too_long',
+            default => null,
+        };
     }
 
     /** @return array<string, string> */

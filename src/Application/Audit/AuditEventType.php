@@ -12,6 +12,9 @@ final class AuditEventType
     public const string REGISTRATION_EXISTING_ACCOUNT = 'identity.registration_existing_account';
     public const string EMAIL_VERIFIED = 'identity.email_verified';
     public const string VERIFICATION_RESENT = 'identity.verification_resent';
+    // Password reset (IAM-012, threat model §6.5): who and where; never the link or the password.
+    public const string PASSWORD_RESET_REQUESTED = 'identity.password_reset_requested';
+    public const string PASSWORD_RESET = 'identity.password_reset';
     public const string SIGN_IN_SUCCEEDED = 'auth.sign_in.succeeded';
     public const string SIGN_IN_FAILED = 'auth.sign_in.failed';
     public const string SIGN_IN_MFA_REQUIRED = 'auth.sign_in.mfa_required';
