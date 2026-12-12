@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Cli;
 
 use Paxofi\Core\Contracts\Command;
+use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 
@@ -13,7 +14,8 @@ use PaxofiCloud\Infrastructure\Email\EmailWorker;
  * Runs for a bounded time (default one hour) and exits so the container
  * restarts it with fresh memory and configuration. Once per process, during
  * the daily retention hour, it also deletes old finished rows (email threat
- * model E-16); a retention failure is reported and sending carries on.
+ * model E-16); a retention failure is reported and sending carries on. Every
+ * 15 minutes it checks the delivery rates for staff alerts (E-17).
  */
 final readonly class MailWorkCommand implements Command
 {
@@ -21,9 +23,15 @@ final readonly class MailWorkCommand implements Command
      * @param \Closure(): EmailWorker $worker built lazily so secrets are read only when it runs
      * @param (\Closure(int): void)|null $sleep
      * @param (\Closure(): EmailRetention)|null $retention the daily clean-up (E-16), also built lazily
+     * @param (\Closure(): DeliveryAlerts)|null $alerts the delivery alerts (E-17), also built lazily
      */
-    public function __construct(private \Closure $worker, private Console $console, private ?\Closure $sleep = null, private ?\Closure $retention = null)
-    {
+    public function __construct(
+        private \Closure $worker,
+        private Console $console,
+        private ?\Closure $sleep = null,
+        private ?\Closure $retention = null,
+        private ?\Closure $alerts = null,
+    ) {
     }
 
     public function name(): string
@@ -55,8 +63,18 @@ final readonly class MailWorkCommand implements Command
         $deadline = time() + $maxSeconds;
         $retention = null;
         $retentionDone = $once || $this->retention === null;
+        $nextAlertCheck = $once || $this->alerts === null ? null : time();
         do {
             $processed = $worker->runOnce();
+            if ($nextAlertCheck !== null && time() >= $nextAlertCheck && $this->alerts !== null) {
+                $nextAlertCheck = time() + DeliveryAlerts::CHECK_EVERY_SECONDS;
+                try {
+                    ($this->alerts)()->checkRates();
+                } catch (\Throwable $e) {
+                    // Alerts never stop mail (E-17).
+                    $this->console->error('Email delivery alerts failed: ' . $e::class);
+                }
+            }
             if (!$retentionDone && $this->retention !== null) {
                 try {
                     $retention ??= ($this->retention)();

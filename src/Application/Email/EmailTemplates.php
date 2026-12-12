@@ -52,6 +52,7 @@ final readonly class EmailTemplates
     public const string BILLING_REFUND = 'billing-refund';
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
     public const string ORDER_CANCELLED_BY_STAFF = 'order-cancelled-by-staff';
+    public const string EMAIL_DELIVERY_PROBLEM = 'email-delivery-problem';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -91,6 +92,16 @@ final readonly class EmailTemplates
         'quarantined' => 'The new price list looked wrong (many extensions missing or large cost changes), so it was held for review. Nothing was changed.',
     ];
 
+    /** Delivery alerts (email threat model E-17), with how they read; {affected} and {sent} are counts. */
+    public const array EMAIL_DELIVERY_PROBLEMS = [
+        'hard_bounces' => 'Many of our emails are bouncing because the address does not exist: {affected} of {sent} messages sent in the last 24 hours had a hard bounce. Providers suspend accounts whose bounce rate stays high. Check the Email delivery page for which emails are affected.',
+        'complaints' => 'Recipients are marking our emails as spam: {affected} of {sent} messages sent in the last 24 hours drew a complaint. Providers suspend accounts whose complaint rate stays above 0.3 %. Check the Email delivery page for which emails are affected.',
+        'quota_exhausted' => 'The provider refused to send because the account is out of email credits or past its daily quota. Mail is retried later and goes through the failover provider if one is set. Check the plan and credits in the provider\'s dashboard.',
+    ];
+
+    /** Report sources the delivery alert can name. */
+    private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
+
     /** Changes the security-change email can report, with how they read. */
     public const array SECURITY_CHANGES = [
         'mfa_enabled' => 'Two-step verification was turned on',
@@ -126,7 +137,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM];
     }
 
     /** @param array<string, string> $parameters */
@@ -145,6 +156,7 @@ final readonly class EmailTemplates
             self::STAFF_SIGN_IN_CODE => $this->staffSignInCode($to, $name, $parameters, $idempotencyKey),
             self::PROVIDER_CREDENTIAL_CHANGED => $this->providerCredentialChanged($to, $name, $parameters, $idempotencyKey),
             self::PRICE_SYNC_PROBLEM => $this->priceSyncProblem($to, $name, $parameters, $idempotencyKey),
+            self::EMAIL_DELIVERY_PROBLEM => $this->emailDeliveryProblem($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -310,6 +322,44 @@ final readonly class EmailTemplates
             $link,
             'Customers keep seeing the last good prices until this is resolved.',
         ), self::PRICE_SYNC_PROBLEM, $key);
+    }
+
+    /** @param array<string, string> $parameters */
+    private function emailDeliveryProblem(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $source = self::EMAIL_SOURCES[$parameters['source'] ?? ''] ?? throw new \InvalidArgumentException('Unknown email source.');
+        $problem = self::EMAIL_DELIVERY_PROBLEMS[$parameters['problem'] ?? ''] ?? throw new \InvalidArgumentException('Unknown email delivery problem.');
+        foreach (['affected', 'sent'] as $count) {
+            if (preg_match('/^\d{1,9}$/', $parameters[$count] ?? '') !== 1) {
+                throw new \InvalidArgumentException('Counts must be whole numbers.');
+            }
+        }
+        $problem = strtr($problem, ['{affected}' => $parameters['affected'], '{sent}' => $parameters['sent']]);
+        $time = self::time($parameters['time'] ?? '');
+        $link = $this->adminUrl . '/email-delivery';
+        $text = <<<TXT
+            Hi {$name},
+
+            Email delivery through {$source} needs attention ({$time}):
+
+            {$problem}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Email delivery needs attention: ' . $source, $text, $this->html(
+            'Email delivery needs attention',
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('Email delivery through %s needs attention (%s). %s', self::e($source), self::e($time), self::e($problem)),
+            'Review email delivery',
+            $link,
+            'You get this alert at most once a day for each problem.',
+        ), self::EMAIL_DELIVERY_PROBLEM, $key);
     }
 
     /** Founder bootstrap notice (§6.23): which roles were added, by the operator command, and where to review them. */

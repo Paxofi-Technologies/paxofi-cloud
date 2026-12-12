@@ -125,6 +125,9 @@ use PaxofiCloud\Infrastructure\Email\MailWorkerFactory;
 use PaxofiCloud\Infrastructure\Email\MysqlEmailRetention;
 use PaxofiCloud\Infrastructure\Email\MysqlOutboxReport;
 use PaxofiCloud\Application\Email\EmailRetention;
+use PaxofiCloud\Infrastructure\Email\MysqlEmailDeliveryStats;
+use PaxofiCloud\Application\Email\EmailDeliveryFailed;
+use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -179,12 +182,28 @@ final readonly class CliProvider implements Provider
                 $clock,
                 Resolve::get($c, Logger::class),
             );
+            // Delivery alerts (email E-17): one instance per mail worker process, built when it runs.
+            /** @var DeliveryAlerts|null $deliveryAlertsInstance */
+            $deliveryAlertsInstance = null;
+            $deliveryAlerts = static function () use ($c, $clock, &$deliveryAlertsInstance): DeliveryAlerts {
+                return $deliveryAlertsInstance ??= new DeliveryAlerts(
+                    new MysqlEmailDeliveryStats(Resolve::get($c, Repository::class)),
+                    Resolve::get($c, RedisClient::class),
+                    new StaffManagerAlerts(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), Resolve::get($c, Logger::class)),
+                    Resolve::get($c, AuditTrail::class),
+                    $clock,
+                    Resolve::get($c, Logger::class),
+                );
+            };
             $registry->register(new MailWorkCommand(static fn (): EmailWorker => MailWorkerFactory::create(
                 Resolve::get($c, Configuration::class),
                 Resolve::get($c, Connection::class),
                 Resolve::get($c, Repository::class),
                 Resolve::get($c, Logger::class),
-            ), $console, retention: $retention));
+                onFailure: static function (EmailDeliveryFailed $failure) use ($deliveryAlerts): void {
+                    $deliveryAlerts()->providerFailed($failure);
+                },
+            ), $console, retention: $retention, alerts: $deliveryAlerts));
             $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
             $registry->register(new MailStatusCommand(new MysqlOutboxReport(Resolve::get($c, Repository::class)), $console));

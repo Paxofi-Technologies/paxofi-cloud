@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Cli;
 
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Application\Email\RetentionBatch;
@@ -121,6 +122,42 @@ final class MailCommandsTest extends TestCase
         self::assertSame(1, $sender->calls);
         self::assertSame(1, $builds, 'not retried in a tight loop');
         self::assertStringContainsString('Email retention failed: RuntimeException', $streams->errors());
+    }
+
+    public function testWorkerChecksDeliveryAlertsInTheLoopButNotWithOnce(): void
+    {
+        [$worker] = $this->plainWorker();
+        $builds = 0;
+        $alerts = static function () use (&$builds): DeliveryAlerts {
+            $builds++;
+
+            throw new \RuntimeException('redis gone');
+        };
+        $streams = new ConsoleStreams();
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, $streams->console(), static function (int $seconds): void {
+        }, alerts: $alerts);
+
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame(1, $builds, 'checked once, then not again for 15 minutes');
+        self::assertStringContainsString('Email delivery alerts failed: RuntimeException', $streams->errors());
+
+        $builds = 0;
+        [$worker] = $this->plainWorker();
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, (new ConsoleStreams())->console(), alerts: $alerts);
+        self::assertSame(0, $command->execute(['--once']));
+        self::assertSame(0, $builds);
+    }
+
+    /** @return array{EmailWorker, ScriptedEmailSender} */
+    private function plainWorker(): array
+    {
+        $pair = OutboxSealer::generateKeyPair();
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-12 09:00 UTC'));
+        $outbox = new InMemoryOutbox(OutboxSealer::forSealing($pair['public']), $clock);
+        $outbox->enqueue(new EmailAddress('ada@paxofi.com'), 'account-exists', []);
+        $sender = new ScriptedEmailSender();
+
+        return [new EmailWorker($outbox, OutboxSealer::forOpening($pair['public'], $pair['secret']), new EmailTemplates('https://cloud-staging.paxofi.com'), $sender, RecipientPolicy::fromEnvironment('production', ''), $clock, new RecordingLogger()), $sender];
     }
 
     /** @return array{MailWorkCommand, ScriptedEmailSender, ScriptedRetentionStore} */

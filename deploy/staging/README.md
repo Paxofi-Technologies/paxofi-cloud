@@ -67,6 +67,13 @@
   (E-16). It never deletes unsent mail. The log line `email.retention` and
   the audit event `email.retention_purged` give the counts. To run it by
   hand: `bin/paxoficloud mail:purge` in the `mail-worker` container.
+  Every 15 minutes the worker also checks the last 24 hours of delivery
+  reports (E-17). It emails every staff manager when, for one provider,
+  at least 5 messages and 5 % hard-bounced, or at least 2 messages and
+  0.3 % drew a spam complaint. It also emails them as soon as Brevo answers
+  HTTP 402 (out of credits or past the daily quota). Each problem is sent
+  at most once per provider per UTC day. Look for the log line and audit
+  event `email.delivery_alert`.
 - **Web app:** the Nginx image also carries the customer-portal build from
   `frontend/` (built in a pinned Node stage; nothing else from that stage
   ships). Nginx serves it at `/` with its own CSP and security headers, and

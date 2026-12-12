@@ -72,6 +72,18 @@ final class EmailProviderSendersTest extends TestCase
             self::assertSame(DeliveryFailureKind::Transient, $e->kind);
             self::assertStringContainsString('out of email credits', $e->getMessage());
             self::assertStringNotContainsString('ada@example.ng', $e->getMessage());
+            self::assertSame('quota_exhausted', $e->alertCode, 'E-17 (c): staff are alerted');
+        }
+    }
+
+    public function testOnlyBrevosOutOfCreditsRefusalCarriesTheQuotaCode(): void
+    {
+        $transport = (new FakeProviderTransport())->expect('POST', '/smtp/email', 503, ['code' => 'unavailable']);
+        try {
+            $this->brevo($transport)->send(self::message());
+            self::fail('Expected a delivery failure');
+        } catch (EmailDeliveryFailed $e) {
+            self::assertNull($e->alertCode);
         }
     }
 
