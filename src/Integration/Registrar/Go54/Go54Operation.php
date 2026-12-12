@@ -11,9 +11,9 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
  * registrar action it performs. A request can only be built from one of
  * these, so a write can never go out under a read's name (DR-4). The three
  * GET reads of the API check (GO-10, probes()), the registration calls of
- * the provisioning engine (PV-24): register (a write) and the domain
- * information read, whose `{domain}` is filled only with a checked domain
- * name, and the availability lookup (GO-14), which the API check also makes
+ * the provisioning engine (PV-24, PV-57): register (a write) and the
+ * approved domain sync read, whose `{domain}` is filled only with a checked
+ * domain name, and the availability lookup (GO-14), which the API check also makes
  * with a fixed made-up name (GO-15).
  * `/version` is not here: go54 refuses it for reseller connections
  * ("Action is not allowed").
@@ -24,7 +24,7 @@ enum Go54Operation: string
     case Tlds = 'tlds';
     case TldPricing = 'tld_pricing';
     case Register = 'register';
-    case DomainInformation = 'domain_information';
+    case DomainSync = 'domain_sync';
     case Lookup = 'lookup';
 
     /** @return array{string, string, RegistrarAction} */
@@ -36,9 +36,10 @@ enum Go54Operation: string
             // Every extension's register, renew and transfer price in one call, with no parameter:
             // the call go54's own WHMCS module uses for prices (GO-10, revised 9 Dec 2026).
             self::TldPricing => ['GET', '/tlds/pricing', RegistrarAction::PriceList],
-            // PV-24: the calls go54's own WHMCS module makes to register and to look a domain up.
+            // PV-24: the register call of go54's approved actions (fields per PV-59).
             self::Register => ['POST', '/order/domains/register', RegistrarAction::Register],
-            self::DomainInformation => ['GET', '/domains/{domain}/information', RegistrarAction::DomainDetails],
+            // PV-57: go54's approved "Sync the details of a domain"; a POST, but a read (status and expiry).
+            self::DomainSync => ['POST', '/domains/{domain}/sync', RegistrarAction::DomainDetails],
             // GO-14: the availability lookup go54's module makes; a POST, but a read.
             self::Lookup => ['POST', '/domains/lookup', RegistrarAction::Availability],
         };
