@@ -149,6 +149,16 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         // Ordinary tables keep full row access.
         self::scalar($app, 'SELECT COUNT(*) FROM identities');
         $app->exec("DELETE FROM email_outbox WHERE id = 'none'");
+
+        // Delivery reports (E-15, E-16): never deleted on their own; the retention job removes them with their outbox row.
+        $app->exec("INSERT INTO email_outbox (id, template, recipient_hash, payload, status, next_attempt_at, provider, sent_at)
+                    VALUES (REPEAT('m', 32), 'verify-email', REPEAT('a', 64), NULL, 'sent', NOW(6), 'brevo', NOW(6))");
+        $app->exec("INSERT INTO email_delivery_events (outbox_id, provider, outcome, occurred_at, received_at, dedupe_key)
+                    VALUES (REPEAT('m', 32), 'brevo', 'delivered', NOW(6), NOW(6), REPEAT('c', 64))");
+        self::assertDenied($app, "DELETE FROM email_delivery_events WHERE outbox_id = REPEAT('m', 32)");
+        self::assertDenied($app, "UPDATE email_delivery_events SET outcome = 'hard_bounce' WHERE outbox_id = REPEAT('m', 32)");
+        $app->exec("DELETE FROM email_outbox WHERE id = REPEAT('m', 32) AND status = 'sent'");
+        self::assertEquals(0, self::scalar($app, 'SELECT COUNT(*) FROM email_delivery_events'));
     }
 
     public function testATableWithoutAPolicyStopsTheRelease(): void

@@ -112,6 +112,7 @@ use PaxofiCloud\Cli\CredentialsReencryptCommand;
 use PaxofiCloud\Cli\CredentialsSetCommand;
 use PaxofiCloud\Cli\CredentialStoreAccess;
 use PaxofiCloud\Cli\MailKeygenCommand;
+use PaxofiCloud\Cli\MailPurgeCommand;
 use PaxofiCloud\Cli\MailStatusCommand;
 use PaxofiCloud\Cli\MailWorkCommand;
 use PaxofiCloud\Cli\MigrateCommand;
@@ -121,7 +122,9 @@ use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 use PaxofiCloud\Infrastructure\Email\MailWorkerFactory;
+use PaxofiCloud\Infrastructure\Email\MysqlEmailRetention;
 use PaxofiCloud\Infrastructure\Email\MysqlOutboxReport;
+use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -169,12 +172,20 @@ final readonly class CliProvider implements Provider
             $registry->register(new CredentialsSetCommand($credentials, $console, $clock));
             $registry->register(new CredentialsListCommand($credentials, $console, $clock));
             $registry->register(new CredentialsReencryptCommand($credentials, $console));
+            // Outbox retention (email E-16): built only when it runs, in the mail worker or by mail:purge.
+            $retention = static fn (): EmailRetention => new EmailRetention(
+                new MysqlEmailRetention(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, AuditTrail::class),
+                $clock,
+                Resolve::get($c, Logger::class),
+            );
             $registry->register(new MailWorkCommand(static fn (): EmailWorker => MailWorkerFactory::create(
                 Resolve::get($c, Configuration::class),
                 Resolve::get($c, Connection::class),
                 Resolve::get($c, Repository::class),
                 Resolve::get($c, Logger::class),
-            ), $console));
+            ), $console, retention: $retention));
+            $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
             $registry->register(new MailStatusCommand(new MysqlOutboxReport(Resolve::get($c, Repository::class)), $console));
             $auditChain = new MysqlAuditChain(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));

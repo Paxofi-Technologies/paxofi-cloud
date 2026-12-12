@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Cli;
 
+use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Email\EmailAddress;
+use PaxofiCloud\Application\Email\EmailRetention;
+use PaxofiCloud\Application\Email\RetentionBatch;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Cli\MailKeygenCommand;
+use PaxofiCloud\Cli\MailPurgeCommand;
 use PaxofiCloud\Cli\MailWorkCommand;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 use PaxofiCloud\Infrastructure\Email\OutboxSealer;
 use PaxofiCloud\Infrastructure\Email\RecipientPolicy;
 use PaxofiCloud\Tests\Support\ConsoleStreams;
+use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryOutbox;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedEmailSender;
+use PaxofiCloud\Tests\Support\ScriptedRetentionStore;
 use PHPUnit\Framework\TestCase;
 
 final class MailCommandsTest extends TestCase
@@ -53,5 +59,92 @@ final class MailCommandsTest extends TestCase
 
         self::assertSame(1, $command->execute(['--once']));
         self::assertStringContainsString('Mail worker is not configured', $streams->errors());
+    }
+
+    public function testPurgePrintsCountsOnly(): void
+    {
+        $store = new ScriptedRetentionStore([new RetentionBatch(4, 6)], [new RetentionBatch(1, 0)]);
+        $streams = new ConsoleStreams();
+
+        self::assertSame(0, (new MailPurgeCommand(fn (): EmailRetention => $this->retention($store, '2026-12-12 15:00 UTC'), $streams->console()))->execute([]));
+        self::assertSame("email retention sent=4 dead=1 events=6 complete=yes\n", $streams->output());
+    }
+
+    public function testPurgeTakesNoArgumentsSoThePeriodCannotBeChanged(): void
+    {
+        $store = new ScriptedRetentionStore([], []);
+        $streams = new ConsoleStreams();
+
+        self::assertSame(1, (new MailPurgeCommand(fn (): EmailRetention => $this->retention($store, '2026-12-12 15:00 UTC'), $streams->console()))->execute(['--days=0']));
+        self::assertSame([], $store->sentCutoffs);
+        self::assertStringContainsString('fixed at 90 days', $streams->errors());
+    }
+
+    public function testWorkerRunsRetentionOnceInTheRunHourAndKeepsSending(): void
+    {
+        [$command, $sender, $store] = $this->workerWithRetention('2026-12-12 01:10 UTC');
+
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame(1, $sender->calls);
+        self::assertCount(1, $store->sentCutoffs, 'once per process, however many loops');
+    }
+
+    public function testWorkerSkipsRetentionOutsideTheRunHourAndWithOnce(): void
+    {
+        [$command, , $store] = $this->workerWithRetention('2026-12-12 09:00 UTC');
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame([], $store->sentCutoffs);
+
+        [$command, , $store] = $this->workerWithRetention('2026-12-12 01:10 UTC');
+        self::assertSame(0, $command->execute(['--once']));
+        self::assertSame([], $store->sentCutoffs);
+    }
+
+    public function testRetentionFailureDoesNotStopSending(): void
+    {
+        $pair = OutboxSealer::generateKeyPair();
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-12 01:10 UTC'));
+        $outbox = new InMemoryOutbox(OutboxSealer::forSealing($pair['public']), $clock);
+        $outbox->enqueue(new EmailAddress('ada@paxofi.com'), 'account-exists', []);
+        $sender = new ScriptedEmailSender();
+        $worker = new EmailWorker($outbox, OutboxSealer::forOpening($pair['public'], $pair['secret']), new EmailTemplates('https://cloud-staging.paxofi.com'), $sender, RecipientPolicy::fromEnvironment('production', ''), $clock, new RecordingLogger());
+        $streams = new ConsoleStreams();
+        $builds = 0;
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, $streams->console(), static function (int $seconds): void {
+        }, static function () use (&$builds): EmailRetention {
+            $builds++;
+
+            throw new \RuntimeException('database gone');
+        });
+
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame(1, $sender->calls);
+        self::assertSame(1, $builds, 'not retried in a tight loop');
+        self::assertStringContainsString('Email retention failed: RuntimeException', $streams->errors());
+    }
+
+    /** @return array{MailWorkCommand, ScriptedEmailSender, ScriptedRetentionStore} */
+    private function workerWithRetention(string $now): array
+    {
+        $pair = OutboxSealer::generateKeyPair();
+        $clock = new MutableClock(new \DateTimeImmutable($now));
+        $outbox = new InMemoryOutbox(OutboxSealer::forSealing($pair['public']), $clock);
+        $outbox->enqueue(new EmailAddress('ada@paxofi.com'), 'account-exists', []);
+        $sender = new ScriptedEmailSender();
+        $worker = new EmailWorker($outbox, OutboxSealer::forOpening($pair['public'], $pair['secret']), new EmailTemplates('https://cloud-staging.paxofi.com'), $sender, RecipientPolicy::fromEnvironment('production', ''), $clock, new RecordingLogger());
+        $store = new ScriptedRetentionStore([], []);
+        $retention = $this->retention($store, $now);
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, (new ConsoleStreams())->console(), static function (int $seconds): void {
+        }, static fn (): EmailRetention => $retention);
+
+        return [$command, $sender, $store];
+    }
+
+    private function retention(ScriptedRetentionStore $store, string $now): EmailRetention
+    {
+        $clock = new MutableClock(new \DateTimeImmutable($now));
+        $logger = new RecordingLogger();
+
+        return new EmailRetention($store, new AuditTrail(new InMemoryAuditLog(), $clock, $logger), $clock, $logger);
     }
 }

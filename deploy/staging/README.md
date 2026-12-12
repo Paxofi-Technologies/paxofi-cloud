@@ -62,6 +62,11 @@
   On staging, `EMAIL_RECIPIENT_ALLOWLIST` is the same value as
   `STAGING_ALLOWED_EMAILS`, so mail can only reach people allowed through
   Cloudflare Access (threat model E-9).
+  Once a day, between 01:00 and 02:00 UTC, the worker also deletes sent and
+  dead-lettered outbox rows older than 90 days, with their delivery reports
+  (E-16). It never deletes unsent mail. The log line `email.retention` and
+  the audit event `email.retention_purged` give the counts. To run it by
+  hand: `bin/paxoficloud mail:purge` in the `mail-worker` container.
 - **Web app:** the Nginx image also carries the customer-portal build from
   `frontend/` (built in a pinned Node stage; nothing else from that stage
   ships). Nginx serves it at `/` with its own CSP and security headers, and
