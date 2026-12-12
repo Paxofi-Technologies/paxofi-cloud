@@ -28,6 +28,8 @@ use PaxofiCloud\Application\Identity\Mfa\MfaCrypto;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\RecoveryCodes;
 use PaxofiCloud\Application\Identity\Registration\RegisterCustomer;
+use PaxofiCloud\Application\Identity\PasswordReset\RequestPasswordReset;
+use PaxofiCloud\Application\Identity\PasswordReset\ResetPassword;
 use PaxofiCloud\Application\Identity\Registration\ResendVerification;
 use PaxofiCloud\Application\Identity\Registration\VerifyEmail;
 use PaxofiCloud\Application\Identity\Session\Sessions;
@@ -218,6 +220,26 @@ final class IdentityProvider implements Provider
             Resolve::get($c, TransactionManager::class),
             new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
             new SystemClock(),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(RequestPasswordReset::class, static fn (Container $c): RequestPasswordReset => new RequestPasswordReset(
+            new MysqlIdentityStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, ChallengeGate::class),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(ResetPassword::class, static fn (Container $c): ResetPassword => new ResetPassword(
+            new MysqlIdentityStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            new Argon2idPasswordHasher(),
+            self::breachedPasswordCheck($c),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, Sessions::class),
+            Resolve::get($c, SignInAlerts::class),
             Resolve::get($c, AuditTrail::class),
         ));
         $container->singleton(Sessions::class, static fn (Container $c): Sessions => new Sessions(

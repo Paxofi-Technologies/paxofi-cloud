@@ -13,6 +13,11 @@ async function submit(user: ReturnType<typeof userEvent.setup>, password = 'corr
 }
 
 describe('SignInScreen (IAM-005, IAM-006)', () => {
+  it('links to password reset (IAM-012)', () => {
+    render(<SignInScreen onSignedIn={vi.fn()} fetchImpl={api(200)} />);
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/reset-password');
+  });
+
   it('validates locally and sends nothing when the form is incomplete', async () => {
     const fetchImpl = api(200);
     const onSignedIn = vi.fn();
