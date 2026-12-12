@@ -42,7 +42,7 @@ final class ProvisioningWorkerTest extends TestCase
     }
 
     /** @param list<JobOutcome|\Throwable> $script */
-    private function worker(array $script, ?ProvisioningStaffAlerts $alerts = null): ProvisioningWorker
+    private function worker(array $script, ?ProvisioningStaffAlerts $alerts = null, ?RecordingLogger $logger = null): ProvisioningWorker
     {
         $this->seen = [];
         $record = function (ClaimedJob $job): void {
@@ -74,7 +74,7 @@ final class ProvisioningWorkerTest extends TestCase
             }
         };
 
-        return new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0, $alerts);
+        return new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0, $alerts, $logger);
     }
 
     private function alerts(RecordingOutbox $outbox, ?FixedProvisioningAlertStore $numbers = null): ProvisioningStaffAlerts
@@ -165,6 +165,28 @@ final class ProvisioningWorkerTest extends TestCase
         $worker->runOnce();
         self::assertTrue(($this->seen[1] ?? null)?->uncertain, 'the handler is told to check the provider first (PV-7)');
         self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state'], 'PV-T8: money may have been spent');
+    }
+
+    public function testAHandlerExceptionIsLoggedByClassCodeAndPlaceNeverByMessage(): void
+    {
+        // PV-8, PV-T43: staff can find the cause; the message may hold provider or customer data.
+        $this->started();
+        $denied = new \PDOException("SQLSTATE[42000]: UPDATE command denied to user 'app' for table 'domains' secret-name.com");
+        $denied->errorInfo = ['42000', 1142, 'UPDATE command denied'];
+        $logger = new RecordingLogger();
+        $this->worker([new \RuntimeException('Query failed for secret-name.com', 0, $denied)], logger: $logger)->runOnce();
+
+        self::assertCount(1, $logger->records);
+        $record = $logger->records[0];
+        self::assertSame(['error', 'provisioning.handler_error'], [$record['level'], $record['message']]);
+        self::assertSame(['o1-1', 'domain_register', 1, \RuntimeException::class, '0', \PDOException::class, '42000', 1142], [
+            $record['context']['job'], $record['context']['kind'], $record['context']['attempt'], $record['context']['error'],
+            $record['context']['code'], $record['context']['cause'], $record['context']['sqlstate'], $record['context']['driver_code'],
+        ]);
+        $at = $record['context']['at'];
+        self::assertIsString($at);
+        self::assertMatchesRegularExpression('/^ProvisioningWorkerTest\.php:\d+$/', $at);
+        self::assertStringNotContainsString('secret-name', (string) json_encode($record));
     }
 
     public function testAnUncertainRetryFromTheHandlerIsKeptAndEndsWithStaff(): void

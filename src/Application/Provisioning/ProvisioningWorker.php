@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Provisioning;
 
+use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Domain\Provisioning\Backoff;
@@ -31,6 +32,7 @@ final readonly class ProvisioningWorker
      * @param list<ProvisioningHandler> $handlers
      * @param \Closure(int, int): int|null $random jitter source, for tests
      * @param ProvisioningStaffAlerts|null $alerts told of every job that needs staff, and asked for the daily summary (PV-41, PV-45)
+     * @param Logger|null $logger told of every handler exception, by class, code and place only (PV-8)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -38,6 +40,7 @@ final readonly class ProvisioningWorker
         array $handlers,
         private ?\Closure $random = null,
         private ?ProvisioningStaffAlerts $alerts = null,
+        private ?Logger $logger = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -81,10 +84,11 @@ final readonly class ProvisioningWorker
             // Only kinds with a handler are claimed (PV-10); a missing one never reached a provider.
             $outcome = $handler === null ? JobOutcome::retry('no_handler') : $handler->run($job);
             $uncertain = $uncertain || $outcome->uncertain;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             // The call may have reached the provider before failing (PV-8).
             $outcome = JobOutcome::retry('handler_error');
             $uncertain = true;
+            $this->logHandlerError($job, $e);
         }
         $now = $this->clock->now();
         [$state, $next] = match ($outcome->result) {
@@ -112,5 +116,33 @@ final readonly class ProvisioningWorker
         }
 
         return [JobState::RetryWait, $now->modify('+' . $wait . ' seconds')];
+    }
+
+    /**
+     * PV-8, PV-T43: enough to find the cause (class, code, where it was thrown), never the message, which may hold
+     * provider or customer data. For a database error, the SQLSTATE and the driver's error number.
+     */
+    private function logHandlerError(ClaimedJob $job, \Throwable $e): void
+    {
+        $context = [
+            'job' => $job->id,
+            'kind' => $job->kind->value,
+            'attempt' => $job->attempt,
+            'error' => $e::class,
+            'code' => (string) $e->getCode(),
+            'at' => basename($e->getFile()) . ':' . $e->getLine(),
+        ];
+        $previous = $e->getPrevious();
+        if ($previous !== null) {
+            $context['cause'] = $previous::class;
+        }
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof \PDOException) {
+                $context['sqlstate'] = is_string($cause->errorInfo[0] ?? null) ? $cause->errorInfo[0] : 'unknown';
+                $context['driver_code'] = is_int($cause->errorInfo[1] ?? null) ? $cause->errorInfo[1] : 0;
+                break;
+            }
+        }
+        $this->logger?->error('provisioning.handler_error', $context);
     }
 }
