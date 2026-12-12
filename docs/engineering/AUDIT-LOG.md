@@ -18,7 +18,9 @@ Events never contain email addresses, names, passwords, codes, tokens or session
 # Walk the whole chain. Exit 0: prints events=N and head=<hash>. Exit 2: prints the first broken seq.
 bin/paxoficloud audit:verify
 
-# Delete request context older than 180 days (events stay).
+# Delete request context older than 180 days (events stay). The mail worker also
+# runs this every day in UTC hour 01; run it by hand only to catch up after downtime.
+# Prints rows=N complete=yes|no; on "no", run it again.
 bin/paxoficloud audit:purge-context
 ```
 
@@ -35,7 +37,7 @@ Country comes from the `CF-IPCountry` header, which Cloudflare always sends. Reg
 - The web tier and the mail worker connect as `paxoficloud_app`. On `audit_events` that user has `SELECT, INSERT` only, so it cannot change or delete an event (MySQL error 1142). On `audit_chain_head` it has `SELECT, UPDATE`; on `audit_event_context` it has `SELECT, INSERT, DELETE` (for the purge).
 - The grants come from `RuntimeGrants::POLICY` and are re-applied by the schema owner after every migration with `bin/paxoficloud db:grants paxoficloud_app`. A new table without a policy entry stops the release. Design: identity threat model §6.22.
 - The schema owner (used only by the deploy agent for `migrate` and `db:grants`) and root on the host can still rewrite rows; `audit:verify` detects that, and the daily external anchor (O-2) will bound it.
-- Verification and purge are run by hand until the job runner (Sprint 4) schedules them.
+- The context purge runs every day in the mail worker (threat model §6.14, scheduled purge). Chain verification is still run by hand.
 
 ## Owner emails (threat model §6.15)
 
