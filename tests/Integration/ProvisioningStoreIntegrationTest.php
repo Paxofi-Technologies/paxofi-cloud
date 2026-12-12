@@ -28,6 +28,7 @@ use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\StaffJobAction;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
+use PaxofiCloud\Application\Provisioning\FraudReleaseResult;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -55,6 +56,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
     private const string ALICE = 'd1000000000000000000000000000001';
     private const string ALICE_ID = 'd2000000000000000000000000000001';
     private const string BOLA = 'b1000000000000000000000000000001';
+    private const string CHIKA = 'b1000000000000000000000000000002';
     private const int TOTAL = 107_500_000;
 
     private MysqlProvisioningJobStore $jobs;
@@ -82,6 +84,8 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role, created_at) VALUES (?, ?, 'owner', NOW(6))")->execute([self::ALICE, self::ALICE_ID]);
         $pdo->prepare("INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, 'bola@example.test', ?, 'Bola', 'active', NOW(6), ?)")
             ->execute([self::BOLA, hash('sha256', 'bola@example.test'), random_bytes(32)]);
+        $pdo->prepare("INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, 'chika@example.test', ?, 'Chika', 'active', NOW(6), ?)")
+            ->execute([self::CHIKA, hash('sha256', 'chika@example.test'), random_bytes(32)]);
         $details = BillingDetails::fromInput([
             'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
         ]);
@@ -166,6 +170,55 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertSame(ProvisioningJobStore::FRAUD_HOLD, $this->jobs->start($this->orderId, $this->now));
         self::assertSame('fraud_review', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
         self::assertSame(0, self::rows('SELECT COUNT(*) FROM provisioning_jobs'), 'PV-3: no jobs while held');
+    }
+
+    public function testAReleasedOrderGoesStraightToFulfillingWithItsJobsOnce(): void
+    {
+        // PV-60 to PV-62, PV-T40.
+        $this->pay();
+        self::pdo()->exec("UPDATE orders SET flagged_for_review = 1 WHERE id = '{$this->orderId}'");
+        self::assertSame(FraudReleaseResult::NOT_HELD, $this->jobs->releaseFraudHold($this->orderId, $this->now)->result, 'a paid order is not held yet');
+        self::assertSame(ProvisioningJobStore::FRAUD_HOLD, $this->jobs->start($this->orderId, $this->now));
+
+        $released = $this->jobs->releaseFraudHold($this->orderId, $this->now);
+        self::assertSame([FraudReleaseResult::RELEASED, self::ALICE, 2], [$released->result, $released->accountId, $released->jobs]);
+        self::assertSame('fulfilling', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame(1, self::rows("SELECT COUNT(*) FROM orders WHERE flagged_for_review = 1"), 'the flag stays as the record of the hold');
+        self::assertSame(2, self::rows("SELECT COUNT(*) FROM provisioning_jobs WHERE state = 'queued'"));
+        self::assertSame(2, self::rows("SELECT COUNT(*) FROM provisioning_job_events WHERE event = 'created'"));
+        self::assertSame([], $this->jobs->paidOrders(10), 'never back to paid, so the starter cannot hold it again');
+
+        self::assertSame(FraudReleaseResult::NOT_HELD, $this->jobs->releaseFraudHold($this->orderId, $this->now)->result);
+        self::assertSame(2, self::rows('SELECT COUNT(*) FROM provisioning_jobs'));
+        self::assertSame(FraudReleaseResult::NOT_FOUND, $this->jobs->releaseFraudHold(str_repeat('0', 32), $this->now)->result);
+    }
+
+    public function testARejectionRefundBlocksTheReleaseAndCancelsTheHeldOrder(): void
+    {
+        // PV-61, PV-63, PV-T39, PV-T41: the full refund is the rejection.
+        $payment = $this->pay();
+        self::pdo()->exec("UPDATE orders SET flagged_for_review = 1 WHERE id = '{$this->orderId}'");
+        self::assertSame(ProvisioningJobStore::FRAUD_HOLD, $this->jobs->start($this->orderId, $this->now));
+        $refund = $this->refunds->request(new NewRefund(bin2hex(random_bytes(16)), $payment, self::TOTAL, RefundDestination::Gateway, RefundReason::SuspectedFraud, 'note', self::BOLA, $this->now));
+
+        self::assertSame(FraudReleaseResult::REFUND_OPEN, $this->jobs->releaseFraudHold($this->orderId, $this->now)->result);
+        self::assertSame('fraud_review', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+
+        $approved = $this->refunds->approve($refund->refundId, self::CHIKA, $this->now);
+        self::assertTrue($approved->orderCancelled);
+        self::assertSame('cancelled', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
+        self::assertSame('suspected_fraud', self::column('SELECT reason FROM refunds'));
+        self::assertSame(FraudReleaseResult::NOT_HELD, $this->jobs->releaseFraudHold($this->orderId, $this->now)->result);
+        self::assertSame(0, self::rows('SELECT COUNT(*) FROM provisioning_jobs'));
+    }
+
+    public function testAnUnpaidHeldOrderIsNotReleased(): void
+    {
+        $this->pay();
+        self::pdo()->exec("UPDATE orders SET status = 'fraud_review' WHERE id = '{$this->orderId}'");
+        self::pdo()->exec("UPDATE invoices SET status = 'refunded' WHERE id = '{$this->invoiceId}'");
+        self::assertSame(FraudReleaseResult::NOT_PAID, $this->jobs->releaseFraudHold($this->orderId, $this->now)->result);
+        self::assertSame('fraud_review', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
     }
 
     public function testClaimsAreExclusiveLeasesAndOnlyTheLeaseHolderRecordsTheResult(): void

@@ -213,9 +213,9 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | PV-T36 | T/R | `find` reads a go54 reply it does not understand as "registered", so an order line is marked done for a domain we never got | 2 | 3 | PV-58: success only on `active` true or a real expiry date with no error; everything else stays uncertain and is retried | `Go54RegistrarTest` |
 | PV-T37 | D | go54 refuses a call that is not on its approved list (as it did for the lookup), so uncertain registrations can never be confirmed, or registrations fail for missing contacts | 2 | 2 | PV-57 approved sync call; PV-59 every documented contact | `Go54RegistrarTest` |
 | PV-T38 | E | Someone without the provisioning role, or with a stolen session, releases a held order so a fraudulent order is delivered | 2 | 3 | PV-60 permission on route and service, fresh code, limits, fixed reason, audit | `FraudReleaseTest`, `AdminRouteCoverageTest` |
-| PV-T39 | T | A held order is delivered and also refunded (a release races the rejection refund) | 2 | 3 | PV-61 invoice-then-order locks, paid invoice and no open refund; PV-63 a full refund cancels only `paid` or `fraud_review` | `FraudReleaseIntegrationTest` |
-| PV-T40 | T | A release runs twice and the domains are ordered twice | 1 | 3 | PV-62 conditional update on `fraud_review`, PV-4 unique job key | `FraudReleaseIntegrationTest` |
-| PV-T41 | D/R | A rejected order stays "under review" for ever, or a released one is held again | 2 | 2 | PV-63 a full refund cancels a held order; PV-62 never back to `paid` | `FraudReleaseIntegrationTest` |
+| PV-T39 | T | A held order is delivered and also refunded (a release races the rejection refund) | 2 | 3 | PV-61 invoice-then-order locks, paid invoice and no open refund; PV-63 a full refund cancels only `paid` or `fraud_review` | `ProvisioningStoreIntegrationTest` |
+| PV-T40 | T | A release runs twice and the domains are ordered twice | 1 | 3 | PV-62 conditional update on `fraud_review`, PV-4 unique job key | `ProvisioningStoreIntegrationTest` |
+| PV-T41 | D/R | A rejected order stays "under review" for ever, or a released one is held again | 2 | 2 | PV-63 a full refund cancels a held order; PV-62 never back to `paid` | `ProvisioningStoreIntegrationTest` |
 | PV-T42 | R | Nobody can tell who released a held order or why | 2 | 2 | PV-64 audit with actor and fixed reason, every refusal audited | `FraudReleaseTest` |
 
 ## 6. Residual risks

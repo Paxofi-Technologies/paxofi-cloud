@@ -135,6 +135,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Application\Provisioning\StaffJobActions;
+use PaxofiCloud\Application\Provisioning\FraudRelease;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Payments\StaffOrderCancellation;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
@@ -790,15 +791,15 @@ final class IdentityProvider implements Provider
         // Provisioning §4.2 (PV-25 to PV-31): staff act on a job that needs staff; only the job row changes, the worker runs it.
         $container->singleton(AdminProvisioningJobsController::class, static function (Container $c): AdminProvisioningJobsController {
             $secondFactor = self::staffSecondFactor($c);
+            $store = new MysqlProvisioningJobStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+            $verify = static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
 
-            return new AdminProvisioningJobsController(new StaffJobActions(
-                Resolve::get($c, StaffAuthorizer::class),
-                new MysqlProvisioningJobStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
-                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
-                new SystemClock(),
-                Resolve::get($c, AuditTrail::class),
-            ));
+            return new AdminProvisioningJobsController(
+                new StaffJobActions(Resolve::get($c, StaffAuthorizer::class), $store, $limiter, $verify, new SystemClock(), Resolve::get($c, AuditTrail::class)),
+                // PV-60 to PV-64: release an order held for fraud review, under the same permission and code rules.
+                new FraudRelease(Resolve::get($c, StaffAuthorizer::class), $store, $limiter, $verify, new SystemClock(), Resolve::get($c, AuditTrail::class)),
+            );
         });
 
         // Payments §13.3: "Check the gateway for refunds" only makes the check due (the worker calls the gateway, ER-7); webhooks received per gateway (ER-9).

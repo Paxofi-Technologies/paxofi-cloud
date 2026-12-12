@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\FraudReleaseResult;
 use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Provisioning\JobKind;
@@ -31,6 +32,13 @@ interface ProvisioningJobStore
      * @return self::STARTED|self::FRAUD_HOLD|self::WAITING|self::GONE
      */
     public function start(string $orderId, \DateTimeImmutable $now): string;
+
+    /**
+     * PV-61, PV-62, in one transaction with the invoice and then the order
+     * locked: an order still in 'fraud_review' whose invoice is paid and has
+     * no open refund moves to 'fulfilling' with one queued job per line.
+     */
+    public function releaseFraudHold(string $orderId, \DateTimeImmutable $now): FraudReleaseResult;
 
     /**
      * PV-7: running jobs whose lease ran out become retry_wait, due now and

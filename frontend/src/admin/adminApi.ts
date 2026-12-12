@@ -1477,6 +1477,18 @@ export const ORDER_CANCEL_REASONS = [
 export const cancelOrderAsStaff = (csrfToken: string, body: { order_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/orders/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** Provisioning PV-60: why staff released an order held for fraud review; the server keeps the same fixed list. */
+export const FRAUD_RELEASE_REASONS = [
+  { code: 'customer_confirmed', label: 'Confirmed with the customer' },
+  { code: 'payment_confirmed', label: 'Payment confirmed with the gateway' },
+  { code: 'known_customer', label: 'Known customer' },
+  { code: 'other', label: 'Other' },
+] as const;
+
+/** Provisioning PV-60 to PV-62: releases a held order for delivery, with the member's fresh code. */
+export const releaseHeldOrder = (csrfToken: string, body: { order_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/orders/release`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** ER-9: per gateway, the webhook URL and the last genuine and rejected webhook. */
 export interface GatewayWebhookStatus {
   gateway: string;
