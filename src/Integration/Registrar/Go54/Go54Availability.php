@@ -51,18 +51,30 @@ final readonly class Go54Availability implements AvailabilityChecker
     }
 
     /**
+     * The lookup form of GO-14 (2), also used by the API check (GO-15).
+     *
+     * @param list<string> $tlds
+     * @return array<string, string>
+     */
+    public static function form(string $label, array $tlds): array
+    {
+        $form = ['searchTerm' => $label, 'punyCodeSearchTerm' => $label, 'isIdnDomain' => '0', 'premiumEnabled' => '0', 'isWhmcs' => '1'];
+        foreach ($tlds as $i => $tld) {
+            $form['tldsToInclude[' . $i . ']'] = '.' . $tld;
+        }
+
+        return $form;
+    }
+
+    /**
      * @param list<string> $tlds
      * @return array<string, AvailabilityAnswer>
      * @throws RegistrarUnavailable
      */
     private function lookup(string $label, array $tlds): array
     {
-        $form = ['searchTerm' => $label, 'punyCodeSearchTerm' => $label, 'isIdnDomain' => '0', 'premiumEnabled' => '0', 'isWhmcs' => '1'];
-        foreach ($tlds as $i => $tld) {
-            $form['tldsToInclude[' . $i . ']'] = '.' . $tld;
-        }
         try {
-            $response = $this->client->call(Go54Operation::Lookup, null, $form);
+            $response = $this->client->call(Go54Operation::Lookup, null, self::form($label, $tlds));
         } catch (TransportFailure) {
             throw new RegistrarUnavailable('transport');
         }

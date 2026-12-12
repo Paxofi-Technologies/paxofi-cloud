@@ -127,8 +127,11 @@ final readonly class RegistrarCheckWorker
                         break;
                     }
                 }
+                // GO-15: a registrar that failed while another answered still names its failure.
+                $failures = array_values(array_filter(array_map(static fn (AvailabilityAnswer $a): ?string => $a->failure, $answered)));
                 if ($this->health !== null && $this->clock !== null) {
-                    $this->health->record($outcome, count($toRegistrar), count($answered), $this->clock->now());
+                    $shown = $outcome === 'answered' && $failures !== [] ? $failures[0] : $outcome;
+                    $this->health->record($shown, count($toRegistrar), count($answered) - count($failures), $this->clock->now());
                 }
                 foreach ($toRegistrar as $domain) {
                     $seen[] = [$tldOf($domain), self::registrarOutcome($answered[$domain] ?? null, $outcome)];
@@ -176,7 +179,11 @@ final readonly class RegistrarCheckWorker
     public static function registrarOutcome(?AvailabilityAnswer $answer, string $callOutcome): LookupOutcome
     {
         if ($answer === null || $answer->status === 'unknown') {
-            $reason = $callOutcome === 'answered' ? 'registrar.no_answer' : 'registrar.' . $callOutcome;
+            $reason = match (true) {
+                $answer?->failure !== null => 'registrar.' . $answer->failure,
+                $callOutcome === 'answered' => 'registrar.no_answer',
+                default => 'registrar.' . $callOutcome,
+            };
 
             return new LookupOutcome('registrar', 'unknown', reason: $reason);
         }
