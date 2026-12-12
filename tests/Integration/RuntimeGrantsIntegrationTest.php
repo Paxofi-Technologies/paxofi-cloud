@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Integration;
 
 use PaxofiCloud\Infrastructure\Database\GrantsRefused;
+use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -159,6 +161,33 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, "UPDATE email_delivery_events SET outcome = 'hard_bounce' WHERE outbox_id = REPEAT('m', 32)");
         $app->exec("DELETE FROM email_outbox WHERE id = REPEAT('m', 32) AND status = 'sent'");
         self::assertEquals(0, self::scalar($app, 'SELECT COUNT(*) FROM email_delivery_events'));
+    }
+
+    public function testTheRuntimeUserRecordsARegisteredDomainOnce(): void
+    {
+        // Provisioning PV-23, PV-T43: the store's own statement, run as the runtime user (SELECT and INSERT on domains only).
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        $owner = self::pdo();
+        $owner->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
+        $owner->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+                    VALUES (REPEAT('e', 32), 'g@example.test', REPEAT('9', 64), 'G', '+2348000000000', '\$argon2id\$x', 'active', 'v1', NOW(6), NOW(6))");
+        $owner->exec("INSERT INTO orders (id, number, account_id, placed_by, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
+                        billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
+                    VALUES (REPEAT('o', 32), 'PXO-2026-000001', REPEAT('d', 32), REPEAT('e', 32), 'fulfilling', 'NGN', 100, 0, 100, 'NG', 'VAT', 750,
+                        'NG', NULL, 0, 'v1', 'key-0000000000000001', REPEAT('h', 64), NOW(6), NOW(6), NOW(6))");
+        $owner->exec("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id)
+                    VALUES (REPEAT('o', 32), 1, 'domain_register', 'grants-test.com', 1, 100, 0, 100, 100, 'domainnameapi', 50, 'USD', REPEAT('f', 32))");
+
+        $app = self::runtime();
+        $store = new MysqlRegistrationStore(new PdoConnection($app), new PdoRepository($app));
+        $at = new \DateTimeImmutable('2026-12-12 10:00:00 UTC');
+        $domain = static fn (): RegisteredDomain => new RegisteredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 1, 'grants-test.com', 'domainnameapi', 'sim-ref-1', true, $at, $at->modify('+1 year'));
+        $store->record($domain());
+        $store->record($domain());
+        self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domains'), 'a second record of the same line is a no-op');
+        self::assertDenied($app, "UPDATE domains SET name = 'other.com'");
+        self::assertDenied($app, 'DELETE FROM domains');
     }
 
     public function testATableWithoutAPolicyStopsTheRelease(): void
