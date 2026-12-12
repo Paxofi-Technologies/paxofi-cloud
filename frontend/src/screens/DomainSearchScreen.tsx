@@ -221,6 +221,15 @@ export function mergeAnswers(results: readonly SearchResult[], answers: readonly
  * featured extensions, with live availability (a pre-check; the registrar
  * confirms at checkout) and our prices in naira and US dollars.
  */
+/**
+ * DS-32: ICANN Lookup for a taken name, opened only when the customer clicks. None for Nigerian names:
+ * NiRA's public RDAP does not answer, so ICANN Lookup cannot show them.
+ */
+export function whoisUrl(r: Pick<SearchResult, 'domain' | 'tld'>): string | null {
+  if (r.tld === 'ng' || r.tld.endsWith('.ng')) return null;
+  return `https://lookup.icann.org/en/lookup?name=${encodeURIComponent(r.domain)}`;
+}
+
 export function DomainSearchScreen({
   csrfToken,
   fetchImpl,
@@ -318,6 +327,7 @@ export function DomainSearchScreen({
   /** One result row: exact match, other extension or name idea. */
   function row(r: SearchResult, exact: boolean) {
     const chosen = inCart.has(r.domain);
+    const whois = r.status === 'taken' ? whoisUrl(r) : null;
     return (
       <li key={r.domain} className={`pc-result${exact ? ' pc-result--exact' : ''}`}>
         <div className="pc-result__name">
@@ -327,7 +337,8 @@ export function DomainSearchScreen({
           {r.status === 'unknown' && <Badge tone="warning">{confirming ? 'Checking…' : "Couldn't check"}</Badge>}
           {r.status === 'unavailable' && <Badge tone="neutral">Not available</Badge>}
           {r.premium && <Badge tone="accent">Premium</Badge>}
-          <PromoLabel label={r.label} />
+          {/* DS-32: a promotion only on a name the customer can buy. */}
+          {r.status === 'available' && <PromoLabel label={r.label} />}
           {(r.tld === 'ng' || r.tld.endsWith('.ng')) && <Badge tone="info">Nigeria</Badge>}
         </div>
         {r.status === 'available' ? (
@@ -364,9 +375,19 @@ export function DomainSearchScreen({
           </div>
         ) : (
           <span className="pc-small pc-muted">
-            {r.status === 'taken'
-              ? 'Already registered'
-              : r.status === 'unavailable'
+            {r.status === 'taken' ? (
+              <>
+                Already registered
+                {whois !== null && (
+                  <>
+                    {' · '}
+                    <a href={whois} target="_blank" rel="noopener noreferrer" aria-label={`Who owns ${r.domain}? Opens ICANN Lookup in a new tab`}>
+                      Who owns it?
+                    </a>
+                  </>
+                )}
+              </>
+            ) : r.status === 'unavailable'
                 ? r.premium
                   ? 'Premium name: contact us for the price'
                   : 'Reserved by the registry'
