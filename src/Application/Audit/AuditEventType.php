@@ -138,6 +138,8 @@ final class AuditEventType
     public const string DOMAIN_SEARCH_CHANGE_REFUSED = 'domain_search.change_refused';
     // Staff "Test a lookup" (DS-28): actor, extension and mode only, never the name.
     public const string DOMAIN_LOOKUP_TESTED = 'domain_search.lookup_tested';
+    // Service status Check now (THREAT-MODEL-SERVICE-STATUS.md SS-7): who asked, and why a request was refused.
+    public const string SERVICE_STATUS_CHECK_REQUESTED = 'service_status.check_requested';
     public const string CATALOGUE_SETTINGS_EXPORTED = 'catalogue_settings.exported';
     public const string CATALOGUE_SETTINGS_IMPORTED = 'catalogue_settings.imported';
     public const string CATALOGUE_SETTINGS_IMPORT_REFUSED = 'catalogue_settings.import_refused';

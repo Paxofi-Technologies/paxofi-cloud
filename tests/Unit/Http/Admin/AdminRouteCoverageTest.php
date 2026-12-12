@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Http\Admin;
 
+use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Request;
 use PaxofiCloud\Application\Audit\AuditEventType;
@@ -128,6 +129,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/orders/release' => 'provisioning.job.manage',
         'GET /admin-api/v1/email-deliveries' => 'customer.view',
         'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
+        'GET /admin-api/v1/service-status' => 'reports.view',
+        'POST /admin-api/v1/service-status/check' => 'reports.view',
         'GET /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/cancel' => 'billing.refund.issue',
@@ -294,6 +297,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminOrderCancelController => throw new ReachedController(),
             static fn (): AdminProvisioningJobsController => throw new ReachedController(),
             static fn (): AdminEmailDeliveriesController => throw new ReachedController(),
+            static fn (): AdminServiceStatusController => throw new ReachedController(),
         );
     }
 }

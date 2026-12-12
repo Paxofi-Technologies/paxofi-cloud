@@ -2028,3 +2028,100 @@ export async function fetchEmailDeliveryEvents(id: string, fetchImpl: typeof fet
   }
   return events;
 }
+
+/** One outside service on the Service status page (THREAT-MODEL-SERVICE-STATUS.md SS-5, SS-6). */
+export interface ServiceStatusRow {
+  key: string;
+  label: string;
+  group: 'registrars' | 'payments' | 'email' | 'other';
+  status: 'down' | 'access_refused' | 'rate_limited' | 'errors' | 'working' | 'idle';
+  lastAt: string | null;
+  lastOutcome: string | null;
+  lastCode: number;
+  lastMs: number;
+  lastOkAt: string | null;
+  lastFailAt: string | null;
+  lastFailOutcome: string | null;
+  lastFailCode: number;
+  outagesInRow: number;
+  day: Record<string, number>;
+}
+
+/** One Check now answer (SS-7): reached the host over TLS, or a fixed reason code. */
+export interface ServiceCheckResult {
+  reachable: boolean;
+  reason: string | null;
+  ms: number;
+  at: string | null;
+}
+
+export interface ServiceCheckRun {
+  startedAt: string | null;
+  finished: boolean;
+  abandoned: boolean;
+  remaining: number;
+  results: Record<string, ServiceCheckResult>;
+}
+
+export type ServiceStatusResult = { kind: 'loaded'; services: ServiceStatusRow[]; check: ServiceCheckRun | null } | { kind: 'forbidden' } | { kind: 'failed' };
+
+const SERVICE_GROUPS = ['registrars', 'payments', 'email', 'other'] as const;
+const SERVICE_STATES = ['down', 'access_refused', 'rate_limited', 'errors', 'working', 'idle'] as const;
+
+function serviceRow(value: unknown): ServiceStatusRow | null {
+  const r = obj(value);
+  if (!r || typeof r.key !== 'string' || typeof r.label !== 'string') return null;
+  const group = SERVICE_GROUPS.find((g) => g === r.group);
+  const status = SERVICE_STATES.find((s) => s === r.status);
+  if (group === undefined || status === undefined) return null;
+  const dayRaw = obj(r.day) ?? {};
+  const day: Record<string, number> = {};
+  for (const [k, v] of Object.entries(dayRaw)) {
+    const n = minor(v);
+    if (n !== null) day[k] = n;
+  }
+  return {
+    key: r.key,
+    label: r.label,
+    group,
+    status,
+    lastAt: nullableString(r.last_at),
+    lastOutcome: nullableString(r.last_outcome),
+    lastCode: minor(r.last_code) ?? 0,
+    lastMs: minor(r.last_ms) ?? 0,
+    lastOkAt: nullableString(r.last_ok_at),
+    lastFailAt: nullableString(r.last_fail_at),
+    lastFailOutcome: nullableString(r.last_fail_outcome),
+    lastFailCode: minor(r.last_fail_code) ?? 0,
+    outagesInRow: minor(r.outages_in_row) ?? 0,
+    day,
+  };
+}
+
+function serviceCheckRun(value: unknown): ServiceCheckRun | null {
+  const c = obj(value);
+  if (!c) return null;
+  const results: Record<string, ServiceCheckResult> = {};
+  for (const [key, raw] of Object.entries(obj(c.results) ?? {})) {
+    const r = obj(raw);
+    if (!r || typeof r.reachable !== 'boolean') continue;
+    results[key] = { reachable: r.reachable, reason: nullableString(r.reason), ms: minor(r.ms) ?? 0, at: nullableString(r.at) };
+  }
+  return { startedAt: nullableString(c.started_at), finished: c.finished === true, abandoned: c.abandoned === true, remaining: minor(c.remaining) ?? 0, results };
+}
+
+/** Service status (SS-5 to SS-7): what real calls to each outside API saw, and the latest Check now run. */
+export async function fetchServiceStatus(fetchImpl: typeof fetch = fetch): Promise<ServiceStatusResult> {
+  const result = await getJson(`${ADMIN_API}/service-status`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.services)) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    services: body.services.map(serviceRow).filter((s): s is ServiceStatusRow => s !== null),
+    check: serviceCheckRun(body.check),
+  };
+}
+
+export const requestServiceCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/service-status/check`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });

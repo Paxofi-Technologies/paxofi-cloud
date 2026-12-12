@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
+use PaxofiCloud\Application\Monitoring\MonitoredService;
 use Paxofi\Core\Application;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Container;
@@ -223,6 +225,7 @@ final class CommerceProvider implements Provider
                     new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::PaymentGateways),
                     ProviderConnection::environmentFor($env),
                     GatewayMode::forEnvironment($env),
+                    calls: new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
                 ),
                 new MysqlGatewayEventStore($connection, Resolve::get($c, TransactionManager::class), $repository),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
@@ -244,7 +247,10 @@ final class CommerceProvider implements Provider
         ));
         // Only the worker fetches rates (CD-16); the web tier never calls the rate source.
         $container->singleton(FxRateUpdater::class, static fn (Container $c): FxRateUpdater => new FxRateUpdater(
-            new ExchangeRateApiSource(new ProviderHttpClient([ExchangeRateApiSource::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144)),
+            new ExchangeRateApiSource((new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)))->watch(
+                new ProviderHttpClient([ExchangeRateApiSource::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144),
+                [[ExchangeRateApiSource::endpoint(), MonitoredService::ExchangeRates]],
+            )),
             Resolve::get($c, FxRateStore::class),
             FxRatePolicy::defaults(),
             new SystemClock(),
@@ -289,7 +295,10 @@ final class CommerceProvider implements Provider
     /** Which RDAP server answers for an extension: IANA's bootstrap file, cached in Redis (DS-2). */
     public static function rdapDirectory(RedisClient $redis): CachedRdapDirectory
     {
-        return new CachedRdapDirectory($redis, new RdapBootstrap(new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES)));
+        return new CachedRdapDirectory($redis, new RdapBootstrap(RedisServiceCallLog::on($redis)->watch(
+            new ProviderHttpClient([RdapBootstrap::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 8_000, maxResponseBytes: RdapBootstrap::MAX_BYTES),
+            [[RdapBootstrap::endpoint(), MonitoredService::RdapDirectory]],
+        )));
     }
 
     public function boot(Application $application): void

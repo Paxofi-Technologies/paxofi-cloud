@@ -4,6 +4,20 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Integration\Rdap\RdapBootstrap;
+use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
+use PaxofiCloud\Integration\Security\TurnstileVerification;
+use PaxofiCloud\Integration\Fx\ExchangeRateApiSource;
+use PaxofiCloud\Integration\Email\PostmarkEmailSender;
+use PaxofiCloud\Integration\Email\ResendEmailSender;
+use PaxofiCloud\Integration\Email\BrevoEmailSender;
+use PaxofiCloud\Integration\Payments\Flutterwave\FlutterwaveClient;
+use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
+use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
+use PaxofiCloud\Integration\Provider\Http\TlsReachability;
+use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
+use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
+use PaxofiCloud\Application\Monitoring\MonitoredService;
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
@@ -161,6 +175,8 @@ final readonly class CliProvider implements Provider
         });
 
         $container->singleton(CommandRegistry::class, static function (Container $c) use ($console): CommandRegistry {
+            // Service status SS-2: every worker records how its real calls to outside APIs end.
+            $calls = new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class));
             $migrator = Resolve::get($c, Migrator::class);
             $directory = Resolve::get($c, AppPaths::class)->migrations();
             $loader = new MigrationLoader();
@@ -217,6 +233,7 @@ final readonly class CliProvider implements Provider
                 onFailure: static function (EmailDeliveryFailed $failure) use ($deliveryAlerts): void {
                     $deliveryAlerts()->providerFailed($failure);
                 },
+                calls: $calls,
             ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention));
             $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
@@ -231,18 +248,18 @@ final readonly class CliProvider implements Provider
             $costStore = new MysqlDomainCostStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
             // Domain cost sync (THREAT-MODEL-DOMAIN-REGISTRAR.md, NC-9): built only when it runs, in the
             // provider worker, because it needs the KEK to open the registrar credential.
-            $domainNameApi = static function (MysqlProviderCredentialStore $credentials, RegistrarWriteGuard $guard) use ($appEnv): DomainNameApiClient {
+            $domainNameApi = static function (MysqlProviderCredentialStore $credentials, RegistrarWriteGuard $guard) use ($calls, $appEnv): DomainNameApiClient {
                 $gateway = DomainNameApiEnvironment::fromSetting((string) getenv('DOMAINNAMEAPI_ENVIRONMENT'), $appEnv);
 
                 return new DomainNameApiClient(
-                    new ProviderHttpClient([DomainNameApiClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576),
+                    $calls->watch(new ProviderHttpClient([DomainNameApiClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[DomainNameApiClient::endpoint($gateway), MonitoredService::DomainNameApi]]),
                     $credentials,
                     ProviderConnection::DomainNameApi->credentialId(ProviderConnection::environmentFor($appEnv)),
                     $gateway,
                     $guard,
                 );
             };
-            $syncFor = static function (string $provider) use ($c, $appEnv, $costStore, $domainNameApi): DomainCostSync {
+            $syncFor = static function (string $provider) use ($calls, $c, $appEnv, $costStore, $domainNameApi): DomainCostSync {
                 $audit = Resolve::get($c, AuditTrail::class);
                 $logger = Resolve::get($c, Logger::class);
                 $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit);
@@ -250,23 +267,23 @@ final readonly class CliProvider implements Provider
                 $environment = ProviderConnection::environmentFor($appEnv);
                 $feed = match ($provider) {
                     DomainNameApiClient::PROVIDER => $domainNameApi($credentials, $guard),
-                    NamecheapClient::PROVIDER => (static function () use ($appEnv, $credentials, $environment, $guard): NamecheapClient {
+                    NamecheapClient::PROVIDER => (static function () use ($calls, $appEnv, $credentials, $environment, $guard): NamecheapClient {
                         $gateway = NamecheapEnvironment::fromSetting((string) getenv('NAMECHEAP_ENVIRONMENT'), $appEnv);
 
                         return new NamecheapClient(
                             // NC-5: the price sheet is large, so this endpoint alone gets a 16 MiB cap and a longer timeout.
-                            new ProviderHttpClient([NamecheapClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: NamecheapClient::MAX_RESPONSE_BYTES),
+                            $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: NamecheapClient::MAX_RESPONSE_BYTES), [[NamecheapClient::endpoint($gateway), MonitoredService::Namecheap]]),
                             $credentials,
                             ProviderConnection::Namecheap->credentialId($environment),
                             $gateway,
                             $guard,
                         );
                     })(),
-                    DynadotClient::PROVIDER => (static function () use ($appEnv, $credentials, $environment, $guard): DynadotClient {
+                    DynadotClient::PROVIDER => (static function () use ($calls, $appEnv, $credentials, $environment, $guard): DynadotClient {
                         $gateway = DynadotEnvironment::fromSetting((string) getenv('DYNADOT_ENVIRONMENT'), $appEnv);
 
                         return new DynadotClient(
-                            new ProviderHttpClient([DynadotClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: DynadotClient::MAX_RESPONSE_BYTES),
+                            $calls->watch(new ProviderHttpClient([DynadotClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: DynadotClient::MAX_RESPONSE_BYTES), [[DynadotClient::endpoint($gateway), MonitoredService::Dynadot]]),
                             $credentials,
                             ProviderConnection::Dynadot->credentialId($environment),
                             $gateway,
@@ -279,7 +296,7 @@ final readonly class CliProvider implements Provider
                     })(),
                     // GO-11: go54's one price call; it has no test system, so the connection is the live one.
                     Go54Client::PROVIDER => new Go54Client(
-                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                        $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES), [[Go54Client::endpoint(), MonitoredService::Go54]]),
                         $credentials,
                         ProviderConnection::Go54->credentialId($environment),
                         $guard,
@@ -317,14 +334,14 @@ final readonly class CliProvider implements Provider
                 return $syncs;
             };
             // Spaceship price check (SP-3, SP-7): built only in the provider worker, which can open the key.
-            $spaceshipCheck = static function () use ($c, $appEnv): SpaceshipPriceCheck {
+            $spaceshipCheck = static function () use ($calls, $c, $appEnv): SpaceshipPriceCheck {
                 $audit = Resolve::get($c, AuditTrail::class);
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
 
                 return new SpaceshipPriceCheck(
                     new SpaceshipClient(
-                        new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES),
+                        $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
                         new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
                         ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
                         new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit),
@@ -345,7 +362,7 @@ final readonly class CliProvider implements Provider
             };
             // Read-only registrar API checks (GO-10): built only in the provider worker, which can open the key,
             // and only for a registrar whose connection has been entered.
-            $apiChecks = static function () use ($c, $appEnv): array {
+            $apiChecks = static function () use ($calls, $c, $appEnv): array {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
                 $credentialId = ProviderConnection::Go54->credentialId(ProviderConnection::environmentFor($appEnv));
@@ -356,7 +373,7 @@ final readonly class CliProvider implements Provider
 
                 return [new RegistrarApiCheck(
                     new Go54Client(
-                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                        $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES), [[Go54Client::endpoint(), MonitoredService::Go54]]),
                         new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
                         $credentialId,
                         new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit),
@@ -374,7 +391,7 @@ final readonly class CliProvider implements Provider
             // GO-16: each zone is checked by the registrar named in RoutedAvailabilityChecker::LOOKUP_VIA,
             // else by DomainNameAPI (today every zone, Nigerian ones included: go54 has no approved lookup).
             // go54's lookup stays wired but is asked only for zones the table gives it. Null while neither is connected. Worker only.
-            $availabilityChecker = static function () use ($c, $appEnv, $domainNameApi): ?AvailabilityChecker {
+            $availabilityChecker = static function () use ($calls, $c, $appEnv, $domainNameApi): ?AvailabilityChecker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
                 $configured = (new MysqlProviderCredentialStatus($repository))->configured();
@@ -391,7 +408,7 @@ final readonly class CliProvider implements Provider
                     $hasDna ? $domainNameApi($credentials, $guard) : null,
                     $hasGo54 ? [Go54Client::PROVIDER => new Go54Availability(new Go54Client(
                         // GO-14 (4): inside the 14-second job budget.
-                        new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144),
+                        $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144), [[Go54Client::endpoint(), MonitoredService::Go54]]),
                         $credentials,
                         ProviderConnection::Go54->credentialId($environment),
                         $guard,
@@ -453,7 +470,7 @@ final readonly class CliProvider implements Provider
             $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
-            $registrationHandler = static function () use ($c, $appEnv, $costStore, $costEnvironments, $domainNameApi): DomainRegisterHandler {
+            $registrationHandler = static function () use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -462,7 +479,7 @@ final readonly class CliProvider implements Provider
                         new DomainNameApiRegistrar($domainNameApi($credentials, $guard)),
                         new Go54Registrar(new Go54Client(
                             // A register call can take a while at the registry; reads keep the shorter limit.
-                            new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES),
+                            $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES), [[Go54Client::endpoint(), MonitoredService::Go54]]),
                             $credentials,
                             ProviderConnection::Go54->credentialId(ProviderConnection::environmentFor($appEnv)),
                             $guard,
@@ -523,6 +540,11 @@ final readonly class CliProvider implements Provider
                 [$registrationHandler()],
                 alerts: self::provisioningAlerts($c),
                 logger: Resolve::get($c, Logger::class),
+            ), static fn (): ServiceCheckWorker => new ServiceCheckWorker(
+                Resolve::get($c, RedisClient::class),
+                new TlsReachability(),
+                new SystemClock(),
+                self::serviceHosts($appEnv),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
@@ -626,6 +648,7 @@ final readonly class CliProvider implements Provider
             new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::PaymentGateways),
             ProviderConnection::environmentFor($env),
             GatewayMode::forEnvironment($env),
+            calls: new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
         );
         $audit = Resolve::get($c, AuditTrail::class);
         $logger = Resolve::get($c, Logger::class);
@@ -695,6 +718,43 @@ final readonly class CliProvider implements Provider
 
     public function boot(Application $application): void
     {
+    }
+
+    /**
+     * Check now (THREAT-MODEL-SERVICE-STATUS.md SS-1, SS-7): each service's fixed host, from the
+     * adapter's own endpoint and this deployment's environment setting. A service whose setting
+     * cannot be read is left out, and its check answers "not set up".
+     *
+     * @return array<string, string> host by MonitoredService value
+     */
+    private static function serviceHosts(string $appEnv): array
+    {
+        $endpoints = [
+            MonitoredService::DomainNameApi->value => static fn (): ProviderEndpoint => DomainNameApiClient::endpoint(DomainNameApiEnvironment::fromSetting((string) getenv('DOMAINNAMEAPI_ENVIRONMENT'), $appEnv)),
+            MonitoredService::Go54->value => Go54Client::endpoint(...),
+            MonitoredService::Namecheap->value => static fn (): ProviderEndpoint => NamecheapClient::endpoint(NamecheapEnvironment::fromSetting((string) getenv('NAMECHEAP_ENVIRONMENT'), $appEnv)),
+            MonitoredService::Dynadot->value => static fn (): ProviderEndpoint => DynadotClient::endpoint(DynadotEnvironment::fromSetting((string) getenv('DYNADOT_ENVIRONMENT'), $appEnv)),
+            MonitoredService::Spaceship->value => SpaceshipClient::endpoint(...),
+            MonitoredService::Paystack->value => PaystackClient::endpoint(...),
+            MonitoredService::Flutterwave->value => FlutterwaveClient::endpoint(...),
+            MonitoredService::Brevo->value => BrevoEmailSender::endpoint(...),
+            MonitoredService::Resend->value => ResendEmailSender::endpoint(...),
+            MonitoredService::Postmark->value => PostmarkEmailSender::endpoint(...),
+            MonitoredService::ExchangeRates->value => ExchangeRateApiSource::endpoint(...),
+            MonitoredService::Turnstile->value => TurnstileVerification::endpoint(...),
+            MonitoredService::PwnedPasswords->value => PwnedPasswordsRangeCheck::endpoint(...),
+            MonitoredService::RdapDirectory->value => RdapBootstrap::endpoint(...),
+        ];
+        $hosts = [];
+        foreach ($endpoints as $service => $endpoint) {
+            try {
+                $hosts[$service] = $endpoint()->host;
+            } catch (\InvalidArgumentException) {
+                // An unreadable environment setting: the check says "not set up" rather than guess a host.
+            }
+        }
+
+        return $hosts;
     }
 
     private static function provisioningJobs(Container $c): MysqlProvisioningJobStore

@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Payments;
 
+use PaxofiCloud\Infrastructure\Time\SystemClock;
+use PaxofiCloud\Integration\Provider\Http\MonitoredTransport;
+use PaxofiCloud\Application\Contracts\ServiceCallLog;
+use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Contracts\PaymentGateways;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -32,12 +36,13 @@ final readonly class ConfiguredPaymentGateways implements PaymentGateways
         private string $environment,
         private GatewayMode $mode,
         private ?\Closure $transport = null,
+        private ?ServiceCallLog $calls = null,
     ) {
     }
 
     public function for(Gateway $gateway): PaymentGateway
     {
-        $transport = $this->transport !== null ? ($this->transport)($gateway) : self::http($gateway);
+        $transport = $this->transport !== null ? ($this->transport)($gateway) : self::http($gateway, $this->calls);
 
         return match ($gateway) {
             Gateway::Paystack => new PaystackClient($transport, $this->credentials, ProviderConnection::Paystack->credentialId($this->environment), $this->mode),
@@ -45,13 +50,20 @@ final readonly class ConfiguredPaymentGateways implements PaymentGateways
         };
     }
 
-    private static function http(Gateway $gateway): ProviderTransport
+    private static function http(Gateway $gateway, ?ServiceCallLog $calls): ProviderTransport
     {
         $endpoint = match ($gateway) {
             Gateway::Paystack => PaystackClient::endpoint(),
             Gateway::Flutterwave => FlutterwaveClient::endpoint(),
         };
 
-        return new ProviderHttpClient([$endpoint], connectTimeoutMs: 3_000, totalTimeoutMs: 15_000, maxResponseBytes: 65_536);
+        $http = new ProviderHttpClient([$endpoint], connectTimeoutMs: 3_000, totalTimeoutMs: 15_000, maxResponseBytes: 65_536);
+        $service = match ($gateway) {
+            Gateway::Paystack => MonitoredService::Paystack,
+            Gateway::Flutterwave => MonitoredService::Flutterwave,
+        };
+
+        // Service status SS-2: outcomes of real calls, never their content.
+        return $calls === null ? $http : new MonitoredTransport($http, $calls, new SystemClock(), [[$endpoint, $service]]);
     }
 }
