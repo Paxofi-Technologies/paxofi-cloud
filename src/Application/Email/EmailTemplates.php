@@ -55,6 +55,7 @@ final readonly class EmailTemplates
     public const string EMAIL_DELIVERY_PROBLEM = 'email-delivery-problem';
     public const string ORDER_NEEDS_STAFF = 'order-needs-staff';
     public const string ORDER_JOBS_WAITING = 'order-jobs-waiting';
+    public const string REGISTRAR_UNAVAILABLE = 'registrar-unavailable';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -105,6 +106,8 @@ final readonly class EmailTemplates
     private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
     /** Provisioning PV-43: job kinds in plain words. */
     private const array JOB_KINDS = ['domain_register' => 'domain registration'];
+    /** Provisioning PV-55: registrars that have a circuit breaker. */
+    private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)'];
 
     /** Changes the security-change email can report, with how they read. */
     public const array SECURITY_CHANGES = [
@@ -141,7 +144,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE];
     }
 
     /** @param array<string, string> $parameters */
@@ -163,6 +166,7 @@ final readonly class EmailTemplates
             self::EMAIL_DELIVERY_PROBLEM => $this->emailDeliveryProblem($to, $name, $parameters, $idempotencyKey),
             self::ORDER_NEEDS_STAFF => $this->orderNeedsStaff($to, $name, $parameters, $idempotencyKey),
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
+            self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -466,6 +470,51 @@ final readonly class EmailTemplates
             $link,
             'You get this summary once a day while any job waits.',
         ), self::ORDER_JOBS_WAITING, $key);
+    }
+
+    /**
+     * Provisioning PV-55: a registrar's circuit breaker opened. The registrar,
+     * the pause and the time; jobs retry by themselves.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function registrarUnavailable(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $registrar = self::REGISTRARS[$parameters['registrar'] ?? ''] ?? throw new \InvalidArgumentException('Unknown registrar.');
+        if (preg_match('/^[1-9]\d{0,3}$/', $parameters['minutes'] ?? '') !== 1) {
+            throw new \InvalidArgumentException('Minutes must be a whole number.');
+        }
+        $minutes = (int) $parameters['minutes'];
+        $pause = sprintf('%d %s', $minutes, $minutes === 1 ? 'minute' : 'minutes');
+        $time = self::time($parameters['time'] ?? '');
+        $what = sprintf(
+            '%s has failed 5 times in a row, so registrations through it are paused for %s (%s). Waiting jobs will try again by themselves and keep their attempts. If it keeps failing, check the registrar\'s status and our account there.',
+            $registrar,
+            $pause,
+            $time,
+        );
+        $link = $this->adminUrl . '/orders';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Registrations paused: ' . $registrar, $text, $this->html(
+            'Registrations are paused',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Orders',
+            $link,
+            'You get this alert at most once a day for each registrar.',
+        ), self::REGISTRAR_UNAVAILABLE, $key);
     }
 
     /** Founder bootstrap notice (§6.23): which roles were added, by the operator command, and where to review them. */

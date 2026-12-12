@@ -428,6 +428,29 @@ final class EmailTemplatesTest extends TestCase
         $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, ['name' => 'Olu', 'waiting' => 'many', 'uncertain' => '0', 'since' => ''], 'k3');
     }
 
+    /** Provisioning PV-55: the registrar pause names the registrar and the pause only. */
+    public function testRegistrarUnavailableAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $message = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::REGISTRAR_UNAVAILABLE, [
+            'name' => 'Olu', 'registrar' => 'go54', 'minutes' => '5', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k1');
+        self::assertSame('Registrations paused: go54 (Whogohost)', $message->subject);
+        self::assertStringContainsString('paused for 5 minutes (12 Dec 2026, 11:00 WAT)', $message->textBody);
+        self::assertStringContainsString('keep their attempts', $message->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/orders', $message->textBody);
+
+        foreach ([['registrar' => 'namecheap', 'minutes' => '5'], ['registrar' => 'go54', 'minutes' => '0'], ['registrar' => 'go54', 'minutes' => '5<b>']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::REGISTRAR_UNAVAILABLE, $bad + ['name' => 'Olu', 'time' => '2026-12-12T10:00:00Z'], 'k2' . $i);
+                self::fail('rendered a registrar alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     private const string REFERENCE = 'PXC-01JC0000000000000000000000';
 
     /** PY-12, PT-25: the credit email names the amount, the invoice and our reference, and links only to the portal. */

@@ -7,7 +7,7 @@ namespace PaxofiCloud\Domain\Provisioning;
 /**
  * What a handler reports for one attempt (THREAT-MODEL-PROVISIONING.md PV-8):
  * succeeded, retry (transient), failed (permanent and certain that nothing
- * was bought) or needs_staff. Only a fixed code and an optional short
+ * was bought), needs_staff, or deferred (not attempted, PV-52). Only a fixed code and an optional short
  * provider reference are kept, never provider text.
  */
 final readonly class JobOutcome
@@ -16,15 +16,20 @@ final readonly class JobOutcome
     public const string RETRY = 'retry';
     public const string FAILED = 'failed';
     public const string NEEDS_STAFF = 'needs_staff';
+    /** PV-52: not attempted (the registrar's breaker is open); due again later, the attempt is given back. */
+    public const string DEFERRED = 'deferred';
+    /** PV-52: the longest deferral, so a bad value cannot park a job for days. */
+    public const int MAX_DEFER_SECONDS = 7200;
     private const string CODE = '/^[a-z][a-z_]{0,31}$/';
     private const string REF = '/^[A-Za-z0-9._:-]{1,64}$/';
 
-    /** @param self::* $result */
+    /** @param self::SUCCEEDED|self::RETRY|self::FAILED|self::NEEDS_STAFF|self::DEFERRED $result */
     private function __construct(
         public string $result,
         public ?string $code,
         public ?string $providerRef,
         public bool $uncertain = false,
+        public ?int $deferSeconds = null,
     ) {
     }
 
@@ -52,6 +57,12 @@ final readonly class JobOutcome
     public static function needsStaff(string $code): self
     {
         return new self(self::NEEDS_STAFF, self::code($code), null);
+    }
+
+    /** PV-52: nothing was sent to the provider; run again after the given seconds (1 to MAX_DEFER_SECONDS). */
+    public static function deferred(string $code, int $seconds): self
+    {
+        return new self(self::DEFERRED, self::code($code), null, false, max(1, min(self::MAX_DEFER_SECONDS, $seconds)));
     }
 
     /** Anything that is not a fixed code is replaced, so provider text never reaches the job table. */

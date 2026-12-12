@@ -54,9 +54,11 @@ interface ProvisioningJobStore
      * (PV-6), appends the event (PV-12) and finishes the order once none of
      * its jobs is open (PV-11), all in one transaction.
      *
+     * $attemptUsed false gives the claimed attempt back (PV-52: deferred without calling the provider).
+     *
      * @return bool false when the lease was lost and nothing was written
      */
-    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool;
+    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now, bool $attemptUsed = true): bool;
 
     /**
      * PV-26 to PV-31, in one transaction with the order and then the job

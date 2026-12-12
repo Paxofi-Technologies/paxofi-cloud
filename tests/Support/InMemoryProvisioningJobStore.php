@@ -103,13 +103,16 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         return new ClaimedJob((string) $id, $job['order_id'], $job['line_no'], $job['kind'], $attempt, $job['uncertain'], $token, $job['approved'] ?? false);
     }
 
-    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool
+    public function finish(ClaimedJob $job, JobState $state, ?string $code, ?string $providerRef, bool $uncertain, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now, bool $attemptUsed = true): bool
     {
+        if (!$attemptUsed && $state !== JobState::RetryWait) {
+            throw new \InvalidArgumentException('Only a retry can give its attempt back (PV-52).');
+        }
         $row = $this->jobs[$job->id] ?? null;
         if ($row === null || $row['state'] !== JobState::Running || $row['token'] !== $job->leaseToken) {
             return false;
         }
-        $this->jobs[$job->id] = ['state' => JobState::Running->to($state), 'uncertain' => $uncertain, 'code' => $code, 'ref' => $providerRef ?? $row['ref'], 'next' => $state === JobState::RetryWait ? $nextAttemptAt : null, 'token' => null, 'until' => null] + $row;
+        $this->jobs[$job->id] = ['state' => JobState::Running->to($state), 'uncertain' => $uncertain, 'code' => $code, 'ref' => $providerRef ?? $row['ref'], 'next' => $state === JobState::RetryWait ? $nextAttemptAt : null, 'token' => null, 'until' => null, 'attempts' => $attemptUsed ? $row['attempts'] : max(0, $row['attempts'] - 1)] + $row;
         $this->events[] = ['job' => $job->id, 'event' => $state === JobState::RetryWait ? 'retry' : $state->value, 'attempt' => $job->attempt, 'code' => $code];
         $this->rollUp($job->orderId);
 

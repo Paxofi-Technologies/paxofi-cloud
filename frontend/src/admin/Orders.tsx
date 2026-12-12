@@ -83,6 +83,7 @@ const JOB_TONES: Record<AdminProvisioningJob['state'], 'neutral' | 'warning' | '
 /** PV-32: each job code as a sentence a member can act on; the code stays beside it. */
 export const JOB_CODE_TEXT: Record<string, string> = {
   writes_disabled: 'Real registrations are switched off on this server. Turn them on (go-live checklist §3), then retry.',
+  circuit_open: 'The registrar has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt.',
   loss_hold: 'The registrar now costs more than the customer paid. Approve the price to register at a loss, or give up and refund.',
   cost_unknown: 'No current registrar cost or exchange rate, so the price could not be checked. Sync costs and rates, then retry, or approve the price.',
   registrar_unsupported: 'This domain was priced at a registrar we cannot register with automatically yet.',

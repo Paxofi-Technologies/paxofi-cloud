@@ -91,9 +91,12 @@ final readonly class ProvisioningWorker
             JobOutcome::SUCCEEDED => [JobState::Succeeded, null],
             JobOutcome::NEEDS_STAFF => [JobState::NeedsStaff, null],
             JobOutcome::FAILED => [$uncertain ? JobState::NeedsStaff : JobState::Failed, null],
+            // PV-52: nothing was sent; due again later, and the attempt is given back.
+            JobOutcome::DEFERRED => [JobState::RetryWait, $now->modify('+' . ($outcome->deferSeconds ?? 60) . ' seconds')],
             default => $this->retry($job->attempt, $uncertain, $now),
         };
-        $written = $this->jobs->finish($job, $state, $outcome->code, $outcome->providerRef, $uncertain, $next, $now);
+        $deferred = $outcome->result === JobOutcome::DEFERRED;
+        $written = $this->jobs->finish($job, $state, $outcome->code, $outcome->providerRef, $uncertain, $next, $now, attemptUsed: !$deferred);
         // PV-41: only once the write has committed; a worker that lost its lease wrote nothing and says nothing.
         if ($written && $state === JobState::NeedsStaff) {
             $this->alerts?->jobNeedsStaff($job->orderId, $job->kind, $outcome->code ?? 'needs_staff', $uncertain);
