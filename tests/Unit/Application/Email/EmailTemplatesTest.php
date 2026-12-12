@@ -302,6 +302,40 @@ final class EmailTemplatesTest extends TestCase
         $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::PRICE_SYNC_PROBLEM, ['provider' => 'domainnameapi', 'problem' => '<script>'], 'k4');
     }
 
+    /** E-17, M-33: the delivery alert names the source, a fixed problem with counts and the time, and links to the admin console. */
+    public function testEmailDeliveryProblemAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::EMAIL_DELIVERY_PROBLEM, [
+            'name' => 'Ada', 'problem' => 'hard_bounces', 'source' => 'brevo', 'affected' => '7', 'sent' => '120', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k6');
+
+        self::assertSame('Email delivery needs attention: Brevo', $message->subject);
+        self::assertStringContainsString('7 of 120 messages', $message->textBody);
+        self::assertStringContainsString('12 Dec 2026, 11:00 WAT', $message->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/email-delivery', $message->textBody);
+        self::assertStringContainsString('7 of 120 messages', $message->htmlBody);
+
+        $quota = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::EMAIL_DELIVERY_PROBLEM, [
+            'name' => 'Ada', 'problem' => 'quota_exhausted', 'source' => 'brevo', 'affected' => '0', 'sent' => '0', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k7');
+        self::assertStringContainsString('out of email credits', $quota->textBody);
+
+        foreach ([
+            ['problem' => '<script>', 'source' => 'brevo', 'affected' => '1', 'sent' => '1'],
+            ['problem' => 'complaints', 'source' => 'smtp', 'affected' => '1', 'sent' => '1'],
+            ['problem' => 'complaints', 'source' => 'brevo', 'affected' => '1<b>', 'sent' => '1'],
+        ] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::EMAIL_DELIVERY_PROBLEM, $bad + ['name' => 'Ada', 'time' => '2026-12-12T10:00:00Z'], 'k8' . $i);
+                self::fail('rendered an alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     private const string REFERENCE = 'PXC-01JC0000000000000000000000';
 
     /** PY-12, PT-25: the credit email names the amount, the invoice and our reference, and links only to the portal. */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Email;
 
 use PaxofiCloud\Application\Contracts\TransactionalEmailSender;
+use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\DeliveryFailureKind;
 use PaxofiCloud\Application\Email\EmailDeliveryFailed;
 use PaxofiCloud\Application\Email\EmailMessage;
@@ -78,7 +79,8 @@ final readonly class BrevoEmailSender implements TransactionalEmailSender
         }
 
         // 402 = the account is out of credits (e.g. the free daily quota):
-        // fail over and retry later rather than dead-lettering (E-14, M-17).
+        // fail over and retry later rather than dead-lettering (E-14, M-17), and
+        // tell staff (E-17 c).
         $kind = $response->status === 402 ? DeliveryFailureKind::Transient : HttpStatusClassifier::kind($response->status);
 
         throw new EmailDeliveryFailed(
@@ -87,6 +89,7 @@ final readonly class BrevoEmailSender implements TransactionalEmailSender
             $response->status === 402
                 ? 'Brevo refused the message: the account is out of email credits (HTTP 402).'
                 : sprintf('Brevo refused the message (HTTP %d).', $response->status),
+            alertCode: $response->status === 402 ? DeliveryAlerts::QUOTA_EXHAUSTED : null,
         );
     }
 }
