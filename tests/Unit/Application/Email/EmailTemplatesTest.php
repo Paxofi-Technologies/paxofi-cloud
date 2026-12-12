@@ -27,6 +27,34 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringNotContainsString('?token=', $message->textBody, 'Tokens must never travel in the query string');
     }
 
+    /** Threat model T-25, T-26 (ResetLinkBaseUrlTest). */
+    public function testResetLinkUsesTheConfiguredBaseUrlAndCarriesTheTokenInTheFragment(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com/'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::PASSWORD_RESET, ['name' => 'Ada', 'token' => self::TOKEN], 'outbox9');
+
+        $link = 'https://cloud.paxofi.com/reset-password#token=' . self::TOKEN;
+        self::assertStringContainsString($link, $message->textBody);
+        self::assertStringContainsString('href="' . $link . '"', $message->htmlBody);
+        self::assertStringNotContainsString('?token=', $message->textBody, 'Tokens must never travel in the query string');
+        self::assertSame(EmailTemplates::PASSWORD_RESET, $message->tag);
+        self::assertStringContainsString('expires in 30 minutes', $message->textBody);
+        self::assertStringContainsString('two-step verification', $message->textBody);
+    }
+
+    public function testTheAccountExistsEmailLinksToThePasswordResetPage(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ACCOUNT_EXISTS, ['name' => 'Ada'], 'k');
+
+        self::assertStringContainsString('Forgot your password? https://cloud.paxofi.com/reset-password', $message->textBody);
+    }
+
+    public function testAPasswordResetHasItsOwnSecurityNotice(): void
+    {
+        $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::SECURITY_CHANGE, ['name' => 'Ada', 'change' => 'password_reset'], 'k');
+
+        self::assertStringContainsString('Your password was reset and every device was signed out of your account.', $message->textBody);
+    }
+
     /** M-05: a customer-controlled name cannot inject markup or a link. */
     public function testNameIsReducedToPlainLettersAndEscaped(): void
     {

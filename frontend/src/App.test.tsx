@@ -10,6 +10,14 @@ function json(status: number, body: unknown) {
 }
 
 describe('App routing and session (§6.11)', () => {
+  it('shows password reset without a session, as linked from the emails', () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { turnstile_site_key: null }))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    render(<App path="/reset-password" fetchImpl={fetchImpl} navigate={vi.fn()} />);
+
+    expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeInTheDocument();
+    expect((fetchImpl.mock.calls as [string][]).map(([path]) => path)).not.toContain('/api/v1/auth/session');
+  });
+
   it('sends a visitor without a session to the sign-in page', async () => {
     const navigate = vi.fn();
     const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch;

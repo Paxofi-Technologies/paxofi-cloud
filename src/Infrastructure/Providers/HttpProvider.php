@@ -62,6 +62,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\EmailWebhookController;
+use PaxofiCloud\Http\Controllers\PasswordResetController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
 use PaxofiCloud\Http\Middleware\ApiWriteGuardMiddleware;
@@ -101,6 +102,9 @@ final class HttpProvider implements Provider
             $router->controller('POST', '/api/v1/auth/register', RegisterController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/verify-email', VerifyEmailController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/resend-verification', ResendVerificationController::class, $dispatcher);
+            $passwordReset = static fn (): PasswordResetController => Resolve::get($c, PasswordResetController::class);
+            $router->post('/api/v1/auth/password-reset/request', static fn (HttpRequest $r): HttpResponse => $passwordReset()->request($r));
+            $router->post('/api/v1/auth/password-reset', static fn (HttpRequest $r): HttpResponse => $passwordReset()->reset($r));
             $router->controller('GET', '/api/v1/auth/challenge', ChallengeController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in', SignInController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in/mfa', SignInMfaController::class, $dispatcher);

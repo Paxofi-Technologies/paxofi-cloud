@@ -60,6 +60,8 @@ const LABELS: Record<string, string> = {
   'identity.registration_existing_account': 'Someone tried to sign up with your email',
   'identity.email_verified': 'Email address confirmed',
   'identity.verification_resent': 'Confirmation email sent again',
+  'identity.password_reset_requested': 'Password reset link sent',
+  'identity.password_reset': 'Password reset; signed out everywhere',
   'auth.sign_in.succeeded': 'Signed in',
   'auth.sign_in.failed': 'Sign-in failed',
   'auth.sign_in.mfa_required': 'Password accepted, code requested',

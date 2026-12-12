@@ -114,6 +114,23 @@ final readonly class Sessions
         return $ended;
     }
 
+    /**
+     * Ends every stored session of the identity (password reset, D-8);
+     * returns how many of them were still live.
+     */
+    public function revokeAll(string $identityId): int
+    {
+        $ended = 0;
+        foreach ($this->store->forIdentity($identityId) as $session) {
+            $this->store->delete($session->idHash);
+            if (!$this->expired($session)) {
+                $ended++;
+            }
+        }
+
+        return $ended;
+    }
+
     /** T-21: constant-time comparison of the presented token with the session's. */
     public function csrfMatches(Session $session, #[\SensitiveParameter] ?string $token): bool
     {
