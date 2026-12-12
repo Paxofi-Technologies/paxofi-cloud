@@ -68,8 +68,8 @@ final class Go54ClientTest extends TestCase
         foreach (Go54Operation::cases() as $op) {
             [$method, , $action] = $op->spec();
             self::assertSame($op === Go54Operation::Register, $action->isWrite(), $op->value);
-            // The lookup is a POST (it sends a form, GO-14) but only reads.
-            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Lookup], true) ? 'POST' : 'GET', $method, $op->value);
+            // The lookup (GO-14) and the domain sync (PV-57) are POSTs (they send a form) but only read.
+            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Lookup, Go54Operation::DomainSync], true) ? 'POST' : 'GET', $method, $op->value);
         }
         try {
             $this->client()->call(Go54Operation::Register, null, ['domain' => 'example.com.ng']);
@@ -84,14 +84,14 @@ final class Go54ClientTest extends TestCase
         // PV-24, PV-T15.
         foreach (['../credits', 'example.com/x', 'Example.com', 'example', 'a.com?x=1', ''] as $bad) {
             try {
-                $this->client()->call(Go54Operation::DomainInformation, $bad);
+                $this->client()->call(Go54Operation::DomainSync, $bad, ['domain' => $bad]);
                 self::fail($bad . ' reached a path');
             } catch (\InvalidArgumentException) {
                 self::addToAssertionCount(1);
             }
         }
-        $this->transport->expect('GET', '/domains/example.com.ng/information', 200, ['domain' => 'example.com.ng']);
-        self::assertSame(200, $this->client()->call(Go54Operation::DomainInformation, 'example.com.ng')->status);
+        $this->transport->expect('POST', '/domains/example.com.ng/sync', 200, ['active' => true]);
+        self::assertSame(200, $this->client()->call(Go54Operation::DomainSync, 'example.com.ng', ['domain' => 'example.com.ng'])->status);
         self::assertSame([], $this->transport->sent[0]['request']->query);
     }
 

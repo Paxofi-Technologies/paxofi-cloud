@@ -86,7 +86,7 @@ CEO decision, 11 Dec 2026: staging never registers a real domain. It runs the wh
 | PV-21 | **Reply classification.** Only status codes and a few named fields are read; provider text is never kept. **DomainNameAPI:** a 2xx reply naming the same domain and without `success: false` means `succeeded`, with the numeric id as reference. A 2xx `success: false`, 400, 404, 409 or 422 means `failed` with `registrar_refused`. 401, 403 or a redirect means `needs_staff` with `registrar_unauthorised`. 429 means `retry` with `rate_limited`. 5xx, a transport failure or an unreadable 2xx means `retry`, marked uncertain. **go54** (replies undocumented, GO-10): a 2xx JSON object without an `error` field is confirmed with `find`. If the domain is in our account, the job succeeds; otherwise it is retried as uncertain. A JSON object with a string `error`, on a 2xx or 4xx, means `failed` with `registrar_refused`. Unauthorised, rate-limited and 5xx or transport replies are handled as for DomainNameAPI, and a non-JSON reply is uncertain. **Both:** a write-guard refusal means `needs_staff` with `writes_disabled`, and a missing credential means `needs_staff` with `credential_missing`. A refusal on an uncertain job still becomes `needs_staff` (PV-8). |
 | PV-22 | **Uncertain without an exception.** A handler can return `retry` marked uncertain (`JobOutcome::retryUncertain`), so a timeout after sending is recorded as uncertain without throwing. |
 | PV-23 | **Domain record.** A registered domain gets one row in `domains`: account, order line, name, registrar, provider reference, `simulated` flag, registration time and expiry, which is computed from our clock plus the line's years. `UNIQUE (order_id, line_no)` makes the insert idempotent: a crash between the insert and the job outcome leaves an uncertain job, which finds the domain and records nothing new. The runtime user may only SELECT and INSERT. |
-| PV-24 | **go54 write calls.** Two new fixed operations: `POST /order/domains/register` (form body, declared as a Register write) and `GET /domains/{domain}/information` (declared as a DomainDetails read). The domain is put in the path only after it is checked as a lower-case name of LDH or punycode labels; no other value reaches a path. |
+| PV-24 | **go54 write calls.** Two new fixed operations: `POST /order/domains/register` (form body, declared as a Register write) and `GET /domains/{domain}/information` (declared as a DomainDetails read; replaced by the approved domain sync in PV-57). The domain is put in the path only after it is checked as a lower-case name of LDH or punycode labels; no other value reaches a path. |
 
 ### 4.2 Staff actions on jobs that need staff (PV-25 to PV-32)
 
@@ -148,6 +148,16 @@ PRV-011 and VPS D-13: when a registrar is down, stop calling it for a while inst
 | PV-55 | **Staff are told.** Opening logs `provisioning.circuit_opened` and appends the audit event `provisioning.circuit_opened` (registrar, open seconds, level). Provisioning Operators and staff managers get one email per registrar per UTC day (PV-42 a recipients, PV-44 claim and hourly cap), with the template `registrar-unavailable`: the registrar's name, how long calls are paused and that jobs will retry by themselves. Closing logs `provisioning.circuit_closed`. |
 | PV-56 | **Plain words.** The order page shows `circuit_open` as "The registrar has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt." |
 
+### 4.6 go54's approved API actions (PV-57 to PV-59)
+
+On 12 Dec 2026 go54 support pointed us to its list of approved reseller API actions ("Domain Reseller API actions" in its knowledge base): register, transfer, renew, EPP code, contact details (get and update), transfer sync, domain sync, registrar lock (get and update) and nameservers (get and update). Each has a documented call and request fields; replies are still not documented (R-3). `GET /domains/{domain}/information`, which `find` used (PV-24), is not on the list.
+
+| ID | Decision |
+|---|---|
+| PV-57 | **`find` uses the approved domain sync.** `POST /domains/{domain}/sync` with the form field `domain`, declared as a DomainDetails **read**: it asks go54 for the domain's status and expiry and changes nothing at the registry, so the DR-4 write guard passes it on staging. The domain is put in the path and the form only after the PV-24 name check. Replaces `GET /domains/{domain}/information`. |
+| PV-58 | **What counts as "registered".** A sync reply proves the domain is in our account only when it is a 2xx JSON object with no `error` field **and** either `active` is true or `expirydate` is a real calendar date (`YYYY-MM-DD`, optionally with a time). Anything else (an error, an empty or HTML reply, a list, `active` false with no date) is *not confirmed*: the job stays uncertain and is retried with `find`, never marked succeeded. 401 or 403 needs staff (`registrar_unauthorised`), as before. Only `error`, `active` and `expirydate` are read; nothing from the reply is stored or logged. |
+| PV-59 | **Register sends every documented contact.** The documented register call lists `contacts[registrant]`, `[tech]`, `[billing]` and `[admin]` as required, each with `firstname`, `lastname`, `fullname`, `companyname`, `email`, `address1`, `address2`, `city`, `state`, `zipcode`, `country` and `phonenumber`. We send the same customer contact in all four (the order's registrant, exactly the data the customer entered for this domain), add `fullname` (first and last name) and `zipcode`, and keep `postcode` and `tax_id`, which go54's own WHMCS module sends. No other personal data is added, and nothing is sent to anyone but go54 (PV-21). |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -187,6 +197,8 @@ PRV-011 and VPS D-13: when a registrar is down, stop calling it for a while inst
 | PV-T33 | D | A wrong setting or one bad domain trips the breaker and pauses every registration | 2 | 2 | PV-50 only "could not reach or answer" counts; an answer resets the count | `RegistrarCircuitTest` |
 | PV-T34 | T | A deferred job loses its uncertain flag and buys a domain twice | 1 | 3 | PV-52 flag unchanged; the deferral never calls the registrar | `ProvisioningWorkerTest` |
 | PV-T35 | D | A Redis fault stops all registrations | 1 | 2 | PV-54 fail open, logged | `RegistrarCircuitTest` |
+| PV-T36 | T/R | `find` reads a go54 reply it does not understand as "registered", so an order line is marked done for a domain we never got | 2 | 3 | PV-58: success only on `active` true or a real expiry date with no error; everything else stays uncertain and is retried | `Go54RegistrarTest` |
+| PV-T37 | D | go54 refuses a call that is not on its approved list (as it did for the lookup), so uncertain registrations can never be confirmed, or registrations fail for missing contacts | 2 | 2 | PV-57 approved sync call; PV-59 every documented contact | `Go54RegistrarTest` |
 
 ## 6. Residual risks
 
@@ -217,3 +229,4 @@ PRV-011 and VPS D-13: when a registrar is down, stop calling it for a while inst
 | 11 Dec 2026 | Automatic refund of failed lines before code: PV-33 to PV-40, PV-T21 to PV-T25, R-9, R-10; R-7 narrowed to alerts. CEO chose refunds to the paying card or bank account. |
 | 12 Dec 2026 | Staff alerts before code: PV-41 to PV-48, PV-T26 to PV-T30, R-11, R-12; R-7 closed. |
 | 12 Dec 2026 | Registrar circuit breaker before code: PV-49 to PV-56, PV-T31 to PV-T35, R-13. |
+| 12 Dec 2026 | go54's approved API actions before code: PV-57 to PV-59, PV-T36, PV-T37; PV-24 amended (`find` moves to the approved domain sync; register sends all four documented contacts). |

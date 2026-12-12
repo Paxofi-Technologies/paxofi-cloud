@@ -16,10 +16,11 @@ use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 
 /**
  * Domain registration at go54 (THREAT-MODEL-PROVISIONING.md PV-15, PV-21,
- * PV-24). The fields are those go54's own WHMCS module sends; its replies are
- * undocumented (R-3), so a register reply that looks fine is confirmed by
- * looking the domain up before the job succeeds. Only the status, an `error`
- * field and the `domain` field are read.
+ * PV-24, PV-57 to PV-59). The fields are those of go54's documented register
+ * action plus the few its WHMCS module adds; its replies are undocumented
+ * (R-3), so a register reply that looks fine is confirmed with the approved
+ * domain sync before the job succeeds. Only the status and the `error`,
+ * `active` and `expirydate` fields are read.
  */
 final readonly class Go54Registrar implements DomainRegistrar
 {
@@ -76,7 +77,7 @@ final readonly class Go54Registrar implements DomainRegistrar
     public function find(string $domain): JobOutcome
     {
         try {
-            $response = $this->client->call(Go54Operation::DomainInformation, $domain);
+            $response = $this->client->call(Go54Operation::DomainSync, $domain, ['domain' => $domain]);
         } catch (RegistrarUnavailable) {
             return JobOutcome::needsStaff('credential_missing');
         } catch (TransportFailure) {
@@ -86,12 +87,28 @@ final readonly class Go54Registrar implements DomainRegistrar
             return JobOutcome::needsStaff('registrar_unauthorised');
         }
         $body = $response->status >= 200 && $response->status <= 299 ? self::json($response) : null;
-        $name = $body['domain'] ?? null;
-        if ($body !== null && !array_key_exists('error', $body) && is_string($name) && strtolower($name) === $domain) {
+        if ($body !== null && !array_is_list($body) && !array_key_exists('error', $body)
+            && (self::isTrue($body['active'] ?? null) || self::isDate($body['expirydate'] ?? null))) {
             return JobOutcome::succeeded();
         }
 
         return JobOutcome::retryUncertain('registration_unconfirmed');
+    }
+
+    /** PV-58: only a plain true, never a truthy string such as "false". */
+    private static function isTrue(mixed $value): bool
+    {
+        return $value === true || $value === 1 || $value === '1' || $value === 'true';
+    }
+
+    /** PV-58: a real calendar date, YYYY-MM-DD, optionally followed by a time. */
+    private static function isDate(mixed $value): bool
+    {
+        if (!is_string($value) || preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/', $value, $m) !== 1) {
+            return false;
+        }
+
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) && (int) $m[1] >= 2000;
     }
 
     /** @return array<string, string> the module's form fields, flattened for a form body */
@@ -114,20 +131,25 @@ final readonly class Go54Registrar implements DomainRegistrar
         $contact = [
             'firstname' => $r->firstName,
             'lastname' => $r->lastName,
+            'fullname' => trim($r->firstName . ' ' . $r->lastName),
             'companyname' => $r->company ?? '',
             'email' => $r->email,
             'address1' => $r->address1,
             'address2' => $r->address2 ?? '',
             'city' => $r->city,
             'state' => $r->region,
+            'zipcode' => $r->postcode,
             'postcode' => $r->postcode,
             'country' => $r->country,
             // The registry (EPP) phone form: +CC.NUMBER.
             'phonenumber' => '+' . $r->phoneCountryCode . '.' . $r->phoneNumber,
             'tax_id' => '',
         ];
-        foreach ($contact as $field => $value) {
-            $form['contacts[registrant][' . $field . ']'] = $value;
+        // PV-59: the documented call needs all four contacts; each is the customer's own registrant contact.
+        foreach (['registrant', 'tech', 'billing', 'admin'] as $role) {
+            foreach ($contact as $field => $value) {
+                $form['contacts[' . $role . '][' . $field . ']'] = $value;
+            }
         }
 
         return $form;

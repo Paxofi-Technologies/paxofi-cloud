@@ -19,12 +19,12 @@ use PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi\DomainNameApiRegi
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-21, PV-24 for go54; PV-T14, PV-T15. */
+/** THREAT-MODEL-PROVISIONING.md PV-21, PV-24, PV-57 to PV-59 for go54; PV-T14, PV-T15, PV-T36, PV-T37. */
 final class Go54RegistrarTest extends TestCase
 {
     // Built at runtime so the secret scanner never sees a key-shaped literal (fake value, see SECURITY-GATES.md).
     private const array KEY_PARTS = ['test', 'api', 'key', '0123456789'];
-    private const string INFO = '/domains/example.com/information';
+    private const string SYNC = '/domains/example.com/sync';
 
     private FakeProviderTransport $transport;
 
@@ -54,7 +54,7 @@ final class Go54RegistrarTest extends TestCase
     {
         $this->transport
             ->expectRaw('POST', '/order/domains/register', 200, '{"result":"success"}', ['Content-Type' => 'text/html'])
-            ->expectRaw('GET', self::INFO, 200, '{"domain":"example.com","status":"Active"}', ['Content-Type' => 'text/html']);
+            ->expectRaw('POST', self::SYNC, 200, '{"expirydate":"2027-12-11","active":true,"expired":false}', ['Content-Type' => 'text/html']);
 
         $outcome = $this->registrar()->register(self::request(['ns1.example.net', 'ns2.example.net']));
 
@@ -66,9 +66,15 @@ final class Go54RegistrarTest extends TestCase
         self::assertSame('YTowOnt9', $form['domainfields']);
         self::assertSame(serialize([]), base64_decode($form['domainfields']), 'an empty PHP array, as the module sends it');
         self::assertSame('ns2.example.net', $form['nameservers[ns2]']);
-        self::assertSame('Ada', $form['contacts[registrant][firstname]']);
-        self::assertSame('+234.8012345678', $form['contacts[registrant][phonenumber]']);
-        self::assertSame('NG', $form['contacts[registrant][country]']);
+        foreach (['registrant', 'tech', 'billing', 'admin'] as $role) {
+            // PV-59: every documented contact, each the customer's own.
+            self::assertSame('Ada', $form['contacts[' . $role . '][firstname]']);
+            self::assertSame($form['contacts[' . $role . '][firstname]'] . ' ' . $form['contacts[' . $role . '][lastname]'], $form['contacts[' . $role . '][fullname]']);
+            self::assertSame($form['contacts[' . $role . '][postcode]'], $form['contacts[' . $role . '][zipcode]']);
+            self::assertSame('+234.8012345678', $form['contacts[' . $role . '][phonenumber]']);
+            self::assertSame('NG', $form['contacts[' . $role . '][country]']);
+        }
+        self::assertSame(['domain' => 'example.com'], $this->transport->sent[1]['request']->form, 'the sync names only the domain');
         self::assertSame('0', $form['addons[idprotection]']);
         self::assertNull($this->transport->sent[0]['request']->json);
     }
@@ -87,7 +93,7 @@ final class Go54RegistrarTest extends TestCase
     {
         $this->transport
             ->expectRaw('POST', '/order/domains/register', 200, '{"result":"success"}')
-            ->expectRaw('GET', self::INFO, 200, '{"error":"Domain not found"}');
+            ->expectRaw('POST', self::SYNC, 200, '{"error":"Domain not found"}');
 
         $outcome = $this->registrar()->register(self::request());
 
@@ -125,20 +131,40 @@ final class Go54RegistrarTest extends TestCase
         self::assertCount(1, $this->transport->sent);
     }
 
-    public function testFind(): void
+    /** @return iterable<string, array{int, string, string}> */
+    public static function syncReplies(): iterable
     {
-        $this->transport
-            ->expectRaw('GET', self::INFO, 200, '{"domain":"example.com"}')
-            ->expectRaw('GET', self::INFO, 200, '{"domain":"other.com"}')
-            ->expectRaw('GET', self::INFO, 403, '')
-            ->expectFailure('GET', self::INFO);
+        yield 'active' => [200, '{"active":true}', JobOutcome::SUCCEEDED];
+        yield 'active as 1' => [200, '{"active":1,"expired":false}', JobOutcome::SUCCEEDED];
+        yield 'expiry date only' => [200, '{"expirydate":"2027-12-11"}', JobOutcome::SUCCEEDED];
+        yield 'expiry with time' => [200, '{"expirydate":"2027-12-11 10:00:00","active":false}', JobOutcome::SUCCEEDED];
+        yield 'error' => [200, '{"error":"Domain not found","active":true}', JobOutcome::RETRY];
+        yield 'not active, no date' => [200, '{"active":false}', JobOutcome::RETRY];
+        yield 'active as text false' => [200, '{"active":"false"}', JobOutcome::RETRY];
+        yield 'not a date' => [200, '{"expirydate":"0000-00-00"}', JobOutcome::RETRY];
+        yield 'impossible date' => [200, '{"expirydate":"2027-02-30"}', JobOutcome::RETRY];
+        yield 'empty object' => [200, '{}', JobOutcome::RETRY];
+        yield 'list' => [200, '[true]', JobOutcome::RETRY];
+        yield 'html' => [200, '<html>ok</html>', JobOutcome::RETRY];
+        yield 'server error' => [500, '{"active":true}', JobOutcome::RETRY];
+        yield 'unauthorised' => [403, '', JobOutcome::NEEDS_STAFF];
+    }
 
-        self::assertSame(JobOutcome::SUCCEEDED, $this->registrar()->find('example.com')->result);
+    #[DataProvider('syncReplies')]
+    public function testOnlyAClearSyncReplyConfirmsTheDomain(int $status, string $body, string $result): void
+    {
+        // PV-58, PV-T36: anything unclear stays uncertain and is never success.
+        $this->transport->expectRaw('POST', self::SYNC, $status, $body);
+
+        self::assertSame($result, $this->registrar()->find('example.com')->result);
+    }
+
+    public function testFindIsAReadThatWorksWithWritesOff(): void
+    {
+        $this->transport->expectFailure('POST', self::SYNC);
         self::assertSame('registration_unconfirmed', $this->registrar()->find('example.com')->code);
-        self::assertSame('registrar_unauthorised', $this->registrar()->find('example.com')->code);
-        self::assertSame('registration_unconfirmed', $this->registrar()->find('example.com')->code);
-        // A read: allowed with writes off.
-        $this->transport->expectRaw('GET', self::INFO, 200, '{"domain":"example.com"}');
+
+        $this->transport->expectRaw('POST', self::SYNC, 200, '{"active":true}');
         self::assertSame(JobOutcome::SUCCEEDED, $this->registrar(writes: false)->find('example.com')->result);
     }
 }
