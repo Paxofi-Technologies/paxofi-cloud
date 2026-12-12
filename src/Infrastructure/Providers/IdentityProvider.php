@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Monitoring\ServiceStatus;
+use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
+use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
+use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
 use PaxofiCloud\Application\Email\Delivery\DeliveryReports;
 use PaxofiCloud\Application\Email\Delivery\EmailDeliveryViewer;
@@ -847,6 +851,20 @@ final class IdentityProvider implements Provider
             ));
         });
 
+        // Service status (THREAT-MODEL-SERVICE-STATUS.md SS-5 to SS-7): reads real-call outcomes; Check now is queued for the provider worker.
+        $container->singleton(AdminServiceStatusController::class, static function (Container $c): AdminServiceStatusController {
+            $redis = Resolve::get($c, RedisClient::class);
+
+            return new AdminServiceStatusController(new ServiceStatus(
+                Resolve::get($c, StaffAuthorizer::class),
+                RedisServiceCallLog::on($redis),
+                $redis,
+                new RedisRateLimiter($redis),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+            ));
+        });
+
         // go54 API check (GO-10): the web tier reads results and queues checks; it never calls go54.
         $container->singleton(AdminGo54ApiCheckController::class, static function (Container $c): AdminGo54ApiCheckController {
             $connection = Resolve::get($c, Connection::class);
@@ -962,7 +980,10 @@ final class IdentityProvider implements Provider
         }
 
         return new TurnstileVerification(
-            new ProviderHttpClient([TurnstileVerification::endpoint()], connectTimeoutMs: 2_000, totalTimeoutMs: 4_000, maxResponseBytes: 16_384),
+            (new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)))->watch(
+                new ProviderHttpClient([TurnstileVerification::endpoint()], connectTimeoutMs: 2_000, totalTimeoutMs: 4_000, maxResponseBytes: 16_384),
+                [[TurnstileVerification::endpoint(), MonitoredService::Turnstile]],
+            ),
             $secret,
             strtolower($host),
             Resolve::get($c, Logger::class),
@@ -986,7 +1007,10 @@ final class IdentityProvider implements Provider
 
         return new PwnedPasswordsRangeCheck(
             // Short timeouts: the check must never make sign-up slow (T-06 fails open).
-            new ProviderHttpClient([PwnedPasswordsRangeCheck::endpoint()], connectTimeoutMs: 2_000, totalTimeoutMs: 4_000, maxResponseBytes: 262_144),
+            (new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)))->watch(
+                new ProviderHttpClient([PwnedPasswordsRangeCheck::endpoint()], connectTimeoutMs: 2_000, totalTimeoutMs: 4_000, maxResponseBytes: 262_144),
+                [[PwnedPasswordsRangeCheck::endpoint(), MonitoredService::PwnedPasswords]],
+            ),
             Resolve::get($c, Logger::class),
         );
     }

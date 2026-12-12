@@ -55,3 +55,6 @@ export const CartIcon = () => (
 export const MailIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
 );
+export const PulseIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></svg>
+);

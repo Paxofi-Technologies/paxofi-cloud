@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
 use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
@@ -33,7 +34,8 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * availability checks and staff lookup tests every loop, and about once a
  * minute moves the daily lookup self-test on by a few extensions (DS-31).
  * Every loop it also starts fulfilment of paid orders and runs due
- * provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1, PV-14).
+ * provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1, PV-14), and moves a
+ * Service status Check now on by a few services (THREAT-MODEL-SERVICE-STATUS.md SS-7).
  * Runs for a bounded time and exits so the container restarts it fresh. A
  * failing price sync never stops credential intake or another registrar's.
  */
@@ -54,6 +56,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): list<RegistrarApiCheck>)|null $apiChecks read-only registrar API checks (GO-10), one per connected registrar
      * @param (\Closure(): FulfilmentStarter)|null $fulfilment starts paid orders (PV-1 to PV-3), every loop
      * @param (\Closure(): ProvisioningWorker)|null $provisioning runs due provisioning jobs (PV-6 to PV-11), every loop
+     * @param (\Closure(): ServiceCheckWorker)|null $serviceCheck Service status Check now (SS-7), a few services a loop
      */
     public function __construct(
         private \Closure $intake,
@@ -68,6 +71,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $apiChecks = null,
         private ?\Closure $fulfilment = null,
         private ?\Closure $provisioning = null,
+        private ?\Closure $serviceCheck = null,
     ) {
     }
 
@@ -107,6 +111,7 @@ final readonly class ProvidersWorkCommand implements Command
         $tests = null;
         $starter = null;
         $jobs = null;
+        $serviceChecks = null;
         $nextSelfTest = 0;
         do {
             $handled = $intake->runOnce();
@@ -144,6 +149,15 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // A job claimed before the failure is reclaimed when its lease runs out (PV-7).
                     $this->console->error('Provisioning failed: ' . $e::class);
+                }
+            }
+            if ($this->serviceCheck !== null && !$once) {
+                try {
+                    $serviceChecks ??= ($this->serviceCheck)();
+                    $handled += $serviceChecks->runOnce();
+                } catch (\Throwable $e) {
+                    // The run stays pending and is abandoned after 10 minutes (SS-7).
+                    $this->console->error('Service check failed: ' . $e::class);
                 }
             }
             if ($this->selfTest !== null && !$once && time() >= $nextSelfTest) {

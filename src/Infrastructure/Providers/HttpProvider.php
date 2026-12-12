@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use Paxofi\Core\Application;
 use Paxofi\Core\Contracts\Configuration;
 use Paxofi\Core\Contracts\Container;
@@ -207,6 +208,7 @@ final class HttpProvider implements Provider
             static fn (): AdminOrderCancelController => Resolve::get($c, AdminOrderCancelController::class),
             static fn (): AdminProvisioningJobsController => Resolve::get($c, AdminProvisioningJobsController::class),
             static fn (): AdminEmailDeliveriesController => Resolve::get($c, AdminEmailDeliveriesController::class),
+            static fn (): AdminServiceStatusController => Resolve::get($c, AdminServiceStatusController::class),
         );
     }
 
