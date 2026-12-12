@@ -71,24 +71,33 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
 
     public function record(RegisteredDomain $domain): void
     {
-        // PV-23: the unique order line makes a second record a no-op.
-        $this->connection->execute(
-            'INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
-             VALUES (:id, :account_id, :order_id, :line_no, :name, :registrar, :ref, :simulated, :registered, :expires)
-             ON DUPLICATE KEY UPDATE id = id',
-            [
-                'id' => $domain->id,
-                'account_id' => $domain->accountId,
-                'order_id' => $domain->orderId,
-                'line_no' => $domain->lineNo,
-                'name' => $domain->name,
-                'registrar' => $domain->registrar,
-                'ref' => $domain->providerRef,
-                'simulated' => $domain->simulated ? 1 : 0,
-                'registered' => self::utc($domain->registeredAt),
-                'expires' => self::utc($domain->expiresAt),
-            ],
-        );
+        // PV-23: the unique order line makes a second record a no-op. A plain INSERT: ON DUPLICATE KEY UPDATE needs the
+        // UPDATE privilege, which the runtime user does not have on `domains` (PV-T43).
+        try {
+            $this->connection->execute(
+                'INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                 VALUES (:id, :account_id, :order_id, :line_no, :name, :registrar, :ref, :simulated, :registered, :expires)',
+                [
+                    'id' => $domain->id,
+                    'account_id' => $domain->accountId,
+                    'order_id' => $domain->orderId,
+                    'line_no' => $domain->lineNo,
+                    'name' => $domain->name,
+                    'registrar' => $domain->registrar,
+                    'ref' => $domain->providerRef,
+                    'simulated' => $domain->simulated ? 1 : 0,
+                    'registered' => self::utc($domain->registeredAt),
+                    'expires' => self::utc($domain->expiresAt),
+                ],
+            );
+        } catch (\RuntimeException $e) {
+            for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+                if ($cause instanceof \PDOException && ($cause->errorInfo[1] ?? null) === 1062 && str_contains($cause->getMessage(), 'uq_domains_line')) {
+                    return;
+                }
+            }
+            throw $e;
+        }
     }
 
     /** @param array<string, mixed> $row */

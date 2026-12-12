@@ -522,6 +522,7 @@ final readonly class CliProvider implements Provider
                 new SystemClock(),
                 [$registrationHandler()],
                 alerts: self::provisioningAlerts($c),
+                logger: Resolve::get($c, Logger::class),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
