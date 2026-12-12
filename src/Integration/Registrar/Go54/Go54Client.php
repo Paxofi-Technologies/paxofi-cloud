@@ -31,7 +31,8 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * token goes in the endpoint's `token` header and the account email in
  * `username`; the API key is never sent (GO-2).
  *
- * It makes the read-only API check (GO-10): fixed read calls whose replies
+ * It makes the read-only API check (GO-10, GO-15): fixed read calls, the
+ * lookup with a fixed made-up name among them, whose replies
  * are reduced to status, outcome, content family, size and a value-free
  * shape. And it is the go54 price feed (GO-11): one `GET /tlds/pricing`,
  * parsed strictly, naira items only.
@@ -44,6 +45,9 @@ final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
     public const int MAX_ITEMS = 2000;
     public const string BASE_URL = 'https://whogohost.com/host/modules/addons/DomainsReseller/api/index.php';
     public const int MAX_RESPONSE_BYTES = 2_097_152;
+    /** GO-15: the API check's lookup asks about this fixed made-up name only, never a customer's. */
+    public const string PROBE_LABEL = 'paxofi-api-check';
+    public const string PROBE_TLD = 'ng';
 
     public function __construct(
         private ProviderTransport $transport,
@@ -192,6 +196,10 @@ final readonly class Go54Client implements RegistrarApiProbe, DomainPriceFeed
     /** @throws RegistrarUnavailable|TransportFailure */
     private function send(Go54Operation $op): ProviderResponse
     {
+        if ($op === Go54Operation::Lookup) {
+            return $this->call($op, null, Go54Availability::form(self::PROBE_LABEL, [self::PROBE_TLD]));
+        }
+
         return $this->call($op);
     }
 

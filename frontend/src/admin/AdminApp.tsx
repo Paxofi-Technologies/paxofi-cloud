@@ -1997,6 +1997,7 @@ const GO54_CALLS: Record<string, string> = {
   credits: 'Account balance',
   tlds: 'Extensions list',
   tld_pricing: 'Prices for every extension',
+  lookup: 'Domain lookup (made-up test name)',
   pricing_register: 'Registration prices',
   pricing_renew: 'Renewal prices',
   pricing_transfer: 'Transfer prices',
@@ -2072,7 +2073,7 @@ function Go54ApiCheckPanel({ session, fetchImpl }: { session: StaffSession; fetc
   return (
     <>
       <p className="pc-muted">
-        go54&apos;s API replies are not documented. This check makes each read-only call once (balance, extensions and prices) and records the status
+        go54&apos;s API replies are not documented. This check makes each read-only call once (balance, extensions, prices and a domain lookup for a made-up name) and records the status
         and the shape of each reply: field names and types, never the values. Nothing is registered or paid for. The full replies are in go54&apos;s API log.
       </p>
       {message && <Alert tone={message.tone}>{message.text}</Alert>}

@@ -51,10 +51,11 @@ final class Go54ClientTest extends TestCase
 
     public function testTheApiCheckOnlyProbesFixedReads(): void
     {
-        self::assertSame(['credits', 'tlds', 'tld_pricing'], $this->client()->operations());
+        self::assertSame(['credits', 'tlds', 'tld_pricing', 'lookup'], $this->client()->operations());
         foreach (Go54Operation::probes() as $op) {
             [$method, , $action] = $op->spec();
-            self::assertSame('GET', $method, 'go54 documents every one as GET');
+            // GO-15: the lookup is the one POST, as go54's own module sends it; still a read.
+            self::assertSame($op === Go54Operation::Lookup ? 'POST' : 'GET', $method);
             self::assertFalse($action->isWrite(), 'GO-10: the check only reads');
         }
         // PV-24: the registration calls are never probed.
@@ -104,6 +105,40 @@ final class Go54ClientTest extends TestCase
         self::assertNull($request->form);
         self::assertNull($request->json);
         self::assertSame(['username' => self::USER], $request->headers);
+        $this->transport->assertScriptConsumed();
+    }
+
+    public function testTheLookupCheckAsksAboutTheFixedMadeUpNameOnly(): void
+    {
+        // GO-15: a fixed label and extension, never a customer's search; it passes the staging write guard.
+        $this->transport->expectRaw('POST', '/domains/lookup', 200, '[{"sld":"paxofi-api-check","tld":".ng","status":"available"}]', ['Content-Type' => 'text/html']);
+        $result = $this->client()->probe('lookup');
+        self::assertSame('ok', $result->outcome);
+        self::assertSame('lookup', $result->operation);
+        $request = $this->transport->sent[0]['request'];
+        self::assertSame([
+            'searchTerm' => 'paxofi-api-check',
+            'punyCodeSearchTerm' => 'paxofi-api-check',
+            'isIdnDomain' => '0',
+            'premiumEnabled' => '0',
+            'isWhmcs' => '1',
+            'tldsToInclude[0]' => '.ng',
+        ], $request->form);
+        self::assertSame([], $request->query);
+        self::assertSame(['username' => self::USER], $request->headers);
+        // Only the value-free shape is kept, never the name or status values.
+        self::assertStringNotContainsString('paxofi-api-check', (string) $result->shape);
+        self::assertStringNotContainsString('available', (string) $result->shape);
+        $this->transport->assertScriptConsumed();
+    }
+
+    public function testARefusedLookupCheckIsRecordedAsUnauthorised(): void
+    {
+        // What staging showed on 12 Dec 2026 for the customer lookup.
+        $this->transport->expect('POST', '/domains/lookup', 403, ['error' => 'Action is not allowed']);
+        $result = $this->client()->probe('lookup');
+        self::assertSame('unauthorised', $result->outcome);
+        self::assertSame(403, $result->status);
         $this->transport->assertScriptConsumed();
     }
 

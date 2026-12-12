@@ -323,4 +323,44 @@ final class RegistrarCheckTest extends TestCase
         self::assertSame('whois', $health->lastAnswer('com.ng')['source'] ?? null);
         self::assertStringNotContainsString('paxofi', (string) $this->redis->get('pc:lookup:health:2026102512'));
     }
+
+    public function testAGo54RefusalShowsInHealthEvenWhenAnotherRegistrarAnswered(): void
+    {
+        // GO-15 (1), GO-T14: the staging case of 12 Dec 2026.
+        $check = new RegistrarCheckHealth($this->redis);
+        $lookups = new LookupHealth($this->redis);
+        $this->web()->request('203.0.113.9', ['paxofi.com', 'paxofi.ng']);
+
+        $this->worker(
+            ['paxofi.com' => new AvailabilityAnswer('available'), 'paxofi.ng' => AvailabilityAnswer::failed('unauthorised')],
+            health: $check,
+            lookupHealth: $lookups,
+        )->runOnce();
+
+        self::assertSame(['outcome' => 'unauthorised', 'asked' => 2, 'answered' => 1, 'at' => '2026-10-25T12:00:00+00:00'], $check->latest());
+        $registrar = array_values(array_filter($lookups->summary(new \DateTimeImmutable('2026-10-25T12:00:00Z')), static fn (array $r): bool => $r['source'] === 'registrar'));
+        self::assertSame([1, 0, 1, 'registrar.unauthorised'], [$registrar[0]['answered'], $registrar[0]['unknown'], $registrar[0]['failed'], $registrar[0]['last_failure']]);
+        self::assertStringNotContainsString('paxofi', (string) $this->redis->get(RegistrarCheckHealth::KEY), 'no names kept');
+    }
+
+    public function testAFailedAnswerNamesItsCodeAndAPlainUnknownDoesNot(): void
+    {
+        self::assertSame('registrar.unauthorised', RegistrarCheckWorker::registrarOutcome(AvailabilityAnswer::failed('unauthorised'), 'answered')->reason);
+        self::assertSame('failed', RegistrarCheckWorker::registrarOutcome(AvailabilityAnswer::failed('transport'), 'answered')->bucket());
+        self::assertSame('registrar.no_answer', RegistrarCheckWorker::registrarOutcome(AvailabilityAnswer::unknown(), 'answered')->reason);
+        self::assertSame('registrar.no_answer', RegistrarCheckWorker::registrarOutcome(null, 'answered')->reason);
+    }
+
+    public function testOnlyAnUnknownAnswerCarriesAFixedFailureCode(): void
+    {
+        self::assertSame('unauthorised', AvailabilityAnswer::failed('unauthorised')->failure);
+        foreach ([fn () => new AvailabilityAnswer('available', failure: 'transport'), fn () => AvailabilityAnswer::failed('Action is not allowed')] as $bad) {
+            try {
+                $bad();
+                self::fail('accepted a failure code it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
 }

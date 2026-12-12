@@ -10,9 +10,11 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
  * Every go54 call this adapter may make, with its method, path and the
  * registrar action it performs. A request can only be built from one of
  * these, so a write can never go out under a read's name (DR-4). The three
- * GET reads of the API check (GO-10, probes()), and the registration calls
- * of the provisioning engine (PV-24): register (a write) and the domain
- * lookup, whose `{domain}` is filled only with a checked domain name.
+ * GET reads of the API check (GO-10, probes()), the registration calls of
+ * the provisioning engine (PV-24): register (a write) and the domain
+ * information read, whose `{domain}` is filled only with a checked domain
+ * name, and the availability lookup (GO-14), which the API check also makes
+ * with a fixed made-up name (GO-15).
  * `/version` is not here: go54 refuses it for reseller connections
  * ("Action is not allowed").
  */
@@ -43,13 +45,14 @@ enum Go54Operation: string
     }
 
     /**
-     * The calls the API check may make (GO-10): parameterless reads only. The
-     * registration calls are never probed.
+     * The calls the API check may make (GO-10): parameterless reads, plus the
+     * availability lookup with a fixed made-up name (GO-15). The registration
+     * calls are never probed.
      *
      * @return list<self>
      */
     public static function probes(): array
     {
-        return [self::Credits, self::Tlds, self::TldPricing];
+        return [self::Credits, self::Tlds, self::TldPricing, self::Lookup];
     }
 }
