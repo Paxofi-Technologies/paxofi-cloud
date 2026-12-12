@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -36,9 +37,9 @@ interface ProvisioningJobStore
      * uncertain, or needs_staff when no attempt is left. Rolls up nothing:
      * neither state finishes an order.
      *
-     * @return int how many were reclaimed
+     * @return list<ReclaimedJob> the jobs reclaimed
      */
-    public function reclaimExpired(\DateTimeImmutable $now): int;
+    public function reclaimExpired(\DateTimeImmutable $now): array;
 
     /**
      * PV-6: claims the most overdue queued or retry_wait job of these kinds,

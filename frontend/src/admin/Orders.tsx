@@ -284,6 +284,12 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
                               <Badge tone="warning">Outside refund</Badge>
                             </>
                           )}
+                          {order.needsStaff && (
+                            <>
+                              <br />
+                              <Badge tone="warning">Needs staff</Badge>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))}

@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\Backoff;
@@ -67,9 +68,9 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         return self::STARTED;
     }
 
-    public function reclaimExpired(\DateTimeImmutable $now): int
+    public function reclaimExpired(\DateTimeImmutable $now): array
     {
-        $count = 0;
+        $reclaimed = [];
         foreach ($this->jobs as $id => $job) {
             if ($job['state'] !== JobState::Running || $job['until'] === null || $job['until'] >= $now) {
                 continue;
@@ -77,10 +78,10 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
             $state = $job['attempts'] >= Backoff::MAX_ATTEMPTS ? JobState::NeedsStaff : JobState::RetryWait;
             $this->jobs[$id] = ['state' => JobState::Running->to($state), 'uncertain' => true, 'code' => 'worker_lost', 'next' => $state === JobState::RetryWait ? $now : null, 'token' => null, 'until' => null] + $job;
             $this->events[] = ['job' => $id, 'event' => 'lease_expired', 'attempt' => $job['attempts'], 'code' => 'worker_lost'];
-            $count++;
+            $reclaimed[] = new ReclaimedJob($job['order_id'], $job['kind'], $state === JobState::NeedsStaff);
         }
 
-        return $count;
+        return $reclaimed;
     }
 
     public function claim(array $kinds, \DateTimeImmutable $now, int $leaseSeconds): ?ClaimedJob

@@ -13,17 +13,21 @@ use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\RefundCustomerNotice;
 use PaxofiCloud\Application\Payments\RefundOutcome;
 use PaxofiCloud\Application\Payments\RefundStaffNotices;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\RefundDestination;
 use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Payments\RefundState;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedProvisioningAlertStore;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\InMemoryRedis;
 use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PaxofiCloud\Tests\Support\StubRefundStore;
 use PHPUnit\Framework\TestCase;
 
@@ -126,6 +130,38 @@ final class OrderCompensationsTest extends TestCase
         self::assertSame(['actor' => 'system', 'order' => self::ORDER, 'outcome' => 'needs_staff', 'code' => 'refund_exists'], $this->audit->events[0]->details);
         self::assertSame([], $this->outbox->queued);
         self::assertSame('compensation.needs_staff', $this->logger->records[0]['message'] ?? null);
+    }
+
+    /** Provisioning PV-41 b, PV-42 b: Billing hears about a compensation that needs staff. */
+    public function testAnOrderForStaffAlertsBilling(): void
+    {
+        $directory = new InMemoryStaffDirectory();
+        $directory->add(str_repeat('b', 32), 'active', StaffRole::Billing);
+        $directory->profiles[str_repeat('b', 32)] = ['email' => 'billing@paxofi.example', 'full_name' => 'Bola Ade'];
+        $numbers = new FixedProvisioningAlertStore();
+        $numbers->numbers[self::ORDER] = 'PXO-2026-000007';
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-11T10:00:00Z'));
+        $refunds = new StubRefundStore();
+        $compensations = new OrderCompensations(
+            $this->store,
+            AuditFixtures::trail($this->audit),
+            $clock,
+            $this->logger,
+            new RefundStaffNotices($refunds, $directory, $this->outbox, $this->logger),
+            new RefundCustomerNotice($refunds, $this->outbox, $this->logger),
+            new ProvisioningStaffAlerts($numbers, $directory, $this->outbox, new InMemoryRedis(), new ScriptedRateLimiter(), AuditFixtures::trail($this->audit), $clock, $this->logger),
+        );
+        $this->store->results[self::ORDER] = new Compensation(self::ORDER, self::ACCOUNT, CompensationOutcome::NeedsStaff, Compensation::REFUND_EXISTS);
+
+        self::assertSame(1, $compensations->runOnce());
+
+        self::assertSame([AuditEventType::PROVISIONING_COMPENSATED, AuditEventType::PROVISIONING_STAFF_ALERT], $this->audit->types());
+        self::assertSame(['billing@paxofi.example'], array_column($this->outbox->queued, 'to'));
+        self::assertSame(['compensation', 'PXO-2026-000007', 'refund_exists'], [
+            $this->outbox->queued[0]['parameters']['alert'],
+            $this->outbox->queued[0]['parameters']['order'],
+            $this->outbox->queued[0]['parameters']['code'],
+        ]);
     }
 
     public function testAnOrderAlreadyCompensatedOrNoLongerDueRecordsNothing(): void

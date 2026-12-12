@@ -40,6 +40,9 @@ use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
+use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
+use PaxofiCloud\Application\Orders\AdminOrderQuery;
 use PDOException;
 
 /**
@@ -180,7 +183,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
 
         // The first worker dies; its lease runs out and the job comes back uncertain (PV-7).
         $later = $this->now->modify('+11 minutes');
-        self::assertSame(2, $this->jobs->reclaimExpired($later));
+        self::assertCount(2, $this->jobs->reclaimExpired($later));
         $again = $this->jobs->claim($kinds, $later, 600);
         self::assertNotNull($again);
         self::assertTrue($again->uncertain);
@@ -257,6 +260,45 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         sort($actions);
         self::assertSame(['approve_price', 'give_up'], $actions);
         self::assertSame([[], []], array_column($view, 'actions'), 'finished jobs offer nothing');
+    }
+
+    /** PV-7, PV-41, PV-45, PV-48: what staff alerts read, and where staff find the order. */
+    public function testStaffAlertReadsAndTheAttentionFilter(): void
+    {
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $repository = Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class);
+        $alerts = new MysqlProvisioningAlertStore($repository);
+        $search = new MysqlAdminOrderSearch($repository);
+        $attention = static fn (): array => $search->search(AdminOrderQuery::from(['attention' => '1']), 10);
+
+        self::assertNull($alerts->orderNumber(str_repeat('0', 32)));
+        self::assertMatchesRegularExpression('/^PXO-2026-\d{6}$/', (string) $alerts->orderNumber($this->orderId));
+        $none = $alerts->waitingJobs();
+        self::assertSame([0, 0, null], [$none->count, $none->uncertain, $none->oldestSince]);
+        self::assertSame([], $attention());
+
+        $kinds = [JobKind::DomainRegister];
+        $a = $this->jobs->claim($kinds, $this->now, 600);
+        $b = $this->jobs->claim($kinds, $this->now, 600);
+        self::assertNotNull($a);
+        self::assertNotNull($b);
+        self::assertTrue($this->jobs->finish($a, JobState::NeedsStaff, 'loss_hold', null, false, null, $this->now));
+
+        // The other job's lease runs out on its last attempt: it goes to staff, uncertain (PV-7).
+        self::pdo()->exec("UPDATE provisioning_jobs SET attempts = 6 WHERE id = '{$b->id}'");
+        $later = $this->now->modify('+11 minutes');
+        $reclaimed = $this->jobs->reclaimExpired($later);
+        self::assertCount(1, $reclaimed);
+        self::assertSame([$this->orderId, JobKind::DomainRegister, true], [$reclaimed[0]->orderId, $reclaimed[0]->kind, $reclaimed[0]->needsStaff]);
+
+        $waiting = $alerts->waitingJobs();
+        self::assertSame([2, 1], [$waiting->count, $waiting->uncertain]);
+        self::assertEquals($this->now, $waiting->oldestSince);
+
+        $rows = $attention();
+        self::assertSame([$this->orderId], array_column($rows, 'id'), 'PV-48: listed under "Needs attention only"');
+        self::assertTrue($rows[0]['needs_staff']);
     }
 
     public function testAWaitingJobOffersItsActions(): void

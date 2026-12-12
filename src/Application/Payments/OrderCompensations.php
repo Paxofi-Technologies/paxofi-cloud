@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\OrderCompensationStore;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Domain\Payments\RefundState;
 
 /**
@@ -33,6 +34,7 @@ final readonly class OrderCompensations
         private Logger $logger,
         private RefundStaffNotices $staffNotices,
         private RefundCustomerNotice $customerNotice,
+        private ?ProvisioningStaffAlerts $alerts = null,
     ) {
     }
 
@@ -74,6 +76,8 @@ final readonly class OrderCompensations
         $this->audit->record(AuditEventType::PROVISIONING_COMPENSATED, AuditEvent::SUCCESS, $client, accountId: $result->accountId, details: $details);
         if ($result->outcome === CompensationOutcome::NeedsStaff) {
             $this->logger->warning('compensation.needs_staff', ['order' => $result->orderId, 'code' => $result->code]);
+            // Provisioning PV-41 (b): after the compensation committed; never throws (PV-46).
+            $this->alerts?->compensationNeedsStaff($result->orderId, $result->code ?? 'needs_staff');
         }
         if ($refund === null) {
             return;

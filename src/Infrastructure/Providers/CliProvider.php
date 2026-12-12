@@ -62,12 +62,14 @@ use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Cli\ProvidersWorkCommand;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
 use PaxofiCloud\Application\Provisioning\Registration\NameServers;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -503,6 +505,7 @@ final readonly class CliProvider implements Provider
                 self::provisioningJobs($c),
                 new SystemClock(),
                 [$registrationHandler()],
+                alerts: self::provisioningAlerts($c),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
@@ -652,6 +655,24 @@ final readonly class CliProvider implements Provider
             $logger,
             new RefundStaffNotices($refunds, Resolve::get($c, StaffDirectory::class), $outbox, $logger),
             new RefundCustomerNotice($refunds, $outbox, $logger),
+            self::provisioningAlerts($c),
+        );
+    }
+
+    /** Provisioning PV-41 to PV-47: staff hear about orders that need them. */
+    private static function provisioningAlerts(Container $c): ProvisioningStaffAlerts
+    {
+        $redis = Resolve::get($c, RedisClient::class);
+
+        return new ProvisioningStaffAlerts(
+            new MysqlProvisioningAlertStore(Resolve::get($c, Repository::class)),
+            Resolve::get($c, StaffDirectory::class),
+            Resolve::get($c, EmailOutbox::class),
+            $redis,
+            new RedisRateLimiter($redis),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            Resolve::get($c, Logger::class),
         );
     }
 

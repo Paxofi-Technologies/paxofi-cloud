@@ -30,12 +30,14 @@ final readonly class ProvisioningWorker
     /**
      * @param list<ProvisioningHandler> $handlers
      * @param \Closure(int, int): int|null $random jitter source, for tests
+     * @param ProvisioningStaffAlerts|null $alerts told of every job that needs staff, and asked for the daily summary (PV-41, PV-45)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
         private Clock $clock,
         array $handlers,
         private ?\Closure $random = null,
+        private ?ProvisioningStaffAlerts $alerts = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -47,7 +49,13 @@ final readonly class ProvisioningWorker
     /** @return int jobs run in this pass */
     public function runOnce(): int
     {
-        $this->jobs->reclaimExpired($this->clock->now());
+        foreach ($this->jobs->reclaimExpired($this->clock->now()) as $reclaimed) {
+            // PV-7 then PV-41: a lost lease on the last attempt also needs a person.
+            if ($reclaimed->needsStaff) {
+                $this->alerts?->jobNeedsStaff($reclaimed->orderId, $reclaimed->kind, 'worker_lost', true);
+            }
+        }
+        $this->alerts?->dailySummary();
         if ($this->handlers === []) {
             return 0;
         }
@@ -85,7 +93,11 @@ final readonly class ProvisioningWorker
             JobOutcome::FAILED => [$uncertain ? JobState::NeedsStaff : JobState::Failed, null],
             default => $this->retry($job->attempt, $uncertain, $now),
         };
-        $this->jobs->finish($job, $state, $outcome->code, $outcome->providerRef, $uncertain, $next, $now);
+        $written = $this->jobs->finish($job, $state, $outcome->code, $outcome->providerRef, $uncertain, $next, $now);
+        // PV-41: only once the write has committed; a worker that lost its lease wrote nothing and says nothing.
+        if ($written && $state === JobState::NeedsStaff) {
+            $this->alerts?->jobNeedsStaff($job->orderId, $job->kind, $outcome->code ?? 'needs_staff', $uncertain);
+        }
     }
 
     /** @return array{0: JobState, 1: ?\DateTimeImmutable} */

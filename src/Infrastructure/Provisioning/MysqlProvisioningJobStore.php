@@ -9,6 +9,7 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\ReclaimedJob;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\Backoff;
@@ -110,16 +111,17 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
         });
     }
 
-    public function reclaimExpired(\DateTimeImmutable $now): int
+    public function reclaimExpired(\DateTimeImmutable $now): array
     {
-        /** @var int */
-        return $this->transactions->transaction(function () use ($now): int {
+        /** @var list<ReclaimedJob> */
+        return $this->transactions->transaction(function () use ($now): array {
             $at = self::utc($now);
             $rows = $this->repository->fetchAll(
-                "SELECT id, attempts FROM provisioning_jobs WHERE state = 'running' AND lease_expires_at < :now
+                "SELECT id, order_id, kind, attempts FROM provisioning_jobs WHERE state = 'running' AND lease_expires_at < :now
                  ORDER BY lease_expires_at, id LIMIT 50 FOR UPDATE SKIP LOCKED",
                 ['now' => $at],
             );
+            $reclaimed = [];
             foreach ($rows as $row) {
                 $attempts = Row::int($row, 'attempts');
                 // PV-7: the last attempt may have reached the provider; with no attempt left a person decides.
@@ -132,9 +134,10 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
                     ['state' => $state->value, 'next' => $state === JobState::RetryWait ? $at : null, 'at' => $at, 'id' => Row::string($row, 'id')],
                 );
                 $this->event(Row::string($row, 'id'), 'lease_expired', $attempts, 'worker_lost', $at);
+                $reclaimed[] = new ReclaimedJob(Row::string($row, 'order_id'), JobKind::from(Row::string($row, 'kind')), $state === JobState::NeedsStaff);
             }
 
-            return count($rows);
+            return $reclaimed;
         });
     }
 

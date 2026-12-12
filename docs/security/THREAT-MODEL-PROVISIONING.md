@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
 | Standard | OWASP ASVS 5.0 — Level 2 |
-| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Compensation with automatic refund, the circuit breaker and the fraud-review release add their own sections before their code. |
+| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Section 4.3, automatic refund, added before its code (11 Dec 2026). Section 4.4, staff alerts, added before its code (12 Dec 2026). The circuit breaker and the fraud-review release add their own sections before their code. |
 
 ## 1. Scope
 
@@ -118,6 +118,21 @@ CEO decision, 11 Dec 2026: a line that could not be delivered is refunded automa
 | PV-39 | **Record and notices.** Each compensation is audited as `provisioning.compensated` (order, outcome, code, refund, amount, currency), and the refund as `refund.requested` with the actor `system`; an approved refund also records `refund.approved` and `credit_note.issued`. Billing and the staff managers get the usual refund notice; the customer gets the usual refund email with the credit note once it is approved (PY-26). A `needs_staff` result is logged as a warning and shown on the order page. |
 | PV-40 | **Staff view.** The order page shows the compensation: outcome, code in plain words, and the refund it created. The Refunds screen shows "PaxofiCloud (automatic)" as the requester. Any approver may approve or reject an automatic refund; nobody can be "the requester" of one, so the own-refund rule does not apply, and only approvers can cancel it. A rejected or cancelled automatic refund is not created again; staff refund by hand if needed. |
 
+### 4.4 Staff alerts (PV-41 to PV-48)
+
+Closes R-7: until now a job or a compensation that needs a person waited silently on the order page.
+
+| ID | Decision |
+|---|---|
+| PV-41 | **When.** (a) The provider worker records a job as `needs_staff` (PV-5): only after the write succeeded, so a stale worker whose lease was lost (PV-6) sends nothing. This includes a job whose lease ran out on its last attempt (PV-7, code `worker_lost`, always uncertain). (b) The payments worker records a compensation with the outcome `needs_staff` (PV-38). Refunds that wait for an approver are already emailed (PY-26) and are unchanged. Staff actions, retries, reclaimed leases and succeeded jobs send nothing. |
+| PV-42 | **Who.** Read at send time, active members only (a suspended or revoked member gets nothing). (a) Jobs: holders of a role with `provisioning.job.manage` (Provisioning Operator) and the staff managers. (b) Compensations: holders of a role with `billing.refund.issue` (Billing) and the staff managers, because the fix is a refund by hand. |
+| PV-43 | **Content: references and codes only.** The order number (`PXO-…`), the alert type (`job` or `compensation`), the job kind, the fixed code (`^[a-z][a-z_]{0,31}$`), whether the job is uncertain (with the line "it may already have been bought: check the registrar account before acting"), the time, and a link to the admin Orders page (PV-48). Never the domain name, the customer's name, email or address, amounts, registrant data or provider text. The member opens the order page, which needs `customer.view`, to see more. |
+| PV-44 | **No flood.** (1) At most one alert per order per alert type per UTC day, claimed with a Redis `SET NX` key that lives 26 hours, so an order with several stuck lines sends one email. (2) At most **20** alerts per hour in all, counted by the existing Redis rate limiter, so a registrar outage that sends many jobs to staff at once cannot fill the members' inboxes or use up the email quota. An alert over the cap is not sent; it is logged as `provisioning.staff_alert_suppressed`, and the daily summary (PV-45) covers it. (3) If Redis cannot be reached, nothing is sent (a fault never becomes a flood) and `provisioning.staff_alert_failed` is logged. Limits are code constants, not settings. |
+| PV-45 | **Daily summary.** Once per UTC day, at the first provider-worker loop after 07:00 UTC (08:00 in Lagos), claimed with a Redis `SET NX` key, if any job is `needs_staff` the job recipients (PV-42 a) get one email with the number of waiting jobs, how many are uncertain, and when the oldest started waiting. It catches alerts that were capped, lost to a Redis fault or missed. No summary is sent when nothing waits. It is not counted against the hourly cap. |
+| PV-46 | **Alerts never change the work.** Alerts run after the job or compensation transaction has committed. Any failure (directory, outbox, Redis, template) is caught, logged with the exception class only, and never changes the outcome, the job state or the order, and never stops the worker loop. |
+| PV-47 | **Evidence.** Each alert or summary sent logs `provisioning.staff_alert` and appends the audit event `provisioning.staff_alert` with codes and counts only: alert type, order id (not for the summary), code, uncertain flag, number of members emailed, and for the summary the waiting and uncertain counts. The job's own timeline already records the `needs_staff` event (PV-12). |
+| PV-48 | **Findable.** The Orders page's "Needs attention only" filter also lists orders with a job in `needs_staff`, so the order number in an alert leads straight to it. Compensations that needed staff are not in the filter: the record has no open or closed state (R-12). |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -147,6 +162,11 @@ CEO decision, 11 Dec 2026: a line that could not be delivered is refunded automa
 | PV-T23 | E | A member gives up a job and the money leaves on their decision alone | 2 | 2 | PV-37 a given-up line always waits for an approver with `billing.refund.approve` | `CompensationIntegrationTest` |
 | PV-T24 | T | Money is sent somewhere other than where it came from | 1 | 3 | PV-37 destination is always the paying card or bank account through the gateway (PY-27); no account or destination is ever taken from input | `CompensationIntegrationTest` |
 | PV-T25 | R | A customer is not told, or nobody can say why money was returned | 2 | 2 | PV-39 audit, staff notice and customer email; PV-40 order page | `OrderCompensationsTest` |
+| PV-T26 | D/R | A paid line waits for staff for days because nobody looks at the order page | 2 | 2 | PV-41 alert at once, PV-45 daily summary while anything waits | `ProvisioningStaffAlertsTest`, `ProvisioningWorkerTest` |
+| PV-T27 | D | A registrar outage sends dozens of jobs to staff and the alerts flood the members' inboxes and the email quota | 2 | 2 | PV-44 one per order per day, 20 per hour in all, nothing sent when Redis fails; PV-45 summary instead | `ProvisioningStaffAlertsTest` |
+| PV-T28 | I | An alert email exposes the customer, the domain or the registrant's details to a mailbox outside the admin | 2 | 2 | PV-43 order number and fixed codes only; details stay behind the admin sign-in | `EmailTemplatesTest`, `ProvisioningStaffAlertsTest` |
+| PV-T29 | T/D | An alert failure changes a job, blocks the worker or repeats the job | 1 | 3 | PV-46 alerts after commit, every failure caught and logged | `ProvisioningWorkerTest`, `OrderCompensationsTest` |
+| PV-T30 | E/I | A member who left or lost the role keeps getting order alerts | 1 | 2 | PV-42 active holders read at send time | `ProvisioningStaffAlertsTest` |
 
 ## 6. Residual risks
 
@@ -158,10 +178,12 @@ CEO decision, 11 Dec 2026: a line that could not be delivered is refunded automa
 | R-5 | A worker that dies before its register call reached the registrar leaves an uncertain job, which ends in `needs_staff` although nothing was bought. | Accepted: rare, and staff can see the domain is not in our account. |
 | R-6 | Only DomainNameAPI and go54 can register. Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`. | Claude: add those adapters, or pin those extensions to a supported registrar. |
 | R-2 | ~~`needs_staff` jobs have no staff action yet.~~ Closed by section 4.2. Alerts come with compensation. | — |
-| R-7 | ~~Giving up a line does not refund it yet.~~ Closed by section 4.3. Nobody is alerted when a job or a compensation needs staff; staff see it on the order page. | Claude: alerts next. |
+| R-7 | ~~Giving up a line does not refund it yet.~~ Closed by section 4.3. ~~Nobody is alerted when a job or a compensation needs staff.~~ Closed by section 4.4. | — |
 | R-8 | ~~The founder roles do not include Provisioning Operator.~~ Closed: CEO decision 11 Dec 2026 adds it to the founder roles (identity threat model §6.23). The founder runs `staff-bootstrap` again to receive it. | — |
 | R-9 | A member who holds both Provisioning Operator and a role with `billing.refund.approve` can give up a job and approve its refund. The founder roles do not include refund approval. | CEO: keep the two roles with different people once there are enough staff. |
 | R-10 | An automatic refund above the threshold waits until someone with `billing.refund.approve` exists and acts; today the founder has no such role. | CEO: grant Billing to a second manager before launch. |
+| R-11 | While Redis is down, no alert or summary is sent (PV-44). Jobs still wait safely and the Orders page lists them with "Needs attention only". | Accepted: Redis faults are already alerted by the host monitoring. |
+| R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
 
 ## 7. Review log
 
@@ -172,3 +194,4 @@ CEO decision, 11 Dec 2026: a line that could not be delivered is refunded automa
 | 11 Dec 2026 | Staff actions before code: PV-25 to PV-32, PV-T16 to PV-T20, R-7, R-8; R-2 closed. |
 | 11 Dec 2026 | R-8 closed: CEO added Provisioning Operator to the founder roles. |
 | 11 Dec 2026 | Automatic refund of failed lines before code: PV-33 to PV-40, PV-T21 to PV-T25, R-9, R-10; R-7 narrowed to alerts. CEO chose refunds to the paying card or bank account. |
+| 12 Dec 2026 | Staff alerts before code: PV-41 to PV-48, PV-T26 to PV-T30, R-11, R-12; R-7 closed. |
