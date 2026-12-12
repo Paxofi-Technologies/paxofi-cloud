@@ -8,6 +8,8 @@ use Paxofi\Core\Contracts\Configuration;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Contracts\Repository;
+use PaxofiCloud\Application\Audit\AuditContextRetention;
+use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Cli\AuditVerifyCommand;
 use PaxofiCloud\Cli\Console;
@@ -21,6 +23,8 @@ use PaxofiCloud\Infrastructure\Email\OutboxSealer;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Time\SystemClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
 
 /**
  * The security audit log through the real HTTP stack, MySQL 8.4 and Redis 7
@@ -56,6 +60,14 @@ final class AuditIntegrationTest extends IntegrationTestCase
         self::assertIsArray($parts);
         $this->origin = ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
         $this->ip = '198.' . random_int(18, 19) . '.' . random_int(0, 255) . '.' . random_int(1, 254);
+    }
+
+    private function contextRetention(): AuditContextRetention
+    {
+        $app = AppFactory::create(self::basePath());
+        $clock = new SystemClock();
+
+        return new AuditContextRetention($this->chain, Resolve::get($app->container(), AuditTrail::class), $clock, new RecordingLogger());
     }
 
     protected function tearDown(): void
@@ -138,11 +150,27 @@ final class AuditIntegrationTest extends IntegrationTestCase
         self::pdo()->exec("UPDATE audit_event_context SET created_at = '2020-01-01 00:00:00'");
         $this->signIn($email, self::PASSWORD);
 
-        self::assertSame(2, $this->chain->purgeContext(new \DateTimeImmutable('-180 days')));
+        $run = $this->contextRetention()->run();
+        self::assertSame([2, true, false], [$run->rows, $run->complete, $run->failed]);
         $result = $this->chain->verify();
         self::assertTrue($result->ok());
-        self::assertSame([4, 2], [$result->events, $result->contextsPurged]);
-        self::assertSame(2, (int) self::query('SELECT COUNT(*) FROM audit_event_context')->fetchColumn());
+        // The purge's own audit.context_purged event is the fifth; it carries counts only.
+        self::assertSame([5, 2], [$result->events, $result->contextsPurged]);
+        self::assertSame('{"complete":true,"days":180,"rows":2}', self::query("SELECT details FROM audit_events WHERE event_type = 'audit.context_purged'")->fetchColumn());
+        self::assertSame(3, (int) self::query('SELECT COUNT(*) FROM audit_event_context')->fetchColumn());
+        self::assertSame(0, (int) self::query("SELECT COUNT(*) FROM audit_event_context WHERE created_at < '2021-01-01'")->fetchColumn());
+
+        self::assertSame(0, $this->contextRetention()->run()->rows, 'newer context stays');
+    }
+
+    public function testThePurgeWorksInBatchesOldestFirst(): void
+    {
+        $this->signIn($this->activeCustomer(), self::PASSWORD);
+        self::pdo()->exec("UPDATE audit_event_context SET created_at = '2020-01-01 00:00:00'");
+
+        self::assertSame(4, $this->chain->deleteContextBefore(new \DateTimeImmutable('-180 days')));
+        self::assertSame(0, $this->chain->deleteContextBefore(new \DateTimeImmutable('-180 days')));
+        self::assertTrue($this->chain->verify()->ok());
     }
 
     public function testNothingPersonalOrSecretIsStoredInEvents(): void

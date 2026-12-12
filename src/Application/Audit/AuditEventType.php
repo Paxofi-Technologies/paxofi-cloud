@@ -125,6 +125,8 @@ final class AuditEventType
     public const string EMAIL_DELIVERY_LOOKUP = 'email.delivery_lookup';
     // Outbox retention (E-16, M-28): counts and periods only, never ids, hashes or templates.
     public const string EMAIL_RETENTION_PURGED = 'email.retention_purged';
+    // Audit request context purge (identity T-51, §6.14): counts and the period only.
+    public const string AUDIT_CONTEXT_PURGED = 'audit.context_purged';
     // Delivery alerts (E-17, M-33): problem code, source and counts only.
     public const string EMAIL_DELIVERY_ALERT = 'email.delivery_alert';
     public const string TAX_RATE_CHANGED = 'tax_rate.changed';

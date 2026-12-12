@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Cli;
 
+use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailAddress;
@@ -21,6 +22,7 @@ use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryOutbox;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\ScriptedAuditContextStore;
 use PaxofiCloud\Tests\Support\ScriptedEmailSender;
 use PaxofiCloud\Tests\Support\ScriptedRetentionStore;
 use PHPUnit\Framework\TestCase;
@@ -124,6 +126,52 @@ final class MailCommandsTest extends TestCase
         self::assertStringContainsString('Email retention failed: RuntimeException', $streams->errors());
     }
 
+    public function testWorkerPurgesAuditContextOnceInTheRunHourAndKeepsSending(): void
+    {
+        foreach (['2026-12-12 01:10 UTC' => 1, '2026-12-12 09:00 UTC' => 0] as $now => $expected) {
+            [$worker, $sender] = $this->plainWorker();
+            $store = new ScriptedAuditContextStore([AuditContextRetention::MAX_BATCHES]);
+            $command = new MailWorkCommand(static fn (): EmailWorker => $worker, (new ConsoleStreams())->console(), static function (int $seconds): void {
+            }, auditContext: fn (): AuditContextRetention => $this->auditContext($store, $now));
+
+            self::assertSame(0, $command->execute(['--max-seconds=1']));
+            self::assertSame(1, $sender->calls);
+            self::assertCount($expected, $store->cutoffs, 'once per process in the run hour (T-51), never outside it');
+        }
+
+        [$worker] = $this->plainWorker();
+        $store = new ScriptedAuditContextStore();
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, (new ConsoleStreams())->console(), auditContext: fn (): AuditContextRetention => $this->auditContext($store, '2026-12-12 01:10 UTC'));
+        self::assertSame(0, $command->execute(['--once']));
+        self::assertSame([], $store->cutoffs);
+    }
+
+    public function testAuditContextPurgeFailureDoesNotStopSending(): void
+    {
+        [$worker, $sender] = $this->plainWorker();
+        $streams = new ConsoleStreams();
+        $builds = 0;
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, $streams->console(), static function (int $seconds): void {
+        }, auditContext: static function () use (&$builds): AuditContextRetention {
+            $builds++;
+
+            throw new \RuntimeException('database gone');
+        });
+
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame(1, $sender->calls);
+        self::assertSame(1, $builds, 'not retried in a tight loop');
+        self::assertStringContainsString('Audit context purge failed: RuntimeException', $streams->errors());
+
+        [$worker, $sender] = $this->plainWorker();
+        $streams = new ConsoleStreams();
+        $command = new MailWorkCommand(static fn (): EmailWorker => $worker, $streams->console(), static function (int $seconds): void {
+        }, auditContext: fn (): AuditContextRetention => $this->auditContext(new ScriptedAuditContextStore([], failAfter: 0), '2026-12-12 01:10 UTC'));
+        self::assertSame(0, $command->execute(['--max-seconds=1']));
+        self::assertSame(1, $sender->calls);
+        self::assertStringContainsString('Audit context purge stopped early', $streams->errors());
+    }
+
     public function testWorkerChecksDeliveryAlertsInTheLoopButNotWithOnce(): void
     {
         [$worker] = $this->plainWorker();
@@ -175,6 +223,14 @@ final class MailCommandsTest extends TestCase
         }, static fn (): EmailRetention => $retention);
 
         return [$command, $sender, $store];
+    }
+
+    private function auditContext(ScriptedAuditContextStore $store, string $now): AuditContextRetention
+    {
+        $clock = new MutableClock(new \DateTimeImmutable($now));
+        $logger = new RecordingLogger();
+
+        return new AuditContextRetention($store, new AuditTrail(new InMemoryAuditLog(), $clock, $logger), $clock, $logger);
     }
 
     private function retention(ScriptedRetentionStore $store, string $now): EmailRetention

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Cli;
 
 use Paxofi\Core\Contracts\Command;
+use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
@@ -15,7 +16,9 @@ use PaxofiCloud\Infrastructure\Email\EmailWorker;
  * restarts it with fresh memory and configuration. Once per process, during
  * the daily retention hour, it also deletes old finished rows (email threat
  * model E-16); a retention failure is reported and sending carries on. Every
- * 15 minutes it checks the delivery rates for staff alerts (E-17).
+ * 15 minutes it checks the delivery rates for staff alerts (E-17). In the
+ * same daily hour it also purges audit request context older than 180 days
+ * (identity threat model T-51, §6.14), with the same failure rule.
  */
 final readonly class MailWorkCommand implements Command
 {
@@ -24,6 +27,7 @@ final readonly class MailWorkCommand implements Command
      * @param (\Closure(int): void)|null $sleep
      * @param (\Closure(): EmailRetention)|null $retention the daily clean-up (E-16), also built lazily
      * @param (\Closure(): DeliveryAlerts)|null $alerts the delivery alerts (E-17), also built lazily
+     * @param (\Closure(): AuditContextRetention)|null $auditContext the daily audit context purge (T-51), also built lazily
      */
     public function __construct(
         private \Closure $worker,
@@ -31,6 +35,7 @@ final readonly class MailWorkCommand implements Command
         private ?\Closure $sleep = null,
         private ?\Closure $retention = null,
         private ?\Closure $alerts = null,
+        private ?\Closure $auditContext = null,
     ) {
     }
 
@@ -63,6 +68,8 @@ final readonly class MailWorkCommand implements Command
         $deadline = time() + $maxSeconds;
         $retention = null;
         $retentionDone = $once || $this->retention === null;
+        $auditContext = null;
+        $auditContextDone = $once || $this->auditContext === null;
         $nextAlertCheck = $once || $this->alerts === null ? null : time();
         do {
             $processed = $worker->runOnce();
@@ -86,6 +93,21 @@ final readonly class MailWorkCommand implements Command
                     // Mail keeps flowing; the next process tries again (M-27).
                     $retentionDone = true;
                     $this->console->error('Email retention failed: ' . $e::class);
+                }
+            }
+            if (!$auditContextDone && $this->auditContext !== null) {
+                try {
+                    $auditContext ??= ($this->auditContext)();
+                    if ($auditContext->isDue()) {
+                        $auditContextDone = true;
+                        if ($auditContext->run()->failed) {
+                            $this->console->error('Audit context purge stopped early; see the audit.context_retention_failed log line.');
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Mail keeps flowing; the next process tries again (T-51).
+                    $auditContextDone = true;
+                    $this->console->error('Audit context purge failed: ' . $e::class);
                 }
             }
             if ($once) {

@@ -99,6 +99,7 @@ use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
 use PaxofiCloud\Cli\PricesProbeSpaceshipCommand;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapEnvironment;
+use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffCredentialStore;
@@ -200,6 +201,14 @@ final readonly class CliProvider implements Provider
                     Resolve::get($c, Logger::class),
                 );
             };
+            // Audit request context purge (identity T-51, §6.14): daily in the mail worker, or by audit:purge-context.
+            $auditChain = new MysqlAuditChain(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+            $auditContextRetention = static fn (): AuditContextRetention => new AuditContextRetention(
+                $auditChain,
+                Resolve::get($c, AuditTrail::class),
+                $clock,
+                Resolve::get($c, Logger::class),
+            );
             $registry->register(new MailWorkCommand(static fn (): EmailWorker => MailWorkerFactory::create(
                 Resolve::get($c, Configuration::class),
                 Resolve::get($c, Connection::class),
@@ -208,13 +217,12 @@ final readonly class CliProvider implements Provider
                 onFailure: static function (EmailDeliveryFailed $failure) use ($deliveryAlerts): void {
                     $deliveryAlerts()->providerFailed($failure);
                 },
-            ), $console, retention: $retention, alerts: $deliveryAlerts));
+            ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention));
             $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
             $registry->register(new MailStatusCommand(new MysqlOutboxReport(Resolve::get($c, Repository::class)), $console));
-            $auditChain = new MysqlAuditChain(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
             $registry->register(new AuditVerifyCommand($auditChain, $console));
-            $registry->register(new AuditPurgeContextCommand($auditChain, $console, $clock));
+            $registry->register(new AuditPurgeContextCommand($auditContextRetention, $console));
             $registry->register(new LedgerVerifyCommand(new MysqlLedger(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)), $console));
             $registry->register(new FxUpdateCommand(static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $console));
             $registry->register(new FxStatusCommand(Resolve::get($c, FxRateStore::class), $console));
