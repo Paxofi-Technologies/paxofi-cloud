@@ -6,15 +6,15 @@ namespace PaxofiCloud\Infrastructure\Audit;
 
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
+use PaxofiCloud\Application\Contracts\AuditContextStore;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
  * Operator checks on the audit log (threat model T-39, T-51): verify the
  * whole chain, and purge personal request context past its retention.
  */
-final readonly class MysqlAuditChain
+final readonly class MysqlAuditChain implements AuditContextStore
 {
-    public const int CONTEXT_RETENTION_DAYS = 180;
     private const int BATCH = 1000;
 
     public function __construct(private Connection $connection, private Repository $repository)
@@ -69,19 +69,12 @@ final readonly class MysqlAuditChain
         return new AuditVerification($expectedSeq - 1, $prev, contextsPurged: $purged);
     }
 
-    /** Deletes request context recorded before the cutoff; events and their commitments stay. */
-    public function purgeContext(\DateTimeImmutable $before): int
+    /** Deletes one batch of request context recorded before the cutoff, oldest first; events and their commitments stay. */
+    public function deleteContextBefore(\DateTimeImmutable $cutoff): int
     {
-        $cutoff = $before->setTimezone(new \DateTimeZone('UTC'))->format(AuditChain::TIME_FORMAT);
-        $total = 0;
-        do {
-            $deleted = $this->connection->execute(
-                'DELETE FROM audit_event_context WHERE created_at < :cutoff ORDER BY event_seq LIMIT ' . self::BATCH,
-                ['cutoff' => $cutoff],
-            );
-            $total += $deleted;
-        } while ($deleted === self::BATCH);
-
-        return $total;
+        return $this->connection->execute(
+            'DELETE FROM audit_event_context WHERE created_at < :cutoff ORDER BY created_at, event_seq LIMIT ' . AuditContextStore::BATCH_SIZE,
+            ['cutoff' => $cutoff->setTimezone(new \DateTimeZone('UTC'))->format(AuditChain::TIME_FORMAT)],
+        );
     }
 }
