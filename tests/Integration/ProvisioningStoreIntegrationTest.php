@@ -270,13 +270,12 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         $repository = Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class);
         $alerts = new MysqlProvisioningAlertStore($repository);
         $search = new MysqlAdminOrderSearch($repository);
-        $attention = static fn (): array => $search->search(AdminOrderQuery::from(['attention' => '1']), 10);
 
         self::assertNull($alerts->orderNumber(str_repeat('0', 32)));
         self::assertMatchesRegularExpression('/^PXO-2026-\d{6}$/', (string) $alerts->orderNumber($this->orderId));
         $none = $alerts->waitingJobs();
         self::assertSame([0, 0, null], [$none->count, $none->uncertain, $none->oldestSince]);
-        self::assertSame([], $attention());
+        self::assertCount(0, $search->search(AdminOrderQuery::from(['attention' => '1']), 10));
 
         $kinds = [JobKind::DomainRegister];
         $a = $this->jobs->claim($kinds, $this->now, 600);
@@ -296,7 +295,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertSame([2, 1], [$waiting->count, $waiting->uncertain]);
         self::assertEquals($this->now, $waiting->oldestSince);
 
-        $rows = $attention();
+        $rows = $search->search(AdminOrderQuery::from(['attention' => '1']), 10);
         self::assertSame([$this->orderId], array_column($rows, 'id'), 'PV-48: listed under "Needs attention only"');
         self::assertTrue($rows[0]['needs_staff']);
     }
