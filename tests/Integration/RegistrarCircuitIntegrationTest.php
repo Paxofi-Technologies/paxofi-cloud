@@ -35,6 +35,12 @@ final class RegistrarCircuitIntegrationTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
+        // Skipped without PAXOFICLOUD_INTEGRATION: setUp stopped before Redis was resolved.
+        if (!isset($this->redis)) {
+            parent::tearDown();
+
+            return;
+        }
         foreach (['open', 'failures', 'probe', 'level'] as $name) {
             $this->redis->delete('pc:circuit:registrar:' . $this->registrar . ':' . $name);
         }
