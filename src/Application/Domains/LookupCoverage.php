@@ -42,7 +42,7 @@ final readonly class LookupCoverage
 
     /**
      * @return array{
-     *     extensions: list<array{tld: string, on_sale: bool, mode: string, rdap_server: ?string, whois_server: ?string, whois_asked: bool, registrar: bool, dns_only: bool,
+     *     extensions: list<array{tld: string, on_sale: bool, mode: string, rdap_server: ?string, whois_server: ?string, whois_asked: bool, registrar: bool, private: bool, dns_only: bool,
      *         last: array{source: string, server: ?string, at: string}|null,
      *         self_test: array{at: string, sources: array<string, array{verdict: string, reason: ?string, server: ?string}>}|null}>,
      *     health: list<array{source: string, server: ?string, answered: int, unknown: int, failed: int, last_failure: ?string, last_failure_at: ?string}>,
@@ -65,15 +65,23 @@ final readonly class LookupCoverage
             $whoisAsked = $whoisServer !== null || WhoisServerDirectory::asked($this->redis, $tld);
             $registrar = in_array($this->registrarCheckProvider, $this->quotes->offeredBy($tld), true);
             $onSale = $this->quotes->quote($tld) !== null;
+            // DS-33: the parent registry's RDAP and WHOIS do not cover names under a private extension.
+            $private = PrivateExtensions::known($this->redis, $tld) === true;
+            $fixedWhois = $lookup?->whoisServer !== null && WhoisReplyReader::isValidServer($lookup->whoisServer);
+            $dnsOnly = $onSale && !$registrar && ($private
+                ? !$fixedWhois
+                : $rdapServer === null && $whoisServer === null && $whoisAsked);
             $extensions[] = [
                 'tld' => $tld,
                 'on_sale' => $onSale,
                 'mode' => $lookup->mode ?? 'auto',
                 'rdap_server' => $rdapServer,
-                'whois_server' => $whoisServer,
+                // Under a private extension only a staff-set WHOIS server is asked (DS-33).
+                'whois_server' => $private ? ($fixedWhois ? $whoisServer : null) : $whoisServer,
                 'whois_asked' => $whoisAsked,
                 'registrar' => $registrar,
-                'dns_only' => $onSale && $rdapServer === null && $whoisServer === null && $whoisAsked && !$registrar,
+                'private' => $private,
+                'dns_only' => $dnsOnly,
                 'last' => $this->health->lastAnswer($tld),
                 'self_test' => LookupSelfTest::result($this->redis, $tld),
             ];

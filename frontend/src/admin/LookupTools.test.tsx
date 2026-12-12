@@ -104,6 +104,37 @@ const coverage = {
     },
     { tld: 'zz', on_sale: true, mode: 'auto', rdap_server: null, whois_server: null, whois_asked: true, registrar: false, dns_only: true, last: null, self_test: null },
     { tld: 'ng', on_sale: true, mode: 'whois', rdap_server: null, whois_server: 'whois.nic.net.ng', whois_asked: true, registrar: true, dns_only: false, last: null, self_test: null },
+    {
+      tld: 'br.com',
+      on_sale: true,
+      mode: 'auto',
+      rdap_server: 'rdap.verisign.com',
+      whois_server: null,
+      whois_asked: true,
+      registrar: true,
+      private: true,
+      dns_only: false,
+      last: null,
+      self_test: {
+        at: '2026-12-06T03:00:00+00:00',
+        sources: { dns: { verdict: 'works' }, registrar: { verdict: 'works' }, rdap: { verdict: 'none', reason: 'rdap.private_extension' }, whois: { verdict: 'none' } },
+      },
+    },
+    {
+      tld: 'tr',
+      on_sale: true,
+      mode: 'auto',
+      rdap_server: null,
+      whois_server: 'whois.trabis.gov.tr',
+      whois_asked: true,
+      registrar: true,
+      dns_only: false,
+      last: null,
+      self_test: {
+        at: '2026-12-06T03:00:00+00:00',
+        sources: { dns: { verdict: 'no_answer', reason: 'dns.no_ns' }, registrar: { verdict: 'works' }, rdap: { verdict: 'none' }, whois: { verdict: 'reserved_name' } },
+      },
+    },
   ],
   health: [{ source: 'whois', server: 'whois.nic.net.ng', answered: 5, unknown: 1, failed: 2, last_failure: 'whois.timeout', last_failure_at: '2026-12-06T09:00:00+00:00' }],
   registrar: { outcome: 'not_connected', asked: 3, answered: 0, at: '2026-12-06T10:00:00+00:00' },
@@ -120,13 +151,18 @@ describe('LookupCoverageCard', () => {
     expect(within(health).getByText(/Timed out/)).toBeTruthy();
     expect(screen.getByText(/2 of 3 checked/)).toBeTruthy();
     expect(screen.getByText(/Registrar not connected, 0 of 3 names answered/)).toBeTruthy();
-    expect(screen.getByText(/1 extension on sale has no RDAP server/)).toBeTruthy();
+    expect(screen.getByText(/1 extension on sale has no lookup server that covers its names/)).toBeTruthy();
     expect(screen.getByText(/1 extension has a source that gave a wrong answer/)).toBeTruthy();
 
     const table = screen.getByRole('table', { name: 'Lookup coverage' });
     expect(within(table).getByText('DNS only')).toBeTruthy();
     expect(within(table).getByText('Wrong answer')).toBeTruthy();
     expect(within(table).getByText('Not learned yet')).toBeTruthy();
+    // DS-33 and DS-34: a private extension and a held-back test name are not problems.
+    expect(within(table).getByText('Private extension')).toBeTruthy();
+    expect(within(table).getAllByText('Not used')).toHaveLength(2);
+    expect(within(table).getByTitle(/Private extension: the registry does not cover names under it/)).toBeTruthy();
+    expect(within(table).getByText('Test name held back')).toBeTruthy();
 
     await user.click(screen.getByLabelText('Only problems'));
     expect(within(table).queryByText('.ng')).toBeNull();

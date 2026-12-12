@@ -18,7 +18,10 @@ use PaxofiCloud\Application\Contracts\DomainSearchSettingsStore;
  * starts 24 hours after the last one started. Per source the verdict is:
  * `works` (said taken), `wrong` (said available while another source said
  * taken), `no_test_name` (every source said available: the test name is not
- * registered), `no_answer` or `none` (no server, or not set up). An
+ * registered), `reserved_name` (DS-34: only the registrar said taken, DNS has
+ * no nameservers and RDAP/WHOIS said available: registries often hold back
+ * `nic.<extension>` without registering it, so that is not a wrong answer),
+ * `no_answer` or `none` (no server, or not set up). An
  * extension that hit a per-server limit is tried once more at the end.
  */
 final readonly class LookupSelfTest
@@ -29,7 +32,7 @@ final readonly class LookupSelfTest
     public const int PERIOD_SECONDS = 86_400;
     public const int RESULT_TTL = 3 * 86_400;
     public const string STATE = 'pc:lookupself:state';
-    public const array VERDICTS = ['works', 'wrong', 'no_test_name', 'no_answer', 'none'];
+    public const array VERDICTS = ['works', 'wrong', 'reserved_name', 'no_test_name', 'no_answer', 'none'];
     private const array RATE_LIMITED = ['rdap.rate_limited', 'whois.rate_limited'];
 
     /**
@@ -108,14 +111,26 @@ final readonly class LookupSelfTest
     public static function verdicts(array $outcomes): array
     {
         $anyTaken = false;
-        foreach ($outcomes as $o) {
-            $anyTaken = $anyTaken || $o->status === 'taken' || $o->status === 'unavailable';
+        $registryTaken = false;
+        foreach ($outcomes as $source => $o) {
+            $taken = $o->status === 'taken' || $o->status === 'unavailable';
+            $anyTaken = $anyTaken || $taken;
+            $registryTaken = $registryTaken || ($taken && $source !== 'registrar');
         }
+        // DS-34: only the registrar refuses the name and nothing shows it in use:
+        // the registry holds the name back without registering it.
+        $reserved = !$registryTaken
+            && ($outcomes['dns'] ?? null)?->reason === 'dns.no_ns'
+            && in_array(($outcomes['registrar'] ?? null)?->status, ['taken', 'unavailable'], true);
         $verdicts = [];
         foreach ($outcomes as $source => $o) {
             $verdict = match ($o->status) {
                 'taken', 'unavailable' => 'works',
-                'available' => $anyTaken ? 'wrong' : 'no_test_name',
+                'available' => match (true) {
+                    $reserved && ($source === 'rdap' || $source === 'whois') => 'reserved_name',
+                    $anyTaken => 'wrong',
+                    default => 'no_test_name',
+                },
                 'not_used' => 'none',
                 default => 'no_answer',
             };

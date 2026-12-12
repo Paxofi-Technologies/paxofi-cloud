@@ -93,13 +93,51 @@ final class LookupSelfTestTest extends TestCase
     public function testVerdictsAndDamagedResults(): void
     {
         self::assertSame(
-            ['dns' => 'no_answer', 'registrar' => 'works', 'rdap' => 'wrong', 'whois' => 'none'],
+            ['dns' => 'no_answer', 'registrar' => 'works', 'rdap' => 'reserved_name', 'whois' => 'none'],
             array_map(static fn (array $v): string => $v['verdict'], LookupSelfTest::verdicts([
                 'dns' => new LookupOutcome('dns', 'unknown', reason: 'dns.no_ns'),
                 'registrar' => new LookupOutcome('registrar', 'unavailable'),
                 'rdap' => new LookupOutcome('rdap', 'available'),
                 'whois' => new LookupOutcome('whois', 'not_used', reason: 'whois.no_server'),
             ])),
+        );
+        // DS-34 / DS-T32: any sign that the name is in use keeps the disagreement a wrong answer.
+        self::assertSame(
+            ['dns' => 'works', 'registrar' => 'works', 'rdap' => 'wrong', 'whois' => 'wrong'],
+            array_map(static fn (array $v): string => $v['verdict'], LookupSelfTest::verdicts([
+                'dns' => new LookupOutcome('dns', 'taken'),
+                'registrar' => new LookupOutcome('registrar', 'taken'),
+                'rdap' => new LookupOutcome('rdap', 'available'),
+                'whois' => new LookupOutcome('whois', 'available'),
+            ])),
+        );
+        self::assertSame(
+            ['dns' => 'no_answer', 'registrar' => 'works', 'rdap' => 'wrong', 'whois' => 'works'],
+            array_map(static fn (array $v): string => $v['verdict'], LookupSelfTest::verdicts([
+                'dns' => new LookupOutcome('dns', 'unknown', reason: 'dns.no_ns'),
+                'registrar' => new LookupOutcome('registrar', 'unavailable'),
+                'rdap' => new LookupOutcome('rdap', 'available'),
+                'whois' => new LookupOutcome('whois', 'taken'),
+            ])),
+        );
+        self::assertSame(
+            ['dns' => 'works', 'registrar' => 'wrong', 'rdap' => 'works', 'whois' => 'none'],
+            array_map(static fn (array $v): string => $v['verdict'], LookupSelfTest::verdicts([
+                'dns' => new LookupOutcome('dns', 'taken'),
+                'registrar' => new LookupOutcome('registrar', 'available'),
+                'rdap' => new LookupOutcome('rdap', 'taken'),
+                'whois' => new LookupOutcome('whois', 'not_used'),
+            ])),
+            'a registrar that says available for a registered name is still wrong (.no)',
+        );
+        self::assertSame(
+            ['dns' => 'no_answer', 'registrar' => 'works', 'rdap' => 'wrong'],
+            array_map(static fn (array $v): string => $v['verdict'], LookupSelfTest::verdicts([
+                'dns' => new LookupOutcome('dns', 'unknown', reason: 'dns.timeout'),
+                'registrar' => new LookupOutcome('registrar', 'taken'),
+                'rdap' => new LookupOutcome('rdap', 'available'),
+            ])),
+            'no DNS answer proves nothing: stays wrong',
         );
         $lookups = new ScriptedLookups();
         $lookups->redis->set('pc:lookupself:tld:ng', '{"at":"x","sources":{"dns":{"verdict":"great"},"rdap":{"verdict":"works","server":"127.0.0.1","reason":"<b>"}}}');

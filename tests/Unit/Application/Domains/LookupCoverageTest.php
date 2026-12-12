@@ -53,13 +53,14 @@ final class LookupCoverageTest extends TestCase
         $settings->pricing = new DomainPricingSettings(new Markup(2000), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
         $costs = new InMemoryDomainCostStore();
         $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
-        $costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['zz' => 900, 'yy' => 900, 'ww' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
+        $costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['zz' => 900, 'yy' => 900, 'ww' => 900, 'br.com' => 900, 'eu.com' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-06T01:00:00Z'));
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-06T12:00:00Z'));
         $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'namecheap' => 'live'], $costs, $settings, $rates, $this->clock);
         $lookups = new InMemoryDomainSearchSettingsStore();
         $lookups->saveLookup(new LookupSettings('yy', 'whois', 'whois.example.net'), 'x', new \DateTimeImmutable());
+        $lookups->saveLookup(new LookupSettings('eu.com', 'whois', 'whois.centralnic.example'), 'x', new \DateTimeImmutable());
         $this->redis = new InMemoryRedis();
         $rdap = new class implements RdapDirectory {
             public function serverFor(string $tld): ?string
@@ -91,7 +92,7 @@ final class LookupCoverageTest extends TestCase
         $report = $this->coverage->report(self::FINANCE, AuditFixtures::client());
         $rows = array_column($report['extensions'], null, 'tld');
 
-        self::assertSame(['com', 'ng', 'ww', 'yy', 'zz'], array_keys($rows));
+        self::assertSame(['br.com', 'com', 'eu.com', 'ng', 'ww', 'yy', 'zz'], array_keys($rows));
         self::assertSame(['rdap.verisign.com', null, false, true, false], [$rows['com']['rdap_server'], $rows['com']['whois_server'], $rows['com']['whois_asked'], $rows['com']['registrar'], $rows['com']['dns_only']]);
         self::assertSame(['whois.nic.net.ng', true], [$rows['ng']['whois_server'], $rows['ng']['registrar']]);
         self::assertSame(['source' => 'whois', 'server' => 'whois.nic.net.ng', 'at' => '2026-12-06T12:00:00+00:00'], $rows['ng']['last']);
@@ -101,6 +102,20 @@ final class LookupCoverageTest extends TestCase
         self::assertSame('whois', $report['health'][0]['source'] ?? null);
         self::assertNull($report['self_test']);
         self::assertNull($report['registrar']);
+    }
+
+    /** DS-33: the parent's RDAP and learned WHOIS server do not cover names under a private extension. */
+    public function testFlagsPrivateExtensionsAndCountsOnlyAStaffSetWhoisServer(): void
+    {
+        $this->redis->set('pc:whois:server:last:com', 'whois.verisign-grs.com');
+        $this->redis->setEx('pc:privext:br.com', 600, '1');
+        $this->redis->setEx('pc:privext:eu.com', 600, '1');
+
+        $rows = array_column($this->coverage->report(self::FINANCE, AuditFixtures::client())['extensions'], null, 'tld');
+
+        self::assertSame([true, 'rdap.verisign.com', null, true], [$rows['br.com']['private'], $rows['br.com']['rdap_server'], $rows['br.com']['whois_server'], $rows['br.com']['dns_only']]);
+        self::assertSame([true, 'whois.centralnic.example', false], [$rows['eu.com']['private'], $rows['eu.com']['whois_server'], $rows['eu.com']['dns_only']]);
+        self::assertSame([false, 'whois.verisign-grs.com'], [$rows['com']['private'], $rows['com']['whois_server']]);
     }
 
     public function testIncludesSelfTestResultsAndProgress(): void
