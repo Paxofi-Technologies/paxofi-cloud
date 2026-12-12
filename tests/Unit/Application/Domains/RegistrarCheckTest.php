@@ -70,7 +70,7 @@ final class RegistrarCheckTest extends TestCase
     }
 
     /** @param array<string, AvailabilityAnswer>|null $answers null: registrar not connected */
-    private function worker(?array $answers, bool $fail = false, ?RegistrarCheckHealth $health = null, ?DnsProbe $dns = null, ?WhoisAvailability $whois = null, ?InMemoryDomainSearchSettingsStore $lookups = null, ?LookupHealth $lookupHealth = null): RegistrarCheckWorker
+    private function worker(?array $answers, bool $fail = false, ?RegistrarCheckHealth $health = null, ?DnsProbe $dns = null, ?WhoisAvailability $whois = null, ?InMemoryDomainSearchSettingsStore $lookups = null, ?LookupHealth $lookupHealth = null, ?ScriptedRateLimiter $ideaLimiter = null): RegistrarCheckWorker
     {
         $checker = $answers === null ? null : new class ($this, $answers, $fail) implements AvailabilityChecker {
             /** @param array<string, AvailabilityAnswer> $answers */
@@ -89,7 +89,7 @@ final class RegistrarCheckTest extends TestCase
             }
         };
 
-        return new RegistrarCheckWorker($this->redis, static fn (): ?AvailabilityChecker => $checker, $this->settings, $this->rates, $health, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), $dns, $whois, null, $lookups, $lookupHealth);
+        return new RegistrarCheckWorker($this->redis, static fn (): ?AvailabilityChecker => $checker, $this->settings, $this->rates, $health, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), $dns, $whois, null, $lookups, $lookupHealth, $ideaLimiter);
     }
 
     /** @param list<string> $withNameservers */
@@ -241,9 +241,56 @@ final class RegistrarCheckTest extends TestCase
             whois: $this->whois(['getpaxofi.com' => "No match for GETPAXOFI.COM\n"]),
         )->runOnce();
 
-        self::assertSame([['paxofi.ng', 'paxofi.com']], $this->asked, 'DS-23: ideas never go to the registrar');
+        self::assertSame([['paxofi.ng', 'paxofi.com']], $this->asked, 'DS-35: without the shared cap, ideas never go to the registrar');
         $statuses = array_column($web->result($id)['results'], 'status', 'domain');
         self::assertSame(['paxofi.ng' => 'available', 'paxofi.com' => 'taken', 'getpaxofi.com' => 'available', 'paxofihq.ng' => 'taken'], $statuses, 'a repeated name is checked once');
+    }
+
+    /** DS-35, DS-T33 to DS-T35. */
+    public function testTheFirstTwelveIdeasGoToTheRegistrarAfterTheSearchedNamesSoPremiumShows(): void
+    {
+        $lookups = new InMemoryDomainSearchSettingsStore();
+        $lookups->lookupRows['com.ng'] = new LookupSettings('com.ng', 'whois');
+        $web = $this->web();
+        $ideas = array_map(static fn (int $i): string => "idea{$i}.com", range(1, 14));
+        $id = $web->request('203.0.113.9', ['paxofi.ng'], ['taken.com', 'paxofi.com.ng', ...$ideas]);
+        $limiter = new ScriptedRateLimiter();
+
+        $this->worker(
+            [
+                'paxofi.ng' => new AvailabilityAnswer('available'),
+                'idea1.com' => new AvailabilityAnswer('available', true, CostAmount::ofMinor(CostCurrency::USD, 250000)),
+                'idea2.com' => new AvailabilityAnswer('available', true),
+                'idea3.com' => new AvailabilityAnswer('taken'),
+            ],
+            dns: self::dns(['taken.com']),
+            lookups: $lookups,
+            ideaLimiter: $limiter,
+        )->runOnce();
+
+        self::assertSame([
+            ['paxofi.ng'],
+            ['idea1.com', 'idea2.com', 'idea3.com', 'idea4.com', 'idea5.com', 'idea6.com'],
+            ['idea7.com', 'idea8.com', 'idea9.com', 'idea10.com', 'idea11.com', 'idea12.com'],
+        ], $this->asked, 'searched names first; DNS-taken and whois-only ideas are not sent; at most 12 ideas');
+        self::assertSame(2, $limiter->hits[RegistrarCheckWorker::IDEA_LIMIT_KEY], 'one count per idea batch');
+        $rows = array_column($web->result($id)['results'], null, 'domain');
+        self::assertSame(['domain' => 'idea1.com', 'status' => 'available', 'premium' => true, 'register' => ['usd' => 300000, 'ngn' => 450_000_000]], $rows['idea1.com']);
+        self::assertSame([true, null], [$rows['idea2.com']['premium'], $rows['idea2.com']['register']], 'premium without a price: the page hides it');
+        self::assertSame('taken', $rows['idea3.com']['status']);
+        self::assertSame('unknown', $rows['idea13.com']['status'], 'beyond 12: not sent to the registrar');
+    }
+
+    public function testPastTheHourlyCapIdeasSkipTheRegistrar(): void
+    {
+        $web = $this->web();
+        $web->request('203.0.113.9', ['paxofi.ng'], ['getpaxofi.com']);
+        $limiter = new ScriptedRateLimiter();
+        $limiter->hits[RegistrarCheckWorker::IDEA_LIMIT_KEY] = RegistrarCheckWorker::IDEA_BATCHES_PER_HOUR;
+
+        $this->worker(['paxofi.ng' => new AvailabilityAnswer('available')], dns: self::dns([]), ideaLimiter: $limiter)->runOnce();
+
+        self::assertSame([['paxofi.ng']], $this->asked);
     }
 
     public function testAnExtensionLimitedToWhoisSkipsTheRegistrarAndUsesItsFixedServerAndPhrase(): void

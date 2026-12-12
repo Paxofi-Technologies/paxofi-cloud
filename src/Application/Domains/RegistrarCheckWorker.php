@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Contracts\DnsProbe;
 use PaxofiCloud\Application\Contracts\DomainSearchSettingsStore;
 use PaxofiCloud\Application\Contracts\ExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
+use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Extensions\ExtensionPrices;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
@@ -21,16 +22,17 @@ use PaxofiCloud\Domain\Registrar\TldName;
  * The worker side of the availability check (DS-13, DS-14, DS-24): takes
  * queued jobs and answers each name from the first conclusive source:
  *  1. DNS: a name with NS records is taken (no call to anyone else);
- *  2. the registrar (DomainNameAPI, bulk calls of 6), searched names only:
- *     authoritative, and the only source of premium and reserved;
+ *  2. the registrar (DomainNameAPI, bulk calls of 6), searched names first:
+ *     authoritative, and the only source of premium and reserved; then
+ *     the first 12 name ideas (DS-35), only with 6 s of budget left and
+ *     under a shared cap of 300 idea batches an hour;
  *  3. RDAP, then port-43 WHOIS, for names still unknown, searched names
  *     before name ideas.
  * Staff may limit an extension to one source (DS-14); DNS still runs for
  * every name because it can only ever say taken.
  * Each job has a 14 s budget (the page waits 20 s) and a run stops taking
- * jobs after 15 s, so other worker tasks never wait long. Name ideas are
- * never sent to the registrar; checkout confirms a chosen idea (premium
- * included) with the registrar like any other name.
+ * jobs after 15 s, so other worker tasks never wait long. Checkout confirms
+ * a chosen idea with the registrar like any other name.
  * A premium name with a price gets our selling price from the same markup,
  * rounding and floor as everything else. Any failure answers `unknown`,
  * never available. Names are not logged.
@@ -44,6 +46,13 @@ final readonly class RegistrarCheckWorker
     public const int RUN_BUDGET_MS = 15_000;
     /** DomainNameAPI's bulk search takes at most 6 names per call. */
     public const int REGISTRAR_BATCH = 6;
+    /** DS-35: name ideas sent to the registrar per job, in the server's order. */
+    public const int IDEAS_TO_REGISTRAR = 12;
+    /** DS-35: an idea batch starts only with this much of the job budget left. */
+    public const int IDEA_MIN_REMAINING_MS = 6_000;
+    /** DS-35: idea batches an hour, all customers together. */
+    public const int IDEA_BATCHES_PER_HOUR = 300;
+    public const string IDEA_LIMIT_KEY = 'regcheck:ideas:hour';
 
     /** @param \Closure(): ?AvailabilityChecker $checker null while the registrar is not connected */
     public function __construct(
@@ -58,6 +67,7 @@ final readonly class RegistrarCheckWorker
         private ?RdapAvailability $rdap = null,
         private ?DomainSearchSettingsStore $lookups = null,
         private ?LookupHealth $lookupHealth = null,
+        private ?RateLimiter $ideaLimiter = null,
     ) {
     }
 
@@ -109,13 +119,30 @@ final readonly class RegistrarCheckWorker
                     $answers[$domain] = new AvailabilityAnswer('taken');
                 }
             }
-            $toRegistrar = array_values(array_filter(array_diff($domains, array_keys($answers)), static fn (string $d): bool => $lookup($d)->uses('registrar')));
-            if ($checker !== null && $toRegistrar !== []) {
+            $dnsTaken = array_keys($answers);
+            $searched = self::openForRegistrar($domains, $dnsTaken, $lookup);
+            // DS-35: the first ideas too, so a premium idea shows as premium; never without a cap.
+            $ideaNames = $this->ideaLimiter === null ? [] : array_slice(self::openForRegistrar($ideas, $dnsTaken, $lookup), 0, self::IDEAS_TO_REGISTRAR);
+            /** @var list<array{0: list<string>, 1: bool}> $batches names, and whether they are ideas */
+            $batches = [
+                ...array_map(static fn (array $b): array => [$b, false], array_chunk($searched, self::REGISTRAR_BATCH)),
+                ...array_map(static fn (array $b): array => [$b, true], array_chunk($ideaNames, self::REGISTRAR_BATCH)),
+            ];
+            // Searched names count as asked even when time ran out (shown as "no answer"); ideas only when sent.
+            $toRegistrar = $searched;
+            if ($checker !== null && $batches !== []) {
                 $outcome = 'answered';
                 $answered = [];
-                foreach (array_chunk($toRegistrar, self::REGISTRAR_BATCH) as $batch) {
+                foreach ($batches as [$batch, $isIdeas]) {
                     if (hrtime(true) >= $deadline) {
                         break;
+                    }
+                    if ($isIdeas) {
+                        if ($this->ideaLimiter === null || $deadline - hrtime(true) < self::IDEA_MIN_REMAINING_MS * 1_000_000
+                            || $this->ideaLimiter->hit(self::IDEA_LIMIT_KEY, self::IDEA_BATCHES_PER_HOUR, 3600) > 0) {
+                            break;
+                        }
+                        $toRegistrar = [...$toRegistrar, ...$batch];
                     }
                     try {
                         $answered += array_intersect_key($checker->checkAvailability($batch), array_flip($batch));
@@ -137,8 +164,8 @@ final readonly class RegistrarCheckWorker
                     $seen[] = [$tldOf($domain), self::registrarOutcome($answered[$domain] ?? null, $outcome)];
                 }
                 $answers += $answered;
-            } elseif ($this->health !== null && $this->clock !== null && $toRegistrar !== []) {
-                $this->health->record('not_connected', count($toRegistrar), 0, $this->clock->now());
+            } elseif ($this->health !== null && $this->clock !== null && $searched !== []) {
+                $this->health->record('not_connected', count($searched), 0, $this->clock->now());
             }
             foreach (['rdap', 'whois'] as $source) {
                 foreach ($all as $domain) {
@@ -173,6 +200,26 @@ final readonly class RegistrarCheckWorker
         }
 
         return $handled;
+    }
+
+    /**
+     * Names not already answered by DNS, in extensions whose lookup mode uses the registrar (DS-14).
+     *
+     * @param list<string> $names
+     * @param list<string> $answered
+     * @param \Closure(string): LookupSettings $lookup
+     * @return list<string>
+     */
+    private static function openForRegistrar(array $names, array $answered, \Closure $lookup): array
+    {
+        $out = [];
+        foreach ($names as $name) {
+            if (!in_array($name, $answered, true) && $lookup($name)->uses('registrar')) {
+                $out[] = $name;
+            }
+        }
+
+        return $out;
     }
 
     /** One registrar answer as a lookup outcome (DS-29); a failed call names its reason. */
