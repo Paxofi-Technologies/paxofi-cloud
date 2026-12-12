@@ -53,6 +53,8 @@ final readonly class EmailTemplates
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
     public const string ORDER_CANCELLED_BY_STAFF = 'order-cancelled-by-staff';
     public const string EMAIL_DELIVERY_PROBLEM = 'email-delivery-problem';
+    public const string ORDER_NEEDS_STAFF = 'order-needs-staff';
+    public const string ORDER_JOBS_WAITING = 'order-jobs-waiting';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -101,6 +103,8 @@ final readonly class EmailTemplates
 
     /** Report sources the delivery alert can name. */
     private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
+    /** Provisioning PV-43: job kinds in plain words. */
+    private const array JOB_KINDS = ['domain_register' => 'domain registration'];
 
     /** Changes the security-change email can report, with how they read. */
     public const array SECURITY_CHANGES = [
@@ -137,7 +141,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING];
     }
 
     /** @param array<string, string> $parameters */
@@ -157,6 +161,8 @@ final readonly class EmailTemplates
             self::PROVIDER_CREDENTIAL_CHANGED => $this->providerCredentialChanged($to, $name, $parameters, $idempotencyKey),
             self::PRICE_SYNC_PROBLEM => $this->priceSyncProblem($to, $name, $parameters, $idempotencyKey),
             self::EMAIL_DELIVERY_PROBLEM => $this->emailDeliveryProblem($to, $name, $parameters, $idempotencyKey),
+            self::ORDER_NEEDS_STAFF => $this->orderNeedsStaff($to, $name, $parameters, $idempotencyKey),
+            self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -360,6 +366,106 @@ final readonly class EmailTemplates
             $link,
             'You get this alert at most once a day for each problem.',
         ), self::EMAIL_DELIVERY_PROBLEM, $key);
+    }
+
+    /**
+     * Provisioning PV-43: an order needs a person. The order number, fixed
+     * codes and a link only; never the domain, the customer or amounts.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function orderNeedsStaff(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $order = $parameters['order'] ?? '';
+        $code = $parameters['code'] ?? '';
+        if (preg_match('/^PXO-[0-9]{4}-[0-9]{6,}$/', $order) !== 1 || preg_match('/^[a-z][a-z_]{0,31}$/', $code) !== 1) {
+            throw new \InvalidArgumentException('Order alerts take an order number and a fixed code.');
+        }
+        $uncertain = ($parameters['uncertain'] ?? '0') === '1';
+        $what = match ($parameters['alert'] ?? '') {
+            'job' => sprintf(
+                'A %s on order %s needs staff (code %s).',
+                self::JOB_KINDS[$parameters['kind'] ?? ''] ?? throw new \InvalidArgumentException('Unknown job kind.'),
+                $order,
+                $code,
+            ),
+            'compensation' => sprintf('The automatic refund of undelivered lines on order %s needs staff (code %s). Refund it by hand if it is due.', $order, $code),
+            default => throw new \InvalidArgumentException('Unknown order alert.'),
+        };
+        if ($uncertain) {
+            $what .= ' It may already have been bought: check the registrar account before acting.';
+        }
+        $time = self::time($parameters['time'] ?? '');
+        $link = $this->adminUrl . '/orders';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            Open Orders, tick "Needs attention only" or search for {$order} ({$time}):
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Order ' . $order . ' needs staff', $text, $this->html(
+            'An order needs staff',
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('%s Open Orders and search for %s (%s).', self::e($what), self::e($order), self::e($time)),
+            'Open Orders',
+            $link,
+            'You get this alert at most once a day for each order.',
+        ), self::ORDER_NEEDS_STAFF, $key);
+    }
+
+    /**
+     * Provisioning PV-45: the daily summary of jobs that wait for staff.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function orderJobsWaiting(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        foreach (['waiting', 'uncertain'] as $count) {
+            if (preg_match('/^\d{1,9}$/', $parameters[$count] ?? '') !== 1) {
+                throw new \InvalidArgumentException('Counts must be whole numbers.');
+            }
+        }
+        $waiting = (int) $parameters['waiting'];
+        $summary = sprintf(
+            '%d provisioning %s waiting for staff, the oldest since %s.',
+            $waiting,
+            $waiting === 1 ? 'job is' : 'jobs are',
+            self::time($parameters['since'] ?? ''),
+        );
+        if ($parameters['uncertain'] !== '0') {
+            $summary .= sprintf(' %s of them may already have been bought: check the registrar account before acting.', $parameters['uncertain']);
+        }
+        $link = $this->adminUrl . '/orders';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$summary}
+
+            Open Orders and tick "Needs attention only":
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Provisioning jobs waiting for staff: ' . $waiting, $text, $this->html(
+            'Provisioning jobs are waiting',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($summary) . ' Open Orders and tick "Needs attention only".',
+            'Open Orders',
+            $link,
+            'You get this summary once a day while any job waits.',
+        ), self::ORDER_JOBS_WAITING, $key);
     }
 
     /** Founder bootstrap notice (§6.23): which roles were added, by the operator command, and where to review them. */

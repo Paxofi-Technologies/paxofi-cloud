@@ -364,6 +364,70 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** Provisioning PV-43, PV-T28: the order alert carries the order number, fixed codes and the Orders link only. */
+    public function testOrderNeedsStaffAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $base = ['name' => 'Olu', 'order' => 'PXO-2026-000042', 'time' => '2026-12-12T10:00:00Z'];
+
+        $job = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'job', 'kind' => 'domain_register', 'code' => 'loss_hold', 'uncertain' => '0',
+        ], 'k1');
+        self::assertSame('Order PXO-2026-000042 needs staff', $job->subject);
+        self::assertStringContainsString('A domain registration on order PXO-2026-000042 needs staff (code loss_hold).', $job->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/orders', $job->textBody);
+        self::assertStringContainsString('12 Dec 2026, 11:00 WAT', $job->textBody);
+        self::assertStringNotContainsString('already have been bought', $job->textBody);
+        self::assertStringContainsString('PXO-2026-000042', $job->htmlBody);
+
+        $uncertain = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'job', 'kind' => 'domain_register', 'code' => 'registration_unconfirmed', 'uncertain' => '1',
+        ], 'k2');
+        self::assertStringContainsString('check the registrar account before acting', $uncertain->textBody);
+
+        $compensation = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'compensation', 'kind' => '', 'code' => 'refund_exists', 'uncertain' => '0',
+        ], 'k3');
+        self::assertStringContainsString('automatic refund of undelivered lines on order PXO-2026-000042', $compensation->textBody);
+
+        foreach ([
+            ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'loss_hold', 'order' => 'example.ng'],
+            ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'Provider said <b>no</b>'],
+            ['alert' => 'job', 'kind' => 'vps_create', 'code' => 'loss_hold'],
+            ['alert' => 'other', 'kind' => '', 'code' => 'loss_hold'],
+        ] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $bad + $base + ['uncertain' => '0'], 'k4' . $i);
+                self::fail('rendered an order alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    /** Provisioning PV-45: the daily summary gives counts and the oldest time. */
+    public function testOrderJobsWaitingSummary(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $summary = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z',
+        ], 'k1');
+        self::assertSame('Provisioning jobs waiting for staff: 3', $summary->subject);
+        self::assertStringContainsString('3 provisioning jobs are waiting for staff, the oldest since 11 Dec 2026, 10:30 WAT.', $summary->textBody);
+        self::assertStringContainsString('1 of them may already have been bought', $summary->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/orders', $summary->textBody);
+
+        $one = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '1', 'uncertain' => '0', 'since' => '2026-12-11T09:30:00Z',
+        ], 'k2');
+        self::assertStringContainsString('1 provisioning job is waiting', $one->textBody);
+        self::assertStringNotContainsString('already have been bought', $one->textBody);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, ['name' => 'Olu', 'waiting' => 'many', 'uncertain' => '0', 'since' => ''], 'k3');
+    }
+
     private const string REFERENCE = 'PXC-01JC0000000000000000000000';
 
     /** PY-12, PT-25: the credit email names the amount, the invoice and our reference, and links only to the portal. */

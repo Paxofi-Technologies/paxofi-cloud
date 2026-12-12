@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Unit\Application\Provisioning;
+
+use Paxofi\Core\Contracts\RedisClient;
+use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
+use PaxofiCloud\Application\Provisioning\WaitingJobs;
+use PaxofiCloud\Domain\Provisioning\JobKind;
+use PaxofiCloud\Domain\Staff\StaffRole;
+use PaxofiCloud\Tests\Support\FailingRedis;
+use PaxofiCloud\Tests\Support\FixedProvisioningAlertStore;
+use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\InMemoryRedis;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
+use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use PHPUnit\Framework\TestCase;
+
+/** THREAT-MODEL-PROVISIONING.md PV-41 to PV-47 / PV-T26 to PV-T30. */
+final class ProvisioningStaffAlertsTest extends TestCase
+{
+    private const string ORDER = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+    private FixedProvisioningAlertStore $store;
+    private InMemoryStaffDirectory $directory;
+    private RecordingOutbox $outbox;
+    private InMemoryAuditLog $audit;
+    private MutableClock $clock;
+    private RecordingLogger $logger;
+    private ScriptedRateLimiter $limiter;
+
+    protected function setUp(): void
+    {
+        $this->store = new FixedProvisioningAlertStore();
+        $this->store->numbers[self::ORDER] = 'PXO-2026-000042';
+        $this->directory = new InMemoryStaffDirectory();
+        $this->member('op', 'operator@example.test', 'Olu Operator', StaffRole::ProvisioningOperator);
+        $this->member('bi', 'billing@example.test', 'Bola Billing', StaffRole::Billing);
+        $this->member('ma', 'manager@example.test', 'Ada Manager', StaffRole::SecurityAdmin);
+        $this->member('su', 'support@example.test', 'Sam Support', StaffRole::Support);
+        $this->outbox = new RecordingOutbox();
+        $this->audit = new InMemoryAuditLog();
+        $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-12T10:00:00Z'));
+        $this->logger = new RecordingLogger();
+        $this->limiter = new ScriptedRateLimiter();
+    }
+
+    private function member(string $id, string $email, string $name, StaffRole $role, string $status = 'active'): void
+    {
+        $staffId = str_repeat($id, 16);
+        $this->directory->add($staffId, $status, $role);
+        $this->directory->profiles[$staffId] = ['email' => $email, 'full_name' => $name];
+    }
+
+    private function alerts(?RedisClient $redis = null, ?RateLimiter $limiter = null): ProvisioningStaffAlerts
+    {
+        return new ProvisioningStaffAlerts(
+            $this->store,
+            $this->directory,
+            $this->outbox,
+            $redis ?? new InMemoryRedis(),
+            $limiter ?? $this->limiter,
+            new AuditTrail($this->audit, $this->clock, $this->logger),
+            $this->clock,
+            $this->logger,
+        );
+    }
+
+    /** @return list<string> */
+    private function recipients(): array
+    {
+        $to = array_column($this->outbox->queued, 'to');
+        sort($to);
+
+        return $to;
+    }
+
+    /** @return list<string> */
+    private function messages(): array
+    {
+        return array_column($this->logger->records, 'message');
+    }
+
+    public function testAJobThatNeedsStaffEmailsTheOperatorsAndManagersWithCodesOnly(): void
+    {
+        $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients(), 'PV-42 a: not Billing, not Support');
+        $parameters = $this->outbox->queued[0]['parameters'];
+        self::assertSame(EmailTemplates::ORDER_NEEDS_STAFF, $this->outbox->queued[0]['template']);
+        unset($parameters['name']);
+        self::assertSame([
+            'alert' => 'job',
+            'order' => 'PXO-2026-000042',
+            'kind' => 'domain_register',
+            'code' => 'loss_hold',
+            'uncertain' => '0',
+            'time' => '2026-12-12T10:00:00Z',
+        ], $parameters, 'PV-43: order number and codes, no domain or customer');
+
+        $event = $this->audit->events[0] ?? null;
+        self::assertNotNull($event);
+        self::assertSame(AuditEventType::PROVISIONING_STAFF_ALERT, $event->type);
+        self::assertSame(['alert' => 'job', 'order' => self::ORDER, 'code' => 'loss_hold', 'uncertain' => false, 'members' => 2], $event->details);
+        self::assertContains('provisioning.staff_alert', $this->messages());
+    }
+
+    public function testACompensationThatNeedsStaffEmailsBillingAndManagers(): void
+    {
+        $this->alerts()->compensationNeedsStaff(self::ORDER, 'refund_exists');
+
+        self::assertSame(['billing@example.test', 'manager@example.test'], $this->recipients(), 'PV-42 b');
+        self::assertSame('compensation', $this->outbox->queued[0]['parameters']['alert']);
+        self::assertSame('', $this->outbox->queued[0]['parameters']['kind']);
+    }
+
+    public function testAnUncertainJobSaysSo(): void
+    {
+        $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'registration_unconfirmed', true);
+
+        self::assertSame('1', $this->outbox->queued[0]['parameters']['uncertain']);
+    }
+
+    public function testOneAlertPerOrderAndTypePerDay(): void
+    {
+        $alerts = $this->alerts();
+        $alerts->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+        $alerts->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'cost_unknown', false);
+        self::assertCount(2, $this->outbox->queued, 'a second stuck line on the same order sends nothing more (PV-44 1)');
+
+        $alerts->compensationNeedsStaff(self::ORDER, 'refund_exists');
+        self::assertCount(4, $this->outbox->queued, 'the compensation is a different alert type');
+
+        $this->clock->advance('+1 day');
+        $alerts->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+        self::assertCount(6, $this->outbox->queued, 'a new UTC day may alert again');
+    }
+
+    public function testTheHourlyCapSuppressesAndLogs(): void
+    {
+        $alerts = $this->alerts();
+        for ($i = 0; $i < ProvisioningStaffAlerts::HOURLY_CAP + 3; ++$i) {
+            $order = sprintf('%032x', $i);
+            $this->store->numbers[$order] = sprintf('PXO-2026-%06d', $i + 1);
+            $alerts->jobNeedsStaff($order, JobKind::DomainRegister, 'registrar_unauthorised', false);
+        }
+
+        self::assertCount(ProvisioningStaffAlerts::HOURLY_CAP * 2, $this->outbox->queued, 'PV-44 2: 20 alerts, two members each');
+        self::assertCount(3, array_keys($this->messages(), 'provisioning.staff_alert_suppressed', true));
+        self::assertCount(ProvisioningStaffAlerts::HOURLY_CAP, $this->audit->events);
+    }
+
+    public function testNothingIsSentWhenRedisIsDown(): void
+    {
+        $this->alerts(new FailingRedis())->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+        $this->alerts(new FailingRedis())->compensationNeedsStaff(self::ORDER, 'refund_exists');
+
+        self::assertSame([], $this->outbox->queued, 'PV-44 3: a fault never becomes a flood');
+        self::assertCount(2, array_keys($this->messages(), 'provisioning.staff_alert_failed', true));
+    }
+
+    public function testFailuresNeverThrow(): void
+    {
+        $limiter = new class implements RateLimiter {
+            public function hit(string $key, int $limit, int $windowSeconds): int
+            {
+                throw new \RuntimeException('redis gone');
+            }
+        };
+        $this->alerts(limiter: $limiter)->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+        $this->alerts()->jobNeedsStaff('ffffffffffffffffffffffffffffffff', JobKind::DomainRegister, 'loss_hold', false);
+        $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'Provider said: no', false);
+
+        self::assertSame([], $this->outbox->queued, 'PV-46: an unknown order or a free-text code sends nothing');
+        self::assertCount(3, array_keys($this->messages(), 'provisioning.staff_alert_failed', true));
+    }
+
+    public function testOnlyActiveMembersAreEmailed(): void
+    {
+        $this->member('ex', 'left@example.test', 'Lee Left', StaffRole::ProvisioningOperator, 'disabled');
+
+        $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);
+
+        self::assertNotContains('left@example.test', $this->recipients(), 'PV-T30');
+    }
+
+    public function testTheDailySummaryRunsOnceADayFromSevenUtcWhileJobsWait(): void
+    {
+        $this->store->waiting = new WaitingJobs(3, 1, new \DateTimeImmutable('2026-12-11T09:30:00Z'));
+        $this->clock->setTo(new \DateTimeImmutable('2026-12-12T06:59:00Z'));
+        $alerts = $this->alerts();
+
+        self::assertFalse($alerts->dailySummary(), 'not before 07:00 UTC');
+        self::assertSame(0, $this->store->summaryReads);
+
+        $this->clock->setTo(new \DateTimeImmutable('2026-12-12T07:00:05Z'));
+        self::assertTrue($alerts->dailySummary());
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
+        self::assertSame(EmailTemplates::ORDER_JOBS_WAITING, $this->outbox->queued[0]['template']);
+        self::assertSame(['waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'summary', 'waiting' => 3, 'uncertain_jobs' => 1, 'members' => 2], $this->audit->events[0]->details ?? null);
+
+        self::assertFalse($alerts->dailySummary());
+        $this->clock->advance('+5 hours');
+        self::assertFalse($alerts->dailySummary(), 'once a day');
+        self::assertSame(1, $this->store->summaryReads);
+
+        $this->clock->advance('+1 day');
+        self::assertTrue($alerts->dailySummary());
+    }
+
+    public function testTheSummaryIsSharedBetweenWorkersAndSilentWhenNothingWaits(): void
+    {
+        $redis = new InMemoryRedis();
+        $this->store->waiting = new WaitingJobs(2, 0, new \DateTimeImmutable('2026-12-12T08:00:00Z'));
+
+        self::assertTrue($this->alerts($redis)->dailySummary());
+        self::assertFalse($this->alerts($redis)->dailySummary(), 'a second worker finds today claimed');
+        self::assertSame(1, $this->store->summaryReads);
+
+        $this->outbox->queued = [];
+        $this->store->waiting = new WaitingJobs(0, 0, null);
+        $this->clock->advance('+1 day');
+        self::assertFalse($this->alerts($redis)->dailySummary());
+        self::assertSame([], $this->outbox->queued, 'no summary when nothing waits');
+    }
+
+    public function testTheSummaryIgnoresTheHourlyCapAndSurvivesRedisFaults(): void
+    {
+        $this->store->waiting = new WaitingJobs(1, 0, new \DateTimeImmutable('2026-12-12T08:00:00Z'));
+        for ($i = 0; $i < ProvisioningStaffAlerts::HOURLY_CAP + 1; ++$i) {
+            $this->limiter->hit('provisioning-staff-alerts', ProvisioningStaffAlerts::HOURLY_CAP, 3600);
+        }
+
+        self::assertTrue($this->alerts()->dailySummary(), 'PV-45: not counted against the cap');
+        self::assertFalse($this->alerts(new FailingRedis())->dailySummary());
+        self::assertContains('provisioning.staff_alert_failed', $this->messages());
+    }
+}

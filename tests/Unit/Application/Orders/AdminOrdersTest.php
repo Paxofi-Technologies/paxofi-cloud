@@ -147,7 +147,7 @@ final class FakeOrderSearch implements AdminOrderSearch
             $out[] = [
                 'id' => sprintf('%032x', $i), 'number' => sprintf('PXO-2026-%06d', $i + 1), 'status' => 'paid', 'currency' => 'NGN',
                 'total_minor' => 100, 'placed_at' => '2026-10-31T10:00:00+00:00', 'flagged_for_review' => false, 'account_id' => str_repeat('a', 32),
-                'invoice_number' => null, 'invoice_status' => null, 'attempts' => 0, 'last_attempt_state' => null, 'outside_refund' => false,
+                'invoice_number' => null, 'invoice_status' => null, 'attempts' => 0, 'last_attempt_state' => null, 'outside_refund' => false, 'needs_staff' => false,
                 'owner_name' => null, 'owner_email' => null, 'cursor' => 'cursor-' . $i,
             ];
         }

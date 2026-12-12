@@ -572,6 +572,17 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText('Outside refund')).toBeInTheDocument();
     });
 
+    it('marks an order with a job that needs staff on the list (provisioning PV-48)', async () => {
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: { ...list(), orders: [{ ...row, needs_staff: true }] } } })} />);
+      expect(await screen.findByText('Needs staff')).toBeInTheDocument();
+    });
+
+    it('shows no needs-staff badge otherwise', async () => {
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() } })} />);
+      expect(await screen.findByRole('button', { name: 'PXO-2026-000002' })).toBeInTheDocument();
+      expect(screen.queryByText('Needs staff')).toBeNull();
+    });
+
     it('is offered only to members who may refund, and only for a completed refund', async () => {
       const user = userEvent.setup();
       const routes = { 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: withOutside } };

@@ -1337,6 +1337,8 @@ export interface AdminOrderRow {
   ownerEmail: string | null;
   /** Payments ER-10: a refund made in a gateway's dashboard that is not yet recorded here. */
   outsideRefund: boolean;
+  /** Provisioning PV-48: a job on this order waits for staff. */
+  needsStaff: boolean;
 }
 
 export interface AdminOrderFilters {
@@ -1378,6 +1380,7 @@ function orderRow(raw: unknown): AdminOrderRow | null {
     ownerName: nullableString(o.owner_name),
     ownerEmail: nullableString(o.owner_email),
     outsideRefund: o.outside_refund === true,
+    needsStaff: o.needs_staff === true,
   };
 }
 

@@ -4,15 +4,27 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Application\Provisioning;
 
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\ProvisioningHandler;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
+use PaxofiCloud\Application\Provisioning\WaitingJobs;
 use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Staff\StaffRole;
+use PaxofiCloud\Tests\Support\FixedProvisioningAlertStore;
+use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryProvisioningJobStore;
+use PaxofiCloud\Tests\Support\InMemoryRedis;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-PROVISIONING.md PV-5 to PV-11 / PV-T1, PV-T2, PV-T5, PV-T7, PV-T8. */
@@ -30,7 +42,7 @@ final class ProvisioningWorkerTest extends TestCase
     }
 
     /** @param list<JobOutcome|\Throwable> $script */
-    private function worker(array $script): ProvisioningWorker
+    private function worker(array $script, ?ProvisioningStaffAlerts $alerts = null): ProvisioningWorker
     {
         $this->seen = [];
         $record = function (ClaimedJob $job): void {
@@ -62,7 +74,21 @@ final class ProvisioningWorkerTest extends TestCase
             }
         };
 
-        return new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0);
+        return new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0, $alerts);
+    }
+
+    private function alerts(RecordingOutbox $outbox, ?FixedProvisioningAlertStore $numbers = null): ProvisioningStaffAlerts
+    {
+        $directory = new InMemoryStaffDirectory();
+        $directory->add(str_repeat('op', 16), 'active', StaffRole::ProvisioningOperator);
+        $directory->profiles[str_repeat('op', 16)] = ['email' => 'operator@example.test', 'full_name' => 'Olu Operator'];
+        if ($numbers === null) {
+            $numbers = new FixedProvisioningAlertStore();
+            $numbers->numbers['o1'] = 'PXO-2026-000001';
+        }
+        $logger = new RecordingLogger();
+
+        return new ProvisioningStaffAlerts($numbers, $directory, $outbox, new InMemoryRedis(), new ScriptedRateLimiter(), new AuditTrail(new InMemoryAuditLog(), $this->clock, $logger), $this->clock, $logger);
     }
 
     /** @param array<int, string> $lines */
@@ -175,6 +201,111 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertSame(JobState::Succeeded, $this->store->jobs['o1-1']['state']);
         self::assertContains('lease_expired', array_column($this->store->events, 'event'));
         self::assertFalse($this->store->finish($claimed, JobState::Failed, 'late', null, false, null, $this->clock->now()), 'the dead worker cannot overwrite the result (PV-T3)');
+    }
+
+    /** PV-41 a, PV-T26: staff hear about a job as soon as it needs them, and only then. */
+    public function testAJobThatNeedsStaffAlertsTheOperators(): void
+    {
+        $this->started('o1', [1 => 'domain_register', 2 => 'domain_register', 3 => 'domain_register']);
+        $outbox = new RecordingOutbox();
+
+        $this->worker([JobOutcome::succeeded(), JobOutcome::failed('name_taken'), JobOutcome::needsStaff('loss_hold')], $this->alerts($outbox))->runOnce();
+
+        self::assertCount(1, $outbox->queued, 'succeeded and failed jobs send nothing');
+        self::assertSame('operator@example.test', $outbox->queued[0]['to']);
+        self::assertSame(['job', 'PXO-2026-000001', 'loss_hold', '0'], [
+            $outbox->queued[0]['parameters']['alert'],
+            $outbox->queued[0]['parameters']['order'],
+            $outbox->queued[0]['parameters']['code'],
+            $outbox->queued[0]['parameters']['uncertain'],
+        ]);
+    }
+
+    public function testAnUncertainJobAtItsLastAttemptAlertsAsUncertain(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+        $worker = $this->worker([new \RuntimeException('boom'), JobOutcome::failed('name_taken')], $this->alerts($outbox));
+
+        $worker->runOnce();
+        self::assertCount(0, $outbox->queued, 'a retry is not an alert');
+        $this->clock->advance('+2 minutes');
+        $worker->runOnce();
+
+        self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state']);
+        self::assertSame(['name_taken', '1'], [$outbox->queued[0]['parameters']['code'] ?? null, $outbox->queued[0]['parameters']['uncertain'] ?? null]);
+    }
+
+    /** PV-41: a worker whose lease ran out wrote nothing, so it alerts nothing. */
+    public function testAWorkerThatLostItsLeaseSendsNoAlert(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+        $store = $this->store;
+        $clock = $this->clock;
+        $handler = new class ($store, $clock) implements ProvisioningHandler {
+            public function __construct(private InMemoryProvisioningJobStore $store, private MutableClock $clock)
+            {
+            }
+
+            public function kind(): JobKind
+            {
+                return JobKind::DomainRegister;
+            }
+
+            public function run(ClaimedJob $job): JobOutcome
+            {
+                $this->clock->advance('+11 minutes');
+                $this->store->reclaimExpired($this->clock->now());
+
+                return JobOutcome::needsStaff('loss_hold');
+            }
+        };
+
+        (new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0, $this->alerts($outbox)))->runOnce();
+
+        self::assertSame(JobState::RetryWait, $this->store->jobs['o1-1']['state']);
+        self::assertSame([], $outbox->queued);
+    }
+
+    /** PV-7 and PV-41: a lease that runs out on the last attempt sends the job to staff, and staff hear about it. */
+    public function testALostLeaseOnTheLastAttemptAlertsAsUncertain(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+        $this->store->jobs['o1-1']['attempts'] = 5;
+        self::assertNotNull($this->store->claim([JobKind::DomainRegister], $this->clock->now(), ProvisioningWorker::LEASE_SECONDS));
+
+        $this->clock->advance('+11 minutes');
+        $this->worker([], $this->alerts($outbox))->runOnce();
+
+        self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state']);
+        self::assertSame(['worker_lost', '1'], [$outbox->queued[0]['parameters']['code'] ?? null, $outbox->queued[0]['parameters']['uncertain'] ?? null]);
+    }
+
+    /** PV-46, PV-T29: an alert that cannot be sent changes nothing. */
+    public function testAFailingAlertNeverChangesTheJob(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+
+        $this->worker([JobOutcome::needsStaff('loss_hold')], $this->alerts($outbox, new FixedProvisioningAlertStore()))->runOnce();
+
+        self::assertSame(JobState::NeedsStaff, $this->store->jobs['o1-1']['state']);
+        self::assertSame([], $outbox->queued, 'unknown order number: logged, not sent');
+    }
+
+    /** PV-45: each loop asks for the daily summary, even with no handlers. */
+    public function testEachPassAsksForTheDailySummary(): void
+    {
+        $numbers = new FixedProvisioningAlertStore();
+        $numbers->waiting = new WaitingJobs(1, 0, new \DateTimeImmutable('2026-12-10T08:00:00Z'));
+        $outbox = new RecordingOutbox();
+
+        (new ProvisioningWorker($this->store, $this->clock, [], null, $this->alerts($outbox, $numbers)))->runOnce();
+
+        self::assertSame(1, $numbers->summaryReads);
+        self::assertSame(EmailTemplates::ORDER_JOBS_WAITING, $outbox->queued[0]['template'] ?? null);
     }
 
     public function testOnlyKindsWithAHandlerAreClaimed(): void
