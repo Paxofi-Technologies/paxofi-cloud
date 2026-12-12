@@ -371,8 +371,9 @@ final readonly class CliProvider implements Provider
             };
             // Registrar availability check for customer search (DS-13): answered by the provider worker,
             // which can open the DomainNameAPI key; the web tier only queues names in Redis.
-            // GO-14: DomainNameAPI answers most names and go54 answers Nigerian extensions; null while
-            // neither is connected. Opened in the worker only.
+            // GO-16: each zone is checked by the registrar named in RoutedAvailabilityChecker::LOOKUP_VIA,
+            // else by DomainNameAPI (today every zone, Nigerian ones included: go54 has no approved lookup).
+            // go54's lookup stays wired but is asked only for zones the table gives it. Null while neither is connected. Worker only.
             $availabilityChecker = static function () use ($c, $appEnv, $domainNameApi): ?AvailabilityChecker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);

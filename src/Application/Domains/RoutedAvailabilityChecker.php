@@ -10,20 +10,43 @@ use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 
 /**
- * Sends each name to the registrar allowed to sell it (THREAT-MODEL-DOMAIN-PRICING.md
- * GO-14): an extension with one allowed registrar (GO-13, Nigerian
- * extensions → go54) goes only to that registrar's check; every other name
- * goes to the default check (DomainNameAPI). A registrar that is not
- * connected leaves its names unanswered. One failing registrar does not
- * discard the other's answers; its own names then get an unknown answer
- * carrying the fixed failure code, so the failure stays visible (GO-15). If
- * every call failed, the first failure is thrown.
+ * Sends each name to the registrar that checks availability for its zone
+ * (THREAT-MODEL-DOMAIN-PRICING.md GO-16): the registrar named for the zone
+ * in LOOKUP_VIA, or else the default check (DomainNameAPI). Who checks is
+ * separate from who sells: Nigerian extensions are still sold through go54
+ * only (GO-13), but go54 has no approved availability call, so they are
+ * checked by the default until a Nigerian registrar with one is added here.
+ * A registrar that is not connected leaves its names unanswered. One failing
+ * registrar does not discard the other's answers; its own names then get an
+ * unknown answer carrying the fixed failure code, so the failure stays
+ * visible (GO-15). If every call failed, the first failure is thrown. When
+ * the answering registrar is not the extension's only seller, a premium
+ * price is dropped (GO-16 (3)).
  */
 final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
 {
-    /** @param array<string, AvailabilityChecker> $only registrar name => its check, for extensions with one allowed registrar */
-    public function __construct(private ?AvailabilityChecker $default, private array $only)
+    /**
+     * Zone (last label) => registrar whose availability check answers it. Changed only by a reviewed PR.
+     * Empty: go54's approved actions have no lookup (GO-16), so `ng` goes to the default check.
+     *
+     * @var array<string, string>
+     */
+    public const array LOOKUP_VIA = [];
+
+    /**
+     * @param array<string, AvailabilityChecker> $only registrar name => its check, for zones in the lookup table
+     * @param array<string, string> $lookupVia zone => registrar; tests pass their own
+     */
+    public function __construct(private ?AvailabilityChecker $default, private array $only, private array $lookupVia = self::LOOKUP_VIA)
     {
+    }
+
+    /** The registrar that checks this extension, or null for the default check. */
+    public function routeFor(string $tld): ?string
+    {
+        $labels = explode('.', strtolower($tld));
+
+        return $this->lookupVia[end($labels)] ?? null;
     }
 
     public function checkAvailability(array $domains): array
@@ -34,8 +57,7 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
         /** @var array<string, list<string>> $groups route => names; '' is the default check */
         $groups = [];
         foreach ($domains as $domain) {
-            $only = RegistrarChoice::onlyRegistrar(explode('.', $domain, 2)[1] ?? '');
-            $groups[$only ?? ''][] = $domain;
+            $groups[$this->routeFor(explode('.', $domain, 2)[1] ?? '') ?? ''][] = $domain;
         }
         $answers = [];
         $failure = null;
@@ -49,7 +71,9 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
             }
             $called++;
             try {
-                $answers += $checker->checkAvailability($names);
+                foreach ($checker->checkAvailability($names) as $domain => $answer) {
+                    $answers[$domain] ??= self::forSeller($domain, $route, $answer);
+                }
             } catch (RegistrarUnavailable $e) {
                 $failure ??= $e;
                 foreach ($names as $name) {
@@ -62,5 +86,16 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
         }
 
         return $answers + $failed;
+    }
+
+    /** GO-16 (3): another registrar's premium cost says nothing about the seller's, so it is dropped. */
+    private static function forSeller(string $domain, string $route, AvailabilityAnswer $answer): AvailabilityAnswer
+    {
+        $seller = RegistrarChoice::onlyRegistrar(explode('.', $domain, 2)[1] ?? '');
+        if ($seller === null || $seller === $route || $answer->premiumCost === null) {
+            return $answer;
+        }
+
+        return new AvailabilityAnswer($answer->status, $answer->premium);
     }
 }
