@@ -451,6 +451,44 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** THREAT-MODEL-SERVICE-STATUS.md SS-12 / SS-T10: fixed labels, numbers and times; anything else is refused. */
+    public function testServiceDownAndRecoveredEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $down = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, [
+            'name' => 'Olu', 'service' => 'paystack', 'outcome' => 'server_error', 'code' => '503', 'failures' => '4', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k1');
+        self::assertSame('Service down: Paystack', $down->subject);
+        self::assertStringContainsString('the last 4 calls to it in a row failed', $down->textBody);
+        self::assertStringContainsString('server error (HTTP 503) (12 Dec 2026, 11:00 WAT)', $down->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/service-status', $down->textBody);
+
+        $quiet = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, [
+            'name' => 'Olu', 'service' => 'go54', 'outcome' => 'no_response', 'code' => '0', 'failures' => '3', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k2');
+        self::assertStringContainsString('no answer came back', $quiet->textBody);
+        self::assertStringNotContainsString('HTTP', $quiet->textBody);
+
+        $up = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_RECOVERED, [
+            'name' => 'Olu', 'service' => 'brevo', 'since' => '2026-12-12T10:00:00Z', 'time' => '2026-12-12T10:45:00Z',
+        ], 'k3');
+        self::assertSame('Service back up: Brevo', $up->subject);
+        self::assertStringContainsString('Brevo is answering again (12 Dec 2026, 11:45 WAT). We first saw it down at 12 Dec 2026, 11:00 WAT.', $up->textBody);
+
+        $base = ['name' => 'Olu', 'service' => 'paystack', 'outcome' => 'server_error', 'code' => '503', 'failures' => '3', 'time' => '2026-12-12T10:00:00Z'];
+        foreach ([['service' => 'hetzner'], ['outcome' => 'auth_refused'], ['code' => '99'], ['code' => '503<b>'], ['failures' => '0'], ['service' => 'https://evil.test']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, $bad + $base, 'k4' . $i);
+                self::fail('rendered a service alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_RECOVERED, ['name' => 'Olu', 'service' => 'brevo', 'since' => '', 'time' => ''], 'k5');
+    }
+
     private const string REFERENCE = 'PXC-01JC0000000000000000000000';
 
     /** PY-12, PT-25: the credit email names the amount, the invoice and our reference, and links only to the portal. */

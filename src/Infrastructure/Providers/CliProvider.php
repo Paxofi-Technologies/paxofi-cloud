@@ -16,6 +16,7 @@ use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\TlsReachability;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
+use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use Paxofi\Core\Contracts\RedisClient;
@@ -546,7 +547,20 @@ final readonly class CliProvider implements Provider
                 new TlsReachability(),
                 new SystemClock(),
                 self::serviceHosts($appEnv),
-            )));
+            ), static function () use ($c): ServiceDownAlerts {
+                $redis = Resolve::get($c, RedisClient::class);
+
+                return new ServiceDownAlerts(
+                    new RedisServiceCallLog(static fn (): RedisClient => $redis),
+                    Resolve::get($c, StaffDirectory::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    $redis,
+                    new RedisRateLimiter($redis),
+                    Resolve::get($c, AuditTrail::class),
+                    new SystemClock(),
+                    Resolve::get($c, Logger::class),
+                );
+            }));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

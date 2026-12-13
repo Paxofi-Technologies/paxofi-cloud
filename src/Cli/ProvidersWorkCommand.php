@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Cli;
 
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
+use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
 use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
@@ -35,7 +36,8 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * minute moves the daily lookup self-test on by a few extensions (DS-31).
  * Every loop it also starts fulfilment of paid orders and runs due
  * provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1, PV-14), and moves a
- * Service status Check now on by a few services (THREAT-MODEL-SERVICE-STATUS.md SS-7).
+ * Service status Check now on by a few services (THREAT-MODEL-SERVICE-STATUS.md SS-7);
+ * once a minute it emails staff about services that turned Down or came back (SS-9).
  * Runs for a bounded time and exits so the container restarts it fresh. A
  * failing price sync never stops credential intake or another registrar's.
  */
@@ -57,6 +59,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): FulfilmentStarter)|null $fulfilment starts paid orders (PV-1 to PV-3), every loop
      * @param (\Closure(): ProvisioningWorker)|null $provisioning runs due provisioning jobs (PV-6 to PV-11), every loop
      * @param (\Closure(): ServiceCheckWorker)|null $serviceCheck Service status Check now (SS-7), a few services a loop
+     * @param (\Closure(): ServiceDownAlerts)|null $serviceAlerts down and recovery emails (SS-9 to SS-13), at most once a minute
      */
     public function __construct(
         private \Closure $intake,
@@ -72,6 +75,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $fulfilment = null,
         private ?\Closure $provisioning = null,
         private ?\Closure $serviceCheck = null,
+        private ?\Closure $serviceAlerts = null,
     ) {
     }
 
@@ -112,6 +116,7 @@ final readonly class ProvidersWorkCommand implements Command
         $starter = null;
         $jobs = null;
         $serviceChecks = null;
+        $downAlerts = null;
         $nextSelfTest = 0;
         do {
             $handled = $intake->runOnce();
@@ -158,6 +163,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The run stays pending and is abandoned after 10 minutes (SS-7).
                     $this->console->error('Service check failed: ' . $e::class);
+                }
+            }
+            if ($this->serviceAlerts !== null && !$once) {
+                try {
+                    // Built once and kept, so it can tell when its last check ran (SS-9).
+                    $downAlerts ??= ($this->serviceAlerts)();
+                    $downAlerts->checkIfDue();
+                } catch (\Throwable $e) {
+                    // Alerts never stop the worker (SS-13); the page still shows the outage.
+                    $this->console->error('Service down alerts failed: ' . $e::class);
                 }
             }
             if ($this->selfTest !== null && !$once && time() >= $nextSelfTest) {

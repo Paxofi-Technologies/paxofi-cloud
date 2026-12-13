@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Email;
 
+use PaxofiCloud\Application\Monitoring\CallOutcome;
+use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundReason;
@@ -56,6 +58,9 @@ final readonly class EmailTemplates
     public const string ORDER_NEEDS_STAFF = 'order-needs-staff';
     public const string ORDER_JOBS_WAITING = 'order-jobs-waiting';
     public const string REGISTRAR_UNAVAILABLE = 'registrar-unavailable';
+    /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
+    public const string SERVICE_DOWN = 'service-down';
+    public const string SERVICE_RECOVERED = 'service-recovered';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -144,7 +149,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED];
     }
 
     /** @param array<string, string> $parameters */
@@ -167,6 +172,8 @@ final readonly class EmailTemplates
             self::ORDER_NEEDS_STAFF => $this->orderNeedsStaff($to, $name, $parameters, $idempotencyKey),
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
+            self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
+            self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -515,6 +522,93 @@ final readonly class EmailTemplates
             $link,
             'You get this alert at most once a day for each registrar.',
         ), self::REGISTRAR_UNAVAILABLE, $key);
+    }
+
+    /**
+     * SS-12: a monitored service has failed 3 or more times in a row. Service key, failure class,
+     * HTTP code, count and time only.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function serviceDown(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $service = MonitoredService::tryFrom($parameters['service'] ?? '') ?? throw new \InvalidArgumentException('Unknown service.');
+        $outcome = match ($parameters['outcome'] ?? '') {
+            CallOutcome::ServerError->value => 'the service answered with a server error',
+            CallOutcome::NoResponse->value => 'no answer came back (network, DNS, TLS or timeout)',
+            default => throw new \InvalidArgumentException('Unknown failure class.'),
+        };
+        if (preg_match('/^(0|[1-5]\d\d)$/', $parameters['code'] ?? '') !== 1 || preg_match('/^[1-9]\d{0,5}$/', $parameters['failures'] ?? '') !== 1) {
+            throw new \InvalidArgumentException('Code and failures must be whole numbers.');
+        }
+        if ($parameters['code'] !== '0') {
+            $outcome .= sprintf(' (HTTP %s)', $parameters['code']);
+        }
+        $time = self::time($parameters['time'] ?? '');
+        $what = sprintf(
+            '%s looks down: the last %s calls to it in a row failed, and on the last one %s (%s). Features that use it may fail until it answers again. Check the provider\'s status page, and use Check now on the Service status page to test the connection.',
+            $service->label(),
+            $parameters['failures'],
+            $outcome,
+            $time,
+        );
+        $link = $this->adminUrl . '/service-status';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Service down: ' . $service->label(), $text, $this->html(
+            'A service looks down',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Service status',
+            $link,
+            'You get one alert per outage, at most once every 6 hours for each service, and a note when it answers again.',
+        ), self::SERVICE_DOWN, $key);
+    }
+
+    /**
+     * SS-11: a service we alerted on answers normally again.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function serviceRecovered(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $service = MonitoredService::tryFrom($parameters['service'] ?? '') ?? throw new \InvalidArgumentException('Unknown service.');
+        $since = self::time($parameters['since'] ?? '');
+        $time = self::time($parameters['time'] ?? '');
+        $what = sprintf('%s is answering again (%s). We first saw it down at %s.', $service->label(), $time, $since);
+        $link = $this->adminUrl . '/service-status';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Service back up: ' . $service->label(), $text, $this->html(
+            'A service is back up',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Service status',
+            $link,
+            'This follows the down alert you had for this service.',
+        ), self::SERVICE_RECOVERED, $key);
     }
 
     /** Founder bootstrap notice (§6.23): which roles were added, by the operator command, and where to review them. */

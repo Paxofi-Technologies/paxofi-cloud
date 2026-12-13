@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | ACC-005 (`reports.view`), SEC-012 (outbound calls only to allow-listed hosts) |
 | Standard | OWASP ASVS 5.0, Level 2 (status data holds no secrets or customer data) |
-| Status | Written **before** its code (12 Dec 2026). Builds on THREAT-MODEL-PROVIDER-CONNECTIONS.md (PC-6 worker split) and THREAT-MODEL-DOMAIN-SEARCH.md (DS-29 to DS-31: lookup health and self-test, which stay where they are). |
+| Status | Written **before** its code (12 Dec 2026; down alerts 13 Dec 2026). Builds on THREAT-MODEL-PROVIDER-CONNECTIONS.md (PC-6 worker split) and THREAT-MODEL-DOMAIN-SEARCH.md (DS-29 to DS-31: lookup health and self-test, which stay where they are). |
 
 ## 1. Scope
 
@@ -29,8 +29,8 @@ This model covers:
 - **The Service status page,** read-only, in the admin console.
 - **Check now.** A button that asks the provider worker to try to reach every service at once.
 
-Out of scope: alerting staff by email when a service goes down. That is a
-follow-up (SS-R2).
+- **Down alerts** (added 13 Dec 2026, SS-9 to SS-13): staff are emailed when a
+  service turns *Down*, and once more when it answers again.
 
 ## 2. Assets
 
@@ -54,6 +54,8 @@ Staff browser ──(Cloudflare Access + staff session + reports.view)──▶ 
                                                                    └─▶ POST check now (CSRF, rate limit) ─▶ Redis run state
 provider-worker: picks up the run, 3 services a loop: DNS (public addresses only) + TLS handshake to the
                  service's fixed host on 443, no HTTP request, no credential ─▶ Redis run state
+provider-worker: once a minute reads the 14 summaries (SS-4) ─▶ Redis episode and cooldown keys
+                 ─▶ email outbox (MySQL) ─▶ mail-worker ─▶ Provisioning Operators and staff managers
 ```
 
 Boundaries:
@@ -73,6 +75,11 @@ Boundaries:
 | SS-6 | **Who can see it.** `GET /admin-api/v1/service-status` needs `reports.view` (Billing, Provisioning Operator, Catalogue, Finance and Super Admin hold it). The response is rebuilt from allow-listed values only: known service keys, known outcome classes, integer codes and times. |
 | SS-7 | **Check now.** `POST /admin-api/v1/service-status/check` (`reports.view`, CSRF) starts one shared run. Only one run can be active, and a new one can start no sooner than 60 seconds after the last one started (Redis `SET NX` lock). Per staff member: 5 runs an hour. Every request is audited (`service_status.check_requested`), including refusals. The provider worker checks 3 services per loop, so customer availability checks never wait long. For each service it resolves the fixed host, refuses any non-public address (the ProviderHttpClient rules), and opens a TLS 1.2+ connection to port 443, verifying the certificate for that host. It sends no HTTP request and no credential. It records `reachable` with the time, or `unreachable` with a fixed reason code: `dns`, `non_public`, `connect` or `tls`. The run's results are kept 24 hours and shown to everyone who can see the page. |
 | SS-8 | **Honest labels.** The page explains the difference between the two parts. *Recent calls* show what real calls saw, including refused keys. *Check now* only proves the provider worker can reach the service's host and that the certificate is valid. Real calls for email and payments come from their own workers on the same host and network, so a reachable result there is a good proxy, not proof. |
+| SS-9 | **Detection off the call path.** The provider worker reads the 14 service summaries (SS-4) at most once a minute and applies the SS-5 rules. Nothing is added to the real calls, so SS-3 still holds. Only *Down* (3 or more `no_response` or `server_error` calls in a row) raises an alert; the other states stay on the page (SS-R5). |
+| SS-10 | **One alert per outage.** An outage is an *episode*: a Redis key per service (`SET NX`, 7-day expiry) created when the service is first seen *Down*. Only the call that creates it can send the down alert, and only if it also claims the service's 6-hour cooldown key (`SET NX`) and the shared limit of 10 alerts an hour. A service that stays *Down* raises no further email. The episode ends, with no email, when the service shows no call for 24 hours (*Not used*). If a Redis step fails, nothing is sent. |
+| SS-11 | **One recovery note per alerted outage.** When the latest real call succeeds again with no outage calls in a row, the episode ends. If its down alert was sent, one `service-recovered` email goes to the same people, claimed once per episode (`SET NX`) and inside the same hourly limit. A flapping service therefore sends at most one down alert and one recovery note per 6 hours. |
+| SS-12 | **Who is told, and what.** Active Provisioning Operators and staff managers (the PV-42 audience) through the email outbox, with the templates `service-down` and `service-recovered`. Parameters are the service key from `MonitoredService` (shown by its fixed label), the last failure class (`server_error` or `no_response`), the HTTP code when there was one, the number of failures in a row and UTC times. Never a URL, body, credential, domain or customer detail. The email links to the Service status page. |
+| SS-13 | **Best effort and recorded.** The check never throws into the worker loop and never changes a job, a call or the status data. Each alert is logged as `service_status.alert` and audited (`service_status.alert`) with the service key, `down` or `recovered`, failures in a row and the number of staff emailed. A capped alert is logged as `service_status.alert_suppressed`. |
 
 ## 5. Threats (STRIDE)
 
@@ -86,17 +93,26 @@ Boundaries:
 | SS-T6 | T | A crafted Redis value shows a false status or injects markup | Anything able to write Redis is already trusted (boundary 3); values are validated on read (SS-6), React escapes everything | `ServiceStatusTest` (malformed state is ignored) |
 | SS-T7 | R | Nobody can tell who started a check | SS-7 audit with staff ID and request context, refusals included | `ServiceCheckTest` |
 | SS-T8 | I | A wrong "working" hides an outage, or a credential-less check is misread as proof that the API works | SS-5 conservative rules (refused keys and rate limits shown as their own states); SS-8 wording on the page | `ServiceStatusTest`, page test |
+| SS-T9 | D | A flapping or long outage floods staff inboxes | SS-10 and SS-11: one episode per outage, a 6-hour cooldown per service, 10 alerts an hour in all, one recovery note per alerted episode | `ServiceDownAlertsTest` |
+| SS-T10 | I | The alert email carries a URL, credential, customer domain or error text | SS-12: parameters are enum keys, fixed classes, integers and times; the template refuses anything else | `EmailTemplatesTest`, `ServiceDownAlertsTest` |
+| SS-T11 | D | Alerting breaks or slows the provider worker, or a real call | SS-9 and SS-13: read-only on the status data, off the call path; every error is caught and logged; Redis failures send nothing | `ServiceDownAlertsTest` (failing Redis) |
+| SS-T12 | S | Crafted Redis state triggers a false alert | Boundary 3 (Redis writers are trusted); summaries are validated on read; the worst case is one email to staff, capped by SS-10 | `ServiceDownAlertsTest` |
+| SS-T13 | R | Nobody can tell who was told about an outage, or when | SS-13 audit event with the service, kind and member count | `ServiceDownAlertsTest` |
 
 ## 6. Residual risks
 
 | ID | Risk | Why accepted |
 |---|---|---|
 | SS-R1 | Check now runs from the provider worker, not from the mail or payments worker | Same host and same egress network (deploy compose); real-call recording (SS-2) covers each worker's own view |
-| SS-R2 | Nobody is told when a service goes down; staff must open the page | Follow-up: a staff alert when a service turns *Down*, with a cooldown, through the existing staff alert email |
+| SS-R2 | ~~Nobody is told when a service goes down; staff must open the page~~ | Closed 13 Dec 2026 by SS-9 to SS-13 |
 | SS-R3 | A service the platform has not called in 24 hours shows no recent status | Check now covers it; the page says "not used in 24 hours" instead of "working" |
+| SS-R4 | If every email provider is down at once, the down alert waits in the outbox until one answers | The outbox retries with failover across three providers; the page still shows the outage |
+| SS-R5 | *Access refused* and *Rate limited* raise no email | They are shown on the page; a changed credential already emails staff (provider connections); a refused key usually follows a staff change |
+| SS-R6 | An outage is noticed up to a minute after the third failed call, and only once the platform has called the service 3 times | Real calls drive the status by design (SS-2); Check now covers quiet services |
 
 ## 7. Review log
 
 | Date | Change | By |
 |---|---|---|
 | 2026-12-12 | Baseline, written before code | Claude (security engineering) |
+| 2026-12-13 | Down alerts (SS-9 to SS-13, SS-T9 to SS-T13, SS-R4 to SS-R6); SS-R2 closed. Written before code | Claude (security engineering) |
