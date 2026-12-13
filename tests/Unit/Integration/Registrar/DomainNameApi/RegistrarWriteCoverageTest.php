@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Registrar\RegistrarAction;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
@@ -75,18 +76,33 @@ final class RegistrarWriteCoverageTest extends TestCase
         }
     }
 
-    public function testNamecheapOperationsAreAllReadsAndAskTheGuardFirst(): void
+    public function testNamecheapWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
-        foreach (NamecheapOperation::cases() as $operation) {
-            self::assertFalse($operation->action()->isWrite(), $operation->value . ': add a write test when Namecheap writes arrive');
-        }
-        // A read passes the guard even with writes disabled, and only then is the credential loaded.
-        $transport = (new FakeProviderTransport())->expectRaw('POST', '/xml.response', 200, '<?xml version="1.0"?><ApiResponse Status="OK"/>');
-        $credentials = new StaticCredentialSource(['namecheap-staging' => '{"api_user":"a","username":"a","api_key":"abcdefgh12","client_ip":"8.8.4.4"}']);
-        $guard = new RegistrarWriteGuard(false, new AuditTrail(new InMemoryAuditLog(), new FixedClock(new \DateTimeImmutable('2026-10-24T06:00:00Z')), new RecordingLogger()));
-        (new NamecheapClient($transport, $credentials, 'namecheap-staging', NamecheapEnvironment::Live, $guard))->send(NamecheapOperation::GetPricing, ['ProductType' => 'DOMAIN'], 'register');
+        // PV-77, PV-T56: domains.create is the only Namecheap write.
+        $writes = array_values(array_filter(NamecheapOperation::cases(), static fn (NamecheapOperation $o): bool => $o->action()->isWrite()));
+        self::assertSame([NamecheapOperation::DomainsCreate], $writes);
+        self::assertSame(RegistrarAction::Register, NamecheapOperation::DomainsCreate->action());
 
-        self::assertSame(1, $credentials->loads);
+        $credentials = new StaticCredentialSource(['namecheap-staging' => '{"api_user":"a","username":"a","api_key":"abcdefgh12","client_ip":"8.8.4.4"}']);
+        $audit = new InMemoryAuditLog();
+        $guard = new RegistrarWriteGuard(false, new AuditTrail($audit, new FixedClock(new \DateTimeImmutable('2026-10-24T06:00:00Z')), new RecordingLogger()));
+        $transport = new FakeProviderTransport();
+        $client = new NamecheapClient($transport, $credentials, 'namecheap-staging', NamecheapEnvironment::Live, $guard);
+        try {
+            $client->post(NamecheapOperation::DomainsCreate, ['DomainName' => 'example.com']);
+            self::fail('a Namecheap write went out with writes disabled');
+        } catch (RegistrarWritesDisabled) {
+        }
+        self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
+        self::assertSame([], $transport->sent);
+        self::assertCount(1, $audit->events);
+
+        // A read passes the guard even with writes disabled, and only then is the credential loaded.
+        $transport->expectRaw('POST', '/xml.response', 200, '<?xml version="1.0"?><ApiResponse Status="OK"/>')
+            ->expectRaw('POST', '/xml.response', 200, '<?xml version="1.0"?><ApiResponse Status="OK"/>');
+        $client->send(NamecheapOperation::GetPricing, ['ProductType' => 'DOMAIN'], 'register');
+        $client->post(NamecheapOperation::DomainsGetInfo, ['DomainName' => 'example.com']);
+        self::assertSame(2, $credentials->loads);
     }
 
     public function testDynadotOperationsAreAllReadsAndAskTheGuardFirst(): void

@@ -115,6 +115,7 @@ use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
 use PaxofiCloud\Cli\PricesProbeSpaceshipCommand;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapEnvironment;
+use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapRegistrar;
 use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
@@ -488,6 +489,14 @@ final readonly class CliProvider implements Provider
                             $guard,
                             new SystemClock(),
                         )),
+                        // PV-77: registration gets its own client, with the normal 1 MiB cap (the 16 MiB cap is for the price sheet only).
+                        new NamecheapRegistrar(new NamecheapClient(
+                            $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint(NamecheapEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap]]),
+                            $credentials,
+                            ProviderConnection::Namecheap->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            NamecheapEnvironment::Live,
+                            $guard,
+                        )),
                     ];
                     // PV-72: the same check customer search uses, asked once more just before buying.
                     $availability = $availabilityChecker();
@@ -495,6 +504,7 @@ final readonly class CliProvider implements Provider
                     $registrars = [
                         new SimulatedRegistrar(DomainNameApiClient::PROVIDER, $appEnv),
                         new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
+                        new SimulatedRegistrar(NamecheapClient::PROVIDER, $appEnv),
                     ];
                     // PV-76: the real check where connected, with the simulate-premium- and simulate-taken- names answered here.
                     $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);

@@ -10,16 +10,21 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
  * Every Namecheap command this adapter may send, with the registrar action it
  * performs. A request can only be built from one of these, so a write can
  * never go out under a read's name (DR-4). Writes are added here, each with
- * its write action, when the registration flows need them.
+ * its write action, when the registration flows need them
+ * (THREAT-MODEL-PROVISIONING.md PV-77).
  */
 enum NamecheapOperation: string
 {
     case GetPricing = 'namecheap.users.getPricing';
+    case DomainsCreate = 'namecheap.domains.create';
+    case DomainsGetInfo = 'namecheap.domains.getInfo';
 
     public function action(): RegistrarAction
     {
         return match ($this) {
             self::GetPricing => RegistrarAction::PriceList,
+            self::DomainsCreate => RegistrarAction::Register,
+            self::DomainsGetInfo => RegistrarAction::DomainDetails,
         };
     }
 }
