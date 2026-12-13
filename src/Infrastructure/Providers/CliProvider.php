@@ -86,6 +86,7 @@ use PaxofiCloud\Application\Provisioning\Registration\NameServers;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
@@ -472,7 +473,7 @@ final readonly class CliProvider implements Provider
             $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
-            $registrationHandler = static function () use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi): DomainRegisterHandler {
+            $registrationHandler = static function () use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -488,11 +489,15 @@ final readonly class CliProvider implements Provider
                             new SystemClock(),
                         )),
                     ];
+                    // PV-72: the same check customer search uses, asked once more just before buying.
+                    $availability = $availabilityChecker();
                 } else {
                     $registrars = [
                         new SimulatedRegistrar(DomainNameApiClient::PROVIDER, $appEnv),
                         new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
                     ];
+                    // PV-76: the real check where connected, with the simulate-premium- and simulate-taken- names answered here.
+                    $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);
                 }
 
                 // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
@@ -508,6 +513,7 @@ final readonly class CliProvider implements Provider
                     NameServers::fromSetting((string) getenv('DOMAIN_DEFAULT_NAMESERVERS')),
                     $audit,
                     new SystemClock(),
+                    $availability,
                 );
             };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.

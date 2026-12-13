@@ -8,21 +8,25 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainCostStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\ProvisioningHandler;
+use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Registrar\CostAmount;
 
 /**
  * Registers the domain of one paid order line (THREAT-MODEL-PROVISIONING.md
  * §4.1, PV-15 to PV-23). In order: the registrar stored on the line, an
  * uncertain job only looks the domain up (never registers twice), then the
- * period, name servers, registrant and loss guard are checked before the one
- * register call. A success is recorded in `domains`.
+ * period, name servers, registrant and loss guard are checked, and the
+ * registrar is asked about the name once more (§4.10, PV-71 to PV-75), before
+ * the one register call. A success is recorded in `domains`.
  */
 final readonly class DomainRegisterHandler implements ProvisioningHandler
 {
@@ -43,6 +47,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         private ?array $nameServers,
         private AuditTrail $audit,
         private Clock $clock,
+        private ?AvailabilityChecker $availability,
     ) {
         $byProvider = [];
         foreach ($registrars as $registrar) {
@@ -84,6 +89,11 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         $hold = $job->lossApproved ? null : $this->lossGuard($line);
         if ($hold !== null) {
             return $hold;
+        }
+        // PV-71: a price approval skips only the loss guard; the name is always asked about again.
+        $refusal = $this->stillAvailable($line);
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         return $this->recorded($line, $registrar, $registrar->register(new RegistrationRequest($line->domain, $line->years, $registrant, $this->nameServers)));
@@ -136,6 +146,56 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         }
 
         return null;
+    }
+
+    /** PV-72 to PV-75: null only for an available, non-premium answer for this name. */
+    private function stillAvailable(RegistrationLine $line): ?JobOutcome
+    {
+        if ($this->availability === null) {
+            return JobOutcome::needsStaff('availability_unchecked');
+        }
+        try {
+            $answer = $this->availability->checkAvailability([$line->domain])[$line->domain] ?? null;
+        } catch (RegistrarUnavailable $e) {
+            return match (true) {
+                $e->reason === 'credential_missing' => JobOutcome::needsStaff('credential_missing'),
+                $e->needsNewCredential() => JobOutcome::needsStaff('registrar_unauthorised'),
+                default => JobOutcome::retry('availability_unknown'),
+            };
+        } catch (\InvalidArgumentException) {
+            return JobOutcome::retry('availability_unknown');
+        }
+        if ($answer === null) {
+            return JobOutcome::needsStaff('availability_unchecked');
+        }
+        if ($answer->premium) {
+            $this->premiumHold($line, $answer->premiumCost);
+
+            return JobOutcome::needsStaff('premium_name');
+        }
+
+        // PV-74: nothing was sent for this job, so a taken name is refunded; never looked up in our account.
+        return match ($answer->status) {
+            'available' => null,
+            'taken' => JobOutcome::failed('domain_taken'),
+            'unavailable' => JobOutcome::failed('domain_unavailable'),
+            default => JobOutcome::retry('availability_unknown'),
+        };
+    }
+
+    private function premiumHold(RegistrationLine $line, ?CostAmount $cost): void
+    {
+        $details = [
+            'order_id' => $line->orderId,
+            'line_no' => $line->lineNo,
+            'registrar' => $line->registrar,
+            'extension' => DomainNames::extension($line->domain),
+        ];
+        if ($cost !== null) {
+            $details['premium_currency'] = strtolower($cost->currency->value);
+            $details['premium_minor'] = $cost->minor;
+        }
+        $this->audit->record(AuditEventType::PROVISIONING_PREMIUM_HOLD, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $line->accountId, details: $details);
     }
 
     private function hold(RegistrationLine $line, string $tld, ?int $costMinor): void

@@ -98,6 +98,8 @@ final class AuditEventType
     public const string ORDER_FRAUD_RELEASE_REFUSED = 'order.fraud_release_refused';
     // Provisioning PV-19 (DX-7): a registration held because the registrar's cost is above the price paid, or unknown.
     public const string PROVISIONING_LOSS_HOLD = 'provisioning.loss_hold';
+    // Provisioning PV-73: a registration held because the registrar marked the name premium just before buying.
+    public const string PROVISIONING_PREMIUM_HOLD = 'provisioning.premium_hold';
     // Provisioning PV-31: a staff action on a job that needs staff, and every refusal of one.
     public const string PROVISIONING_JOB_ACTION = 'provisioning.job_action';
     public const string PROVISIONING_JOB_ACTION_REFUSED = 'provisioning.job_action_refused';

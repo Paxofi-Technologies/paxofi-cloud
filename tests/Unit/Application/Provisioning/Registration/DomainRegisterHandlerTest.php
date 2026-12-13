@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Unit\Application\Provisioning\Registration;
 
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
@@ -13,11 +14,13 @@ use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationStore;
+use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
 use PaxofiCloud\Domain\Pricing\FxRateVerdict;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldCostList;
@@ -30,7 +33,7 @@ use PaxofiCloud\Tests\Support\PricingFixtures;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28; PV-T10, PV-T12, PV-T13, PV-T19. */
+/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50. */
 final class DomainRegisterHandlerTest extends TestCase
 {
     private InMemoryDomainCostStore $costs;
@@ -43,6 +46,11 @@ final class DomainRegisterHandlerTest extends TestCase
     /** @var list<RegisteredDomain> */
     private array $recorded = [];
     private ?RegistrationLine $line;
+    /** What the check before registration answers (PV-71): an answer, an exception to throw, or no answer for the name. */
+    private AvailabilityAnswer|\Throwable|null $answer;
+    private bool $checkConnected = true;
+    /** @var list<list<string>> */
+    private array $checked = [];
 
     protected function setUp(): void
     {
@@ -50,6 +58,7 @@ final class DomainRegisterHandlerTest extends TestCase
         $this->rates = new InMemoryFxRateStore();
         $this->audit = new InMemoryAuditLog();
         $this->line = self::line();
+        $this->answer = new AvailabilityAnswer('available');
         // go54 sells .com.ng at ₦3,000 (live); the customer paid ₦3,400 before tax.
         $this->cost('go54', 'com.ng', 300_000);
         $this->rates->record(PricingFixtures::rates('1500'), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-10T00:00:00Z'));
@@ -122,9 +131,19 @@ final class DomainRegisterHandlerTest extends TestCase
                 return array_shift($this->find) ?? throw new \LogicException('Unexpected find call.');
             }
         };
+        $availability = new class ($test) implements AvailabilityChecker {
+            public function __construct(private DomainRegisterHandlerTest $test)
+            {
+            }
+
+            public function checkAvailability(array $domains): array
+            {
+                return $this->test->checkCalled($domains);
+            }
+        };
         $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
 
-        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock);
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null);
     }
 
     public function currentLine(): ?RegistrationLine
@@ -140,6 +159,20 @@ final class DomainRegisterHandlerTest extends TestCase
     public function registerCalled(RegistrationRequest $request): void
     {
         $this->registered[] = $request;
+    }
+
+    /**
+     * @param list<string> $domains
+     * @return array<string, AvailabilityAnswer>
+     */
+    public function checkCalled(array $domains): array
+    {
+        $this->checked[] = $domains;
+        if ($this->answer instanceof \Throwable) {
+            throw $this->answer;
+        }
+
+        return $this->answer === null ? [] : [$domains[0] => $this->answer];
     }
 
     public function findCalled(string $domain): void
@@ -173,6 +206,7 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame(['acct1', 'o1', 1, 'example.com.ng', 'go54', '12345', false], [$domain->accountId, $domain->orderId, $domain->lineNo, $domain->name, $domain->registrar, $domain->providerRef, $domain->simulated]);
         self::assertSame('2027-12-11', $domain->expiresAt->format('Y-m-d'));
         self::assertSame([], $this->audit->types());
+        self::assertSame([['example.com.ng']], $this->checked, 'PV-72: the one name is asked about once, before buying');
     }
 
     public function testAnUncertainJobOnlyLooksTheDomainUpAndNeverRegistersAgain(): void
@@ -188,6 +222,7 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $this->registered, 'register was never called on an uncertain job');
         self::assertSame(['example.com.ng', 'example.com.ng'], $this->found);
         self::assertCount(1, $this->recorded);
+        self::assertSame([], $this->checked, 'PV-71: an uncertain job only looks up, it is not checked');
     }
 
     public function testARefusalOrRetryRecordsNothing(): void
@@ -222,6 +257,7 @@ final class DomainRegisterHandlerTest extends TestCase
         $this->line = self::line(email: null);
         self::assertSame('registrant_invalid', $this->handler()->run(self::job())->code);
         self::assertSame([], $this->registered);
+        self::assertSame([], $this->checked, 'the registrar is not asked when a local check already fails');
     }
 
     public function testTheLossGuardHoldsWhenTheCostIsAboveThePricePaid(): void
@@ -274,5 +310,78 @@ final class DomainRegisterHandlerTest extends TestCase
         // Every other check still runs.
         $this->line = self::line(years: 2);
         self::assertSame('period_unsupported', $this->handler()->run($approved)->code);
+    }
+
+    public function testAPremiumNameIsNotBoughtAndHoldsForStaff(): void
+    {
+        // PV-73, PV-T48: the registry made the name premium after checkout.
+        $this->answer = new AvailabilityAnswer('available', true, CostAmount::ofMinor(CostCurrency::USD, 19_500));
+        $outcome = $this->handler()->run(self::job());
+
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'premium_name'], [$outcome->result, $outcome->code]);
+        self::assertSame([], $this->registered);
+        self::assertSame([AuditEventType::PROVISIONING_PREMIUM_HOLD], $this->audit->types());
+        $details = $this->audit->events[0]->details;
+        self::assertSame(['order_id' => 'o1', 'line_no' => 1, 'registrar' => 'go54', 'extension' => 'com.ng', 'premium_currency' => 'usd', 'premium_minor' => 19_500], $details);
+        self::assertStringNotContainsString('Lovelace', (string) json_encode($details));
+
+        // Premium whatever the status, and without a price.
+        $this->answer = new AvailabilityAnswer('taken', true);
+        self::assertSame('premium_name', $this->handler()->run(self::job())->code);
+        self::assertArrayNotHasKey('premium_minor', $this->audit->events[1]->details);
+    }
+
+    public function testAnApprovedPriceDoesNotSkipThePremiumCheck(): void
+    {
+        // PV-71: a staff price approval skips only the loss guard.
+        $this->cost('go54', 'com.ng', 350_000);
+        $this->answer = new AvailabilityAnswer('available', true);
+        $approved = new ClaimedJob('job1', 'o1', 1, JobKind::DomainRegister, 1, false, str_repeat('a', 32), lossApproved: true);
+
+        self::assertSame('premium_name', $this->handler()->run($approved)->code);
+        self::assertSame([], $this->registered);
+    }
+
+    public function testATakenOrUnavailableNameFailsWithoutAnyRegistrarWrite(): void
+    {
+        // PV-74, PV-T49: failed (refunded by PV-33), and never looked up in our account.
+        $this->answer = new AvailabilityAnswer('taken');
+        $taken = $this->handler()->run(self::job());
+        self::assertSame([JobOutcome::FAILED, 'domain_taken', false], [$taken->result, $taken->code, $taken->uncertain]);
+
+        $this->answer = new AvailabilityAnswer('unavailable');
+        $unavailable = $this->handler()->run(self::job());
+        self::assertSame([JobOutcome::FAILED, 'domain_unavailable'], [$unavailable->result, $unavailable->code]);
+
+        self::assertSame([], $this->registered);
+        self::assertSame([], $this->found);
+        self::assertSame([], $this->recorded);
+    }
+
+    public function testNoClearAnswerNeverRegisters(): void
+    {
+        // PV-75, PV-T50.
+        $cases = [
+            [AvailabilityAnswer::failed('transport'), JobOutcome::RETRY, 'availability_unknown'],
+            [new RegistrarUnavailable('transport'), JobOutcome::RETRY, 'availability_unknown'],
+            [new RegistrarUnavailable('rate_limited'), JobOutcome::RETRY, 'availability_unknown'],
+            [new RegistrarUnavailable('malformed'), JobOutcome::RETRY, 'availability_unknown'],
+            [new RegistrarUnavailable('credential_missing'), JobOutcome::NEEDS_STAFF, 'credential_missing'],
+            [new RegistrarUnavailable('unauthorised'), JobOutcome::NEEDS_STAFF, 'registrar_unauthorised'],
+            [new RegistrarUnavailable('credential_invalid'), JobOutcome::NEEDS_STAFF, 'registrar_unauthorised'],
+            [new \InvalidArgumentException('bad list'), JobOutcome::RETRY, 'availability_unknown'],
+            [null, JobOutcome::NEEDS_STAFF, 'availability_unchecked'],
+        ];
+        foreach ($cases as $i => [$answer, $result, $code]) {
+            $this->answer = $answer;
+            $outcome = $this->handler()->run(self::job());
+            self::assertSame([$result, $code, false], [$outcome->result, $outcome->code, $outcome->uncertain], (string) $i);
+        }
+
+        $this->checkConnected = false;
+        $this->answer = new AvailabilityAnswer('available');
+        self::assertSame('availability_unchecked', $this->handler()->run(self::job())->code);
+        self::assertSame([], $this->registered);
+        self::assertSame([], $this->audit->types());
     }
 }
