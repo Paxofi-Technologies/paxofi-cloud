@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\PrivateExtensions;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use Paxofi\Core\Application;
@@ -266,7 +267,14 @@ final class CommerceProvider implements Provider
             new RdapLookup(),
             $redis,
             new RedisRateLimiter($redis),
+            self::privateExtensions($redis),
         );
+    }
+
+    /** DS-33: which multi-label extensions the parent registry cannot answer for. */
+    public static function privateExtensions(RedisClient $redis): PrivateExtensions
+    {
+        return new PrivateExtensions(self::rdapDirectory($redis), new RdapLookup(), $redis, new RedisRateLimiter($redis));
     }
 
     /**

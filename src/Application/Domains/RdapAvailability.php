@@ -25,6 +25,7 @@ final readonly class RdapAvailability
         private DomainLookup $lookup,
         private RedisClient $redis,
         private RateLimiter $limiter,
+        private ?PrivateExtensions $private = null,
     ) {
     }
 
@@ -66,6 +67,10 @@ final readonly class RdapAvailability
         $server = $tld === '' ? null : $this->directory->serverFor(WhoisServerDirectory::zone($tld));
         if ($server === null) {
             return new LookupOutcome('rdap', 'not_used', reason: 'rdap.no_server');
+        }
+        if ($this->private?->isPrivate($tld) === true) {
+            // DS-33: the parent registry says "not found" for every name under a private extension.
+            return new LookupOutcome('rdap', 'not_used', LookupOutcome::hostOf($server), 'rdap.private_extension');
         }
         $host = LookupOutcome::hostOf($server);
         if ($this->limiter->hit('domain_search:server:' . hash('sha256', $server), self::SERVER_PER_10_SECONDS, 10) > 0) {

@@ -1201,6 +1201,8 @@ export interface LookupCoverageRow {
   whoisServer: string | null;
   whoisAsked: boolean;
   registrar: boolean;
+  /** A private extension (DS-33): the parent registry's RDAP and WHOIS do not cover names under it. */
+  private: boolean;
   dnsOnly: boolean;
   last: { source: string; server: string | null; at: string } | null;
   selfTest: { at: string; sources: Record<string, SelfTestVerdict> } | null;
@@ -1246,6 +1248,7 @@ export async function fetchLookupCoverage(fetchImpl: typeof fetch = fetch): Prom
       whoisServer: nullableString(e.whois_server),
       whoisAsked: e.whois_asked === true,
       registrar: e.registrar === true,
+      private: e.private === true,
       dnsOnly: e.dns_only === true,
       last: last && typeof last.source === 'string' && typeof last.at === 'string' ? { source: last.source, server: nullableString(last.server), at: last.at } : null,
       selfTest: self && typeof self.at === 'string' ? { at: self.at, sources: verdicts } : null,
