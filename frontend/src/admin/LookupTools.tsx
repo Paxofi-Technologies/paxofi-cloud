@@ -27,6 +27,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 const VERDICTS: Record<string, { label: string; tone: Tone }> = {
   works: { label: 'Works', tone: 'success' },
   wrong: { label: 'Wrong answer', tone: 'danger' },
+  reserved_name: { label: 'Test name held back', tone: 'info' },
   no_test_name: { label: 'No test name', tone: 'info' },
   no_answer: { label: 'No answer', tone: 'warning' },
   none: { label: 'None', tone: 'neutral' },
@@ -35,6 +36,8 @@ const VERDICTS: Record<string, { label: string; tone: Tone }> = {
 /** Fixed reason codes from the worker, in plain words. Unknown codes are shown as they are. */
 const REASONS: Record<string, string> = {
   'dns.no_ns': 'No nameservers (proves nothing)',
+  'rdap.private_extension': 'Private extension: the registry does not cover names under it',
+  'whois.private_extension': 'Private extension: the registry does not cover names under it',
   'dns.not_set_up': 'DNS check not set up',
   'registrar.not_connected': 'Registrar not connected',
   'registrar.no_answer': 'Registrar gave no answer for this name',
@@ -227,14 +230,15 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
       <div className="pc-stack">
         <p className="pc-muted pc-small">
           Every day the worker checks each extension on sale with its registry's own name (nic.extension) through every source. "Works" means the
-          source said taken; "Wrong answer" means it said available while another source said taken.
+          source said taken; "Wrong answer" means it said available while another source said taken. "Test name held back" means only the
+          registrar refused the name and nothing shows it in use: the registry keeps it back without registering it, so that is not a fault.
           {data.selfTest
             ? ` Current pass started ${formatWhen(data.selfTest.startedAt)}: ${data.selfTest.total - data.selfTest.pending} of ${data.selfTest.total} checked.`
             : ' The first pass has not started yet.'}
         </p>
         {dnsOnly > 0 && (
           <Alert tone="warning">
-            {dnsOnly === 1 ? '1 extension on sale has' : `${dnsOnly} extensions on sale have`} no RDAP server, no WHOIS server and no registrar check.
+            {dnsOnly === 1 ? '1 extension on sale has' : `${dnsOnly} extensions on sale have`} no lookup server that covers its names (no RDAP or WHOIS server, or a private extension) and no registrar check.
             Searches can show those names as taken but never as available; customers can still buy them, and checkout confirms with the registrar.
           </Alert>
         )}
@@ -306,10 +310,16 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
               {rows.slice(0, 300).map((r) => (
                 <tr key={r.tld}>
                   <th scope="row">
-                    .{r.tld} {!r.onSale && <Badge tone="neutral">Not priced</Badge>} {r.dnsOnly && <Badge tone="danger">DNS only</Badge>}
+                    .{r.tld} {!r.onSale && <Badge tone="neutral">Not priced</Badge>} {r.private && <Badge tone="info">Private extension</Badge>} {r.dnsOnly && <Badge tone="danger">DNS only</Badge>}
                   </th>
-                  <td>{r.rdapServer ?? <span className="pc-muted">None</span>}</td>
-                  <td>{r.whoisServer ?? <span className="pc-muted">{r.whoisAsked ? 'None' : 'Not learned yet'}</span>}</td>
+                  <td>{r.private ? <span className="pc-muted">Not used</span> : (r.rdapServer ?? <span className="pc-muted">None</span>)}</td>
+                  <td>
+                    {r.private && !r.whoisServer ? (
+                      <span className="pc-muted">Not used</span>
+                    ) : (
+                      (r.whoisServer ?? <span className="pc-muted">{r.whoisAsked ? 'None' : 'Not learned yet'}</span>)
+                    )}
+                  </td>
                   <td>{r.registrar ? 'Yes' : <span className="pc-muted">No</span>}</td>
                   <td>
                     {r.last ? (

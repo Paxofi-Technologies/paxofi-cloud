@@ -621,7 +621,7 @@ final readonly class CliProvider implements Provider
         $limiter = new RedisRateLimiter($redis);
         $whois = new WhoisClient();
 
-        return new WhoisAvailability($whois, new WhoisServerDirectory($whois, $redis, $limiter), $limiter);
+        return new WhoisAvailability($whois, new WhoisServerDirectory($whois, $redis, $limiter), $limiter, CommerceProvider::privateExtensions($redis));
     }
 
     /**

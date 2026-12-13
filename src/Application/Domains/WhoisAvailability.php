@@ -23,6 +23,7 @@ final readonly class WhoisAvailability
         private WhoisLookup $whois,
         private WhoisServerDirectory $servers,
         private RateLimiter $limiter,
+        private ?PrivateExtensions $private = null,
     ) {
     }
 
@@ -53,6 +54,10 @@ final readonly class WhoisAvailability
         $server = $this->servers->serverFor($tld, $fixedServer);
         if ($server === null) {
             return new LookupOutcome('whois', 'not_used', reason: 'whois.no_server');
+        }
+        if (($fixedServer === null || !WhoisReplyReader::isValidServer($fixedServer)) && $this->private?->isPrivate($tld) === true) {
+            // DS-33: the parent's WHOIS knows only the extension itself. A server staff set for it is still used.
+            return new LookupOutcome('whois', 'not_used', $server, 'whois.private_extension');
         }
         $key = hash('sha256', $server);
         if ($this->limiter->hit('whois:server:1:' . $key, self::SERVER_PER_SECOND, 1) > 0
