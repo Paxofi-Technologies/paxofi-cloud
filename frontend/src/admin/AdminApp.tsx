@@ -25,12 +25,9 @@ import {
   fetchDomainCosts,
   formatMinor,
   requestDomainCostSync,
-  fetchSpaceshipCheck,
   fetchGo54ApiCheck,
   requestGo54ApiCheck,
   type ApiCheckResult,
-  requestSpaceshipCheck,
-  type SpaceshipCheckResult,
   type DomainCostItem,
   type SkippedExtension,
   type AvailabilityCheck,
@@ -1815,7 +1812,7 @@ function syncReason(reason: string, provider: string): string | undefined {
 const TRIGGERS: Record<string, string> = { schedule: 'Daily', manual: 'Sync now', cli: 'Operator' };
 
 /** Registrar names as staff know them. */
-const REGISTRAR_NAMES: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', go54: 'go54' };
+const REGISTRAR_NAMES: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', go54: 'go54', spaceship: 'Spaceship' };
 
 /** Extensions per page in the cost list. */
 export const COST_PAGE_SIZE = 15;
@@ -1834,8 +1831,6 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
   const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; text: string } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [provider, setProvider] = useState<string | undefined>(undefined);
-  // A registrar tab without a price list: Spaceship's price check (SP-3).
-  const [extraTab, setExtraTab] = useState<'' | 'spaceship'>('');
 
   useEffect(() => {
     let active = true;
@@ -1896,18 +1891,16 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
   const syncBlocked = costs.pendingSince !== null || costs.nextRequestAt !== null;
 
   const registrar = REGISTRAR_NAMES[costs.provider] ?? costs.provider;
-  // Registrars with a price list, then Spaceship, whose API has none: its tab runs a price check instead (SP-3).
+  // One tab per registrar with a price list; Spaceship is an ordinary tab since its price sync (SP-11).
   const tabs = (
     <div className="pc-admin__tabs" role="tablist" aria-label="Registrar">
       {costs.providers.map((p) => (
         <Button
           key={p}
-          variant={extraTab === '' && p === costs.provider ? 'primary' : 'secondary'}
+          variant={p === costs.provider ? 'primary' : 'secondary'}
           role="tab"
-          aria-selected={extraTab === '' && p === costs.provider}
+          aria-selected={p === costs.provider}
           onClick={() => {
-            setExtraTab('');
-            // Back from the Spaceship tab to the registrar already loaded: nothing to fetch.
             if (p === costs.provider) return;
             setMessage(null);
             setQuery('');
@@ -1918,20 +1911,8 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
           {REGISTRAR_NAMES[p] ?? p}
         </Button>
       ))}
-      <Button variant={extraTab === 'spaceship' ? 'primary' : 'secondary'} role="tab" aria-selected={extraTab === 'spaceship'} onClick={() => setExtraTab('spaceship')}>
-        Spaceship
-      </Button>
     </div>
   );
-
-  if (extraTab !== '') {
-    return (
-      <Card title="Domain costs">
-        {tabs}
-        <SpaceshipPriceCheckPanel session={session} fetchImpl={fetchImpl} />
-      </Card>
-    );
-  }
 
   return (
     <Card title="Domain costs">
@@ -2178,129 +2159,6 @@ function Go54ApiCheckPanel({ session, fetchImpl }: { session: StaffSession; fetc
                     </td>
                     <td>{call.bytes.toLocaleString('en-NG')} bytes</td>
                     <td>{call.shape !== null ? <code className="pc-shape">{call.shape}</code> : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-const CHECK_RESULTS: Record<string, string> = { available: 'Available', missing: 'No answer', other: 'Other answer' };
-
-/**
- * The Spaceship tab (THREAT-MODEL-DOMAIN-PRICING.md SP-3, SP-7). Spaceship's
- * API has no price list, so this asks the provider worker to check one
- * made-up, unregistered name per common extension and shows whether Spaceship
- * returned a price for it. Nothing is registered. Values render as text only.
- */
-function SpaceshipPriceCheckPanel({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
-  const [result, setResult] = useState<SpaceshipCheckResult | 'loading'>('loading');
-  const [version, setVersion] = useState(0);
-  const [requesting, setRequesting] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; text: string } | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void fetchSpaceshipCheck(fetchImpl).then((next) => {
-      if (active) setResult(next);
-    });
-    return () => {
-      active = false;
-    };
-  }, [fetchImpl, version]);
-
-  // While a check waits for the worker, look again every few seconds.
-  const pending = result !== 'loading' && result.kind === 'ok' && result.state.pendingSince !== null;
-  useEffect(() => {
-    if (!pending) return;
-    const timer = window.setTimeout(() => setVersion((n) => n + 1), 5000);
-    return () => window.clearTimeout(timer);
-  }, [pending, version]);
-
-  async function runCheck() {
-    setRequesting(true);
-    setMessage(null);
-    const sent = await requestSpaceshipCheck(session.csrfToken, fetchImpl);
-    setRequesting(false);
-    if (sent.kind === 'ok') {
-      setMessage({ tone: 'success', text: 'Price check requested. The answer usually arrives within a minute; this page updates by itself.' });
-    } else if (sent.kind === 'throttled') {
-      setMessage({ tone: 'warning', text: `A check was requested recently. You can ask again ${describeWait(sent.retryAfterSeconds)}.` });
-    } else if (sent.kind === 'rejected' && sent.code === 'not_connected') {
-      setMessage({ tone: 'warning', text: 'Connect Spaceship first, under API providers → Domain registrars.' });
-    } else {
-      setMessage({ tone: 'danger', text: problemText(sent, 'The price check could not be requested.') });
-    }
-    setVersion((n) => n + 1);
-  }
-
-  if (result === 'loading') return <p className="pc-muted">Loading the Spaceship price check…</p>;
-  if (result.kind === 'failed') return <Alert tone="danger">The Spaceship price check could not be loaded.</Alert>;
-
-  const state = result.state;
-  const latest = state.latest;
-  const order = new Map(state.probeTlds.map((tld, index) => [tld, index]));
-  const items = latest ? [...latest.items].sort((a, b) => (order.get(a.tld) ?? 99) - (order.get(b.tld) ?? 99)) : [];
-  const blocked = !state.connected || state.pendingSince !== null || state.nextRequestAt !== null;
-
-  return (
-    <>
-      <p className="pc-muted">
-        Spaceship&apos;s API has no price list. This check asks Spaceship about one made-up, unregistered name in each of {state.probeTlds.length || 20} common
-        extensions, to see whether it shows prices for ordinary names. Nothing is registered. Internal: never shown to customers.
-      </p>
-      {message && <Alert tone={message.tone}>{message.text}</Alert>}
-      {!state.connected && (
-        <Alert tone="warning">
-          Spaceship is not connected yet. Add it under API providers → Domain registrars, with a key that has exactly the domains:read, contacts:write and domains:billing scopes.
-        </Alert>
-      )}
-      <div className="pc-admin__row">
-        <p>
-          {latest ? `Last check ${formatWhen(latest.checkedAt)}.` : 'No check has run yet.'}
-          {state.pendingSince && <span className="pc-muted"> A check is on its way…</span>}
-          {!state.pendingSince && state.nextRequestAt && <span className="pc-muted"> You can run another {formatWhen(state.nextRequestAt)}.</span>}
-        </p>
-        {state.canRun && (
-          <Button variant="secondary" onClick={() => void runCheck()} loading={requesting} disabled={blocked}>
-            Run price check
-          </Button>
-        )}
-      </div>
-      {latest && latest.outcome === 'failed' && (
-        <Alert tone="danger">
-          The check failed: {syncReason(latest.reason ?? '', 'spaceship') ?? 'unknown problem'}.
-        </Alert>
-      )}
-      {latest && latest.outcome === 'done' && (
-        <>
-          <Alert tone={latest.priced > 0 ? 'success' : 'warning'}>
-            Spaceship answered {latest.answered} of {latest.asked} names and showed a one-year price for {latest.priced}.{' '}
-            {latest.priced > 0
-              ? 'Its prices can be fetched automatically for these extensions.'
-              : 'It does not show ordinary prices, so Spaceship costs would have to be entered by hand for a short list of extensions.'}
-          </Alert>
-          <div className="pc-table-scroll">
-            <table className="pc-table" aria-label="Spaceship price check">
-              <thead>
-                <tr>
-                  <th scope="col">Extension</th>
-                  <th scope="col">Answer</th>
-                  <th scope="col">Register (1 year)</th>
-                  <th scope="col">Other prices shown</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.tld}>
-                    <td>.{item.tld}</td>
-                    <td>{CHECK_RESULTS[item.result] ?? item.result}</td>
-                    <td>{item.register !== null && item.currency ? formatMinor(item.register, item.currency) : '—'}</td>
-                    <td>{item.otherPriced.length > 0 ? item.otherPriced.join(', ') : '—'}</td>
                   </tr>
                 ))}
               </tbody>

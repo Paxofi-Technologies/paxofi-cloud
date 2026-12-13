@@ -353,7 +353,7 @@ CEO request, 13 Dec 2026: Spaceship becomes a registrar we can register with (do
 | R-19 | Every registration sends the contact inline, so Dynadot may keep a new contact record in our account per order. | Accepted: no customer data leaves the registrar; staff can tidy contact records in the Dynadot account. Revisit if the list becomes a problem. |
 | R-20 | Spaceship registrations ignore `DOMAIN_DEFAULT_NAMESERVERS` (PV-96): name servers are a separate call, so the domain starts on Spaceship's own name servers. | Claude: once the setting is in use, set name servers after `registered` in a follow-up change. Until then staff set them in Spaceship. |
 | R-21 | A Spaceship registration that fails after the 202 (for example, a low balance) is not reported to us; the lookup never sees it and the job reaches staff only after its last attempt (about 5.5 hours). | Accepted for now: staff check the Spaceship order and give up and refund. Revisit with the async-operation status call if it happens. |
-| R-22 | Spaceship has no cost source yet (PV-101), so it is never chosen. Its API now publishes per-extension prices (`GET /v1/tlds/pricing`), which would make the domain-pricing SP-3 to SP-5 probe and hand-entry plan unnecessary. | Claude: propose a Spaceship price sync, threat model first, when the CEO wants Spaceship prices used. |
+| R-22 | ~~Spaceship has no cost source yet (PV-101), so it is never chosen.~~ Closed: the Spaceship price sync (domain-pricing §8.7, SP-8 to SP-10) gives it costs. | — |
 
 ## 7. Review log
 
@@ -376,3 +376,4 @@ CEO request, 13 Dec 2026: Spaceship becomes a registrar we can register with (do
 | 13 Dec 2026 | R-17 closed by commerce CD-30: the postcode is required in billing details and before checkout. |
 | 13 Dec 2026 | Before code: section 4.12, PV-85 to PV-92, PV-T57 to PV-T61, R-18, R-19. Dynadot registration through the RESTful `register` and `domain_info` commands, signed over the exact body; 409 is uncertain; no premium or coupon; USD; postcode required. |
 | 13 Dec 2026 | Before code: section 4.13, PV-93 to PV-101, PV-T62 to PV-T66, R-20 to R-22. Spaceship registration: own premium check, one saved contact, asynchronous 202 read as uncertain until `registered`, privacy `high` (CEO decision), key scopes. |
+| 13 Dec 2026 | R-22 closed by the Spaceship price sync (domain-pricing §8.7). |

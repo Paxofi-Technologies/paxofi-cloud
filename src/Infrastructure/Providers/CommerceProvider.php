@@ -78,6 +78,7 @@ use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotClient;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Infrastructure\Catalogue\MysqlCatalogueStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\RateLimit\RedisRateLimiter;
@@ -292,6 +293,8 @@ final class CommerceProvider implements Provider
                 DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 // GO-12: go54 bills in NGN; its costs compare in USD with the accepted rate set.
                 Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
+                // SP-10: the Spaceship price list has no sandbox.
+                SpaceshipClient::PROVIDER => SpaceshipClient::ENVIRONMENT,
             ],
             new MysqlDomainCostStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
             new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
