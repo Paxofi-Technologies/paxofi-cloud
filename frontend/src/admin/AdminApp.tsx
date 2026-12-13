@@ -1126,6 +1126,7 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
   const [version, setVersion] = useState(0);
   // §6.31: the grant waiting for the approver's code.
   const [approving, setApproving] = useState<PendingGrant | null>(null);
+  const [withdrawing, setWithdrawing] = useState<PendingGrant | null>(null);
   // §6.31: the member whose roles are being changed, and the chosen change ("add:billing" or "remove:billing").
   const [changing, setChanging] = useState<StaffMember | null>(null);
   const [choice, setChoice] = useState('');
@@ -1156,6 +1157,7 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
     setNotice(null);
     setEnding(null);
     setApproving(null);
+    setWithdrawing(null);
     setChanging(member);
     setChoice(roleChoices(member)[0]?.value ?? '');
   }
@@ -1384,26 +1386,70 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
               }}
             />
           )}
+          {withdrawing && (
+            <ConfirmWithCode
+              key={`withdraw-${withdrawing.grantId}`}
+              title={`Withdraw ${roleLabel(withdrawing.role)} for ${names.get(withdrawing.staffId) ?? withdrawing.staffId}`}
+              lead="The grant is cancelled and never takes effect. Confirm with a fresh code from your authenticator app or a recovery code. It is recorded in the audit log."
+              action="Withdraw"
+              describe={roleProblem}
+              submit={(code) => revokeRole(session.csrfToken, withdrawing.staffId, withdrawing.role, code, fetchImpl)}
+              onCancel={() => setWithdrawing(null)}
+              onDone={(result) => {
+                if (result.kind !== 'ok') return false;
+                setNotice({ tone: 'success', text: `${roleLabel(withdrawing.role)} for ${names.get(withdrawing.staffId) ?? withdrawing.staffId} is withdrawn.` });
+                setWithdrawing(null);
+                setVersion((n) => n + 1);
+                return true;
+              }}
+            />
+          )}
           <ul className="pc-admin__grants">
-            {list.pendingGrants.map((grant) => (
-              <li key={grant.grantId}>
-                <span>
-                  {roleLabel(grant.role)} for {names.get(grant.staffId) ?? grant.staffId}, granted by {names.get(grant.grantedBy) ?? grant.grantedBy}
-                </span>
-                {grant.grantedBy !== session.id && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setChanging(null);
-                      setApproving(grant);
-                    }}
-                  >
-                    Approve
-                  </Button>
-                )}
-              </li>
-            ))}
+            {list.pendingGrants.map((grant) => {
+              const approvers = possibleApprovers(grant, list.staff, list.catalogue);
+              return (
+                <li key={grant.grantId}>
+                  <span>
+                    {roleLabel(grant.role)} for {names.get(grant.staffId) ?? grant.staffId}, granted by {names.get(grant.grantedBy) ?? grant.grantedBy}
+                    <br />
+                    <span className="pc-small pc-muted">
+                      {approvers.length > 0
+                        ? `Can approve: ${approvers.join(', ')}.`
+                        : `Nobody can approve this yet. The approver must be an active Security admin or Super admin other than ${names.get(grant.grantedBy) ?? 'the requester'} and ${names.get(grant.staffId) ?? 'the person receiving it'}.`}
+                    </span>
+                  </span>
+                  <span>
+                    {grant.grantedBy !== session.id && grant.staffId !== session.id && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setChanging(null);
+                          setWithdrawing(null);
+                          setApproving(grant);
+                        }}
+                      >
+                        Approve
+                      </Button>
+                    )}{' '}
+                    {grant.staffId !== session.id && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setChanging(null);
+                          setApproving(null);
+                          setNotice(null);
+                          setWithdrawing(grant);
+                        }}
+                      >
+                        Withdraw
+                      </Button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       )}
@@ -1411,6 +1457,17 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
       <InviteForm session={session} fetchImpl={fetchImpl} onInvited={() => setVersion((n) => n + 1)} />
     </>
   );
+}
+
+/**
+ * Who may approve a pending grant (identity §6.32): active members holding a role with
+ * staff.manage, other than the requester and the person receiving it. The server checks again.
+ */
+export function possibleApprovers(grant: PendingGrant, staff: StaffMember[], catalogue: RoleCatalogueEntry[]): string[] {
+  const managerRoles = new Set(catalogue.filter((r) => r.permissions.includes('staff.manage')).map((r) => r.role));
+  return staff
+    .filter((m) => m.status === 'active' && m.id !== grant.grantedBy && m.id !== grant.staffId && m.roles.some((r) => managerRoles.has(r)))
+    .map((m) => m.fullName);
 }
 
 /** The roles a member can gain or lose, as "add:role" / "remove:role" choices. */

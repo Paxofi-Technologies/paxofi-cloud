@@ -529,7 +529,7 @@ describe('Staff console', () => {
     expect(calls(fetchImpl, 'GET /admin-api/v1/staff')).toHaveLength(0);
   });
 
-  it('offers approval only for grants made by someone else', async () => {
+  it('offers approval only for grants made by and for someone else, and names who can approve (§6.32)', async () => {
     const user = userEvent.setup();
     const fetchImpl = adminApi({
       'GET /admin-api/v1/auth/session': { status: 200, body: manager },
@@ -539,10 +539,17 @@ describe('Staff console', () => {
           staff: [
             { id: 's-1', full_name: 'Ada Lovelace', email: 'ada@example.ng', status: 'active', roles: ['security_admin'] },
             { id: 's-2', full_name: 'Grace Hopper', email: 'grace@example.ng', status: 'active', roles: ['security_admin'] },
+            { id: 's-3', full_name: 'Alan Turing', email: 'alan@example.ng', status: 'active', roles: ['billing'] },
           ],
           pending_grants: [
             { grant_id: 'g-1', staff_id: 's-2', role: 'super_admin', granted_by: 's-1' },
-            { grant_id: 'g-2', staff_id: 's-1', role: 'super_admin', granted_by: 's-2' },
+            { grant_id: 'g-2', staff_id: 's-3', role: 'super_admin', granted_by: 's-2' },
+            { grant_id: 'g-3', staff_id: 's-1', role: 'super_admin', granted_by: 's-2' },
+          ],
+          role_catalogue: [
+            { role: 'billing', second_approver: false, permissions: ['billing.refund.issue'] },
+            { role: 'security_admin', second_approver: false, permissions: ['staff.manage'] },
+            { role: 'super_admin', second_approver: true, permissions: ['staff.manage'] },
           ],
         },
       },
@@ -551,13 +558,43 @@ describe('Staff console', () => {
     render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
     const approve = await screen.findAllByRole('button', { name: 'Approve' });
     expect(approve).toHaveLength(1);
+    expect(screen.getByText('Nobody can approve this yet. The approver must be an active Security admin or Super admin other than Ada Lovelace and Grace Hopper.')).toBeInTheDocument();
+    expect(screen.getAllByText('Can approve: Ada Lovelace.')).toHaveLength(1);
     await user.click(approve[0] as HTMLElement);
     // §6.31: approving needs a fresh code too.
-    const form = screen.getByRole('form', { name: 'Approve Super admin for Ada Lovelace' });
+    const form = screen.getByRole('form', { name: 'Approve Super admin for Alan Turing' });
     await user.type(within(form).getByLabelText('Authenticator code'), '123456');
     await user.click(within(form).getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText('Super admin for Ada Lovelace is approved.')).toBeInTheDocument();
+    expect(await screen.findByText('Super admin for Alan Turing is approved.')).toBeInTheDocument();
     expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/approve')[0]?.body))).toEqual({ grant_id: 'g-2', code: '123456' });
+  });
+
+  it('withdraws a pending grant with a fresh code (§6.32)', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: manager },
+      'GET /admin-api/v1/staff': [
+        {
+          status: 200,
+          body: {
+            staff: [
+              { id: 's-1', full_name: 'Ada Lovelace', email: 'ada@example.ng', status: 'active', roles: ['security_admin'] },
+              { id: 's-3', full_name: 'Alan Turing', email: 'alan@example.ng', status: 'active', roles: ['billing'] },
+            ],
+            pending_grants: [{ grant_id: 'g-1', staff_id: 's-3', role: 'super_admin', granted_by: 's-1' }],
+          },
+        },
+        { status: 200, body: { staff: [], pending_grants: [] } },
+      ],
+      'POST /admin-api/v1/staff/roles/revoke': { status: 200, body: {} },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    const form = screen.getByRole('form', { name: 'Withdraw Super admin for Alan Turing' });
+    await user.type(within(form).getByLabelText('Authenticator code'), '246810');
+    await user.click(within(form).getByRole('button', { name: 'Withdraw' }));
+    expect(await screen.findByText('Super admin for Alan Turing is withdrawn.')).toBeInTheDocument();
+    expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/staff/roles/revoke')[0]?.body))).toEqual({ staff_id: 's-3', role: 'super_admin', code: '246810' });
   });
 
   it('adds and removes roles for other active members with a fresh code, never for themselves (§6.31)', async () => {
