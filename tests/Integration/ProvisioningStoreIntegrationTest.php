@@ -427,7 +427,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertNotNull($line);
         self::assertSame(['paxofi-test.com.ng', 1, 50_000_000, Currency::NGN, 'go54', self::ALICE], [$line->domain, $line->years, $line->priceMinor, $line->currency, $line->registrar, $line->accountId]);
         self::assertSame(['Alice Test', '1 Test Street', 'Ikeja', 'Lagos', 'NG', '+2348000000000', 'alice@example.test'], [$line->billToName, $line->billToLine1, $line->billToCity, $line->billToRegion, $line->billToCountry, $line->billToPhone, $line->ownerEmail]);
-        self::assertNull($line->billToPostcode);
+        self::assertSame('100001', $line->billToPostcode);
         self::assertNull($this->registrations->line($this->orderId, 9));
 
         // PV-23: recording the same line twice keeps the first row.
