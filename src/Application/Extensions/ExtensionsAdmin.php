@@ -152,7 +152,8 @@ final readonly class ExtensionsAdmin
 
         return [
             'can_manage' => $principal->can(Permission::CatalogueManage),
-            'registrars' => array_keys($this->registrars),
+            // DX-16: the registrars a pin may name.
+            'registrars' => array_values(array_filter(array_map('strval', array_keys($this->registrars)), RegistrarChoice::canRegister(...))),
             'labels' => ExtensionSettings::LABELS,
             'categories' => ExtensionCategory::ALL,
             'pricing' => $pricing === null ? null : [
@@ -197,7 +198,8 @@ final readonly class ExtensionsAdmin
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);
         }
         $only = RegistrarChoice::onlyRegistrar($next->tld->value);
-        if ($only !== null && $next->pinnedRegistrar !== null && $next->pinnedRegistrar !== $only) {
+        // GO-13, DX-16: never pin a registrar that may not sell this extension or that we cannot register with.
+        if ($next->pinnedRegistrar !== null && (($only !== null && $next->pinnedRegistrar !== $only) || !RegistrarChoice::canRegister($next->pinnedRegistrar))) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::REGISTRAR_NOT_ALLOWED);
         }
         $this->refuseBelowFloor($next);

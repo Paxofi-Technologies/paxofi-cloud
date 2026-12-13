@@ -60,7 +60,7 @@ function failure(result: ApiResult, fallback: string): string {
   if (result.kind === 'rejected' && result.code === 'below_floor')
     return 'One of your prices is below the registrar cost plus your minimum margin, or that action is not sold for this extension. Raise it or leave it empty.';
   if (result.kind === 'rejected' && result.code === 'registrar_not_allowed')
-    return 'Nigerian extensions are sold through go54 only. Choose go54 or Cheapest automatically.';
+    return 'That registrar cannot take new registrations here: we can only register with DomainNameAPI and go54, and Nigerian extensions are sold through go54 only. Choose one of those or Cheapest automatically.';
   return fallback;
 }
 
@@ -109,7 +109,7 @@ export function DomainExtensionsPage({ session, fetchImpl }: { session: StaffSes
       <PricingSettingsCard data={data} session={session} fetchImpl={fetchImpl} onSaved={() => reload('Pricing settings saved. Prices below are recalculated.')} />
       <Card title="Domain extensions">
         <p className="pc-muted">
-          One selling price per extension. New registrations go to the cheapest registrar with a fresh price list, unless you pin one. Existing domains stay with
+          One selling price per extension. New registrations go to the cheapest registrar we can register with (DomainNameAPI or go54) that has a fresh price list, unless you pin one. Existing domains stay with
           their registrar. Internal costs are never shown to customers.
         </p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
@@ -301,9 +301,13 @@ function ExtensionForm({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  // GO-13: a pin stored before the go54-only rule is not offered again; saving clears it.
+  // GO-13, DX-16: a pin the rules no longer allow is not offered again; saving clears it.
   const [pin, setPin] = useState(
-    row.pinnedRegistrar !== null && (row.onlyRegistrar === null || row.pinnedRegistrar === row.onlyRegistrar) ? row.pinnedRegistrar : '',
+    row.pinnedRegistrar !== null &&
+      data.registrars.includes(row.pinnedRegistrar) &&
+      (row.onlyRegistrar === null || row.pinnedRegistrar === row.onlyRegistrar)
+      ? row.pinnedRegistrar
+      : '',
   );
   const [order, setOrder] = useState(row.featuredOrder === null ? '' : String(row.featuredOrder));
   const [label, setLabel] = useState(row.label);
@@ -389,6 +393,11 @@ function ExtensionForm({
                 </option>
               ))}
             </select>
+            {row.onlyRegistrar === null && (
+              <span className="pc-field__hint">
+                New registrations go only to a registrar we can register with automatically. Other registrars&apos; prices are shown for comparison.
+              </span>
+            )}
             {row.onlyRegistrar !== null && (
               <span className="pc-field__hint">Nigerian extension: sold through {REGISTRARS[row.onlyRegistrar] ?? row.onlyRegistrar} only, never another registrar.</span>
             )}
@@ -401,26 +410,32 @@ function ExtensionForm({
               : 'No registrar has a fresh price list for this extension.'}
           </p>
         ) : (
-          <table className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
-            <thead>
-              <tr>
-                <th scope="col">Registrar</th>
-                <th scope="col">Register cost</th>
-                <th scope="col">Renew cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {row.offers.map((o) => (
-                <tr key={o.registrar}>
-                  <td>
-                    {REGISTRARS[o.registrar] ?? o.registrar} {o.registrar === row.chosenRegistrar && <Badge tone="success">Chosen</Badge>}
-                  </td>
-                  <td>{formatMinor(o.register, o.currency)}</td>
-                  <td>{formatMinor(o.renew, o.currency)}</td>
+          <>
+            {row.chosenRegistrar === null && (
+              <p className="pc-muted">None of these is a registrar we can register with automatically, so this extension is not on sale.</p>
+            )}
+            <table className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
+              <thead>
+                <tr>
+                  <th scope="col">Registrar</th>
+                  <th scope="col">Register cost</th>
+                  <th scope="col">Renew cost</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {row.offers.map((o) => (
+                  <tr key={o.registrar}>
+                    <td>
+                      {REGISTRARS[o.registrar] ?? o.registrar} {o.registrar === row.chosenRegistrar && <Badge tone="success">Chosen</Badge>}
+                      {!data.registrars.includes(o.registrar) && <span className="pc-muted">Comparison only</span>}
+                    </td>
+                    <td>{formatMinor(o.register, o.currency)}</td>
+                    <td>{formatMinor(o.renew, o.currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </fieldset>
 

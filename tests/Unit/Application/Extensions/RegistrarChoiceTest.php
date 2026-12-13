@@ -14,7 +14,7 @@ use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3, GO-12, GO-13 / DX-T12, GO-T11, GO-T12. */
+/** THREAT-MODEL-DOMAIN-PRICING.md DX-2, DX-3, DX-16, GO-12, GO-13 / DX-T12, DX-T14, GO-T11, GO-T12. */
 final class RegistrarChoiceTest extends TestCase
 {
     private \DateTimeImmutable $now;
@@ -58,15 +58,38 @@ final class RegistrarChoiceTest extends TestCase
 
     public function testAHealthyPinWinsAndAnUnhealthyPinFallsBackToTheCheapest(): void
     {
-        $offers = [$this->offer('namecheap', 900), $this->offer('dynadot', 1100), $this->offer('domainnameapi', 1000, '-100 hours')];
+        $offers = [$this->offer('domainnameapi', 900), $this->offer('go54', 1100), $this->offer('namecheap', 800, '-100 hours')];
 
-        $pinned = RegistrarChoice::choose($offers, 'dynadot', $this->now);
-        self::assertSame('dynadot', $pinned->chosen?->registrar);
+        $pinned = RegistrarChoice::choose($offers, 'go54', $this->now);
+        self::assertSame('go54', $pinned->chosen?->registrar);
         self::assertFalse($pinned->pinUnavailable);
 
-        $fallback = RegistrarChoice::choose($offers, 'domainnameapi', $this->now);
-        self::assertSame('namecheap', $fallback->chosen?->registrar);
+        $stale = [$this->offer('domainnameapi', 900, '-100 hours'), $this->offer('go54', 1100)];
+        $fallback = RegistrarChoice::choose($stale, 'domainnameapi', $this->now);
+        self::assertSame('go54', $fallback->chosen?->registrar);
         self::assertTrue($fallback->pinUnavailable);
+    }
+
+    public function testOnlyARegistrarWeCanRegisterWithIsChosen(): void
+    {
+        // DX-16, DX-T14: Namecheap, Dynadot and Spaceship are compared but never chosen.
+        $offers = [$this->offer('namecheap', 700), $this->offer('spaceship', 650), $this->offer('dynadot', 800), $this->offer('domainnameapi', 1000)];
+
+        $choice = RegistrarChoice::choose($offers, null, $this->now);
+        self::assertSame('domainnameapi', $choice->chosen?->registrar);
+        self::assertSame(['spaceship', 'namecheap', 'dynadot', 'domainnameapi'], array_map(static fn (RegistrarOffer $o): string => $o->registrar, $choice->healthy), 'all still compared');
+
+        $pinned = RegistrarChoice::choose($offers, 'dynadot', $this->now);
+        self::assertSame(['domainnameapi', true], [$pinned->chosen?->registrar, $pinned->pinUnavailable], 'an old pin to a registrar we cannot register with is ignored');
+
+        $none = RegistrarChoice::choose([$this->offer('namecheap', 700), $this->offer('dynadot', 800)], null, $this->now);
+        self::assertNull($none->chosen, 'not sold when nobody we can register with prices it');
+        self::assertCount(2, $none->healthy);
+
+        self::assertSame(['domainnameapi', 'go54'], RegistrarChoice::REGISTERS);
+        foreach (RegistrarChoice::REGISTERS as $registrar) {
+            self::assertContains($registrar, RegistrarChoice::RANKING);
+        }
     }
 
     private static function rates(string $ngn = '1500'): ExchangeRates
