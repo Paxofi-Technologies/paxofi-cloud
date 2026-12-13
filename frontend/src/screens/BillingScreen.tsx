@@ -243,7 +243,7 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
                   </td>
                   <td>{new Date(o.placedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}</td>
                   <td className="pc-table__items">
-                  <OrderItems domains={o.lines.map((l) => l.domain)} />
+                  <OrderItems domains={o.lines.map((l) => l.domain)} publicDomains={o.lines.filter((l) => l.whoisPrivacy === 'public').map((l) => l.domain)} />
                 </td>
                   <td>
                     <Badge tone={o.status === 'pending_payment' ? 'warning' : o.status === 'fulfilled' ? 'success' : 'neutral'}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>

@@ -97,6 +97,10 @@ describe('DomainExtensionsPage', () => {
     await user.selectOptions(screen.getByLabelText('Label'), 'hot');
     await user.clear(screen.getByLabelText('Redemption fee (USD)'));
     await user.type(screen.getByLabelText('Redemption fee (USD)'), '80.50');
+    // PV-108 (1): on by default; staff switch it off.
+    const privacy = screen.getByLabelText('Offer free WHOIS privacy at checkout');
+    expect(privacy).toBeChecked();
+    await user.click(privacy);
     await user.click(screen.getByRole('button', { name: 'Save .com' }));
 
     expect(await screen.findByText('.com saved.')).toBeInTheDocument();
@@ -112,6 +116,7 @@ describe('DomainExtensionsPage', () => {
       redemption_days: 30,
       redemption_fee: 8050,
       category: null,
+      privacy_offered: false,
       prices: { usd: { register: null, renew: null, transfer: null }, ngn: { register: null, renew: null, transfer: null } },
     });
   });

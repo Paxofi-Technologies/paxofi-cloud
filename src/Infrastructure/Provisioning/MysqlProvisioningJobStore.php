@@ -17,6 +17,7 @@ use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\StaffJobAction;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -376,6 +377,67 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
             'UPDATE orders SET status = :status, status_changed_at = :at WHERE id = :id AND status = :fulfilling',
             ['status' => OrderStatus::Fulfilling->to($final)->value, 'at' => $at, 'id' => $orderId, 'fulfilling' => OrderStatus::Fulfilling->value],
         );
+    }
+
+    public function makeLinePrivate(string $jobId, string $staffId, string $reason, \DateTimeImmutable $now): StaffActionResult
+    {
+        /** @var StaffActionResult */
+        return $this->transactions->transaction(function () use ($jobId, $staffId, $reason, $now): StaffActionResult {
+            $found = $this->repository->fetchAll(
+                'SELECT j.order_id, j.line_no, o.account_id FROM provisioning_jobs j JOIN orders o ON o.id = j.order_id WHERE j.id = :id',
+                ['id' => $jobId],
+            )[0] ?? null;
+            if ($found === null) {
+                return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+            }
+            $orderId = Row::string($found, 'order_id');
+            $lineNo = Row::int($found, 'line_no');
+            $accountId = Row::string($found, 'account_id');
+            // PV-26 lock order: the order, then the job, so the worker cannot claim the job meanwhile.
+            $this->repository->fetchAll('SELECT status FROM orders WHERE id = :id FOR UPDATE', ['id' => $orderId]);
+            $job = $this->repository->fetchAll(
+                'SELECT state, uncertain, last_code FROM provisioning_jobs WHERE id = :id FOR UPDATE',
+                ['id' => $jobId],
+            )[0] ?? null;
+            if ($job === null) {
+                return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+            }
+            $lastCode = isset($job['last_code']) && is_string($job['last_code']) && $job['last_code'] !== '' ? $job['last_code'] : null;
+            $uncertain = Row::int($job, 'uncertain') === 1;
+            $result = static fn (string $r): StaffActionResult => new StaffActionResult($r, $orderId, $accountId, $lastCode, $uncertain);
+            if (Row::string($job, 'state') !== JobState::NeedsStaff->value) {
+                return $result(StaffActionResult::JOB_NOT_WAITING);
+            }
+            // An attempt that may have reached the registrar may have registered the name public already.
+            if ($uncertain) {
+                return $result(StaffJobAction::NOT_ALLOWED);
+            }
+            $line = $this->repository->fetchAll(
+                'SELECT l.registrar, l.whois_privacy, p.order_id AS changed
+                 FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
+                 WHERE l.order_id = :order AND l.line_no = :line',
+                ['order' => $orderId, 'line' => $lineNo],
+            )[0] ?? null;
+            if ($line === null) {
+                return $result(StaffActionResult::JOB_NOT_FOUND);
+            }
+            $stored = isset($line['whois_privacy']) && is_string($line['whois_privacy']) ? $line['whois_privacy'] : null;
+            if (isset($line['changed']) || WhoisPrivacy::ofStored($stored) === WhoisPrivacy::Private) {
+                return $result(StaffActionResult::ALREADY_PRIVATE);
+            }
+            // PV-104, PV-T70: only a free privacy option is ever sent.
+            if (!WhoisPrivacy::offered(Row::string($line, 'registrar'), true)) {
+                return $result(StaffActionResult::PRIVACY_NOT_OFFERED);
+            }
+            $at = self::utc($now);
+            $this->connection->execute(
+                'INSERT INTO order_line_privacy_changes (order_id, line_no, staff_id, reason, created_at) VALUES (:order, :line, :staff, :reason, :at)',
+                ['order' => $orderId, 'line' => $lineNo, 'staff' => $staffId, 'reason' => $reason, 'at' => $at],
+            );
+            $this->event($jobId, 'staff_action', 0, 'make_private', $at);
+
+            return $result(StaffActionResult::ACTED);
+        });
     }
 
     private function event(string $jobId, string $event, int $attempt, ?string $code, string $at): void

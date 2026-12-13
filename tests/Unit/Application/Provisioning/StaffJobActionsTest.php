@@ -14,6 +14,7 @@ use PaxofiCloud\Domain\Orders\OrderStatus;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\StaffJobAction;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FixedClock;
@@ -196,6 +197,65 @@ final class StaffJobActionsTest extends TestCase
             self::assertSame(StaffJobActionRefused::INVALID, $this->refusal(fn () => $this->act('retry', $overrides)));
         }
         self::assertSame([], $this->codesChecked);
+    }
+
+    /** @param array<string, mixed> $overrides */
+    private function makePrivate(array $overrides = [], string $staffId = self::OPERATOR): void
+    {
+        $this->service()->makePrivate($staffId, AuditFixtures::client(), [...['job_id' => self::JOB, 'reason' => 'Customer asked by email to keep details private', 'code' => self::GOOD_CODE], ...$overrides]);
+    }
+
+    public function testStaffSwitchAPublicLineToPrivateWithAReasonAndItIsAudited(): void
+    {
+        // PV-108 (2), PV-T71
+        $this->makePrivate();
+
+        $change = $this->jobs->privacyChanges[self::ORDER . ':1'];
+        self::assertSame([self::OPERATOR, 'Customer asked by email to keep details private'], [$change['staff'], $change['reason']]);
+        self::assertSame(['job' => self::JOB, 'event' => 'staff_action', 'attempt' => 0, 'code' => 'make_private'], $this->jobs->events[0]);
+        self::assertSame(JobState::NeedsStaff, $this->jobs->jobs[self::JOB]['state'], 'staff then retry the job as usual');
+        $made = array_values(array_filter($this->audit->events, static fn ($e): bool => $e->type === AuditEventType::PROVISIONING_LINE_MADE_PRIVATE));
+        self::assertCount(1, $made);
+        self::assertSame(['actor' => self::OPERATOR, 'order' => self::ORDER, 'job' => self::JOB, 'privacy' => 'private'], $made[0]->details);
+        self::assertSame(self::ACCOUNT, $made[0]->accountId);
+
+        self::assertSame(StaffJobActionRefused::ALREADY_PRIVATE, $this->refusal(fn () => $this->makePrivate()), 'one change per line');
+    }
+
+    public function testMakingALinePrivateIsRefusedWhereItCannotBeDoneSafely(): void
+    {
+        $this->jobs->lines[self::ORDER . ':1'] = ['registrar' => 'go54', 'privacy' => WhoisPrivacy::Public];
+        self::assertSame(StaffJobActionRefused::PRIVACY_NOT_OFFERED, $this->refusal(fn () => $this->makePrivate()), 'PV-T70: go54 has no free privacy');
+
+        $this->jobs->lines[self::ORDER . ':1'] = ['registrar' => 'namecheap', 'privacy' => WhoisPrivacy::Private];
+        self::assertSame(StaffJobActionRefused::ALREADY_PRIVATE, $this->refusal(fn () => $this->makePrivate()));
+
+        $this->jobs->lines[self::ORDER . ':1'] = ['registrar' => 'namecheap', 'privacy' => WhoisPrivacy::Public];
+        $this->waiting('timeout', true);
+        self::assertSame(StaffJobActionRefused::NOT_ALLOWED, $this->refusal(fn () => $this->makePrivate()), 'an uncertain attempt may have registered it public already');
+
+        $this->waiting('writes_disabled', false);
+        $this->jobs->jobs[self::JOB]['state'] = JobState::Succeeded;
+        self::assertSame(StaffJobActionRefused::JOB_NOT_WAITING, $this->refusal(fn () => $this->makePrivate()), 'never after registration');
+
+        self::assertSame([], $this->jobs->privacyChanges);
+        self::assertSame([], $this->jobs->events);
+        $refused = array_values(array_filter($this->audit->events, static fn ($e): bool => $e->type === AuditEventType::PROVISIONING_JOB_ACTION_REFUSED));
+        self::assertCount(4, $refused);
+        self::assertSame('make_private', $refused[0]->details['action'] ?? null);
+    }
+
+    public function testMakingALinePrivateNeedsTheRightShapeACodeAndThePermission(): void
+    {
+        foreach ([['reason' => ''], ['reason' => '   '], ['reason' => str_repeat('a', 501)], ['reason' => "two\nlines"], ['reason' => 5], ['job_id' => 'nope'], ['privacy' => 'public']] as $overrides) {
+            $this->limiter = new ScriptedRateLimiter(); // every request counts towards the code-try limit
+            self::assertSame(StaffJobActionRefused::INVALID, $this->refusal(fn () => $this->makePrivate($overrides)));
+        }
+        self::assertSame([], $this->codesChecked, 'a malformed request never spends a code');
+        self::assertSame(StaffJobActionRefused::STEP_UP, $this->refusal(fn () => $this->makePrivate(['code' => '000000'])));
+
+        $this->expectException(StaffPermissionDenied::class);
+        $this->makePrivate([], self::BILLING);
     }
 
     public function testCodeTriesAreLimitedPerMember(): void

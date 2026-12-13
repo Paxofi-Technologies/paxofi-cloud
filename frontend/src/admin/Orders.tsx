@@ -5,7 +5,7 @@ import { formatWhen } from '../lib/activity';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -337,6 +337,8 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [releasing, setReleasing] = useState(false);
   // Provisioning PV-25: the job action dialog.
   const [jobAction, setJobAction] = useState<{ job: AdminProvisioningJob; action: StaffJobAction } | null>(null);
+  // Provisioning PV-108 (2): the "Make WHOIS private" dialog.
+  const [privateJob, setPrivateJob] = useState<AdminProvisioningJob | null>(null);
   const mayManageJobs = session !== undefined && session.permissions.includes('provisioning.job.manage');
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
   const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
@@ -449,7 +451,39 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onMakePrivate={
+          mayManageJobs
+            ? (job) => {
+                setNotice(null);
+                setCheckMessage(null);
+                setPrivateJob(job);
+              }
+            : undefined
+        }
       />
+      {session !== undefined && (
+        <Modal
+          open={privateJob !== null}
+          title={privateJob !== null ? `Make WHOIS private: ${privateJob.domain}` : 'Make WHOIS private'}
+          description="The customer chose to publish their details for this domain. Switch it to private before it is registered; it cannot be switched back to public."
+          onClose={() => setPrivateJob(null)}
+        >
+          {privateJob !== null && (
+            <MakePrivateForm
+              key={privateJob.id}
+              job={privateJob}
+              session={session}
+              fetchImpl={fetchImpl}
+              onCancel={() => setPrivateJob(null)}
+              onDone={(message) => {
+                setPrivateJob(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
       {session !== undefined && (
         <Modal
           open={jobAction !== null}
@@ -747,6 +781,7 @@ function OrderDetailBody({
   onCancelOrder,
   onRelease,
   onJobAction,
+  onMakePrivate,
   checking = null,
   fetchImpl,
 }: {
@@ -758,6 +793,7 @@ function OrderDetailBody({
   onCancelOrder?: (() => void) | undefined;
   onRelease?: (() => void) | undefined;
   onJobAction?: ((job: AdminProvisioningJob, action: StaffJobAction) => void) | undefined;
+  onMakePrivate?: ((job: AdminProvisioningJob) => void) | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
@@ -829,6 +865,7 @@ function OrderDetailBody({
                 <th scope="col">{order.taxName}</th>
                 <th scope="col">Total</th>
                 <th scope="col">Registrar</th>
+                <th scope="col">WHOIS</th>
               </tr>
             </thead>
             <tbody>
@@ -840,6 +877,15 @@ function OrderDetailBody({
                   <td>{money(line.taxMinor)}</td>
                   <td>{money(line.totalMinor)}</td>
                   <td>{line.registrar}</td>
+                  <td>
+                    {line.whoisPrivacy === 'public' ? (
+                      <Badge tone="warning">Public (customer agreed)</Badge>
+                    ) : line.whoisStaffPrivate ? (
+                      'Private (set by staff)'
+                    ) : (
+                      'Private'
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -980,6 +1026,15 @@ function OrderDetailBody({
                                 {JOB_ACTION_LABELS[action]}
                               </Button>
                             ))}
+                            {/* PV-108 (2): offered where the server would allow it; the server checks again. */}
+                            {onMakePrivate !== undefined &&
+                              job.state === 'needs_staff' &&
+                              !job.uncertain &&
+                              lines.some((l) => l.domain === job.domain && l.whoisPrivacy === 'public') && (
+                                <Button variant="secondary" onClick={() => onMakePrivate(job)}>
+                                  Make WHOIS private
+                                </Button>
+                              )}
                           </div>
                         )}
                       </td>
@@ -1537,6 +1592,91 @@ function JobActionForm({
         </Button>
         <Button type="submit" variant={action === 'give_up' ? 'danger' : 'primary'} loading={saving}>
           {JOB_ACTION_LABELS[action]}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const MAKE_PRIVATE_ERRORS: Record<string, string> = {
+  job_not_waiting: 'This job is no longer waiting for staff. Reload the order to see what happened.',
+  action_not_allowed: 'The last attempt may have reached the registrar, so the domain may already be registered with public details. Check the registrar account.',
+  already_private: 'This domain is already set to private.',
+  privacy_not_offered: 'This registrar has no free WHOIS privacy we can turn on.',
+  permission_denied: 'Your roles do not include provisioning jobs.',
+};
+
+/** Provisioning PV-108 (2): switch a waiting job's line to WHOIS privacy, with a reason and the member's own fresh code. */
+function MakePrivateForm({
+  job,
+  session,
+  fetchImpl,
+  onCancel,
+  onDone,
+}: {
+  job: AdminProvisioningJob;
+  session: StaffSession;
+  fetchImpl?: typeof fetch | undefined;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const reasonId = useId();
+  const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (reason.trim() === '') {
+      setError('Give a reason, for example how the customer asked.');
+      return;
+    }
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await makeJobLinePrivate(session.csrfToken, { job_id: job.id, reason: reason.trim(), code }, fetchImpl);
+    setSaving(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      onDone(`${job.domain} will be registered with WHOIS privacy. Retry the job when it is ready to register.`);
+      return;
+    }
+    setError(
+      result.kind === 'throttled'
+        ? `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`
+        : result.kind === 'rejected' && result.code === 'step_up_failed'
+          ? STEP_UP_CODE_WRONG
+          : ((result.kind === 'rejected' ? MAKE_PRIVATE_ERRORS[result.code] : undefined) ?? 'The domain could not be changed. Try again shortly.'),
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label={`Make WHOIS private for ${job.domain}`}>
+      <fieldset className="pc-form-section">
+        <legend>{job.domain}</legend>
+        <div className="pc-field">
+          <label className="pc-field__label" htmlFor={reasonId}>
+            Reason
+          </label>
+          <input id={reasonId} className="pc-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <span className="pc-field__hint">Seen by staff only. For example, &quot;Customer asked by email on 12 December&quot;.</span>
+        </div>
+      </fieldset>
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={saving}>
+          Make WHOIS private
         </Button>
       </div>
     </form>

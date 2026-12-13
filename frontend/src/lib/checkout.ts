@@ -11,6 +11,8 @@ export interface ReviewLine {
   tax: number | null;
   total: number | null;
   renewalPrice: number | null;
+  /** PV-104: the registrar gives free WHOIS privacy for this line and staff have not switched it off. */
+  privacyOffered: boolean;
 }
 
 export interface Review {
@@ -35,6 +37,8 @@ export interface OrderLine {
   tax: number;
   total: number;
   renewalPrice: number;
+  /** PV-109: what the domain is registered with. Anything but `public` reads as private (PV-102). */
+  whoisPrivacy: 'private' | 'public';
 }
 
 export interface Order {
@@ -74,7 +78,15 @@ export function readReview(data: unknown): Review | null {
     lines: (Array.isArray(b.lines) ? b.lines : []).map((raw) => {
       const l = rec(raw);
       const status = STATUSES.includes(l.status as LineStatus) ? (l.status as LineStatus) : 'unknown';
-      return { domain: str(l.domain), status, price: int(l.price), tax: int(l.tax), total: int(l.total), renewalPrice: int(l.renewal_price) };
+      return {
+        domain: str(l.domain),
+        status,
+        price: int(l.price),
+        tax: int(l.tax),
+        total: int(l.total),
+        renewalPrice: int(l.renewal_price),
+        privacyOffered: l.privacy_offered === true,
+      };
     }),
     subtotal: int(b.subtotal) ?? 0,
     tax: { name: str(tax.name), rateBp: int(tax.rate_bp) ?? 0, amount: int(tax.amount) ?? 0 },
@@ -105,7 +117,15 @@ export function readOrder(data: unknown): Order | null {
     invoiceStatus: str(o.invoice_status),
     lines: (Array.isArray(o.lines) ? o.lines : []).map((raw) => {
       const l = rec(raw);
-      return { domain: str(l.domain), years: int(l.years) ?? 1, price: int(l.price) ?? 0, tax: int(l.tax) ?? 0, total: int(l.total) ?? 0, renewalPrice: int(l.renewal_price) ?? 0 };
+      return {
+        domain: str(l.domain),
+        years: int(l.years) ?? 1,
+        price: int(l.price) ?? 0,
+        tax: int(l.tax) ?? 0,
+        total: int(l.total) ?? 0,
+        renewalPrice: int(l.renewal_price) ?? 0,
+        whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
+      } satisfies OrderLine;
     }),
     simulated: o.simulated === true,
   };
@@ -124,6 +144,9 @@ const MESSAGES: Record<string, string> = {
   price_changed: 'A price changed since you started. Review your order again to see the new total.',
   idempotency_key_reused: 'This order was already submitted with different details. Start checkout again.',
   checkout_busy: 'Checkout is busy right now. Please try again in a moment.',
+  whois_consent_required: 'Please agree to publishing your contact details for the domains without privacy, or keep them private.',
+  whois_privacy_unavailable: 'WHOIS privacy is no longer available for one of your domains. Review your order again.',
+  whois_choice_invalid: 'Your privacy choices did not match this order. Review your order again.',
 };
 
 function failure(result: Awaited<ReturnType<typeof postJson>>): { kind: 'error'; code: string; message: string } {
@@ -161,9 +184,15 @@ export async function placeOrder(
   idempotencyKey: string,
   csrfToken: string,
   fetchImpl: typeof fetch = fetch,
+  /** PV-103: the domains to register without WHOIS privacy, and the customer's consent to publishing them. */
+  whois: { publicDomains: string[]; consent: boolean } = { publicDomains: [], consent: false },
 ): Promise<PlaceResult> {
   const body: Record<string, unknown> = { review_id: reviewId, accept_terms: acceptTerms };
   if (confirmBillingCountry !== null) body.confirm_billing_country = confirmBillingCountry;
+  if (whois.publicDomains.length > 0) {
+    body.whois_public = whois.publicDomains;
+    body.whois_public_consent = whois.consent;
+  }
   const result = await postJson('/api/v1/checkout/orders', body, fetchImpl, { 'X-CSRF-Token': csrfToken, 'Idempotency-Key': idempotencyKey });
   if (result.kind === 'ok') {
     const d = rec(result.data);

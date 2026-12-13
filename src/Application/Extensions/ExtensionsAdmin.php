@@ -73,7 +73,8 @@ final readonly class ExtensionsAdmin
      *         chosen_registrar: ?string, only_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string}>,
      *         cost: ?array<string, ?int>, usd: ?array<string, ?int>, ngn: ?array<string, ?int>, grace_days: int, grace_fee: int,
      *         redemption_days: int, redemption_fee: ?int, lifecycle_set: bool, category: ?string, category_shown: string,
-     *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>
+     *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>,
+     *         privacy_offered: bool, privacy_available: bool
      *     }>
      * }
      * @throws \PaxofiCloud\Application\Staff\StaffPermissionDenied

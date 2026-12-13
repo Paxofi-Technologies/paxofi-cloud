@@ -170,6 +170,7 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/orders/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orderCancel()->cancel($r, $c)),
             // Provisioning PV-25: act on a job that needs staff (fresh code; the service checks the permission and the job again).
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/action', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->action($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/orders/jobs/make-private', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->makePrivate($r, $c)),
             // Provisioning PV-60: release an order held for fraud review (fresh code, fixed reason; the service checks the permission and the order again).
             new AdminRoute('POST', '/admin-api/v1/orders/release', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->release($r, $c)),
             // Email delivery (email E-15, M-23): sent mail and provider reports, never an address; an address lookup is audited.

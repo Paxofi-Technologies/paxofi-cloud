@@ -103,6 +103,8 @@ final class AuditEventType
     // Provisioning PV-31: a staff action on a job that needs staff, and every refusal of one.
     public const string PROVISIONING_JOB_ACTION = 'provisioning.job_action';
     public const string PROVISIONING_JOB_ACTION_REFUSED = 'provisioning.job_action_refused';
+    // Provisioning PV-108 (2): staff switched a line to WHOIS privacy before registration. Refusals are job_action_refused.
+    public const string PROVISIONING_LINE_MADE_PRIVATE = 'provisioning.line_made_private';
     /** PV-39: an order with undelivered lines was compensated (or sent to staff). */
     public const string PROVISIONING_COMPENSATED = 'provisioning.compensated';
     /** PV-47: staff were told that an order needs them, or got the daily summary of waiting jobs. */

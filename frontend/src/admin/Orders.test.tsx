@@ -849,6 +849,60 @@ describe('OrdersPage (PY-21)', () => {
       expect(within(again).getAllByRole('button')).toHaveLength(2);
     });
 
+    it('switches a public line to WHOIS privacy with a reason and a fresh code (PV-108)', async () => {
+      const user = userEvent.setup();
+      const publicLine = { domain: 'paxofi-test.com.ng', years: 1, price_minor: 1_650_000, tax_minor: 123_750, total_minor: 1_773_750, registrar: 'namecheap', whois_privacy: 'public', whois_staff_private: false };
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, lines: [publicLine], provisioning: [job({})] } },
+        'POST /admin-api/v1/orders/jobs/make-private': { status: 200, body: { privacy: 'private' } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Public (customer agreed)')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Make WHOIS private' }));
+
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Make WHOIS private' }));
+      expect(await within(dialog).findByText(/Give a reason/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Reason'), '  Customer asked by email  ');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Make WHOIS private' }));
+
+      expect(await screen.findByText(/paxofi-test.com.ng will be registered with WHOIS privacy/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([p]) => String(p).endsWith('/orders/jobs/make-private'));
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ job_id: JOB_ID, reason: 'Customer asked by email', code: '123456' });
+    });
+
+    it('does not offer WHOIS privacy on a private line or an uncertain job', async () => {
+      const user = userEvent.setup();
+      const line = { domain: 'paxofi-test.com.ng', years: 1, price_minor: 1_650_000, tax_minor: 123_750, total_minor: 1_773_750, registrar: 'namecheap', whois_privacy: 'private', whois_staff_private: true };
+      const first = render(
+        <OrdersPage
+          fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, lines: [line], provisioning: [job({})] } } })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Private (set by staff)')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Make WHOIS private' })).toBeNull();
+      first.unmount();
+
+      render(
+        <OrdersPage
+          fetchImpl={api({
+            'GET /admin-api/v1/orders': { status: 200, body: list() },
+            'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, lines: [{ ...line, whois_privacy: 'public', whois_staff_private: false }], provisioning: [job({ uncertain: true })] } },
+          })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText('Public (customer agreed)')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Make WHOIS private' })).toBeNull();
+    });
+
     it('approves the price with a fresh code and reloads the order', async () => {
       const user = userEvent.setup();
       const fetchImpl = api({ ...routes({}), 'POST /admin-api/v1/orders/jobs/action': { status: 200, body: { action: 'approve_price' } } });
