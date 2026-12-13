@@ -38,7 +38,7 @@ final readonly class RegistrarChoice
      * DX-16: the registrars the provider worker has a registration adapter for
      * (THREAT-MODEL-PROVISIONING.md PV-15). Changed only together with an adapter.
      */
-    public const array REGISTERS = ['domainnameapi', 'go54'];
+    public const array REGISTERS = ['domainnameapi', 'go54', 'namecheap'];
 
     /** @param list<RegistrarOffer> $healthy cheapest first, every registrar we compare, including those never chosen (DX-16) */
     private function __construct(
