@@ -262,7 +262,7 @@ describe('name ideas (DS-23)', () => {
         return json({
           name: 'acme',
           results: [result('acme.ng', 'available')],
-          ideas: [idea('getacme.com'), idea('acmehq.ng')],
+          ideas: [idea('getacme.com'), idea('acmehq.ng'), idea('acme.io')],
         });
       if (init?.method === 'POST') return json({ id: 'b'.repeat(32) }, 202);
       return json({
@@ -286,6 +286,12 @@ describe('name ideas (DS-23)', () => {
             premium: false,
             register: null,
           },
+          {
+            domain: 'acme.io',
+            status: 'available',
+            premium: true,
+            register: { usd: 300000, ngn: 450_000_000 },
+          },
         ],
       });
     }) as unknown as typeof fetch;
@@ -298,6 +304,13 @@ describe('name ideas (DS-23)', () => {
     const section = card.closest('section') ?? card.parentElement?.parentElement ?? document.body;
     expect(within(section as HTMLElement).getByText('getacme.com')).toBeTruthy();
     expect(screen.queryByText('acmehq.ng')).toBeNull();
+    // DS-35: a premium idea shows the badge and its premium price, but no Choose button (CRT-003).
+    const premium = within(section as HTMLElement).getByText('acme.io').closest('li') as HTMLElement;
+    expect(within(premium).getByText('Premium')).toBeTruthy();
+    expect(within(premium).getByText(/4,500,000/)).toBeTruthy();
+    expect(within(premium).getByText('Premium name: not sold online yet')).toBeTruthy();
+    expect(within(premium).queryByRole('button')).toBeNull();
+    expect(within(section as HTMLElement).getByRole('button', { name: 'Choose getacme.com' })).toBeTruthy();
   });
 });
 

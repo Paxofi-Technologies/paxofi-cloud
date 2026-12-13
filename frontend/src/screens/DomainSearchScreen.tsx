@@ -354,24 +354,29 @@ export function DomainSearchScreen({
                   : ''}
               </span>
             </span>
-            <Button
-              size="sm"
-              variant={chosen ? 'secondary' : 'primary'}
-              aria-pressed={chosen}
-              aria-label={`${chosen ? 'Remove' : 'Choose'} ${r.domain}`}
-              loading={busy === r.domain}
-              disabled={!csrfToken || (busy !== null && busy !== r.domain)}
-              onClick={() => void toggle(r)}
-            >
-              {chosen ? (
-                <>
-                  <CheckIcon />
-                  Chosen
-                </>
-              ) : (
-                'Choose'
-              )}
-            </Button>
+            {/* DS-35: premium names are not sold online yet (CRT-003; checkout refuses them, CD-23). */}
+            {r.premium && !chosen ? (
+              <span className="pc-small pc-muted">Premium name: not sold online yet</span>
+            ) : (
+              <Button
+                size="sm"
+                variant={chosen ? 'secondary' : 'primary'}
+                aria-pressed={chosen}
+                aria-label={`${chosen ? 'Remove' : 'Choose'} ${r.domain}`}
+                loading={busy === r.domain}
+                disabled={!csrfToken || (busy !== null && busy !== r.domain)}
+                onClick={() => void toggle(r)}
+              >
+                {chosen ? (
+                  <>
+                    <CheckIcon />
+                    Chosen
+                  </>
+                ) : (
+                  'Choose'
+                )}
+              </Button>
+            )}
           </div>
         ) : (
           <span className="pc-small pc-muted">

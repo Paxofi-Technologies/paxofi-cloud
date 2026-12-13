@@ -433,6 +433,7 @@ final readonly class CliProvider implements Provider
                     CommerceProvider::rdapAvailability($redis),
                     new MysqlDomainSearchSettingsStore($connection, $repository),
                     new LookupHealth($redis),
+                    new RedisRateLimiter($redis),
                 );
             };
             // Staff "Test a lookup" and the daily nic.<extension> self-test (DS-28, DS-31): every source, worker only.
