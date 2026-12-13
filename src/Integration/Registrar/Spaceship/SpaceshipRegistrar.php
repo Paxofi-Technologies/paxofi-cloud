@@ -1,0 +1,196 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Integration\Registrar\Spaceship;
+
+use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\Registrant;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
+use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
+use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Integration\Provider\Http\ExactJson;
+use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
+
+/**
+ * Domain registration at Spaceship (THREAT-MODEL-PROVISIONING.md §4.13,
+ * PV-93 to PV-100). Three steps, each through the client's guarded call():
+ * the name's own price class (premium names stop here, PV-94), one saved
+ * contact (PV-95), then the asynchronous register call, whose 202 is only
+ * "accepted": the lookup decides when the domain is ours (PV-97, PV-98).
+ */
+final readonly class SpaceshipRegistrar implements DomainRegistrar
+{
+    private const string CONTACT_ID = '/^[A-Za-z0-9]{27,32}$/';
+
+    public function __construct(private SpaceshipClient $client)
+    {
+    }
+
+    public function provider(): string
+    {
+        return SpaceshipClient::PROVIDER;
+    }
+
+    public function simulated(): bool
+    {
+        return false;
+    }
+
+    public function register(RegistrationRequest $request): JobOutcome
+    {
+        if ($request->registrant->postcode === '') {
+            return JobOutcome::needsStaff('postcode_missing');
+        }
+
+        try {
+            // PV-94: a read; nothing bought, so no answer here is uncertain.
+            $standard = $this->standardPrice($request->domain);
+            if ($standard instanceof JobOutcome) {
+                return $standard;
+            }
+
+            // PV-95: a contact costs nothing, so its failures are never uncertain either.
+            $contact = $this->client->call(SpaceshipOperation::ContactSave, null, self::contact($request->registrant));
+            $contactId = self::read($contact)['contactId'] ?? null;
+            if (!self::success($contact->status) || !is_string($contactId) || preg_match(self::CONTACT_ID, $contactId) !== 1) {
+                return self::certainFailure($contact->status, 'registrant_invalid');
+            }
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return self::unavailable($e, false);
+        }
+
+        try {
+            $response = $this->client->call(SpaceshipOperation::DomainCreate, $request->domain, [
+                'autoRenew' => false,
+                'years' => $request->years,
+                // PV-100: Spaceship's free WHOIS privacy; no consent to publish is claimed.
+                'privacyProtection' => ['level' => 'high', 'userConsent' => false],
+                'contacts' => ['registrant' => $contactId, 'admin' => $contactId, 'tech' => $contactId, 'billing' => $contactId],
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return self::unavailable($e, true);
+        }
+        $status = $response->status;
+
+        // PV-97: accepted, not finished; from now on only the lookup decides.
+        return match (true) {
+            $status === 202 => JobOutcome::retryUncertain('registration_pending'),
+            in_array($status, [400, 404, 422], true) => JobOutcome::failed('registrar_refused'),
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            default => JobOutcome::retryUncertain('registrar_error'),
+        };
+    }
+
+    public function find(string $domain): JobOutcome
+    {
+        try {
+            $response = $this->client->call(SpaceshipOperation::DomainInfo, $domain);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('registration_unconfirmed');
+        }
+        if (in_array($response->status, [301, 302, 401, 403], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        $info = $response->status === 200 ? self::read($response) : [];
+        $name = $info['name'] ?? null;
+        if (!is_string($name) || strtolower($name) !== $domain) {
+            return JobOutcome::retryUncertain('registration_unconfirmed');
+        }
+
+        // PV-98: only `registered` is ours; `creating` is still at the registry.
+        return match ($info['lifecycleStatus'] ?? null) {
+            'registered' => JobOutcome::succeeded(null),
+            'creating' => JobOutcome::retryUncertain('registration_pending'),
+            default => JobOutcome::retryUncertain('registration_unconfirmed'),
+        };
+    }
+
+    /**
+     * PV-94: null when Spaceship says the name is standard-priced, otherwise
+     * the outcome that stops the registration before any write.
+     *
+     * @throws RegistrarUnavailable
+     */
+    private function standardPrice(string $domain): ?JobOutcome
+    {
+        $response = $this->client->call(SpaceshipOperation::DomainPricing, $domain);
+        if (!self::success($response->status)) {
+            return self::certainFailure($response->status, 'registrar_error');
+        }
+        $pricing = self::read($response);
+        $name = $pricing['domain'] ?? null;
+        if (!is_string($name) || strtolower($name) !== $domain) {
+            return JobOutcome::retry('registrar_error');
+        }
+
+        return ($pricing['priceClass'] ?? null) === 'standard' ? null : JobOutcome::needsStaff('premium_name');
+    }
+
+    /** A refusal of a call that bought nothing: never uncertain. */
+    private static function certainFailure(int $status, string $refused): JobOutcome
+    {
+        return match (true) {
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            $refused === 'registrant_invalid' && in_array($status, [400, 422], true) => JobOutcome::needsStaff('registrant_invalid'),
+            default => JobOutcome::retry('registrar_error'),
+        };
+    }
+
+    private static function unavailable(RegistrarUnavailable $e, bool $afterRegisterSent): JobOutcome
+    {
+        return match ($e->reason) {
+            'credential_missing' => JobOutcome::needsStaff('credential_missing'),
+            // Refused before anything was sent.
+            'credential_invalid' => JobOutcome::needsStaff('registrar_unauthorised'),
+            default => $afterRegisterSent ? JobOutcome::retryUncertain('transport') : JobOutcome::retry('transport'),
+        };
+    }
+
+    private static function success(int $status): bool
+    {
+        return $status >= 200 && $status <= 299;
+    }
+
+    /** @return array<array-key, mixed> the reply's JSON object, or nothing when it is unreadable */
+    private static function read(ProviderResponse $response): array
+    {
+        try {
+            return ExactJson::decode($response->body);
+        } catch (MalformedProviderResponse) {
+            return [];
+        }
+    }
+
+    /** @return array<string, string> the invoice contact as Spaceship saves it (PV-95) */
+    private static function contact(Registrant $r): array
+    {
+        $contact = [
+            'firstName' => $r->firstName,
+            'lastName' => $r->lastName,
+            'email' => $r->email,
+            'address1' => $r->address1,
+            'city' => $r->city,
+            'stateProvince' => $r->region,
+            'postalCode' => $r->postcode,
+            'country' => $r->country,
+            'phone' => '+' . $r->phoneCountryCode . '.' . $r->phoneNumber,
+        ];
+        if ($r->company !== null) {
+            $contact['organization'] = $r->company;
+        }
+        if ($r->address2 !== null) {
+            $contact['address2'] = $r->address2;
+        }
+
+        return $contact;
+    }
+}

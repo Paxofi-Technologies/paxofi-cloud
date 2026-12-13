@@ -201,7 +201,7 @@ final class ExtensionsAdminTest extends TestCase
     public function testAPinToARegistrarWeCannotRegisterWithIsRefusedAndAnOldOneIsIgnored(): void
     {
         // DX-16, DX-T14.
-        foreach (['dynadot', 'spaceship'] as $pin) {
+        foreach (['dynadot'] as $pin) {
             try {
                 $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => $pin]);
                 self::fail('a pin to ' . $pin . ' was saved');

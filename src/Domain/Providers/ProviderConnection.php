@@ -75,9 +75,9 @@ enum ProviderConnection: string
                 new ConnectionField('api_key', 'API key', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Dynadot: Tools → API. Use the production API key (not the sandbox key).'),
                 new ConnectionField('api_secret', 'API secret', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Same page: the API secret shown with the key. PaxofiCloud uses it only to sign requests.'),
             ],
-            // SP-1, SP-2: a key with only the domains:read scope until registration through Spaceship goes live.
+            // SP-2, provisioning PV-99: a key with exactly domains:read, contacts:write and domains:billing.
             self::Spaceship => [
-                new ConnectionField('api_key', 'API key', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Spaceship: API Manager → New API key. Give it only the domains:read scope (no write, billing or contacts access).'),
+                new ConnectionField('api_key', 'API key', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Spaceship: API Manager → New API key. Give it exactly the domains:read, contacts:write and domains:billing scopes, nothing else.'),
                 new ConnectionField('api_secret', 'API secret', true, 256, '/^[\x21-\x7E]{8,256}$/', 'Shown once, when the key is created. Spaceship: copy it then.'),
             ],
             // GO-2: the email goes in the username header; the key only feeds the hourly token and is never sent.
