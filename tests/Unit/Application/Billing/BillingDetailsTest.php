@@ -138,6 +138,7 @@ final class BillingDetailsTest extends TestCase
         yield 'lower-case country' => [['country' => 'ng'], 'country'];
         yield 'local phone' => [['phone' => '08000000000'], 'phone'];
         yield 'bad postcode' => [['postcode' => '100;001'], 'postcode'];
+        yield 'missing postcode (CD-30)' => [['postcode' => '  '], 'postcode'];
         yield 'bad tin' => [['tin' => 'TIN 123'], 'tin'];
         yield 'number instead of text' => [['region' => 5], 'region'];
     }

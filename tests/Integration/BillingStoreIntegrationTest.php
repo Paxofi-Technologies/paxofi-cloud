@@ -51,7 +51,7 @@ final class BillingStoreIntegrationTest extends IntegrationTestCase
     {
         return BillingDetails::fromInput([
             'full_name' => 'Ada Test', 'company' => 'Test Ltd', 'address_line1' => '1 Test Street', 'address_line2' => '',
-            'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '', 'country' => $country, 'phone' => '+2348000000000', 'tin' => '',
+            'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => $country, 'phone' => '+2348000000000', 'tin' => '',
         ]);
     }
 
@@ -63,7 +63,8 @@ final class BillingStoreIntegrationTest extends IntegrationTestCase
         $found = $this->store->find(self::ACCOUNT);
         self::assertNotNull($found);
         self::assertSame('Test Ltd', $found->details->company);
-        self::assertNull($found->details->postcode);
+        self::assertSame('100001', $found->details->postcode);
+        self::assertNull($found->details->tin, 'a blank optional field is stored as null');
         self::assertSame(Currency::NGN, $found->currency);
         self::assertTrue($this->store->isOwner(self::OWNER, self::ACCOUNT));
         self::assertFalse($this->store->isOwner(self::OWNER, 'b1000000000000000000000000000002'));

@@ -114,6 +114,7 @@ export function readOrder(data: unknown): Order | null {
 const MESSAGES: Record<string, string> = {
   cart_empty: 'Your cart is empty.',
   billing_details_required: 'Add your billing details first: they go on your invoice and decide your currency and tax.',
+  billing_postcode_required: 'Add a postcode to your billing details first: domain registrars need it for every domain.',
   not_account_owner: 'Only the account owner can place orders.',
   review_not_found: 'This checkout has expired. Start again to see current prices.',
   review_pending: 'We are still checking your domains with the registry. One moment.',

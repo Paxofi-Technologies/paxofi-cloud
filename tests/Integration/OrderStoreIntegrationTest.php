@@ -60,7 +60,7 @@ final class OrderStoreIntegrationTest extends IntegrationTestCase
     private static function details(): BillingDetails
     {
         return BillingDetails::fromInput([
-            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
         ]);
     }
 
