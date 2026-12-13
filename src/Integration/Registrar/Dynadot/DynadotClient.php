@@ -7,6 +7,7 @@ namespace PaxofiCloud\Integration\Registrar\Dynadot;
 use PaxofiCloud\Application\Contracts\DomainPriceFeed;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
+use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
 use PaxofiCloud\Domain\Registrar\FeedFieldInventory;
 use PaxofiCloud\Domain\Registrar\SkippedTld;
@@ -15,6 +16,7 @@ use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\ProviderRequest;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
 use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
@@ -143,14 +145,11 @@ final readonly class DynadotClient implements DomainPriceFeed
     public function send(DynadotOperation $operation, array $query = []): array
     {
         [$method, $path, $action] = $operation->spec();
-        $this->guard->check($action, self::PROVIDER);
-
-        try {
-            $stored = $this->credentials->load($this->credentialId);
-        } catch (\RuntimeException) {
-            throw new RegistrarUnavailable('credential_missing');
+        if ($operation->needsDomain()) {
+            throw new \LogicException('A Dynadot domain operation goes through call().');
         }
-        $credential = DynadotCredential::from($stored);
+        $this->guard->check($action, self::PROVIDER);
+        $credential = $this->credential();
         // The signed path is exactly the one the transport will request.
         $pathAndQuery = substr($this->endpoint->url($path, $query), strlen('https://' . $this->endpoint->host));
 
@@ -177,6 +176,56 @@ final readonly class DynadotClient implements DomainPriceFeed
         }
 
         throw new RegistrarUnavailable('rate_limited');
+    }
+
+    /**
+     * One signed call about one domain (THREAT-MODEL-PROVISIONING.md PV-85,
+     * PV-86): the write guard first, then the credential, then exactly one
+     * request. A 429 is not retried here; the job engine retries it. The raw
+     * response goes back for the registrar to classify.
+     *
+     * @param array<string, mixed>|null $json
+     * @throws RegistrarWritesDisabled when the operation is a write and writes are off (DR-4)
+     * @throws RegistrarUnavailable credential_missing, credential_invalid or transport
+     */
+    public function call(DynadotOperation $operation, string $domain, ?array $json = null): ProviderResponse
+    {
+        [$method, $template, $action] = $operation->spec();
+        if (!$operation->needsDomain()) {
+            throw new \LogicException('Only Dynadot domain operations go through call().');
+        }
+        $this->guard->check($action, self::PROVIDER);
+        $credential = $this->credential();
+
+        $path = str_replace('{domain}', $domain, $template);
+        // PV-86: the body is encoded once, by the function the HTTP client sends with, and that text is signed.
+        $body = (new ProviderRequest($method, $path, [], $json))->encodedJson() ?? '';
+        $requestId = ($this->requestId)();
+        $signedPath = substr($this->endpoint->url($path, []), strlen('https://' . $this->endpoint->host));
+        try {
+            return $this->transport->send(
+                $this->environment->baseUrl(),
+                new ProviderRequest($method, $path, [], $json, [
+                    'X-Request-ID' => $requestId,
+                    'X-Signature' => $credential->sign($signedPath, $requestId, $body),
+                ]),
+                $credential->bearer($this->credentialId),
+            );
+        } catch (TransportFailure) {
+            throw new RegistrarUnavailable('transport');
+        }
+    }
+
+    /** @throws RegistrarUnavailable credential_missing or credential_invalid */
+    private function credential(): DynadotCredential
+    {
+        try {
+            $stored = $this->credentials->load($this->credentialId);
+        } catch (\RuntimeException) {
+            throw new RegistrarUnavailable('credential_missing');
+        }
+
+        return DynadotCredential::from($stored);
     }
 
     /**

@@ -105,6 +105,7 @@ use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiEnvironment;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotClient;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotEnvironment;
+use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
@@ -497,6 +498,18 @@ final readonly class CliProvider implements Provider
                             NamecheapEnvironment::Live,
                             $guard,
                         )),
+                        // PV-85, PV-92: the live Dynadot API, with its own client for the longer register call.
+                        new DynadotRegistrar(new DynadotClient(
+                            $calls->watch(new ProviderHttpClient([DynadotClient::endpoint(DynadotEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[DynadotClient::endpoint(DynadotEnvironment::Live), MonitoredService::Dynadot]]),
+                            $credentials,
+                            ProviderConnection::Dynadot->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            DynadotEnvironment::Live,
+                            $guard,
+                            static function (int $milliseconds): void {
+                                usleep($milliseconds * 1000);
+                            },
+                            DynadotSignature::requestId(...),
+                        )),
                     ];
                     // PV-72: the same check customer search uses, asked once more just before buying.
                     $availability = $availabilityChecker();
@@ -505,6 +518,7 @@ final readonly class CliProvider implements Provider
                         new SimulatedRegistrar(DomainNameApiClient::PROVIDER, $appEnv),
                         new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
                         new SimulatedRegistrar(NamecheapClient::PROVIDER, $appEnv),
+                        new SimulatedRegistrar(DynadotClient::PROVIDER, $appEnv),
                     ];
                     // PV-76: the real check where connected, with the simulate-premium- and simulate-taken- names answered here.
                     $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);
