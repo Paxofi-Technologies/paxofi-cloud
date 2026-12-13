@@ -86,6 +86,16 @@ final class ProviderRequest
         return new self('POST', $path, [], null, [], $form);
     }
 
+    /**
+     * The exact bytes a JSON body is sent as. The HTTP client sends this and
+     * nothing else, so an adapter that signs the body (Dynadot, PV-86) signs
+     * what goes out.
+     */
+    public function encodedJson(): ?string
+    {
+        return $this->json === null ? null : json_encode($this->json, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+    }
+
     /** @return array<string, mixed> */
     public function __debugInfo(): array
     {

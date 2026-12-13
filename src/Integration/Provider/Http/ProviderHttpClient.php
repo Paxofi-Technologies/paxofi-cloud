@@ -165,7 +165,7 @@ final class ProviderHttpClient implements ProviderTransport
         }
         if ($request->json !== null) {
             $headers[] = 'Content-Type: application/json';
-            $options[CURLOPT_POSTFIELDS] = json_encode($request->json, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+            $options[CURLOPT_POSTFIELDS] = $request->encodedJson();
         }
         if ($request->form !== null) {
             $headers[] = 'Content-Type: application/x-www-form-urlencoded';

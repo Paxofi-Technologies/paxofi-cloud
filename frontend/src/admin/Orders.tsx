@@ -99,6 +99,7 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   credential_missing: 'No registrar credential is saved. Add it under API providers, then retry.',
   registrar_unauthorised: 'The registrar refused our credential. Check it under API providers, then retry.',
   registrar_refused: 'The registrar refused the registration (for example, the name is taken).',
+  registrar_balance_low: 'Our account at the registrar does not have enough funds for this order. Top it up, then retry.',
   registration_unconfirmed: 'The domain was not found in our registrar account after an attempt that may have reached it.',
   registrar_error: 'The registrar had an error after the request was sent.',
   reply_unreadable: "The registrar's reply could not be read.",
