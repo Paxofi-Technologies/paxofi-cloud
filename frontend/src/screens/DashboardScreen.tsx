@@ -93,6 +93,12 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
             <Stat label="Domains ordered" value={String(domainsOrdered)} />
           </div>
           {hasMore && <p className="pc-small pc-muted">Figures cover your 20 most recent orders. Billing lists them all.</p>}
+          {/* PV-66: staging's simulated registrar; never shown in production (PV-16). */}
+          {orders.some((o) => o.simulated) && (
+            <Alert tone="info" title="Test orders on staging">
+              Orders marked Simulated went through the whole flow, but no real domain was registered and no registrar was charged.
+            </Alert>
+          )}
 
           <div className="pc-grid-2">
             <Card title="Recent orders" actions={orders.length > 0 ? <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
@@ -128,6 +134,12 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                 </td>
                           <td>
                             <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
+                            {o.simulated && (
+                              <>
+                                {' '}
+                                <Badge tone="warning">Simulated</Badge>
+                              </>
+                            )}
                           </td>
                           <td>{formatDate(o.placedAt)}</td>
                           <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>

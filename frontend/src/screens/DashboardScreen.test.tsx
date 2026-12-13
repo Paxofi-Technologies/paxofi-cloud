@@ -52,6 +52,24 @@ describe('DashboardScreen', () => {
     expect(onBilling).toHaveBeenCalled();
   });
 
+  it('marks staging orders handled by the simulated registrar (PV-66)', async () => {
+    setup({ orders: [{ ...order(2, 'fulfilled', 700_000, ['abokinh.com']), simulated: true }, order(1, 'fulfilled', 700_000, ['real.ng'])], has_more: false });
+
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(within(rows[1] as HTMLElement).getByText('Simulated')).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).queryByText('Simulated')).not.toBeInTheDocument();
+    expect(screen.getByText(/no real domain was registered and no registrar was charged/)).toBeInTheDocument();
+  });
+
+  it('shows no simulated note when no order is simulated', async () => {
+    setup({ orders: [order(1, 'fulfilled', 700_000, ['real.ng'])], has_more: false });
+
+    await screen.findByRole('table');
+    expect(screen.queryByText('Simulated')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Test orders on staging/)).not.toBeInTheDocument();
+  });
+
   it('puts the orders table in a horizontal scroll box, so it never widens the page on a phone', async () => {
     setup({ orders: [order(1, 'paid', 700_000, ['a.ng'])], has_more: false });
 

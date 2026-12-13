@@ -171,6 +171,12 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | PV-64 | **Record.** A release is audited as `order.fraud_released` (actor, order, reason) and each refusal as `order.fraud_release_refused` with a fixed reason. Neither holds customer data. The customer is not emailed: they were never told about the hold, and the normal delivery emails follow. |
 | PV-65 | **On the order page.** A held order shows "Release for delivery" beside "Cancel and refund in full", only to members with the permission and only while the order is `fraud_review` with a paid invoice; the server checks everything again. The dialog shows why it was flagged (billing and visitor country), the fixed reasons and the code field, and says that rejecting means refunding in full. |
 
+### 4.8 Simulated orders shown to the customer (PV-66)
+
+| ID | Decision |
+|---|---|
+| PV-66 | **"Simulated" on the customer's orders (13 Dec 2026).** On staging every registration goes to `SimulatedRegistrar` (PV-16), so a finished test order said "Complete" as if the domain were really registered. The customer orders API (`GET /api/v1/orders`, `GET /api/v1/orders/detail`) now gives each line `simulated` (true only when its `domains` row has `simulated = 1`) and each order `simulated` (true when any line is). The value is read from the account's own rows with the existing account scope; nothing new is stored. The dashboard's recent orders and the Billing order list show a "Simulated" badge next to the status, and the dashboard shows one note, "Test orders on staging: orders marked Simulated went through the whole flow, but no real domain was registered and no registrar was charged." Production can never build the simulator (PV-16), so production rows are always `simulated = 0` and nothing is shown there. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -218,6 +224,7 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | PV-T41 | D/R | A rejected order stays "under review" for ever, or a released one is held again | 2 | 2 | PV-63 a full refund cancels a held order; PV-62 never back to `paid` | `ProvisioningStoreIntegrationTest` |
 | PV-T42 | R | Nobody can tell who released a held order or why | 2 | 2 | PV-64 audit with actor and fixed reason, every refusal audited | `FraudReleaseTest` |
 | PV-T43 | D/R | A registration the registrar confirmed is never recorded, so every attempt ends in `needs_staff` with `handler_error`, and nobody can see why | 2 | 3 | PV-23 plain insert within the runtime grants, duplicate line treated as recorded; PV-8 the error class, code and place are logged | `ProvisioningStoreIntegrationTest` (as the runtime user), `ProvisioningWorkerTest` |
+| PV-T44 | S/R | A staging tester, or a customer shown a staging screen, believes a simulated order registered a real domain | 2 | 1 | PV-66: `simulated` from the account's own `domains` rows, "Simulated" badge and note on the dashboard and Billing; never set in production (PV-16) | `OrdersIntegrationTest`, `DashboardScreen.test.tsx` |
 
 ## 6. Residual risks
 
@@ -252,3 +259,4 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | 12 Dec 2026 | go54's approved API actions before code: PV-57 to PV-59, PV-T36, PV-T37; PV-24 amended (`find` moves to the approved domain sync; register sends all four documented contacts). |
 | 12 Dec 2026 | Fraud-review release before code: PV-60 to PV-65, PV-T38 to PV-T42, R-14; PV-3 amended (a release goes straight to `fulfilling`). Rejecting stays a full refund, which now also cancels a held order. |
 | 12 Dec 2026 | Staging order stuck in `needs_staff` (`handler_error`, 6 attempts): the domain record used `ON DUPLICATE KEY UPDATE`, which the runtime user's grants (SELECT, INSERT) refuse. PV-23 amended (plain insert, duplicate line is a no-op), PV-8 amended (handler errors are logged by class, code and place), PV-T43. |
+| 13 Dec 2026 | Before code: PV-66, PV-T44. Simulated staging orders are marked "Simulated" on the customer's dashboard and Billing, so a test order is not mistaken for a real registration. |
