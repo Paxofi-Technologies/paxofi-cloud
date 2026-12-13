@@ -64,7 +64,7 @@ final class AdminOrderSearchIntegrationTest extends IntegrationTestCase
             $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([$account, $identity]);
         }
         $this->details = BillingDetails::fromInput([
-            'full_name' => 'Alice Test', 'address_line1' => '1 Secret Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348011112222', 'tin' => '12345678-0001',
+            'full_name' => 'Alice Test', 'address_line1' => '1 Secret Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348011112222', 'tin' => '12345678-0001',
         ]);
         $billing = new MysqlBillingStore($connection, $repository);
         $billing->save(self::ALICE, $this->details, Currency::NGN, new \DateTimeImmutable('2026-10-31 09:00:00 UTC'));

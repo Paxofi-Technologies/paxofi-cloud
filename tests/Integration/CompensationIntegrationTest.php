@@ -84,7 +84,7 @@ final class CompensationIntegrationTest extends IntegrationTestCase
         $pdo->prepare("INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, 'bola@example.test', ?, 'Bola', 'active', NOW(6), ?)")
             ->execute([self::BOLA, hash('sha256', 'bola@example.test'), random_bytes(32)]);
         $details = BillingDetails::fromInput([
-            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
         ]);
         (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $details, Currency::NGN, new \DateTimeImmutable('2026-12-08 09:00:00 UTC'));
         $this->now = new \DateTimeImmutable('2026-12-08 10:00:00 UTC');

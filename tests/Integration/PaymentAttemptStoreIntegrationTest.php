@@ -69,7 +69,7 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
             VALUES (?, 'alice@example.test', ?, 'Alice', '+2348000000000', '\$argon2id\$v=19\$m=65536,t=4,p=1\$x\$y', 'active', 'v1', NOW(6), NOW(6))")
             ->execute([self::ALICE_ID, hash('sha256', 'alice@example.test')]);
         $details = BillingDetails::fromInput([
-            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'country' => 'NG', 'phone' => '+2348000000000',
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
         ]);
         (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $details, Currency::NGN, new \DateTimeImmutable('2026-10-31 09:00:00 UTC'));
         $this->now = new \DateTimeImmutable('2026-10-31 10:00:00 UTC');
