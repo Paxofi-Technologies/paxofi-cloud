@@ -336,7 +336,8 @@ export function DomainSearchScreen({
           {r.status === 'taken' && <Badge tone="neutral">Taken</Badge>}
           {r.status === 'unknown' && <Badge tone="warning">{confirming ? 'Checking…' : "Couldn't check"}</Badge>}
           {r.status === 'unavailable' && <Badge tone="neutral">Not available</Badge>}
-          {r.premium && <Badge tone="accent">Premium</Badge>}
+          {/* DS-35: "Premium" only on a name the customer could buy; on a taken name it is noise. */}
+          {r.premium && r.status === 'available' && <Badge tone="accent">Premium</Badge>}
           {/* DS-32: a promotion only on a name the customer can buy. */}
           {r.status === 'available' && <PromoLabel label={r.label} />}
           {(r.tld === 'ng' || r.tld.endsWith('.ng')) && <Badge tone="info">Nigeria</Badge>}

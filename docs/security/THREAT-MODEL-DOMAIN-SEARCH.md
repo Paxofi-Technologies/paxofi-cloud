@@ -195,3 +195,4 @@ on port 43 only. The web tier and the payments containers do not get the WHOIS c
 | 25 Oct 2026 | DS-3: HEAD first, GET only when HEAD is refused (every unregistered .com showed "couldn't check"). |
 | 25 Oct 2026 | DS-11, DS-T8, DS-T9: public price list and featured cards (CEO request); admin shows registrar cost before pricing settings exist. |
 | 25 Oct 2026 | First version, before code. CEO chose customer domain search next (option A). |
+| 13 Dec 2026 | DS-35 clarified after staging (buddy.cam showed "Taken" and "Premium"): the Premium badge shows only on a name whose status is available. A registered name can still be premium at the registry, but that is noise to a customer who cannot buy it. |
