@@ -264,8 +264,8 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 - **Spaceship:** `privacyProtection.level` is `public` or `high`. `public` requires `userConsent: true`, "your explicit consent for making your contact information publicly available". Not every extension supports `high`.
 - **Dynadot:** the register `privacy` field takes `off`, `partial` or `full`. An extension can refuse with "not allowed to set full privacy".
 - **Namecheap:** free "Withheld for Privacy" is asked for with `AddFreeWhoisguard=yes` and turned on with `WGEnabled=yes`.
-- **DomainNameAPI:** the register call takes a `privacyEnabled` flag. Its documentation does not give a price for it (R-23).
-- **go54:** the order form has an `addons[idprotection]` add-on. go54's approved API actions do not say whether it costs anything (R-23).
+- **DomainNameAPI:** the register call takes a `privacyEnabled` flag. DomainNameAPI's reseller page lists free WHOIS privacy at no extra cost (confirmed by the CEO, 13 Dec 2026).
+- **go54:** the order form has an `addons[idprotection]` add-on. go54 does not offer it free across extensions; its terms treat ID protection as a renewable service (R-23).
 
 | ID | Decision |
 |---|---|
@@ -382,7 +382,7 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | R-20 | Spaceship registrations ignore `DOMAIN_DEFAULT_NAMESERVERS` (PV-96): name servers are a separate call, so the domain starts on Spaceship's own name servers. | Claude: once the setting is in use, set name servers after `registered` in a follow-up change. Until then staff set them in Spaceship. |
 | R-21 | A Spaceship registration that fails after the 202 (for example, a low balance) is not reported to us; the lookup never sees it and the job reaches staff only after its last attempt (about 5.5 hours). | Accepted for now: staff check the Spaceship order and give up and refund. Revisit with the async-operation status call if it happens. |
 | R-22 | ~~Spaceship has no cost source yet (PV-101), so it is never chosen.~~ Closed: the Spaceship price sync (domain-pricing §8.7, SP-8 to SP-10) gives it costs. | — |
-| R-23 | DomainNameAPI's `privacyEnabled` and go54's ID protection do not state a price in the documentation we have. | CEO: confirm with DomainNameAPI that privacy is free (it is offered meanwhile; staff can switch it off per extension, PV-108) and ask go54 whether ID protection is free (go54 is not offered until then). |
+| R-23 | ~~DomainNameAPI's privacy price is unconfirmed~~ (confirmed free, 13 Dec 2026). go54's ID protection is a paid, renewable service, so go54 lines are not offered privacy. The .ng registry (NiRA) has redacted registrant details in public WHOIS for every .ng name since June 2025, which would make .ng lines private without any go54 add-on. | CEO: decide whether .ng lines are shown as protected by the registry (a new decision, after checking NiRA's own policy or a live RDAP record). |
 | R-24 | Privacy cannot yet be changed after registration, and renewals and transfers do not carry it. | Claude: propose the change-privacy action, with its own threat model, when the CEO wants it. |
 
 ## 7. Review log
@@ -408,4 +408,5 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | 13 Dec 2026 | Before code: section 4.13, PV-93 to PV-101, PV-T62 to PV-T66, R-20 to R-22. Spaceship registration: own premium check, one saved contact, asynchronous 202 read as uncertain until `registered`, privacy `high` (CEO decision), key scopes. |
 | 13 Dec 2026 | R-22 closed by the Spaceship price sync (domain-pricing §8.7). |
 | 13 Dec 2026 | Before code: section 4.14, PV-102 to PV-111, PV-T67 to PV-T71, R-23, R-24. The customer chooses WHOIS privacy per domain at checkout, private by default; public only with explicit consent; free options only; a refused privacy request stops for staff; staff can switch privacy off per extension or a line to private, never to public. PV-100 amended (PV-111). |
+| 13 Dec 2026 | R-23 narrowed: DomainNameAPI privacy confirmed free; go54 ID protection is paid; .ng registry redaction noted for a CEO decision. |
 | 13 Dec 2026 | Built section 4.14: the choice and consent on the line (migration 0048), the checkout choice, each registrar's mapping, the extension switch and the staff switch to private. PV-108 (2) is limited to a job that waits for staff and is not uncertain. Evidence names updated. |
