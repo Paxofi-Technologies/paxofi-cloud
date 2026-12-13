@@ -212,8 +212,8 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                     <td>
                       {line.privacyOffered ? (
                         <Checkbox
-                          label="Keep my details private"
-                          aria-label={`Keep my details private for ${line.domain}`}
+                          label="Privacy Protection Enabled"
+                          aria-label={`Privacy Protection Enabled for ${line.domain}`}
                           checked={!optedPublic.has(line.domain)}
                           onChange={(e) => setPrivate(line.domain, e.target.checked)}
                         />

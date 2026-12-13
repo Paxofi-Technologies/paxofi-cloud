@@ -131,7 +131,7 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     }) as unknown as typeof fetch;
     render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
 
-    const keep = await screen.findByLabelText('Keep my details private for paxofi-test.com');
+    const keep = await screen.findByLabelText('Privacy Protection Enabled for paxofi-test.com');
     expect(keep).toBeChecked();
     expect(screen.getByText(/Not available for this extension/)).toBeInTheDocument();
     await user.click(screen.getByLabelText(/Terms of Service/));
