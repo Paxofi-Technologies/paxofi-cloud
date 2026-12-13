@@ -104,7 +104,8 @@ final class OrderStoreIntegrationTest extends IntegrationTestCase
         self::assertSame('pending_payment', $order['status']);
         self::assertSame('unpaid', $order['invoice_status']);
         self::assertSame(1_773_750, $order['total']);
-        self::assertSame([['domain' => 'paxofi-test.com', 'years' => 1, 'price' => 1_650_000, 'tax' => 123_750, 'total' => 1_773_750, 'renewal_price' => 1_815_000]], $order['lines']);
+        self::assertSame([['domain' => 'paxofi-test.com', 'years' => 1, 'price' => 1_650_000, 'tax' => 123_750, 'total' => 1_773_750, 'renewal_price' => 1_815_000, 'simulated' => false]], $order['lines']);
+        self::assertFalse($order['simulated'], 'PV-66: no domain recorded yet');
         self::assertSame('Alice Test', self::column("SELECT bill_to_name FROM invoices WHERE order_id = '{$order['id']}'"), 'the invoice keeps a billing snapshot');
 
         // PY-13: each invoice posted its issue entry in the same transaction.

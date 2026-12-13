@@ -91,7 +91,7 @@ final class InMemoryOrderStore implements OrderStore
         return array_slice(array_reverse($rows), $offset, $limit);
     }
 
-    /** @return array{id: string, number: string, status: string, currency: string, subtotal: int, tax: int, total: int, tax_name: string, tax_rate_bp: int, placed_at: string, expires_at: string, invoice_number: string, invoice_status: string, lines: list<array{domain: string, years: int, price: int, tax: int, total: int, renewal_price: int}>} */
+    /** @return array{id: string, number: string, status: string, currency: string, subtotal: int, tax: int, total: int, tax_name: string, tax_rate_bp: int, placed_at: string, expires_at: string, invoice_number: string, invoice_status: string, lines: list<array{domain: string, years: int, price: int, tax: int, total: int, renewal_price: int, simulated: bool}>, simulated: bool} */
     private function row(NewOrder $o): array
     {
         return [
@@ -108,7 +108,8 @@ final class InMemoryOrderStore implements OrderStore
             'expires_at' => $o->expiresAt->format(\DATE_ATOM),
             'invoice_number' => $this->numbers[$o->orderId]['invoice_number'],
             'invoice_status' => 'unpaid',
-            'lines' => array_map(static fn (NewOrderLine $l): array => ['domain' => $l->domain, 'years' => 1, 'price' => $l->priceMinor, 'tax' => $l->taxMinor, 'total' => $l->totalMinor(), 'renewal_price' => $l->renewalPriceMinor], $o->lines),
+            'lines' => array_map(static fn (NewOrderLine $l): array => ['domain' => $l->domain, 'years' => 1, 'price' => $l->priceMinor, 'tax' => $l->taxMinor, 'total' => $l->totalMinor(), 'renewal_price' => $l->renewalPriceMinor, 'simulated' => false], $o->lines),
+            'simulated' => false,
         ];
     }
 }

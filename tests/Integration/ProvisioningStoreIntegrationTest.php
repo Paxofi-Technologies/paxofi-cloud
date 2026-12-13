@@ -53,6 +53,7 @@ use PDOException;
  */
 final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
 {
+    private MysqlOrderStore $orderStore;
     private const string ALICE = 'd1000000000000000000000000000001';
     private const string ALICE_ID = 'd2000000000000000000000000000001';
     private const string BOLA = 'b1000000000000000000000000000001';
@@ -93,7 +94,8 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         $this->now = new \DateTimeImmutable('2026-12-08 10:00:00 UTC');
         $ledger = new MysqlLedger($connection, $repository, $transactions);
         $this->orderId = bin2hex(random_bytes(16));
-        (new MysqlOrderStore($connection, $repository, $transactions, $ledger))->place(new NewOrder(
+        $this->orderStore = new MysqlOrderStore($connection, $repository, $transactions, $ledger);
+        $this->orderStore->place(new NewOrder(
             $this->orderId,
             bin2hex(random_bytes(16)),
             self::ALICE,
@@ -435,6 +437,12 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertEquals(1, self::column("SELECT COUNT(*) FROM domains WHERE order_id = '{$this->orderId}'"));
         self::assertSame('SIM-1', self::column("SELECT provider_ref FROM domains WHERE order_id = '{$this->orderId}'"));
         self::assertEquals(1, self::column("SELECT simulated FROM domains WHERE order_id = '{$this->orderId}'"));
+        // PV-66: the customer's order shows the simulated line, and only that line.
+        $customerView = $this->orderStore->find(self::ALICE, $this->orderId);
+        self::assertNotNull($customerView);
+        self::assertSame([false, true], array_column($customerView['lines'], 'simulated'));
+        self::assertTrue($customerView['simulated']);
+        self::assertTrue($this->orderStore->forAccount(self::ALICE, 10, 0)[0]['simulated']);
         self::assertSame('2027-12-11 09:00:00.000000', self::column("SELECT expires_at FROM domains WHERE order_id = '{$this->orderId}'"));
 
         // The database refuses a malformed name or reference even if the code did not.

@@ -290,6 +290,7 @@ final readonly class MysqlOrderStore implements OrderStore
         $orders = [];
         foreach ($rows as $row) {
             $id = Row::string($row, 'id');
+            $lines = $this->lines($id);
             $orders[] = [
                 'id' => $id,
                 'number' => Row::string($row, 'number'),
@@ -304,7 +305,8 @@ final readonly class MysqlOrderStore implements OrderStore
                 'expires_at' => self::atom(Row::string($row, 'expires_at')),
                 'invoice_number' => Row::string($row, 'invoice_number'),
                 'invoice_status' => Row::string($row, 'invoice_status'),
-                'lines' => $this->lines($id),
+                'lines' => $lines,
+                'simulated' => in_array(true, array_column($lines, 'simulated'), true),
             ];
         }
 
@@ -316,7 +318,10 @@ final readonly class MysqlOrderStore implements OrderStore
     {
         $lines = [];
         foreach ($this->repository->fetchAll(
-            'SELECT domain, years, price_minor, tax_minor, total_minor, renewal_price_minor FROM order_lines WHERE order_id = :id ORDER BY line_no',
+            // PV-66: a line registered by the staging simulator says so; never set in production (PV-16).
+            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated
+             FROM order_lines l LEFT JOIN domains d ON d.order_id = l.order_id AND d.line_no = l.line_no
+             WHERE l.order_id = :id ORDER BY l.line_no',
             ['id' => $orderId],
         ) as $row) {
             $lines[] = [
@@ -326,6 +331,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'tax' => Row::int($row, 'tax_minor'),
                 'total' => Row::int($row, 'total_minor'),
                 'renewal_price' => Row::int($row, 'renewal_price_minor'),
+                'simulated' => Row::int($row, 'simulated') === 1,
             ];
         }
 

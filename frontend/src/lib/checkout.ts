@@ -51,6 +51,8 @@ export interface Order {
   invoiceNumber: string;
   invoiceStatus: string;
   lines: OrderLine[];
+  /** PV-66: staging's simulated registrar handled at least one line; no real domain was registered. */
+  simulated: boolean;
 }
 
 export type ReviewResult = { kind: 'ok'; review: Review } | { kind: 'error'; code: string; message: string };
@@ -105,6 +107,7 @@ export function readOrder(data: unknown): Order | null {
       const l = rec(raw);
       return { domain: str(l.domain), years: int(l.years) ?? 1, price: int(l.price) ?? 0, tax: int(l.tax) ?? 0, total: int(l.total) ?? 0, renewalPrice: int(l.renewal_price) ?? 0 };
     }),
+    simulated: o.simulated === true,
   };
 }
 

@@ -247,6 +247,12 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
                 </td>
                   <td>
                     <Badge tone={o.status === 'pending_payment' ? 'warning' : o.status === 'fulfilled' ? 'success' : 'neutral'}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
+                    {o.simulated && (
+                      <>
+                        {' '}
+                        <Badge tone="warning">Simulated</Badge>
+                      </>
+                    )}
                   </td>
                   <td>{o.invoiceNumber}</td>
                   <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>
