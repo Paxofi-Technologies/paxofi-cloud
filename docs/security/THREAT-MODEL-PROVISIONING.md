@@ -188,6 +188,19 @@ Closes R-14. Builds on section 4.4 (staff alerts) and section 4.7 (release).
 | PV-69 | **Content and limits.** The section 4.4 alert with the type `fraud_hold` and the code `flagged_for_review`: the order number, the time, the two ways forward (release for delivery, or cancel and refund in full) and a link to Orders. Never why it was flagged (billing and visitor country stay on the order page, behind `customer.view`), the customer, the domains or amounts. The same claim (one per order per type per UTC day) and the same shared cap (20 alerts an hour) as PV-44; Redis down sends nothing (R-11). Logged and audited as `provisioning.staff_alert` with type, order id, code and members (PV-47). |
 | PV-70 | **In the daily summary.** The PV-45 summary also counts orders waiting in `fraud_review`, so a capped or lost alert is caught the next morning. It is sent when any job waits **or** any order is held; it says how many of each. The order count is read with constant SQL; nothing else about the orders is read. |
 
+### 4.10 Premium and availability check before registration (PV-71 to PV-76)
+
+CEO decision, 13 Dec 2026: trust our registrar's answer for each name, keep refusing premium names (CRT-003), and ignore other registrars' "premium" labels. Checkout already blocks taken, unknown and premium names (CD-23), but a name can change between checkout and registration (a registry sets a premium price, or someone else registers it first), and a paid order is not registered until the worker runs it. So the handler asks again, for that one name, just before it buys.
+
+| ID | Decision |
+|---|---|
+| PV-71 | **When.** On every job that would call `register`: after the period, name-server, registrant and loss-guard checks (PV-17 to PV-19), and immediately before the call. A staff price approval (PV-28) skips only the loss guard, never this check. An uncertain job (PV-20) only looks the domain up, so it is not checked. |
+| PV-72 | **Who answers.** The same availability check customer search uses (`RoutedAvailabilityChecker`, GO-16): today DomainNameAPI answers every zone, Nigerian ones included, because go54 has no approved lookup. One name per job, so one extra read call per registration; reads are allowed by the DR-4 write guard. Only the answer's status and premium flag are used; a premium price, if one came back, is audited but never decides anything. |
+| PV-73 | **Premium.** A name the registrar marks premium, whatever its status, is not bought: the job goes to `needs_staff` with `premium_name`, and the hold is audited as `provisioning.premium_hold` with the order, line, registrar and extension (and the premium cost when the registrar gave one). The PV-41 alert tells staff. Staff can retry (the check runs again) or give up, which refunds the line (PV-33); *Approve price* is not offered, so a premium name is never bought at the standard price by a click. |
+| PV-74 | **Taken or unavailable.** The name was free at checkout and is not now. Nothing has been sent to the registrar for this job (a job that may have reached it is uncertain, PV-7, and never gets here), so the job ends `failed` with `domain_taken` or `domain_unavailable`, and the line is refunded automatically (PV-33). We do not look the domain up in our account first: a second customer who ordered the same name before the first was registered must not be handed the first customer's domain. |
+| PV-75 | **No answer.** An `unknown` answer, or a registrar call that failed with a retryable reason, gives `retry` with `availability_unknown`, not uncertain, because nothing was bought; the normal backoff applies (PV-9). A refused or missing credential gives `needs_staff` with `registrar_unauthorised` or `credential_missing`. No check connected, or no answer at all for the name (its checking registrar is not connected), gives `needs_staff` with `availability_unchecked`. The register call is never made without an `available`, non-premium answer. |
+| PV-76 | **Staging.** Staging still never buys (PV-16). Its handler uses the real check when one is connected, so a real premium name also holds there, wrapped by a simulator that answers names starting `simulate-premium-` as premium and `simulate-taken-` as taken without asking anyone. With no check connected, other names are answered as available, so staging can still be tested end to end. The simulator refuses to be built in production. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -239,6 +252,10 @@ Closes R-14. Builds on section 4.4 (staff alerts) and section 4.7 (release).
 | PV-T45 | D/R | A held order waits for days, and the customer who paid gets nothing, because nobody opens the Orders page | 2 | 2 | PV-67 alert at once to the people who can act (PV-68); PV-70 daily summary while it waits | `FulfilmentStarterTest`, `ProvisioningStaffAlertsTest` |
 | PV-T46 | I | The alert tells a mailbox outside the admin who was flagged and why | 2 | 2 | PV-69 order number and fixed code only; the reasons stay on the order page | `EmailTemplatesTest`, `ProvisioningStaffAlertsTest` |
 | PV-T47 | T/D | An alert failure releases, re-holds or blocks the order, or stops the worker | 1 | 3 | PV-67 alert after the hold commits; every failure caught (PV-46) | `FulfilmentStarterTest` |
+| PV-T48 | T/R | A name that became premium after checkout is bought at the premium price while the customer paid the standard price | 2 | 3 | PV-71 check before every register call; PV-73 premium holds for staff, not bypassed by a price approval | `DomainRegisterHandlerTest` |
+| PV-T49 | T | A name registered by someone else after checkout is sent to the registrar, or a second customer is recorded as owning the first customer's domain | 2 | 3 | PV-74 taken or unavailable fails and refunds without a lookup in our account | `DomainRegisterHandlerTest` |
+| PV-T50 | D | A registrar outage on the check blocks registrations, or a missing answer is read as "available" | 2 | 2 | PV-75 never registers without an available, non-premium answer; unknown retries with backoff; nothing connected goes to staff | `DomainRegisterHandlerTest` |
+| PV-T51 | S | Staging buys a real name, or the test prefixes work in production | 1 | 3 | PV-76 simulator refuses production; staging registrars stay simulated (PV-16) | `SimulatedAvailabilityTest` |
 
 ## 6. Residual risks
 
@@ -258,6 +275,7 @@ Closes R-14. Builds on section 4.4 (staff alerts) and section 4.7 (release).
 | R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
 | R-13 | The breaker is per registrar, not per call type or extension: a registrar whose `.ng` registry is down while others work pauses all its registrations. | Accepted: both registrars fail as a whole far more often than per extension. Revisit if a registry outage pauses other extensions. |
 | R-14 | ~~Nobody is emailed when an order is held for review (PV-3).~~ Closed by section 4.9. | — |
+| R-15 | The check before registration (PV-71) does not go through the registrar circuit breaker (PV-49). While the registrar is down, each job uses an attempt on the check instead of waiting for the breaker. After its last attempt it fails and is refunded, as a register call that kept failing would be. | Accepted: one read call per job, and the breaker still guards the register call. Revisit if outages use up attempts. |
 
 ## 7. Review log
 
@@ -275,3 +293,4 @@ Closes R-14. Builds on section 4.4 (staff alerts) and section 4.7 (release).
 | 12 Dec 2026 | Staging order stuck in `needs_staff` (`handler_error`, 6 attempts): the domain record used `ON DUPLICATE KEY UPDATE`, which the runtime user's grants (SELECT, INSERT) refuse. PV-23 amended (plain insert, duplicate line is a no-op), PV-8 amended (handler errors are logged by class, code and place), PV-T43. |
 | 13 Dec 2026 | Before code: PV-66, PV-T44. Simulated staging orders are marked "Simulated" on the customer's dashboard and Billing, so a test order is not mistaken for a real registration. |
 | 13 Dec 2026 | Before code: section 4.9, PV-67 to PV-70, PV-T45 to PV-T47; R-14 closed. Staff are emailed when an order is held for review, and held orders join the daily summary. |
+| 13 Dec 2026 | Before code: section 4.10, PV-71 to PV-76, PV-T48 to PV-T51, R-15. The registrar is asked about each name again just before it is registered; a premium name holds for staff and a taken one is refunded. Commerce C-42 corrected to match. |
