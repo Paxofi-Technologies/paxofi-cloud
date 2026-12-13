@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -50,7 +51,8 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar
                 'period' => $request->years,
                 'nameServers' => $request->nameServers === [] ? self::DEFAULT_NAME_SERVERS : $request->nameServers,
                 'isLocked' => true,
-                'privacyEnabled' => false,
+                // PV-106: privacy unless the customer chose public (R-23: price to be confirmed).
+                'privacyEnabled' => $request->privacy === WhoisPrivacy::Private,
                 'contacts' => $contacts,
                 'tldAttributes' => new \stdClass(),
             ]);

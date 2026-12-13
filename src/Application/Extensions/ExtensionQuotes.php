@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Extensions;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainCostReport;
 use PaxofiCloud\Application\Contracts\ExtensionSettingsStore;
@@ -66,7 +67,7 @@ final class ExtensionQuotes
         }
         $prices = ExtensionPrices::for($choice->chosen->cost, $this->pricing, $this->exchange, $this->settings()[$tld] ?? null);
 
-        return $prices->usd['register'] === null ? null : new CheckoutQuote($prices, $choice->chosen->registrar, $choice->chosen->cost->register, $this->rateSetId);
+        return $prices->usd['register'] === null ? null : new CheckoutQuote($prices, $choice->chosen->registrar, $choice->chosen->cost->register, $this->rateSetId, WhoisPrivacy::offered($choice->chosen->registrar, isset($this->settings()[$tld]) ? $this->settings()[$tld]->privacyOffered : true));
     }
 
     /** @return list<string> every extension some registrar offers, alphabetical; quote() decides which are sold */

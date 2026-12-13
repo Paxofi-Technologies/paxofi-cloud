@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Orders;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Contracts\AdminOrderSearch;
 use PaxofiCloud\Application\Orders\AdminOrderQuery;
@@ -122,8 +123,14 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'tax_minor' => Row::int($l, 'tax_minor'),
             'total_minor' => Row::int($l, 'total_minor'),
             'registrar' => Row::string($l, 'registrar'),
+            // PV-109: the choice as it will be registered, and whether staff switched it to private (PV-108).
+            'whois_privacy' => WhoisPrivacy::ofStored(Row::int($l, 'staff_private') === 1 ? 'private' : (is_string($l['whois_privacy'] ?? null) ? $l['whois_privacy'] : null))->value,
+            'whois_staff_private' => Row::int($l, 'staff_private') === 1,
         ], $this->repository->fetchAll(
-            'SELECT domain, years, price_minor, tax_minor, total_minor, registrar FROM order_lines WHERE order_id = :id ORDER BY line_no',
+            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.registrar, l.whois_privacy,
+                    (p.order_id IS NOT NULL) AS staff_private
+             FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
+             WHERE l.order_id = :id ORDER BY l.line_no',
             ['id' => $orderId],
         ));
 

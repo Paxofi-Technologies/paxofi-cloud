@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -68,8 +69,10 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar
             $response = $this->client->call(SpaceshipOperation::DomainCreate, $request->domain, [
                 'autoRenew' => false,
                 'years' => $request->years,
-                // PV-100: Spaceship's free WHOIS privacy; no consent to publish is claimed.
-                'privacyProtection' => ['level' => 'high', 'userConsent' => false],
+                // PV-106, PV-111: free privacy, or public only because the customer's consent is stored on the line.
+                'privacyProtection' => $request->privacy === WhoisPrivacy::Public
+                    ? ['level' => 'public', 'userConsent' => true]
+                    : ['level' => 'high', 'userConsent' => false],
                 'contacts' => ['registrant' => $contactId, 'admin' => $contactId, 'tech' => $contactId, 'billing' => $contactId],
             ]);
         } catch (RegistrarWritesDisabled) {
@@ -82,6 +85,8 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar
         // PV-97: accepted, not finished; from now on only the lookup decides.
         return match (true) {
             $status === 202 => JobOutcome::retryUncertain('registration_pending'),
+            // PV-107: a refused privacy request stops for staff; it is never retried as public.
+            in_array($status, [400, 422], true) && $request->privacy === WhoisPrivacy::Private && self::mentionsPrivacy($response->body) => JobOutcome::needsStaff('privacy_unavailable'),
             in_array($status, [400, 404, 422], true) => JobOutcome::failed('registrar_refused'),
             in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
             $status === 429 => JobOutcome::retry('rate_limited'),
@@ -132,6 +137,12 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar
         }
 
         return ($pricing['priceClass'] ?? null) === 'standard' ? null : JobOutcome::needsStaff('premium_name');
+    }
+
+    /** PV-107: Spaceship's text is only looked at here, never kept. */
+    private static function mentionsPrivacy(string $body): bool
+    {
+        return stripos(substr($body, 0, 4096), 'privacy') !== false;
     }
 
     /** A refusal of a call that bought nothing: never uncertain. */

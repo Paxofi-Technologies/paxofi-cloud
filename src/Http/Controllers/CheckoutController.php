@@ -70,9 +70,12 @@ final readonly class CheckoutController
         }
         $data = JsonBody::object($request);
         $keys = $data === null ? [] : array_keys($data);
-        sort($keys);
-        if ($data === null || !in_array($keys, [['accept_terms', 'review_id'], ['accept_terms', 'confirm_billing_country', 'review_id']], true)
-            || !is_string($data['review_id']) || !is_bool($data['accept_terms']) || !is_bool($data['confirm_billing_country'] ?? false)) {
+        // PV-103: `whois_public` lists the domains to publish; `whois_public_consent` is the customer's tick. Both optional.
+        $optional = ['confirm_billing_country', 'whois_public', 'whois_public_consent'];
+        $public = $data['whois_public'] ?? [];
+        if ($data === null || !isset($data['review_id'], $data['accept_terms']) || array_diff($keys, ['accept_terms', 'review_id', ...$optional]) !== []
+            || !is_string($data['review_id']) || !is_bool($data['accept_terms']) || !is_bool($data['confirm_billing_country'] ?? false)
+            || !is_array($public) || !array_is_list($public) || count($public) > 20 || !is_bool($data['whois_public_consent'] ?? false)) {
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
         try {
@@ -84,6 +87,8 @@ final readonly class CheckoutController
                 ($data['confirm_billing_country'] ?? false) === true,
                 (string) $request->header('idempotency-key'),
                 RequestClient::of($request),
+                $public,
+                ($data['whois_public_consent'] ?? false) === true,
             );
         } catch (CheckoutRefused $e) {
             return self::refused($request, $e);

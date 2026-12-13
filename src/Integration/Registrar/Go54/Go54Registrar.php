@@ -122,6 +122,7 @@ final readonly class Go54Registrar implements DomainRegistrar
             'domainfields' => self::NO_DOMAIN_FIELDS,
             'addons[dnsmanagement]' => '0',
             'addons[emailforwarding]' => '0',
+            // PV-104, PV-106: go54 ID protection is not offered until it is confirmed free (R-23).
             'addons[idprotection]' => '0',
         ];
         // PV-18: no name servers sent means go54 applies its own default.

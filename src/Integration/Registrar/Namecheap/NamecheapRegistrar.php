@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Namecheap;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -46,6 +47,11 @@ final readonly class NamecheapRegistrar implements DomainRegistrar
             return JobOutcome::needsStaff('postcode_missing');
         }
         $parameters = ['DomainName' => $request->domain, 'Years' => (string) $request->years, 'AddFreeWhoisguard' => 'no', 'WGEnabled' => 'no'];
+        // PV-106: Namecheap's free Withheld for Privacy, unless the customer chose public.
+        if ($request->privacy === WhoisPrivacy::Private) {
+            $parameters['AddFreeWhoisguard'] = 'yes';
+            $parameters['WGEnabled'] = 'yes';
+        }
         if ($request->nameServers !== []) {
             $parameters['Nameservers'] = implode(',', $request->nameServers);
         }

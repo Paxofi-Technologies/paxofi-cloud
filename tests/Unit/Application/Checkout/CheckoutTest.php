@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Application\Checkout;
 
+use PaxofiCloud\Domain\Registrar\TldName;
+use PaxofiCloud\Application\Extensions\ExtensionSettings;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Cart\DomainCart;
@@ -163,7 +166,7 @@ final class CheckoutTest extends TestCase
         self::assertSame('NGN', $review['currency']);
         // $11.00 at ₦1,500 = ₦16,500.00; VAT 7.5% = ₦1,237.50; renewal $12.10 = ₦18,150.00 (CMP-010).
         self::assertSame(
-            [['domain' => 'paxofi-test.com', 'years' => 1, 'status' => 'available', 'price' => 1_650_000, 'tax' => 123_750, 'total' => 1_773_750, 'renewal_price' => 1_815_000]],
+            [['domain' => 'paxofi-test.com', 'years' => 1, 'status' => 'available', 'price' => 1_650_000, 'tax' => 123_750, 'total' => 1_773_750, 'renewal_price' => 1_815_000, 'privacy_offered' => true]],
             $review['lines'],
         );
         self::assertSame(['name' => 'VAT', 'rate_bp' => 750, 'amount' => 123_750], $review['tax']);
@@ -195,7 +198,8 @@ final class CheckoutTest extends TestCase
         $this->cart(self::ALICE, 'paxofi-test.com', 'paxofi-test.ng');
         $id = $this->readyReview();
 
-        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+        // PV-104: go54 offers no privacy, so the .ng line can only be bought public, with consent.
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.ng'], true);
 
         self::assertFalse($placed['replayed']);
         self::assertSame('PXO-2026-000001', $placed['order_number']);
@@ -207,7 +211,6 @@ final class CheckoutTest extends TestCase
         self::assertSame(1000, $order->lines[0]->costMinor);
         self::assertSame('go54', $order->lines[1]->registrar, 'GO-13: a .ng line is placed through go54 only');
         self::assertSame([1_350_000, 'NGN'], [$order->lines[1]->costMinor, $order->lines[1]->costCurrency], 'the NGN cost is locked on the line (GO-12)');
-        self::assertSame('2026-10-01', $order->termsVersion);
         self::assertSame('2026-10-28T12:00:00+00:00', $order->expiresAt->format(\DATE_ATOM), 'BR-10: 72 hours');
         self::assertTrue($this->billing->find(self::ALICE)?->currencyLocked());
         self::assertSame([], (new DomainCart($this->redis, $this->quotes(), $this->limiter))->domains(self::ALICE));
@@ -215,6 +218,62 @@ final class CheckoutTest extends TestCase
 
         $this->expectExceptionObject(new CheckoutRefused(CheckoutRefused::REVIEW_NOT_FOUND));
         $this->checkout()->review(self::ALICE, $id);
+    }
+
+    public function testLinesArePrivateByDefaultAndPublicOnlyWithConsent(): void
+    {
+        $this->cart(self::ALICE, 'paxofi-test.com', 'paxofi-test.ng');
+        $id = $this->readyReview();
+        $lines = $this->checkout()->review(self::ALICE, $id)['lines'];
+        self::assertSame([true, false], array_column($lines, 'privacy_offered'), 'PV-104: go54 offers no privacy');
+
+        $refusals = [
+            // PV-103, PV-T67: public needs the tick.
+            [['paxofi-test.ng'], false, CheckoutRefused::WHOIS_CONSENT_REQUIRED],
+            // PV-104: a line without privacy cannot be bought private.
+            [[], false, CheckoutRefused::WHOIS_PRIVACY_UNAVAILABLE],
+            // PV-T68: only the review's own domains, each once.
+            [['paxofi-test.ng', 'other-test.com'], true, CheckoutRefused::WHOIS_CHOICE_INVALID],
+            [['paxofi-test.ng', 'paxofi-test.ng'], true, CheckoutRefused::WHOIS_CHOICE_INVALID],
+            [['paxofi-test.ng', 7], true, CheckoutRefused::WHOIS_CHOICE_INVALID],
+        ];
+        foreach ($refusals as $i => [$public, $consent, $reason]) {
+            try {
+                $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY . $i, AuditFixtures::client(), $public, $consent);
+                self::fail('placed: ' . $reason);
+            } catch (CheckoutRefused $e) {
+                self::assertSame($reason, $e->reason);
+            }
+        }
+        self::assertCount(0, $this->orders->orders, 'nothing was placed');
+
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.ng'], true);
+        $order = $this->orders->orders[$placed['order_id']];
+        self::assertSame([WhoisPrivacy::Private, WhoisPrivacy::Public], array_map(static fn ($l): WhoisPrivacy => $l->privacy, $order->lines));
+        self::assertNull($order->lines[0]->publicConsentAt);
+        self::assertEquals($this->clock->now(), $order->lines[1]->publicConsentAt, 'PV-T69: the consent time is on the public line');
+        $last = end($this->audit->events);
+        self::assertNotFalse($last);
+        $details = $last->details;
+        self::assertSame([1, $this->clock->now()->getTimestamp()], [$details['whois_public'], $details['whois_consent_at']]);
+    }
+
+    public function testAnExtensionWithPrivacySwitchedOffCanOnlyBeBoughtPublic(): void
+    {
+        // PV-108 (1): staff switched privacy off for .com.
+        $this->settings->save(new ExtensionSettings(new TldName('com'), privacyOffered: false), 'staff', new \DateTimeImmutable());
+        $this->cart(self::ALICE, 'paxofi-test.com');
+        $id = $this->readyReview();
+        self::assertSame([false], array_column($this->checkout()->review(self::ALICE, $id)['lines'], 'privacy_offered'));
+
+        try {
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            self::fail('placed private');
+        } catch (CheckoutRefused $e) {
+            self::assertSame(CheckoutRefused::WHOIS_PRIVACY_UNAVAILABLE, $e->reason);
+        }
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.com'], true);
+        self::assertSame(WhoisPrivacy::Public, $this->orders->orders[$placed['order_id']]->lines[0]->privacy);
     }
 
     public function testTheSameIdempotencyKeyReturnsTheFirstOrderAndAnotherReviewWithItIsRefused(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Provisioning;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
@@ -29,11 +30,13 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
     {
         $row = $this->repository->fetchAll(
             "SELECT l.domain, l.years, l.price_minor, l.registrar, o.account_id, i.currency,
+                    CASE WHEN p.order_id IS NOT NULL THEN 'private' ELSE l.whois_privacy END AS whois_privacy,
                     i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region,
                     i.bill_to_postcode, i.bill_to_country, i.bill_to_phone,
                     (SELECT idn.email FROM account_members m JOIN identities idn ON idn.id = m.identity_id
                      WHERE m.account_id = o.account_id AND m.role = 'owner' ORDER BY m.created_at, idn.id LIMIT 1) AS owner_email
              FROM order_lines l
+             LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
              JOIN orders o ON o.id = l.order_id
              JOIN invoices i ON i.order_id = l.order_id
              WHERE l.order_id = :order_id AND l.line_no = :line_no",
@@ -66,6 +69,7 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
             Row::string($row, 'bill_to_country'),
             Row::string($row, 'bill_to_phone'),
             self::nullable($row, 'owner_email'),
+            WhoisPrivacy::ofStored(self::nullable($row, 'whois_privacy')),
         );
     }
 

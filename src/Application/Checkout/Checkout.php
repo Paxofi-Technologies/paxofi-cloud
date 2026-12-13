@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Checkout;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
@@ -32,7 +33,7 @@ use PaxofiCloud\Domain\Money\Money;
  * re-quotes every line and writes the order and invoice in one transaction.
  * Premium names are not sold at MVP (CRT-003), so they block the order.
  *
- * @phpstan-type ReviewLine array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string}
+ * @phpstan-type ReviewLine array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string, privacy: bool}
  * @phpstan-type Review array{account: string, expires: int, currency: string, tax: array{country: string, name: string, bp: int}, billing_country: string, visitor_country: ?string, confirm_country: bool, terms: string, jobs: list<string>, checked: array<string, array{status: string, premium: bool}>|null, lines: list<array{domain: string, line: ReviewLine|null}>}
  */
 final readonly class Checkout
@@ -123,10 +124,11 @@ final readonly class Checkout
     }
 
     /**
+     * @param list<mixed> $publicDomains PV-103: the domains the customer marked public; every other line is private
      * @return array{order_id: string, order_number: string, invoice_number: string, replayed: bool}
      * @throws CheckoutRefused
      */
-    public function place(string $identityId, string $accountId, string $reviewId, bool $acceptTerms, bool $confirmCountry, string $idempotencyKey, ClientContext $client): array
+    public function place(string $identityId, string $accountId, string $reviewId, bool $acceptTerms, bool $confirmCountry, string $idempotencyKey, ClientContext $client, array $publicDomains = [], bool $publicConsent = false): array
     {
         if (preg_match(self::KEY, $idempotencyKey) !== 1) {
             throw new CheckoutRefused(CheckoutRefused::KEY_INVALID);
@@ -134,7 +136,10 @@ final readonly class Checkout
         if (!$this->billing->isOwner($identityId, $accountId)) {
             throw new CheckoutRefused(CheckoutRefused::NOT_OWNER);
         }
-        $requestHash = hash('sha256', 'checkout|' . $reviewId);
+        // The privacy choice is part of the request: the same key with another choice is a different request (PV-T68).
+        $choice = array_values(array_filter($publicDomains, 'is_string'));
+        sort($choice, SORT_STRING);
+        $requestHash = hash('sha256', 'checkout|' . $reviewId . ($choice === [] && !$publicConsent ? '' : '|' . implode(',', $choice) . '|' . ($publicConsent ? '1' : '0')));
         $previous = $this->orders->findByIdempotencyKey($accountId, $idempotencyKey);
         if ($previous !== null) {
             return $this->replay($accountId, $previous, $requestHash);
@@ -165,6 +170,10 @@ final readonly class Checkout
             || $tax->rate->value !== $review['tax']['bp'] || $tax->country !== $review['tax']['country']) {
             throw new CheckoutRefused(CheckoutRefused::PRICE_CHANGED);
         }
+        $public = self::publicDomains($publicDomains, array_map(static fn (array $row): string => $row['domain'], $review['lines']));
+        if ($public !== [] && !$publicConsent) {
+            throw new CheckoutRefused(CheckoutRefused::WHOIS_CONSENT_REQUIRED);
+        }
         $lines = [];
         foreach ($review['lines'] as $row) {
             $fresh = $this->priceLine($row['domain'], $billing->currency, $tax);
@@ -172,7 +181,12 @@ final readonly class Checkout
             if ($fresh === null || $seen === null || $fresh['price'] !== $seen['price'] || $fresh['renew'] !== $seen['renew'] || $fresh['tax'] !== $seen['tax']) {
                 throw new CheckoutRefused(CheckoutRefused::PRICE_CHANGED);
             }
-            $lines[] = new NewOrderLine($row['domain'], $fresh['price'], $fresh['tax'], $fresh['renew'], $fresh['registrar'], $fresh['cost_minor'], $fresh['cost_currency'], $fresh['fx']);
+            // PV-102 to PV-104: private by default; a line without privacy can only be bought public, with consent.
+            $privacy = isset($public[$row['domain']]) ? WhoisPrivacy::Public : WhoisPrivacy::Private;
+            if ($privacy === WhoisPrivacy::Private && !$fresh['privacy']) {
+                throw new CheckoutRefused(CheckoutRefused::WHOIS_PRIVACY_UNAVAILABLE);
+            }
+            $lines[] = new NewOrderLine($row['domain'], $fresh['price'], $fresh['tax'], $fresh['renew'], $fresh['registrar'], $fresh['cost_minor'], $fresh['cost_currency'], $fresh['fx'], $privacy, $privacy === WhoisPrivacy::Public ? $now : null);
         }
 
         $order = new NewOrder(
@@ -208,6 +222,9 @@ final readonly class Checkout
             'total_minor' => $order->subtotalMinor() + $order->taxMinor(),
             'currency' => strtolower($order->currency->value),
             'flagged' => $order->flaggedForReview,
+            // PV-103, PV-T69: the consent to publish, when any line is public.
+            'whois_public' => count($public),
+            'whois_consent_at' => $public === [] ? 0 : $now->getTimestamp(),
         ]);
 
         return ['order_id' => $order->orderId, 'order_number' => $numbers['order_number'], 'invoice_number' => $numbers['invoice_number'], 'replayed' => false];
@@ -228,7 +245,7 @@ final readonly class Checkout
         return ['order_id' => $order['id'], 'order_number' => $order['number'], 'invoice_number' => $order['invoice_number'], 'replayed' => true];
     }
 
-    /** @return array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string}|null */
+    /** @return ReviewLine|null */
     private function priceLine(string $domain, Currency $currency, TaxRate $tax): ?array
     {
         $tld = explode('.', $domain, 2)[1] ?? '';
@@ -248,7 +265,32 @@ final readonly class Checkout
             'cost_minor' => $quote->registerCost->minor,
             'cost_currency' => $quote->registerCost->currency->value,
             'fx' => $quote->rateSetId,
+            // PV-104: whether WHOIS privacy can be chosen; never part of the price check.
+            'privacy' => $quote->privacyOffered,
         ];
+    }
+
+    /**
+     * PV-103, PV-T68: the client's list is checked against the review's own
+     * lines; anything else, or a repeat, refuses the order.
+     *
+     * @param list<mixed> $requested
+     * @param list<string> $reviewDomains
+     * @return array<string, true>
+     * @throws CheckoutRefused
+     */
+    private static function publicDomains(array $requested, array $reviewDomains): array
+    {
+        $known = array_fill_keys($reviewDomains, true);
+        $public = [];
+        foreach ($requested as $domain) {
+            if (!is_string($domain) || !isset($known[$domain]) || isset($public[$domain])) {
+                throw new CheckoutRefused(CheckoutRefused::WHOIS_CHOICE_INVALID);
+            }
+            $public[$domain] = true;
+        }
+
+        return $public;
     }
 
     /** CD-12: the billing country has a lower rate than where the visitor is, so the customer confirms it and staff review the order. */
@@ -331,7 +373,8 @@ final readonly class Checkout
                     || !is_int($l['cost_minor'] ?? null) || !is_string($l['cost_currency'] ?? null) || !is_string($l['fx'] ?? null)) {
                     return null;
                 }
-                $line = ['price' => $l['price'], 'renew' => $l['renew'], 'tax' => $l['tax'], 'registrar' => $l['registrar'], 'cost_minor' => $l['cost_minor'], 'cost_currency' => $l['cost_currency'], 'fx' => $l['fx']];
+                // A review saved before PV-104 has no privacy flag; placing re-quotes it anyway.
+                $line = ['price' => $l['price'], 'renew' => $l['renew'], 'tax' => $l['tax'], 'registrar' => $l['registrar'], 'cost_minor' => $l['cost_minor'], 'cost_currency' => $l['cost_currency'], 'fx' => $l['fx'], 'privacy' => ($l['privacy'] ?? false) === true];
             }
             $lines[] = ['domain' => $row['domain'], 'line' => $line];
         }
@@ -416,6 +459,8 @@ final readonly class Checkout
                 'tax' => $line['tax'] ?? null,
                 'total' => $line === null ? null : $line['price'] + $line['tax'],
                 'renewal_price' => $line['renew'] ?? null,
+                // PV-102, PV-104: private by default where offered; otherwise the line can only be public.
+                'privacy_offered' => $line['privacy'] ?? false,
             ];
         }
 

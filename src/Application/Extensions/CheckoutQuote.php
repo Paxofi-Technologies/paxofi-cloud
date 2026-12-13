@@ -15,6 +15,8 @@ final readonly class CheckoutQuote
         public string $registrar,
         public CostAmount $registerCost,
         public string $rateSetId,
+        /** PV-104: WHOIS privacy can be chosen for this line. */
+        public bool $privacyOffered = false,
     ) {
     }
 

@@ -198,6 +198,30 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame([AuditEventType::DOMAIN_EXTENSION_CHANGED], $this->audit->types());
     }
 
+    public function testPrivacyCanBeSwitchedOffPerExtensionAndIsShownAndAudited(): void
+    {
+        $this->price();
+        $before = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
+        self::assertTrue($before['privacy_offered'], 'PV-102: on unless staff switch it off');
+        self::assertTrue($before['privacy_available'], 'DomainNameAPI offers free privacy');
+
+        // PV-108 (1)
+        $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'privacy_offered' => false]);
+
+        $after = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
+        self::assertFalse($after['privacy_offered']);
+        self::assertFalse($after['privacy_available']);
+        self::assertSame('off', $this->audit->events[0]->details['privacy'] ?? null);
+    }
+
+    public function testANigerianExtensionNeverOffersPrivacy(): void
+    {
+        $this->price();
+        $ng = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng')['rows'][0];
+        self::assertTrue($ng['privacy_offered']);
+        self::assertFalse($ng['privacy_available'], 'PV-104: go54 is not in FREE_PRIVACY');
+    }
+
     public function testAPinToARegistrarWeCannotRegisterWithIsRefusedAndAnOldOneIsIgnored(): void
     {
         // DX-16, DX-T14: every ranked registrar can register now, so an unknown one stands in; it is refused as invalid.
@@ -281,6 +305,7 @@ final class ExtensionsAdminTest extends TestCase
         yield 'zero price' => [['tld' => 'com', 'prices' => ['usd' => ['register' => 0]]]];
         yield 'restore price' => [['tld' => 'com', 'prices' => ['usd' => ['restore' => 9000]]]];
         yield 'other currency' => [['tld' => 'com', 'prices' => ['eur' => ['register' => 9000]]]];
+        yield 'text privacy' => [['tld' => 'com', 'privacy_offered' => 'no']];
         yield 'float price' => [['tld' => 'com', 'prices' => ['usd' => ['register' => 12.5]]]];
     }
 

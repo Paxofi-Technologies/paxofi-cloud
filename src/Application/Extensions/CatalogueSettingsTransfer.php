@@ -79,6 +79,7 @@ final readonly class CatalogueSettingsTransfer
                 'redemption_fee' => $settings->redemptionFeeMinor,
                 'category' => $settings->category,
                 'prices' => $settings->overrides,
+                'privacy_offered' => $settings->privacyOffered,
             ];
         }
         usort($extensions, static fn (array $a, array $b): int => strcmp($a['tld'], $b['tld']));
@@ -201,7 +202,7 @@ final readonly class CatalogueSettingsTransfer
             if (!is_array($rows) || !array_is_list($rows) || count($rows) > self::MAX_EXTENSIONS) {
                 throw new \InvalidArgumentException('extensions');
             }
-            $allowed = ['tld', 'pinned_registrar', 'featured_order', 'label', 'grace_days', 'grace_fee', 'redemption_days', 'redemption_fee', 'category', 'prices'];
+            $allowed = ['tld', 'pinned_registrar', 'featured_order', 'label', 'grace_days', 'grace_fee', 'redemption_days', 'redemption_fee', 'category', 'prices', 'privacy_offered'];
             foreach ($rows as $row) {
                 if (!is_array($row) || !is_string($row['tld'] ?? null) || array_diff(array_keys($row), $allowed) !== []) {
                     throw new \InvalidArgumentException('extension');

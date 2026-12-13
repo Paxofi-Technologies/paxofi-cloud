@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
@@ -47,12 +48,12 @@ final class SpaceshipRegistrarTest extends TestCase
         return new SpaceshipRegistrar(new SpaceshipClient($this->transport, $this->credentials, 'spaceship-production', $guard));
     }
 
-    private static function request(?string $postcode = '100001', ?string $company = 'Obi Ltd'): RegistrationRequest
+    private static function request(?string $postcode = '100001', ?string $company = 'Obi Ltd', WhoisPrivacy $privacy = WhoisPrivacy::Private): RegistrationRequest
     {
         $registrant = Registrant::from(new RegistrationLine('o', 1, 'a', 'example.com', 2, 1, Currency::USD, 'spaceship', 'Ada Obi', $company, '1 Road', 'Suite 2', 'Lagos', 'Lagos', $postcode, 'NG', '+2348012345678', 'a@example.com'));
         self::assertNotNull($registrant);
 
-        return new RegistrationRequest('example.com', 2, $registrant, ['ns1.example.net', 'ns2.example.net']);
+        return new RegistrationRequest('example.com', 2, $registrant, ['ns1.example.net', 'ns2.example.net'], $privacy);
     }
 
     private function standardAndContact(): FakeProviderTransport
@@ -180,6 +181,22 @@ final class SpaceshipRegistrarTest extends TestCase
         $outcome = $this->registrar()->register(self::request());
 
         self::assertSame([$result, $code, $uncertain], [$outcome->result, $outcome->code, $outcome->uncertain]);
+    }
+
+    public function testPublicClaimsConsentOnlyWhenTheLineIsPublicAndARefusedPrivacyStopsForStaff(): void
+    {
+        // PV-106, PV-111: public only because the customer's consent is stored on the line.
+        $this->standardAndContact()->expect('POST', self::DOMAIN, 202);
+        $this->registrar()->register(self::request(privacy: WhoisPrivacy::Public));
+        $json = $this->transport->sent[2]['request']->json;
+        self::assertIsArray($json);
+        self::assertSame(['level' => 'public', 'userConsent' => true], $json['privacyProtection']);
+
+        // PV-107: a refused privacy level stops for staff, never retried as public.
+        $this->transport->sent = [];
+        $this->standardAndContact()->expect('POST', self::DOMAIN, 422, ['detail' => 'Privacy protection level high is not supported for this TLD']);
+        $refused = $this->registrar()->register(self::request());
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'privacy_unavailable', false], [$refused->result, $refused->code, $refused->uncertain]);
     }
 
     public function testATimeoutOnlyAfterTheRegisterCallIsUncertain(): void

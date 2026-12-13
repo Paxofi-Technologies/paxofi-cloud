@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Namecheap;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
@@ -46,12 +47,12 @@ final class NamecheapRegistrarTest extends TestCase
     }
 
     /** @param list<string> $nameServers */
-    private static function request(?string $postcode = '100001', array $nameServers = []): RegistrationRequest
+    private static function request(?string $postcode = '100001', array $nameServers = [], WhoisPrivacy $privacy = WhoisPrivacy::Private): RegistrationRequest
     {
         $registrant = Registrant::from(new RegistrationLine('o', 1, 'a', 'example.com', 1, 1, Currency::USD, 'namecheap', 'Ada Obi', 'Obi Ltd', '1 Road', 'Suite 2', 'Lagos', 'Lagos', $postcode, 'NG', '+2348012345678', 'a@example.com'));
         self::assertNotNull($registrant);
 
-        return new RegistrationRequest('example.com', 1, $registrant, $nameServers);
+        return new RegistrationRequest('example.com', 1, $registrant, $nameServers, $privacy);
     }
 
     private static function ok(string $result): string
@@ -76,6 +77,17 @@ final class NamecheapRegistrarTest extends TestCase
         return self::ok('<DomainGetInfoResult Status="Ok" ID="9007" DomainName="' . $domain . '" OwnerName="paxofi" IsOwner="' . $owner . '" IsPremium="false"><DomainDetails><CreatedDate>12/13/2026</CreatedDate></DomainDetails></DomainGetInfoResult>');
     }
 
+    public function testPublicSendsNoFreePrivacy(): void
+    {
+        // PV-106: the customer chose public at checkout, with consent.
+        $this->transport->expectRaw('POST', '/xml.response', 200, self::created());
+
+        $this->registrar()->register(self::request(privacy: WhoisPrivacy::Public));
+
+        $form = $this->transport->sent[0]['request']->form ?? [];
+        self::assertSame(['no', 'no'], [$form['AddFreeWhoisguard'] ?? null, $form['WGEnabled'] ?? null]);
+    }
+
     public function testARegistrationSendsTheContactsAndNoPremiumParameters(): void
     {
         $this->transport->expectRaw('POST', '/xml.response', 200, self::created());
@@ -89,7 +101,7 @@ final class NamecheapRegistrarTest extends TestCase
         self::assertSame([], $sent['request']->query, 'nothing travels in the URL (NC-3)');
         self::assertSame(self::API_KEY, $form['ApiKey'] ?? null);
         self::assertSame('namecheap.domains.create', $form['Command'] ?? null);
-        self::assertSame(['example.com', '1', 'no', 'no', 'ns1.example.net,ns2.example.net'], [$form['DomainName'] ?? null, $form['Years'] ?? null, $form['AddFreeWhoisguard'] ?? null, $form['WGEnabled'] ?? null, $form['Nameservers'] ?? null]);
+        self::assertSame(['example.com', '1', 'yes', 'yes', 'ns1.example.net,ns2.example.net'], [$form['DomainName'] ?? null, $form['Years'] ?? null, $form['AddFreeWhoisguard'] ?? null, $form['WGEnabled'] ?? null, $form['Nameservers'] ?? null]);
         foreach (['Registrant', 'Tech', 'Admin', 'AuxBilling'] as $block) {
             self::assertSame(
                 ['Ada', 'Obi', 'Obi Ltd', '1 Road', 'Suite 2', 'Lagos', 'Lagos', '100001', 'NG', '+234.8012345678', 'a@example.com'],

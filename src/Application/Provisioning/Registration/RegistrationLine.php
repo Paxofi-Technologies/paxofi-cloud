@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Provisioning\Registration;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Domain\Money\Currency;
 
 /** One paid domain line as the handler reads it: the order line, the invoice's frozen bill-to and the owner's email (PV-17). */
@@ -28,6 +29,8 @@ final readonly class RegistrationLine
         public string $billToCountry,
         public string $billToPhone,
         public ?string $ownerEmail,
+        /** PV-109: read from the line (a staff switch to private wins), never from the request that placed the order. */
+        public WhoisPrivacy $privacy = WhoisPrivacy::Private,
     ) {
     }
 }
