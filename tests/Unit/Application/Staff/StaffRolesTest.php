@@ -140,6 +140,23 @@ final class StaffRolesTest extends TestCase
         self::assertSame('pending', $this->directory->grants[$grant]['status']);
     }
 
+    /** §6.32 / T-66: the requester can withdraw a pending Super Admin grant; it never takes effect. */
+    public function testThePendingSuperAdminGrantCanBeWithdrawnByTheRequester(): void
+    {
+        $this->directory->add(self::ADMIN2, 'active', StaffRole::SecurityAdmin);
+        $this->roles->grant(self::ADMIN, self::OTHER, StaffRole::SuperAdmin, AuditFixtures::client());
+        $grant = $this->directory->openGrantId(self::OTHER, StaffRole::SuperAdmin);
+        self::assertIsString($grant);
+
+        $this->roles->revoke(self::ADMIN, self::OTHER, StaffRole::SuperAdmin, AuditFixtures::client());
+
+        self::assertSame('revoked', $this->directory->grants[$grant]['status']);
+        self::assertNull($this->directory->openGrantId(self::OTHER, StaffRole::SuperAdmin));
+        $this->assertRefused(StaffRoleChangeRefused::NOT_PENDING, fn () => $this->roles->approve(self::ADMIN2, $grant, AuditFixtures::client()));
+        self::assertSame([], $this->directory->activeRoles(self::OTHER));
+        self::assertContains(AuditEventType::STAFF_ROLE_REVOKED, $this->audit->types());
+    }
+
     public function testRevocationRemovesThePermissionAtTheNextRequest(): void
     {
         $this->roles->revoke(self::ADMIN, self::AGENT, StaffRole::Support, AuditFixtures::client());
