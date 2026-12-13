@@ -140,6 +140,8 @@ final class AuditEventType
     public const string DOMAIN_LOOKUP_TESTED = 'domain_search.lookup_tested';
     // Service status Check now (THREAT-MODEL-SERVICE-STATUS.md SS-7): who asked, and why a request was refused.
     public const string SERVICE_STATUS_CHECK_REQUESTED = 'service_status.check_requested';
+    // Service down alerts (SS-13): service key, down or recovered, failures in a row and staff emailed.
+    public const string SERVICE_STATUS_ALERT = 'service_status.alert';
     public const string CATALOGUE_SETTINGS_EXPORTED = 'catalogue_settings.exported';
     public const string CATALOGUE_SETTINGS_IMPORTED = 'catalogue_settings.imported';
     public const string CATALOGUE_SETTINGS_IMPORT_REFUSED = 'catalogue_settings.import_refused';
