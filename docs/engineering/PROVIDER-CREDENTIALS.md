@@ -98,10 +98,11 @@ each request. Dynadot no longer requires an IP whitelist for the RESTful API; if
 one, add the staging server's IPv4 address to it.
 
 Spaceship takes two values (THREAT-MODEL-DOMAIN-PRICING.md, SP-1, SP-2): the **API key** and the
-**API secret**, from API Manager in the Spaceship account. Create a key for PaxofiCloud with **only
-the `domains:read` scope** and check the scope list before entering it: no write, transfer, billing,
-contacts or DNS access until registration through Spaceship goes live (then a new key). Never enter
-a full-access key. The secret is shown once, when the key is created. Both values travel only in
+**API secret**, from API Manager in the Spaceship account. Create a key for PaxofiCloud with
+**exactly** the `domains:read`, `contacts:write` and `domains:billing` scopes
+(THREAT-MODEL-PROVISIONING.md PV-99) and check the scope list before entering it: no transfer, DNS
+or other access. `domains:read` covers the daily price sync; the other two are for registration.
+Never enter a full-access key. The secret is shown once, when the key is created. Both values travel only in
 request headers (`X-API-Secret`, `X-API-Key`).
 
 Credential IDs are fixed per environment, for example `domainnameapi-staging` and

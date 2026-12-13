@@ -20,6 +20,7 @@ enum SpaceshipOperation: string
     case ContactSave = 'contact_save';
     case DomainCreate = 'domain_create';
     case DomainInfo = 'domain_info';
+    case TldPricing = 'tld_pricing';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -30,6 +31,8 @@ enum SpaceshipOperation: string
             self::ContactSave => ['PUT', '/contacts', RegistrarAction::Contacts],
             self::DomainCreate => ['POST', '/domains/{domain}', RegistrarAction::Register],
             self::DomainInfo => ['GET', '/domains/{domain}', RegistrarAction::DomainDetails],
+            // THREAT-MODEL-DOMAIN-PRICING.md SP-8.
+            self::TldPricing => ['GET', '/tlds/pricing', RegistrarAction::PriceList],
         };
     }
 
