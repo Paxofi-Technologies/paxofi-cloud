@@ -10,6 +10,8 @@ final class CheckoutRefused extends \RuntimeException
     public const string TOO_MANY = 'too_many_requests';
     public const string CART_EMPTY = 'cart_empty';
     public const string BILLING_REQUIRED = 'billing_details_required';
+    /** CD-30: saved details from before the postcode was required. */
+    public const string POSTCODE_REQUIRED = 'billing_postcode_required';
     public const string NOT_OWNER = 'not_account_owner';
     public const string REVIEW_NOT_FOUND = 'review_not_found';
     public const string REVIEW_PENDING = 'review_pending';

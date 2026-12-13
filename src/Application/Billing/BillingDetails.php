@@ -84,7 +84,8 @@ final readonly class BillingDetails
         $line2 = $text('address_line2', 120, false);
         $city = $text('city', 80, true);
         $region = $text('region', 80, true);
-        $postcode = $text('postcode', 20, false);
+        // CD-30: required, because registrars need it on every contact (provisioning PV-79).
+        $postcode = $text('postcode', 20, true);
         if ($postcode !== null && preg_match('/^[A-Za-z0-9 -]{1,20}$/', $postcode) !== 1) {
             $errors['postcode'] = 'Use letters, digits, spaces and hyphens only.';
         }
@@ -101,7 +102,7 @@ final readonly class BillingDetails
             $errors['tin'] = 'Use letters, digits, hyphens and slashes only.';
         }
 
-        if ($errors !== [] || $fullName === null || $line1 === null || $city === null || $region === null || $country === null || $phone === null) {
+        if ($errors !== [] || $fullName === null || $line1 === null || $city === null || $region === null || $postcode === null || $country === null || $phone === null) {
             throw new InvalidBillingDetails($errors === [] ? ['form' => 'Required fields are missing.'] : $errors);
         }
 

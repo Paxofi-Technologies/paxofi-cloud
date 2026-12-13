@@ -85,6 +85,18 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(onBilling).toHaveBeenCalled();
   });
 
+  it('asks for a postcode before checkout when the saved details have none', async () => {
+    // CD-30: details saved before the postcode was required.
+    const user = userEvent.setup();
+    const onBilling = vi.fn();
+    const fetchImpl = vi.fn(() => Promise.resolve(json(422, { code: 'billing_postcode_required' }))) as unknown as typeof fetch;
+    render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={onBilling} />);
+
+    expect(await screen.findByText(/Add a postcode to your billing details first/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add billing details' }));
+    expect(onBilling).toHaveBeenCalled();
+  });
+
   it('asks to confirm a lower-tax billing country and sends the confirmation', async () => {
     const user = userEvent.setup();
     let body: unknown = null;

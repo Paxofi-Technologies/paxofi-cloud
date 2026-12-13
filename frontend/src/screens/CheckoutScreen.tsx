@@ -128,7 +128,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
         <Alert
           tone="danger"
           action={
-            error.code === 'billing_details_required' ? (
+            error.code === 'billing_details_required' || error.code === 'billing_postcode_required' ? (
               <Button size="sm" variant="secondary" onClick={onBilling}>
                 Add billing details
               </Button>

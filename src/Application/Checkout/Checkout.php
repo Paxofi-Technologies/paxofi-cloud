@@ -68,6 +68,7 @@ final readonly class Checkout
     {
         $this->limit('checkout:review:', $accountId, self::REVIEWS_PER_HOUR);
         $billing = $this->billing->find($accountId) ?? throw new CheckoutRefused(CheckoutRefused::BILLING_REQUIRED);
+        self::requirePostcode($billing->details->postcode);
         $domains = $this->cart->domains($accountId);
         if ($domains === []) {
             throw new CheckoutRefused(CheckoutRefused::CART_EMPTY);
@@ -158,6 +159,7 @@ final readonly class Checkout
         // Re-quote now (CD-24): any difference from what the customer saw stops the order.
         $now = $this->clock->now();
         $billing = $this->billing->find($accountId) ?? throw new CheckoutRefused(CheckoutRefused::BILLING_REQUIRED);
+        self::requirePostcode($billing->details->postcode);
         $tax = $this->taxes->inForce($billing->details->country, $now);
         if ($billing->currency->value !== $review['currency'] || $billing->details->country !== $review['billing_country']
             || $tax->rate->value !== $review['tax']['bp'] || $tax->country !== $review['tax']['country']) {
@@ -438,5 +440,13 @@ final readonly class Checkout
     private function save(string $id, array $review, int $ttl): void
     {
         $this->redis->setEx(self::reviewKey($id), max(1, $ttl), json_encode($review, JSON_THROW_ON_ERROR));
+    }
+
+    /** CD-30: details saved before the postcode was required must be completed first. */
+    private static function requirePostcode(?string $postcode): void
+    {
+        if ($postcode === null || $postcode === '') {
+            throw new CheckoutRefused(CheckoutRefused::POSTCODE_REQUIRED);
+        }
     }
 }

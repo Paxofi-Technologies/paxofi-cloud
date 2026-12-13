@@ -17,7 +17,7 @@ const LABELS: Record<BillingField, string> = {
   address_line2: 'Address line 2 (optional)',
   city: 'City',
   region: 'State or region',
-  postcode: 'Postcode (optional)',
+  postcode: 'Postcode',
   country: 'Country',
   phone: 'Phone',
   tin: 'Tax ID (TIN, optional)',
@@ -299,7 +299,8 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
   );
 }
 
-const OPTIONAL = new Set<BillingField>(['company', 'address_line2', 'postcode', 'tin']);
+// CD-30: the postcode is required, because registrars need it for every domain.
+const OPTIONAL = new Set<BillingField>(['company', 'address_line2', 'tin']);
 const MAX: Record<BillingField, number> = { full_name: 100, company: 100, address_line1: 120, address_line2: 120, city: 80, region: 80, postcode: 20, country: 2, phone: 16, tin: 32 };
 const AUTOCOMPLETE: Record<BillingField, string> = {
   full_name: 'name',

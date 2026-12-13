@@ -76,7 +76,7 @@ final class CheckoutTest extends TestCase
     private function billTo(string $account, string $country): void
     {
         $details = BillingDetails::fromInput([
-            'full_name' => 'Test Person', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos',
+            'full_name' => 'Test Person', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001',
             'country' => $country, 'phone' => '+2348000000000',
         ]);
         $this->billing->save($account, $details, $details->defaultCurrency(), $this->clock->now());
@@ -301,6 +301,15 @@ final class CheckoutTest extends TestCase
             self::assertSame(CheckoutRefused::BILLING_REQUIRED, $e->reason);
         }
 
+        // CD-30, C-50: details saved before the postcode was required are completed first, at review and at placement.
+        $this->billing->save(self::BOB, BillingDetails::stored('Old Person', null, '1 Test Street', null, 'Ikeja', 'Lagos', null, 'NG', '+2348000000000', null), Currency::NGN, $this->clock->now());
+        try {
+            $this->checkout()->startReview(self::BOB, 'NG');
+            self::fail('no postcode');
+        } catch (CheckoutRefused $e) {
+            self::assertSame(CheckoutRefused::POSTCODE_REQUIRED, $e->reason);
+        }
+
         $this->cart(self::ALICE, 'paxofi-test.com');
         $id = $this->readyReview();
         foreach ([
@@ -315,6 +324,14 @@ final class CheckoutTest extends TestCase
             } catch (CheckoutRefused $e) {
                 self::assertSame($reason, $e->reason);
             }
+        }
+        // CD-30: the postcode is checked again at placement.
+        $this->billing->save(self::ALICE, BillingDetails::stored('Test Person', null, '1 Test Street', null, 'Ikeja', 'Lagos', null, 'NG', '+2348000000000', null), Currency::NGN, $this->clock->now());
+        try {
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            self::fail('placed without a postcode');
+        } catch (CheckoutRefused $e) {
+            self::assertSame(CheckoutRefused::POSTCODE_REQUIRED, $e->reason);
         }
         self::assertSame([], $this->orders->orders);
     }
