@@ -72,21 +72,22 @@ final class RegistrarChoiceTest extends TestCase
 
     public function testOnlyARegistrarWeCanRegisterWithIsChosen(): void
     {
-        // DX-16, DX-T14: Namecheap, Dynadot and Spaceship are compared but never chosen.
-        $offers = [$this->offer('namecheap', 700), $this->offer('spaceship', 650), $this->offer('dynadot', 800), $this->offer('domainnameapi', 1000)];
+        // DX-16, DX-T14: Dynadot and Spaceship are compared but never chosen.
+        $offers = [$this->offer('spaceship', 650), $this->offer('dynadot', 800), $this->offer('domainnameapi', 1000)];
 
         $choice = RegistrarChoice::choose($offers, null, $this->now);
         self::assertSame('domainnameapi', $choice->chosen?->registrar);
-        self::assertSame(['spaceship', 'namecheap', 'dynadot', 'domainnameapi'], array_map(static fn (RegistrarOffer $o): string => $o->registrar, $choice->healthy), 'all still compared');
+        self::assertSame(['spaceship', 'dynadot', 'domainnameapi'], array_map(static fn (RegistrarOffer $o): string => $o->registrar, $choice->healthy), 'all still compared');
 
         $pinned = RegistrarChoice::choose($offers, 'dynadot', $this->now);
         self::assertSame(['domainnameapi', true], [$pinned->chosen?->registrar, $pinned->pinUnavailable], 'an old pin to a registrar we cannot register with is ignored');
 
-        $none = RegistrarChoice::choose([$this->offer('namecheap', 700), $this->offer('dynadot', 800)], null, $this->now);
+        $none = RegistrarChoice::choose([$this->offer('spaceship', 700), $this->offer('dynadot', 800)], null, $this->now);
+        self::assertSame('namecheap', RegistrarChoice::choose([$this->offer('namecheap', 700), $this->offer('domainnameapi', 1000)], null, $this->now)->chosen?->registrar, 'PV-84: Namecheap can register');
         self::assertNull($none->chosen, 'not sold when nobody we can register with prices it');
         self::assertCount(2, $none->healthy);
 
-        self::assertSame(['domainnameapi', 'go54'], RegistrarChoice::REGISTERS);
+        self::assertSame(['domainnameapi', 'go54', 'namecheap'], RegistrarChoice::REGISTERS);
         foreach (RegistrarChoice::REGISTERS as $registrar) {
             self::assertContains($registrar, RegistrarChoice::RANKING);
         }

@@ -60,7 +60,7 @@ function failure(result: ApiResult, fallback: string): string {
   if (result.kind === 'rejected' && result.code === 'below_floor')
     return 'One of your prices is below the registrar cost plus your minimum margin, or that action is not sold for this extension. Raise it or leave it empty.';
   if (result.kind === 'rejected' && result.code === 'registrar_not_allowed')
-    return 'That registrar cannot take new registrations here: we can only register with DomainNameAPI and go54, and Nigerian extensions are sold through go54 only. Choose one of those or Cheapest automatically.';
+    return 'That registrar cannot take new registrations here: we can only register with DomainNameAPI, go54 and Namecheap, and Nigerian extensions are sold through go54 only. Choose one of those or Cheapest automatically.';
   return fallback;
 }
 
@@ -109,7 +109,7 @@ export function DomainExtensionsPage({ session, fetchImpl }: { session: StaffSes
       <PricingSettingsCard data={data} session={session} fetchImpl={fetchImpl} onSaved={() => reload('Pricing settings saved. Prices below are recalculated.')} />
       <Card title="Domain extensions">
         <p className="pc-muted">
-          One selling price per extension. New registrations go to the cheapest registrar we can register with (DomainNameAPI or go54) that has a fresh price list, unless you pin one. Existing domains stay with
+          One selling price per extension. New registrations go to the cheapest registrar we can register with (DomainNameAPI, go54 or Namecheap) that has a fresh price list, unless you pin one. Existing domains stay with
           their registrar. Internal costs are never shown to customers.
         </p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}

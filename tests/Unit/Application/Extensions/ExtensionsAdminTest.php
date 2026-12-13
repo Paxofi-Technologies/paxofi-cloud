@@ -73,9 +73,9 @@ final class ExtensionsAdminTest extends TestCase
         );
         $at = new \DateTimeImmutable('2026-10-25T02:30:00Z');
         $this->costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900]), null, $at);
-        // DX-16: Namecheap and Dynadot are compared but never chosen; we cannot register with them.
-        $this->costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['com' => 900, 'xyz' => 199]), null, $at);
-        $this->costs->saveSnapshot('dynadot', ScriptedPriceFeed::list(['com' => 1100]), null, $at);
+        // DX-16: Dynadot is compared but never chosen; we cannot register with it.
+        $this->costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['com' => 1100]), null, $at);
+        $this->costs->saveSnapshot('dynadot', ScriptedPriceFeed::list(['com' => 900, 'xyz' => 199]), null, $at);
     }
 
     private function price(): void
@@ -95,12 +95,12 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame(3, $view['total']);
         self::assertSame(['ng', 'com', 'xyz'], array_column($view['rows'], 'tld'), 'featured first, then alphabetical');
         $com = $view['rows'][1];
-        self::assertSame('domainnameapi', $com['chosen_registrar'], 'DX-16: the cheapest healthy offer we can register with; Namecheap is cheaper but compared only');
-        self::assertSame(['namecheap', 'domainnameapi', 'dynadot'], array_column($com['offers'], 'registrar'), 'every healthy offer is still shown');
-        self::assertNull($view['rows'][2]['chosen_registrar'], 'only Namecheap prices .xyz, so it is not sold');
+        self::assertSame('domainnameapi', $com['chosen_registrar'], 'DX-16: the cheapest healthy offer we can register with; Dynadot is cheaper but compared only');
+        self::assertSame(['dynadot', 'domainnameapi', 'namecheap'], array_column($com['offers'], 'registrar'), 'every healthy offer is still shown');
+        self::assertNull($view['rows'][2]['chosen_registrar'], 'only Dynadot prices .xyz, so it is not sold');
         self::assertNull($view['rows'][2]['usd']);
-        self::assertSame(['namecheap'], array_column($view['rows'][2]['offers'], 'registrar'));
-        self::assertSame(['domainnameapi'], $view['registrars'], 'only a registrar we can register with may be pinned');
+        self::assertSame(['dynadot'], array_column($view['rows'][2]['offers'], 'registrar'));
+        self::assertSame(['domainnameapi', 'namecheap'], $view['registrars'], 'only a registrar we can register with may be pinned');
         self::assertSame(1250, $com['usd']['register'] ?? null);
         self::assertSame(1_875_000, $com['ngn']['register'] ?? null);
         self::assertSame(30, $com['grace_days']);
@@ -190,7 +190,7 @@ final class ExtensionsAdminTest extends TestCase
 
         $view = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com');
         $row = $view['rows'][0];
-        self::assertSame(['domainnameapi', 'go54'], $view['registrars']);
+        self::assertSame(['domainnameapi', 'namecheap', 'go54'], $view['registrars']);
         self::assertSame('go54', $row['chosen_registrar']);
         self::assertFalse($row['pin_unavailable']);
         self::assertSame(40, $row['grace_days']);
@@ -201,7 +201,7 @@ final class ExtensionsAdminTest extends TestCase
     public function testAPinToARegistrarWeCannotRegisterWithIsRefusedAndAnOldOneIsIgnored(): void
     {
         // DX-16, DX-T14.
-        foreach (['namecheap', 'dynadot', 'spaceship'] as $pin) {
+        foreach (['dynadot', 'spaceship'] as $pin) {
             try {
                 $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => $pin]);
                 self::fail('a pin to ' . $pin . ' was saved');

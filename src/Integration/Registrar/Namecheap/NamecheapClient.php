@@ -16,6 +16,7 @@ use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\ProviderRequest;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
 use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 use PaxofiCloud\Integration\Provider\ProviderCredential;
@@ -175,25 +176,7 @@ final readonly class NamecheapClient implements DomainPriceFeed
      */
     public function send(NamecheapOperation $operation, array $parameters, string $category): NamecheapPriceSheet
     {
-        $this->guard->check($operation->action(), self::PROVIDER);
-
-        try {
-            $stored = $this->credentials->load($this->credentialId);
-        } catch (\RuntimeException) {
-            throw new RegistrarUnavailable('credential_missing');
-        }
-        $credential = NamecheapCredential::from($stored);
-
-        try {
-            $response = $this->transport->send(
-                $this->environment->baseUrl(),
-                ProviderRequest::postForm(self::PATH, $credential->formFields() + ['Command' => $operation->value] + $parameters),
-                new ProviderCredential('namecheap-client-tag', self::CLIENT_TAG),
-            );
-        } catch (TransportFailure) {
-            throw new RegistrarUnavailable('transport');
-        }
-
+        $response = $this->post($operation, $parameters);
         $status = $response->status;
         if (in_array($status, [301, 302, 401, 403], true)) {
             throw new RegistrarUnavailable('unauthorised');
@@ -214,6 +197,37 @@ final readonly class NamecheapClient implements DomainPriceFeed
         }
 
         return $sheet;
+    }
+
+    /**
+     * The one network path (also for registration, PV-77): the write guard
+     * runs before the credential is loaded, and the credential goes only in
+     * the POST body (NC-3). The reply is returned as received.
+     *
+     * @param array<string, string> $parameters
+     * @throws RegistrarUnavailable credential_missing or transport
+     * @throws \PaxofiCloud\Application\Registrar\RegistrarWritesDisabled
+     */
+    public function post(NamecheapOperation $operation, array $parameters): ProviderResponse
+    {
+        $this->guard->check($operation->action(), self::PROVIDER);
+
+        try {
+            $stored = $this->credentials->load($this->credentialId);
+        } catch (\RuntimeException) {
+            throw new RegistrarUnavailable('credential_missing');
+        }
+        $credential = NamecheapCredential::from($stored);
+
+        try {
+            return $this->transport->send(
+                $this->environment->baseUrl(),
+                ProviderRequest::postForm(self::PATH, $credential->formFields() + ['Command' => $operation->value] + $parameters),
+                new ProviderCredential('namecheap-client-tag', self::CLIENT_TAG),
+            );
+        } catch (TransportFailure) {
+            throw new RegistrarUnavailable('transport');
+        }
     }
 
     /**

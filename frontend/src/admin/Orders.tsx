@@ -92,6 +92,7 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   availability_unknown: 'The registrar could not confirm the name was still free just before buying. The job will ask again by itself.',
   availability_unchecked: 'No registrar check is connected for this name, so it could not be confirmed free before buying. Connect DomainNameAPI under API providers, then retry.',
   registrar_unsupported: 'This domain was priced at a registrar we cannot register with automatically yet.',
+  postcode_missing: "This registrar requires a postcode, and the invoice's bill-to details have none. Give up and refund, or ask the customer to order again with a postcode.",
   registrant_invalid: "The invoice's bill-to details are incomplete (name, address, country or phone), so the registrar would refuse them.",
   nameservers_invalid: 'The default name-server setting on the server is invalid. Fix it, then retry.',
   period_unsupported: 'Only one-year registrations are automatic today.',
