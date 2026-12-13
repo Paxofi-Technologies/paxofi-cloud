@@ -172,6 +172,8 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertSame(ProvisioningJobStore::FRAUD_HOLD, $this->jobs->start($this->orderId, $this->now));
         self::assertSame('fraud_review', self::column("SELECT status FROM orders WHERE id = '{$this->orderId}'"));
         self::assertSame(0, self::rows('SELECT COUNT(*) FROM provisioning_jobs'), 'PV-3: no jobs while held');
+        $held = (new MysqlProvisioningAlertStore(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class)))->waitingJobs();
+        self::assertSame([0, 1], [$held->count, $held->held], 'PV-70: the held order is counted in the summary');
     }
 
     public function testAReleasedOrderGoesStraightToFulfillingWithItsJobsOnce(): void
@@ -329,7 +331,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertNull($alerts->orderNumber(str_repeat('0', 32)));
         self::assertMatchesRegularExpression('/^PXO-2026-\d{6}$/', (string) $alerts->orderNumber($this->orderId));
         $none = $alerts->waitingJobs();
-        self::assertSame([0, 0, null], [$none->count, $none->uncertain, $none->oldestSince]);
+        self::assertSame([0, 0, null, 0], [$none->count, $none->uncertain, $none->oldestSince, $none->held]);
         self::assertCount(0, $search->search(AdminOrderQuery::from(['attention' => '1']), 10));
 
         $kinds = [JobKind::DomainRegister];

@@ -390,6 +390,13 @@ final class EmailTemplatesTest extends TestCase
         ], 'k3');
         self::assertStringContainsString('automatic refund of undelivered lines on order PXO-2026-000042', $compensation->textBody);
 
+        $held = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'fraud_hold', 'kind' => '', 'code' => 'flagged_for_review', 'uncertain' => '0',
+        ], 'k3b');
+        self::assertSame('Order PXO-2026-000042 needs staff', $held->subject);
+        self::assertStringContainsString('Order PXO-2026-000042 was paid but is held for review before delivery (code flagged_for_review).', $held->textBody);
+        self::assertStringContainsString('release it for delivery or cancel and refund it in full', $held->textBody, 'PV-69: both ways forward, no reason');
+
         foreach ([
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'loss_hold', 'order' => 'example.ng'],
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'Provider said <b>no</b>'],
@@ -405,7 +412,7 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
-    /** Provisioning PV-45: the daily summary gives counts and the oldest time. */
+    /** Provisioning PV-45, PV-70: the daily summary gives counts, the oldest time and held orders. */
     public function testOrderJobsWaitingSummary(): void
     {
         $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
@@ -423,6 +430,27 @@ final class EmailTemplatesTest extends TestCase
         ], 'k2');
         self::assertStringContainsString('1 provisioning job is waiting', $one->textBody);
         self::assertStringNotContainsString('already have been bought', $one->textBody);
+
+        $both = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '1', 'uncertain' => '0', 'since' => '2026-12-11T09:30:00Z', 'held' => '2',
+        ], 'k2b');
+        self::assertStringContainsString('1 provisioning job is waiting for staff, the oldest since 11 Dec 2026, 10:30 WAT. 2 paid orders are held for review', $both->textBody);
+
+        $heldOnly = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '1',
+        ], 'k2c');
+        self::assertSame('Orders held for review: 1', $heldOnly->subject, 'PV-70');
+        self::assertStringContainsString('1 paid order is held for review: release or cancel and refund.', $heldOnly->textBody);
+        self::assertStringNotContainsString('provisioning job', $heldOnly->textBody);
+
+        foreach ([['waiting' => '0', 'held' => '0'], ['waiting' => '1', 'held' => 'x']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, $bad + ['name' => 'Olu', 'uncertain' => '0', 'since' => '2026-12-11T09:30:00Z'], 'k2d' . $i);
+                self::fail('rendered a summary it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
 
         $this->expectException(\InvalidArgumentException::class);
         $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, ['name' => 'Olu', 'waiting' => 'many', 'uncertain' => '0', 'since' => ''], 'k3');

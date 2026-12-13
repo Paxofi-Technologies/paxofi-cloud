@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | PRV-001…006, PRV-011, ORD-003, ORD-005, NFR-005, OPS-011 |
 | Standard | OWASP ASVS 5.0 — Level 2 |
-| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Section 4.3, automatic refund, added before its code (11 Dec 2026). Section 4.4, staff alerts, and section 4.5, the registrar circuit breaker, added before their code (12 Dec 2026). The fraud-review release adds its own section before its code. |
+| Status | Engine written **before** its code (10 Dec 2026). Section 4.1, the domain registration handler, added before its code (11 Dec 2026). Section 4.2, staff actions on jobs, added before its code (11 Dec 2026). Section 4.3, automatic refund, added before its code (11 Dec 2026). Section 4.4, staff alerts, and section 4.5, the registrar circuit breaker, added before their code (12 Dec 2026). The fraud-review release adds its own section before its code. Section 4.9, the fraud-hold alert, added before its code (13 Dec 2026). |
 
 ## 1. Scope
 
@@ -177,6 +177,17 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 |---|---|
 | PV-66 | **"Simulated" on the customer's orders (13 Dec 2026).** On staging every registration goes to `SimulatedRegistrar` (PV-16), so a finished test order said "Complete" as if the domain were really registered. The customer orders API (`GET /api/v1/orders`, `GET /api/v1/orders/detail`) now gives each line `simulated` (true only when its `domains` row has `simulated = 1`) and each order `simulated` (true when any line is). The value is read from the account's own rows with the existing account scope; nothing new is stored. The dashboard's recent orders and the Billing order list show a "Simulated" badge next to the status, and the dashboard shows one note, "Test orders on staging: orders marked Simulated went through the whole flow, but no real domain was registered and no registrar was charged." Production can never build the simulator (PV-16), so production rows are always `simulated = 0` and nothing is shown there. |
 
+### 4.9 Staff alert on a fraud hold (PV-67 to PV-70)
+
+Closes R-14. Builds on section 4.4 (staff alerts) and section 4.7 (release).
+
+| ID | Decision |
+|---|---|
+| PV-67 | **When.** The provider worker's starter moves an order `paid → fraud_review` (PV-3) and audits `order.fraud_hold`. Only after that conditional update has committed, and only in the call that made it, does it raise the alert, so an order is held, and alerted, once. A failure to alert never changes the hold (PV-46). |
+| PV-68 | **Who.** Read at send time, active members only: holders of a role with `provisioning.job.manage` (they can release it, PV-60), holders of a role with `billing.refund.issue` (they can cancel and refund it, PV-63), and the staff managers. |
+| PV-69 | **Content and limits.** The section 4.4 alert with the type `fraud_hold` and the code `flagged_for_review`: the order number, the time, the two ways forward (release for delivery, or cancel and refund in full) and a link to Orders. Never why it was flagged (billing and visitor country stay on the order page, behind `customer.view`), the customer, the domains or amounts. The same claim (one per order per type per UTC day) and the same shared cap (20 alerts an hour) as PV-44; Redis down sends nothing (R-11). Logged and audited as `provisioning.staff_alert` with type, order id, code and members (PV-47). |
+| PV-70 | **In the daily summary.** The PV-45 summary also counts orders waiting in `fraud_review`, so a capped or lost alert is caught the next morning. It is sent when any job waits **or** any order is held; it says how many of each. The order count is read with constant SQL; nothing else about the orders is read. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -225,6 +236,9 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | PV-T42 | R | Nobody can tell who released a held order or why | 2 | 2 | PV-64 audit with actor and fixed reason, every refusal audited | `FraudReleaseTest` |
 | PV-T43 | D/R | A registration the registrar confirmed is never recorded, so every attempt ends in `needs_staff` with `handler_error`, and nobody can see why | 2 | 3 | PV-23 plain insert within the runtime grants, duplicate line treated as recorded; PV-8 the error class, code and place are logged | `ProvisioningStoreIntegrationTest` (as the runtime user), `ProvisioningWorkerTest` |
 | PV-T44 | S/R | A staging tester, or a customer shown a staging screen, believes a simulated order registered a real domain | 2 | 1 | PV-66: `simulated` from the account's own `domains` rows, "Simulated" badge and note on the dashboard and Billing; never set in production (PV-16) | `OrdersIntegrationTest`, `DashboardScreen.test.tsx` |
+| PV-T45 | D/R | A held order waits for days, and the customer who paid gets nothing, because nobody opens the Orders page | 2 | 2 | PV-67 alert at once to the people who can act (PV-68); PV-70 daily summary while it waits | `FulfilmentStarterTest`, `ProvisioningStaffAlertsTest` |
+| PV-T46 | I | The alert tells a mailbox outside the admin who was flagged and why | 2 | 2 | PV-69 order number and fixed code only; the reasons stay on the order page | `EmailTemplatesTest`, `ProvisioningStaffAlertsTest` |
+| PV-T47 | T/D | An alert failure releases, re-holds or blocks the order, or stops the worker | 1 | 3 | PV-67 alert after the hold commits; every failure caught (PV-46) | `FulfilmentStarterTest` |
 
 ## 6. Residual risks
 
@@ -243,7 +257,7 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | R-11 | While Redis is down, no alert or summary is sent (PV-44). Jobs still wait safely and the Orders page lists them with "Needs attention only". | Accepted: Redis faults are already alerted by the host monitoring. |
 | R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
 | R-13 | The breaker is per registrar, not per call type or extension: a registrar whose `.ng` registry is down while others work pauses all its registrations. | Accepted: both registrars fail as a whole far more often than per extension. Revisit if a registry outage pauses other extensions. |
-| R-14 | Nobody is emailed when an order is held for review (PV-3); it waits until someone opens the Orders page, where "Needs attention only" lists it. | Claude: add it to the staff alerts (section 4.4) next. |
+| R-14 | ~~Nobody is emailed when an order is held for review (PV-3).~~ Closed by section 4.9. | — |
 
 ## 7. Review log
 
@@ -260,3 +274,4 @@ An order placed with `flagged_for_review` (the billing country has a lower tax r
 | 12 Dec 2026 | Fraud-review release before code: PV-60 to PV-65, PV-T38 to PV-T42, R-14; PV-3 amended (a release goes straight to `fulfilling`). Rejecting stays a full refund, which now also cancels a held order. |
 | 12 Dec 2026 | Staging order stuck in `needs_staff` (`handler_error`, 6 attempts): the domain record used `ON DUPLICATE KEY UPDATE`, which the runtime user's grants (SELECT, INSERT) refuse. PV-23 amended (plain insert, duplicate line is a no-op), PV-8 amended (handler errors are logged by class, code and place), PV-T43. |
 | 13 Dec 2026 | Before code: PV-66, PV-T44. Simulated staging orders are marked "Simulated" on the customer's dashboard and Billing, so a test order is not mistaken for a real registration. |
+| 13 Dec 2026 | Before code: section 4.9, PV-67 to PV-70, PV-T45 to PV-T47; R-14 closed. Staff are emailed when an order is held for review, and held orders join the daily summary. |
