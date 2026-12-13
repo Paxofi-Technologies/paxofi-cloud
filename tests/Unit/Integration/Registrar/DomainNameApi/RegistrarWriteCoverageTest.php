@@ -105,20 +105,39 @@ final class RegistrarWriteCoverageTest extends TestCase
         self::assertSame(2, $credentials->loads);
     }
 
-    public function testDynadotOperationsAreAllReadsAndAskTheGuardFirst(): void
+    public function testDynadotWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
+        // PV-85, PV-T61: register is the only Dynadot write, and the only non-GET call.
+        $writes = array_values(array_filter(DynadotOperation::cases(), static fn (DynadotOperation $o): bool => $o->spec()[2]->isWrite()));
+        self::assertSame([DynadotOperation::Register], $writes);
+        self::assertSame(['POST', RegistrarAction::Register], [DynadotOperation::Register->spec()[0], DynadotOperation::Register->spec()[2]]);
         foreach (DynadotOperation::cases() as $operation) {
-            self::assertFalse($operation->spec()[2]->isWrite(), $operation->value . ': add a write test when Dynadot writes arrive');
-            self::assertSame('GET', $operation->spec()[0], $operation->value);
+            if ($operation !== DynadotOperation::Register) {
+                self::assertSame('GET', $operation->spec()[0], $operation->value);
+            }
         }
-        $transport = (new FakeProviderTransport())->expect('GET', '/domains/get_tld_price', 200, ['code' => 200, 'data' => ['currency' => 'USD', 'tld_price_list' => []]]);
+
         $credentials = new StaticCredentialSource(['dynadot-staging' => '{"api_key":"abcdefgh12","api_secret":"secret-1234"}']);
-        $guard = new RegistrarWriteGuard(false, new AuditTrail(new InMemoryAuditLog(), new FixedClock(new \DateTimeImmutable('2026-10-24T06:00:00Z')), new RecordingLogger()));
+        $audit = new InMemoryAuditLog();
+        $guard = new RegistrarWriteGuard(false, new AuditTrail($audit, new FixedClock(new \DateTimeImmutable('2026-10-24T06:00:00Z')), new RecordingLogger()));
+        $transport = new FakeProviderTransport();
         $client = new DynadotClient($transport, $credentials, 'dynadot-staging', DynadotEnvironment::Live, $guard, static function (int $ms): void {
         }, static fn (): string => '00000000-0000-4000-8000-000000000000');
-        $client->send(DynadotOperation::TldPrice, ['currency' => 'usd']);
+        try {
+            $client->call(DynadotOperation::Register, 'example.com', ['domain' => ['duration' => 1]]);
+            self::fail('a Dynadot write went out with writes disabled');
+        } catch (RegistrarWritesDisabled) {
+        }
+        self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
+        self::assertSame([], $transport->sent);
+        self::assertCount(1, $audit->events);
 
-        self::assertSame(1, $credentials->loads);
+        // Reads pass the guard even with writes disabled, and only then is the credential loaded.
+        $transport->expect('GET', '/domains/get_tld_price', 200, ['code' => 200, 'data' => ['currency' => 'USD', 'tld_price_list' => []]])
+            ->expect('GET', '/domains/example.com', 404, ['code' => 404]);
+        $client->send(DynadotOperation::TldPrice, ['currency' => 'usd']);
+        $client->call(DynadotOperation::DomainInfo, 'example.com');
+        self::assertSame(2, $credentials->loads);
     }
 
     public function testSpaceshipWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
