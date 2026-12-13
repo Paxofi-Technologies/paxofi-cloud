@@ -283,7 +283,7 @@ CEO decision, 13 Dec 2026: Namecheap becomes the third registrar we can register
 |---|---|---|
 | R-1 | ~~Until the registration handler ships, paid domain orders wait queued.~~ Closed by section 4.1. | — |
 | R-3 | go54's replies are undocumented and neither registrar has been called for a real registration. Unexpected shapes become uncertain and then `needs_staff`, so they cost staff time, not money. | CEO: first production registrations are watched (a cheap .name.ng first). |
-| R-4 | Registrants without a postcode (common in Nigeria) are sent an empty postcode, which a registry may refuse (`registrar_refused`). | Claude: watch the first real registrations; add a fallback only if a registry needs one. |
+| R-4 | Registrants without a postcode (common in Nigeria) are sent an empty postcode, which a registry may refuse (`registrar_refused`). Since commerce CD-30 every new order has a postcode. | Claude: watch the first real registrations; add a fallback only if a registry needs one. |
 | R-5 | A worker that dies before its register call reached the registrar leaves an uncertain job, which ends in `needs_staff` although nothing was bought. | Accepted: rare, and staff can see the domain is not in our account. |
 | R-6 | Only DomainNameAPI and go54 can register. ~~Extensions priced cheapest at Namecheap, Dynadot or Spaceship go to `needs_staff`.~~ Closed for new orders by domain-pricing DX-16 (13 Dec 2026): only registrars with an adapter are chosen. Namecheap added by section 4.11. Lines placed before it still stop at `registrar_unsupported`. | Staff give up and refund those older lines; Claude adds adapters if the CEO wants the other registrars. |
 | R-2 | ~~`needs_staff` jobs have no staff action yet.~~ Closed by section 4.2. Alerts come with compensation. | — |
@@ -297,7 +297,7 @@ CEO decision, 13 Dec 2026: Namecheap becomes the third registrar we can register
 | R-14 | ~~Nobody is emailed when an order is held for review (PV-3).~~ Closed by section 4.9. | — |
 | R-15 | The check before registration (PV-71) does not go through the registrar circuit breaker (PV-49). While the registrar is down, each job uses an attempt on the check instead of waiting for the breaker. After its last attempt it fails and is refunded, as a register call that kept failing would be. | Accepted: one read call per job, and the breaker still guards the register call. Revisit if outages use up attempts. |
 | R-16 | Namecheap's `domains.create` error numbers are not published where we can read them, so a clean refusal (for example, a name taken a second before) waits for staff instead of being refunded at once (PV-81). | Claude: once real error numbers are seen in production, name the ones that are certain refusals and map them to `failed`. |
-| R-17 | Registrants without a postcode cannot be registered at Namecheap (PV-79). Their lines wait for staff, who can only give up and refund. | CEO: decide whether checkout should ask for a postcode, or whether such extensions should be pinned to DomainNameAPI for Nigerian customers. |
+| R-17 | ~~Registrants without a postcode cannot be registered at Namecheap (PV-79).~~ Closed by commerce CD-30 (13 Dec 2026, CEO decision): the postcode is required in billing details and before checkout. Orders placed before that may still hold with `postcode_missing`. | Staff give up and refund any such older line. |
 
 ## 7. Review log
 
@@ -317,3 +317,4 @@ CEO decision, 13 Dec 2026: Namecheap becomes the third registrar we can register
 | 13 Dec 2026 | Before code: section 4.9, PV-67 to PV-70, PV-T45 to PV-T47; R-14 closed. Staff are emailed when an order is held for review, and held orders join the daily summary. |
 | 13 Dec 2026 | Before code: section 4.10, PV-71 to PV-76, PV-T48 to PV-T51, R-15. The registrar is asked about each name again just before it is registered; a premium name holds for staff and a taken one is refunded. Commerce C-42 corrected to match. |
 | 13 Dec 2026 | Before code: section 4.11, PV-77 to PV-84, PV-T52 to PV-T56, R-16, R-17. Namecheap registration through `domains.create` and `domains.getInfo`; every error we cannot name is uncertain; no premium parameters; postcode required. |
+| 13 Dec 2026 | R-17 closed by commerce CD-30: the postcode is required in billing details and before checkout. |
