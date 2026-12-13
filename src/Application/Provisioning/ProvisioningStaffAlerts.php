@@ -23,7 +23,8 @@ use PaxofiCloud\Domain\Staff\StaffRole;
 
 /**
  * Tells staff when a provisioning job or an automatic refund needs a person
- * (THREAT-MODEL-PROVISIONING.md PV-41 to PV-47). Order numbers and fixed
+ * (THREAT-MODEL-PROVISIONING.md PV-41 to PV-47), or an order is held for
+ * review (PV-67 to PV-70). Order numbers and fixed
  * codes only. At most one alert per order and type a day and 20 an hour;
  * a daily summary covers whatever was capped or lost. Every method is best
  * effort: it never throws and never changes the job or the order (PV-46).
@@ -36,6 +37,7 @@ final class ProvisioningStaffAlerts
     public const string JOB = 'job';
     public const string COMPENSATION = 'compensation';
     public const string REGISTRAR = 'registrar';
+    public const string FRAUD_HOLD = 'fraud_hold';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -70,6 +72,15 @@ final class ProvisioningStaffAlerts
         $this->alert(self::COMPENSATION, $orderId, $code, false, null, Permission::RefundIssue);
     }
 
+    /**
+     * PV-67: the starter has just held this order for review. Sent to those who can release it
+     * and those who can cancel and refund it (PV-68).
+     */
+    public function orderHeld(string $orderId): void
+    {
+        $this->alert(self::FRAUD_HOLD, $orderId, 'flagged_for_review', false, null, Permission::ProvisioningJobManage, Permission::RefundIssue);
+    }
+
     /** PV-55: a registrar's circuit breaker has just opened; at most once per registrar per UTC day. */
     public function registrarUnavailable(string $registrar, int $seconds): void
     {
@@ -81,7 +92,7 @@ final class ProvisioningStaffAlerts
             if (!$this->claim(self::REGISTRAR, $registrar, $now)) {
                 return;
             }
-            $sent = $this->send(Permission::ProvisioningJobManage, EmailTemplates::REGISTRAR_UNAVAILABLE, [
+            $sent = $this->send([Permission::ProvisioningJobManage], EmailTemplates::REGISTRAR_UNAVAILABLE, [
                 'registrar' => $registrar,
                 'minutes' => (string) max(1, intdiv($seconds + 59, 60)),
                 'time' => $now->format(self::TIME_FORMAT),
@@ -112,15 +123,16 @@ final class ProvisioningStaffAlerts
                 return false;
             }
             $waiting = $this->store->waitingJobs();
-            if ($waiting->count === 0 || $waiting->oldestSince === null) {
+            if ($waiting->count === 0 && $waiting->held === 0) {
                 return false;
             }
-            $sent = $this->send(Permission::ProvisioningJobManage, EmailTemplates::ORDER_JOBS_WAITING, [
+            $sent = $this->send([Permission::ProvisioningJobManage], EmailTemplates::ORDER_JOBS_WAITING, [
                 'waiting' => (string) $waiting->count,
                 'uncertain' => (string) $waiting->uncertain,
-                'since' => $waiting->oldestSince->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT),
+                'since' => $waiting->oldestSince?->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT) ?? '',
+                'held' => (string) $waiting->held,
             ]);
-            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'members' => $sent]);
+            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'held_orders' => $waiting->held, 'members' => $sent]);
 
             return $sent > 0;
         } catch (\Throwable $e) {
@@ -130,7 +142,7 @@ final class ProvisioningStaffAlerts
         }
     }
 
-    private function alert(string $type, string $orderId, string $code, bool $uncertain, ?JobKind $kind, Permission $permission): void
+    private function alert(string $type, string $orderId, string $code, bool $uncertain, ?JobKind $kind, Permission ...$permissions): void
     {
         try {
             if (preg_match(self::CODE, $code) !== 1) {
@@ -141,7 +153,7 @@ final class ProvisioningStaffAlerts
                 return;
             }
             $number = $this->store->orderNumber($orderId) ?? throw new \UnexpectedValueException('Order not found.');
-            $sent = $this->send($permission, EmailTemplates::ORDER_NEEDS_STAFF, [
+            $sent = $this->send(array_values($permissions), EmailTemplates::ORDER_NEEDS_STAFF, [
                 'alert' => $type,
                 'order' => $number,
                 'kind' => $kind === null ? '' : $kind->value,
@@ -171,15 +183,17 @@ final class ProvisioningStaffAlerts
     }
 
     /**
-     * PV-42: active holders of a role with the permission, plus the staff managers.
+     * PV-42, PV-68: active holders of a role with any of the permissions, plus the staff managers.
      *
+     * @param list<Permission> $permissions
      * @param array<string, string> $parameters
      */
-    private function send(Permission $permission, string $template, array $parameters): int
+    private function send(array $permissions, string $template, array $parameters): int
     {
+        $wanted = [...$permissions, Permission::StaffManage];
         $roles = array_values(array_filter(
             StaffRole::cases(),
-            static fn (StaffRole $r): bool => in_array($permission, $r->permissions(), true) || in_array(Permission::StaffManage, $r->permissions(), true),
+            static fn (StaffRole $r): bool => array_filter($wanted, static fn (Permission $p): bool => in_array($p, $r->permissions(), true)) !== [],
         ));
         $sent = 0;
         foreach ($this->staff->activeHoldersOf($roles) as $member) {

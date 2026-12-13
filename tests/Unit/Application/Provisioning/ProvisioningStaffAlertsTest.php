@@ -224,8 +224,8 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertTrue($alerts->dailySummary());
         self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
         self::assertSame(EmailTemplates::ORDER_JOBS_WAITING, $this->outbox->queued[0]['template']);
-        self::assertSame(['waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
-        self::assertSame(['alert' => 'summary', 'waiting' => 3, 'uncertain_jobs' => 1, 'members' => 2], $this->audit->events[0]->details ?? null);
+        self::assertSame(['waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z', 'held' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'summary', 'waiting' => 3, 'uncertain_jobs' => 1, 'held_orders' => 0, 'members' => 2], $this->audit->events[0]->details ?? null);
 
         self::assertFalse($alerts->dailySummary());
         $this->clock->advance('+5 hours');
@@ -262,5 +262,53 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertTrue($this->alerts()->dailySummary(), 'PV-45: not counted against the cap');
         self::assertFalse($this->alerts(new FailingRedis())->dailySummary());
         self::assertContains('provisioning.staff_alert_failed', $this->messages());
+    }
+
+    public function testAHeldOrderEmailsThoseWhoCanReleaseOrRefundItWithTheOrderNumberOnly(): void
+    {
+        $this->member('xx', 'old-billing@example.test', 'Old Billing', StaffRole::Billing, 'disabled');
+        $this->alerts()->orderHeld(self::ORDER);
+
+        self::assertSame(['billing@example.test', 'manager@example.test', 'operator@example.test'], $this->recipients(), 'PV-68: release, refund and managers; not Support, not disabled');
+        self::assertSame(EmailTemplates::ORDER_NEEDS_STAFF, $this->outbox->queued[0]['template']);
+        self::assertSame([
+            'alert' => 'fraud_hold',
+            'order' => 'PXO-2026-000042',
+            'kind' => '',
+            'code' => 'flagged_for_review',
+            'uncertain' => '0',
+            'time' => '2026-12-12T10:00:00Z',
+        ], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]), 'PV-69: no reason, customer, domain or amount');
+        self::assertSame(['alert' => 'fraud_hold', 'order' => self::ORDER, 'code' => 'flagged_for_review', 'uncertain' => false, 'members' => 3], $this->audit->events[0]->details ?? null);
+    }
+
+    public function testAHeldOrderIsAlertedOnceADayAndWithinTheHourlyCap(): void
+    {
+        $redis = new InMemoryRedis();
+        $this->alerts($redis)->orderHeld(self::ORDER);
+        $this->alerts($redis)->orderHeld(self::ORDER);
+        self::assertCount(3, $this->outbox->queued, 'PV-69: one per order per type per day');
+
+        $this->outbox->queued = [];
+        for ($i = 0; $i < ProvisioningStaffAlerts::HOURLY_CAP; ++$i) {
+            $this->limiter->hit('provisioning-staff-alerts', ProvisioningStaffAlerts::HOURLY_CAP, 3600);
+        }
+        $this->store->numbers['b1b2c3d4e5f60718293a4b5c6d7e8f90'] = 'PXO-2026-000043';
+        $this->alerts($redis)->orderHeld('b1b2c3d4e5f60718293a4b5c6d7e8f90');
+        self::assertSame([], $this->outbox->queued, 'shared cap');
+        self::assertContains('provisioning.staff_alert_suppressed', $this->messages());
+
+        $this->alerts(new FailingRedis())->orderHeld(self::ORDER);
+        self::assertContains('provisioning.staff_alert_failed', $this->messages(), 'Redis down sends nothing and never throws');
+    }
+
+    public function testTheSummaryCountsHeldOrdersAndIsSentWhenOnlyOrdersAreHeld(): void
+    {
+        $this->clock->setTo(new \DateTimeImmutable('2026-12-12T07:10:00Z'));
+        $this->store->waiting = new WaitingJobs(0, 0, null, 2);
+
+        self::assertTrue($this->alerts()->dailySummary(), 'PV-70');
+        self::assertSame(['waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '2'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'summary', 'waiting' => 0, 'uncertain_jobs' => 0, 'held_orders' => 2, 'members' => 2], $this->audit->events[0]->details ?? null);
     }
 }

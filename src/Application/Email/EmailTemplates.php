@@ -404,6 +404,7 @@ final readonly class EmailTemplates
                 $code,
             ),
             'compensation' => sprintf('The automatic refund of undelivered lines on order %s needs staff (code %s). Refund it by hand if it is due.', $order, $code),
+            'fraud_hold' => sprintf('Order %s was paid but is held for review before delivery (code %s). Open it to see why it was flagged, then release it for delivery or cancel and refund it in full.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
         if ($uncertain) {
@@ -442,21 +443,34 @@ final readonly class EmailTemplates
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
-        foreach (['waiting', 'uncertain'] as $count) {
+        $parameters += ['held' => '0'];
+        foreach (['waiting', 'uncertain', 'held'] as $count) {
             if (preg_match('/^\d{1,9}$/', $parameters[$count] ?? '') !== 1) {
                 throw new \InvalidArgumentException('Counts must be whole numbers.');
             }
         }
         $waiting = (int) $parameters['waiting'];
-        $summary = sprintf(
-            '%d provisioning %s waiting for staff, the oldest since %s.',
-            $waiting,
-            $waiting === 1 ? 'job is' : 'jobs are',
-            self::time($parameters['since'] ?? ''),
-        );
-        if ($parameters['uncertain'] !== '0') {
-            $summary .= sprintf(' %s of them may already have been bought: check the registrar account before acting.', $parameters['uncertain']);
+        $held = (int) $parameters['held'];
+        if ($waiting === 0 && $held === 0) {
+            throw new \InvalidArgumentException('A summary needs something waiting.');
         }
+        $lines = [];
+        if ($waiting > 0) {
+            $lines[] = sprintf(
+                '%d provisioning %s waiting for staff, the oldest since %s.',
+                $waiting,
+                $waiting === 1 ? 'job is' : 'jobs are',
+                self::time($parameters['since'] ?? ''),
+            );
+            if ($parameters['uncertain'] !== '0') {
+                $lines[] = sprintf('%s of them may already have been bought: check the registrar account before acting.', $parameters['uncertain']);
+            }
+        }
+        if ($held > 0) {
+            // PV-70: held orders, counted only.
+            $lines[] = sprintf('%d paid %s held for review: release or cancel and refund.', $held, $held === 1 ? 'order is' : 'orders are');
+        }
+        $summary = implode(' ', $lines);
         $link = $this->adminUrl . '/orders';
         $text = <<<TXT
             Hi {$name},
@@ -469,13 +483,15 @@ final readonly class EmailTemplates
             {$this->productName}
             TXT;
 
-        return new EmailMessage($to, 'Provisioning jobs waiting for staff: ' . $waiting, $text, $this->html(
-            'Provisioning jobs are waiting',
+        $subject = $waiting > 0 ? 'Provisioning jobs waiting for staff: ' . $waiting : 'Orders held for review: ' . $held;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $waiting > 0 ? 'Provisioning jobs are waiting' : 'Orders are held for review',
             sprintf('Hi %s,', self::e($name)),
             self::e($summary) . ' Open Orders and tick "Needs attention only".',
             'Open Orders',
             $link,
-            'You get this summary once a day while any job waits.',
+            'You get this summary once a day while any job waits or any order is held.',
         ), self::ORDER_JOBS_WAITING, $key);
     }
 

@@ -536,6 +536,7 @@ final readonly class CliProvider implements Provider
                 self::provisioningJobs($c),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
+                self::provisioningAlerts($c),
             ), static fn (): ProvisioningWorker => new ProvisioningWorker(
                 self::provisioningJobs($c),
                 new SystemClock(),
