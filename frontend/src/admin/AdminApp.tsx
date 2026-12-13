@@ -2256,7 +2256,7 @@ function SpaceshipPriceCheckPanel({ session, fetchImpl }: { session: StaffSessio
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {!state.connected && (
         <Alert tone="warning">
-          Spaceship is not connected yet. Add it under API providers → Domain registrars, with a key that has only the domains:read scope.
+          Spaceship is not connected yet. Add it under API providers → Domain registrars, with a key that has exactly the domains:read, contacts:write and domains:billing scopes.
         </Alert>
       )}
       <div className="pc-admin__row">

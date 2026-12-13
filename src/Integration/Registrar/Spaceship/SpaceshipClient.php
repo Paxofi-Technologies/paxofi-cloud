@@ -8,12 +8,14 @@ use PaxofiCloud\Application\Contracts\DomainAvailabilityCheck;
 use PaxofiCloud\Application\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
+use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
 use PaxofiCloud\Integration\Provider\Http\ProviderRequest;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
 use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
@@ -66,12 +68,7 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck
 
         [$method, $path, $action] = SpaceshipOperation::Availability->spec();
         $this->guard->check($action, self::PROVIDER);
-        try {
-            $stored = $this->credentials->load($this->credentialId);
-        } catch (\RuntimeException) {
-            throw new RegistrarUnavailable('credential_missing');
-        }
-        $credential = SpaceshipCredential::from($stored);
+        $credential = $this->credential();
 
         try {
             $response = $this->transport->send(
@@ -84,6 +81,46 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck
         }
 
         return self::answers($response->status, $response->body, $names);
+    }
+
+    /**
+     * One call for registration (THREAT-MODEL-PROVISIONING.md PV-93): the write
+     * guard first, then the credential, then exactly one request with no retry.
+     * The raw response goes back for the registrar to classify.
+     *
+     * @param array<string, mixed>|null $json
+     * @throws RegistrarWritesDisabled when the operation is a write and writes are off (DR-4)
+     * @throws RegistrarUnavailable credential_missing, credential_invalid or transport
+     */
+    public function call(SpaceshipOperation $operation, ?string $domain = null, ?array $json = null): ProviderResponse
+    {
+        [$method, $template, $action] = $operation->spec();
+        if ($operation === SpaceshipOperation::Availability || $operation->needsDomain() !== ($domain !== null)) {
+            throw new \LogicException('This Spaceship operation does not go through call() this way.');
+        }
+        $this->guard->check($action, self::PROVIDER);
+        $credential = $this->credential();
+        try {
+            return $this->transport->send(
+                self::BASE_URL,
+                new ProviderRequest($method, str_replace('{domain}', (string) $domain, $template), [], $json, $credential->keyHeader()),
+                $credential->secret($this->credentialId),
+            );
+        } catch (TransportFailure) {
+            throw new RegistrarUnavailable('transport');
+        }
+    }
+
+    /** @throws RegistrarUnavailable credential_missing or credential_invalid */
+    private function credential(): SpaceshipCredential
+    {
+        try {
+            $stored = $this->credentials->load($this->credentialId);
+        } catch (\RuntimeException) {
+            throw new RegistrarUnavailable('credential_missing');
+        }
+
+        return SpaceshipCredential::from($stored);
     }
 
     /**

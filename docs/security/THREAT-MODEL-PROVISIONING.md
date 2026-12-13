@@ -231,6 +231,32 @@ CEO request, 13 Dec 2026: Dynadot becomes the fourth registrar we can register w
 | PV-91 | **Looking it up.** `domain_info` for the domain. It is ours only when the reply is 2xx with body `code` 200, `data.domain_info.domain_name` is our domain and `status` is `active`; the job then succeeds. Anything else is `registration_unconfirmed` (retried as uncertain, then staff). A 401 or 403 needs staff. Replies are parsed with `ExactJson`; only those fields are read. |
 | PV-92 | **Turning it on.** `dynadot` joins `RegistrarChoice::REGISTERS` (DX-16) in the same change. The production handler wires `DynadotRegistrar` against the **live** API behind the circuit breaker (PV-49); staging wires the simulator for it (PV-16). Before the first real Dynadot order, the CEO funds the Dynadot account. Until then each order stops at `registrar_balance_low` for staff. |
 
+### 4.13 Spaceship registration (PV-93 to PV-101)
+
+CEO request, 13 Dec 2026: Spaceship becomes a registrar we can register with (domain-pricing DX-16). The facts come from Spaceship's OpenAPI document (https://docs.spaceship.dev, read 13 Dec 2026). It replaces the older notes in domain-pricing §8.3:
+- **Register domain** is `POST /v1/domains/{domain}`. It needs the `domains:billing` scope and takes `autoRenew`, `years`, `privacyProtection` and `contacts`. The contacts are **contact IDs**, made first with **Save contact details**: `PUT /v1/contacts` (`contacts:write`). Spaceship returns the existing ID when the details are the same.
+- Registration is **asynchronous**. A `202` returns an operation ID, and the domain shows `lifecycleStatus: creating` until the registry has processed it. After that it shows `registered`.
+- **Get domain info** is `GET /v1/domains/{domain}` (`domains:read`). It is limited to 5 calls per domain in 300 seconds.
+- **Get single domain prices** is `GET /v1/domains/{domain}/pricing`. Its `priceClass` is `premium` for a premium name.
+- The register body has **no premium flag and no price**, so a premium name would be charged at its premium price.
+- Errors carry a `spaceship-error-code` header and a problem+json body. No error-code list is published.
+
+| ID | Decision |
+|---|---|
+| PV-93 | **Four fixed operations.** All go through the client's one network path: the write guard first (DR-4), then the stored key and secret, both in headers only (SP-2), then exactly one request with no retry inside the call. A `{domain}` path is filled only with the name `RegistrationRequest` has checked. Registration uses its own HTTP client with a 60-second timeout and a 256 KiB reply cap. The operations are: |
+|   | • `domain_pricing`, `GET /domains/{domain}/pricing`, an Availability read. |
+|   | • `contact_save`, `PUT /contacts`, a Contacts write. |
+|   | • `domain_create`, `POST /domains/{domain}`, a Register write. |
+|   | • `domain_info`, `GET /domains/{domain}`, a DomainDetails read. |
+| PV-94 | **Premium guard at Spaceship itself.** The register call carries no price, so the handler first asks Spaceship for the name's own prices. Only a reply for our domain with `priceClass` exactly `standard` lets the registration go on. `premium`, any other or new value, or a missing class means `needs_staff` with `premium_name`, before any write. This adds to the general check (PV-73), because Spaceship's premium list can differ from the checker's. The pricing call buys nothing, so its failures are certain: 401 or 403 needs staff (`registrar_unauthorised`), 429 is `rate_limited`, and anything else is `retry` with `registrar_error`. None of these is uncertain. |
+| PV-95 | **One saved contact.** The invoice contact (PV-17) is saved with `PUT /contacts`. It sends `firstName`, `lastName`, `organization` when given, `email`, `address1`, `address2` when given, `city`, `stateProvince`, `postalCode`, the two-letter `country`, and the phone as `+CC.NUMBER`. The returned `contactId` must be 27 to 32 letters and digits. It is used as the registrant, admin, tech and billing contact. A missing postcode means `needs_staff` with `postcode_missing` before any call (as PV-79). Saving a contact buys nothing, so its failures are never uncertain: 400 or 422 (Spaceship's character rules refused the details) means `needs_staff` with `registrant_invalid`; 401 or 403 means `registrar_unauthorised`; 429 means `rate_limited`; anything else, or a timeout, means `retry`. |
+| PV-96 | **What registration sends.** `years`, `autoRenew: false` (we renew ourselves), the contact ID in all four roles, and `privacyProtection: {level: "high", userConsent: false}` (PV-100). Nothing else is sent: no add-ons and no name servers. |
+| PV-97 | **Asynchronous outcome.** A `202` means accepted but not finished. The job is retried as uncertain with `registration_pending`, so every later attempt only looks the domain up (PV-20). An immediate `400`, `404` or `422` is a refusal before any operation exists, so `failed` with `registrar_refused`, and the line is refunded. `401`, `403` or a redirect means `needs_staff` with `registrar_unauthorised`. `429` means `retry` with `rate_limited`. A `5xx`, any other status, or a timeout means uncertain `registrar_error` or `transport`. The `spaceship-error-code` header and the body text are never stored. |
+| PV-98 | **Looking it up.** `GET /domains/{domain}`. The domain is ours only when the reply is 200, `name` equals our domain and `lifecycleStatus` is `registered`. The job then succeeds, with no provider reference. `creating` keeps the job uncertain with `registration_pending`. A 404 or any other answer is `registration_unconfirmed`, and after the last attempt (about 5.5 hours, PV-9) the job goes to staff. 401 or 403 needs staff. |
+| PV-99 | **Key scopes (amends SP-1).** Registration needs a **new** Spaceship key with exactly `domains:read`, `contacts:write` and `domains:billing`. The CEO creates it and enters it under API providers, replacing the read-only key. It has no transfer, DNS or async-operation scope. The full-access key is still never entered. |
+| PV-100 | **Privacy (CEO decision, 13 Dec 2026).** Spaceship requires a privacy level. We send `high`, its free WHOIS privacy, with `userConsent: false`: we never claim the customer consented to publishing their details. An extension that cannot be private is refused at registration (PV-97), and the line is refunded. A customer and staff choice of privacy level for every registrar is planned as its own feature, with its own threat model. |
+| PV-101 | **Turning it on.** `spaceship` joins `RegistrarChoice::REGISTERS` in the same change. The production handler wires `SpaceshipRegistrar` behind the circuit breaker (PV-49); staging wires the simulator (PV-16). Spaceship has **no cost source** in PaxofiCloud yet: no price sync and no hand-entered costs. So it has no healthy offer and is never chosen until one exists (R-22). |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -296,6 +322,11 @@ CEO request, 13 Dec 2026: Dynadot becomes the fourth registrar we can register w
 | PV-T59 | S/T | A reply for another name, or a lookup of a domain that is not active in our account, is recorded as our registration | 1 | 3 | PV-89, PV-91 require the domain to match, body code 200 and `status=active` | `DynadotRegistrarTest` |
 | PV-T60 | I/S | The Dynadot key or secret leaks, or an unsigned or wrongly signed body is sent | 2 | 3 | DY-1 to DY-3 header key, secret only signs; PV-86 the exact sent body is signed | `DynadotClientTest`, `DynadotRegistrarTest` |
 | PV-T61 | E | A Dynadot write leaves staging, or goes out with writes disabled | 1 | 3 | PV-16 simulator on staging; PV-85 guard before the credential loads | `RegistrarWriteCoverageTest` |
+| PV-T62 | T | A premium Spaceship name is bought at its premium price, because the register call carries no price | 2 | 3 | PV-94 `priceClass` must be `standard` before any write; PV-73 general check | `SpaceshipRegistrarTest` |
+| PV-T63 | T | An accepted asynchronous registration (202) is read as finished or as refused, so a line is refunded while the domain is created | 2 | 3 | PV-97 202 is uncertain; PV-98 only `registered` succeeds and `creating` keeps waiting | `SpaceshipRegistrarTest` |
+| PV-T64 | S/T | A reply for another name, or a domain that is not registered yet, is recorded as ours | 1 | 3 | PV-98 name must match and `lifecycleStatus` must be `registered` | `SpaceshipRegistrarTest` |
+| PV-T65 | I | The customer's details become public without consent, or the Spaceship key leaks | 2 | 3 | PV-100 privacy `high` and no consent claimed; SP-2 headers only; error text never stored | `SpaceshipRegistrarTest` |
+| PV-T66 | E | A Spaceship write (contact or registration) leaves staging or goes out with writes disabled | 1 | 3 | PV-16 simulator; PV-93 guard before the credential on both writes | `RegistrarWriteCoverageTest` |
 
 ## 6. Residual risks
 
@@ -320,6 +351,9 @@ CEO request, 13 Dec 2026: Dynadot becomes the fourth registrar we can register w
 | R-17 | ~~Registrants without a postcode cannot be registered at Namecheap (PV-79).~~ Closed by commerce CD-30 (13 Dec 2026, CEO decision): the postcode is required in billing details and before checkout. Orders placed before that may still hold with `postcode_missing`. | Staff give up and refund any such older line. |
 | R-18 | Dynadot's API document is marked *Beta* and does not say how `country` is written; we send the two-letter code. If the live API differs, the first orders are refused with 400 and refunded (PV-90), and nothing is bought. | Claude: watch the first live Dynadot orders (R-3) and adjust the contact format if they are refused. |
 | R-19 | Every registration sends the contact inline, so Dynadot may keep a new contact record in our account per order. | Accepted: no customer data leaves the registrar; staff can tidy contact records in the Dynadot account. Revisit if the list becomes a problem. |
+| R-20 | Spaceship registrations ignore `DOMAIN_DEFAULT_NAMESERVERS` (PV-96): name servers are a separate call, so the domain starts on Spaceship's own name servers. | Claude: once the setting is in use, set name servers after `registered` in a follow-up change. Until then staff set them in Spaceship. |
+| R-21 | A Spaceship registration that fails after the 202 (for example, a low balance) is not reported to us; the lookup never sees it and the job reaches staff only after its last attempt (about 5.5 hours). | Accepted for now: staff check the Spaceship order and give up and refund. Revisit with the async-operation status call if it happens. |
+| R-22 | Spaceship has no cost source yet (PV-101), so it is never chosen. Its API now publishes per-extension prices (`GET /v1/tlds/pricing`), which would make the domain-pricing SP-3 to SP-5 probe and hand-entry plan unnecessary. | Claude: propose a Spaceship price sync, threat model first, when the CEO wants Spaceship prices used. |
 
 ## 7. Review log
 
@@ -341,3 +375,4 @@ CEO request, 13 Dec 2026: Dynadot becomes the fourth registrar we can register w
 | 13 Dec 2026 | Before code: section 4.11, PV-77 to PV-84, PV-T52 to PV-T56, R-16, R-17. Namecheap registration through `domains.create` and `domains.getInfo`; every error we cannot name is uncertain; no premium parameters; postcode required. |
 | 13 Dec 2026 | R-17 closed by commerce CD-30: the postcode is required in billing details and before checkout. |
 | 13 Dec 2026 | Before code: section 4.12, PV-85 to PV-92, PV-T57 to PV-T61, R-18, R-19. Dynadot registration through the RESTful `register` and `domain_info` commands, signed over the exact body; 409 is uncertain; no premium or coupon; USD; postcode required. |
+| 13 Dec 2026 | Before code: section 4.13, PV-93 to PV-101, PV-T62 to PV-T66, R-20 to R-22. Spaceship registration: own premium check, one saved contact, asynchronous 202 read as uncertain until `registered`, privacy `high` (CEO decision), key scopes. |

@@ -108,6 +108,7 @@ use PaxofiCloud\Integration\Registrar\Dynadot\DynadotEnvironment;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRegistrar;
 use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
@@ -510,6 +511,13 @@ final readonly class CliProvider implements Provider
                             },
                             DynadotSignature::requestId(...),
                         )),
+                        // PV-93, PV-101: Spaceship registration with its own client for the longer register call.
+                        new SpaceshipRegistrar(new SpaceshipClient(
+                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                            $credentials,
+                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $guard,
+                        )),
                     ];
                     // PV-72: the same check customer search uses, asked once more just before buying.
                     $availability = $availabilityChecker();
@@ -519,6 +527,7 @@ final readonly class CliProvider implements Provider
                         new SimulatedRegistrar(Go54Client::PROVIDER, $appEnv),
                         new SimulatedRegistrar(NamecheapClient::PROVIDER, $appEnv),
                         new SimulatedRegistrar(DynadotClient::PROVIDER, $appEnv),
+                        new SimulatedRegistrar(SpaceshipClient::PROVIDER, $appEnv),
                     ];
                     // PV-76: the real check where connected, with the simulate-premium- and simulate-taken- names answered here.
                     $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);
