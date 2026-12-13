@@ -214,12 +214,14 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame('off', $this->audit->events[0]->details['privacy'] ?? null);
     }
 
-    public function testANigerianExtensionNeverOffersPrivacy(): void
+    public function testANigerianExtensionIsPrivateByTheRegistry(): void
     {
         $this->price();
         $ng = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng')['rows'][0];
         self::assertTrue($ng['privacy_offered']);
-        self::assertFalse($ng['privacy_available'], 'PV-104: go54 is not in FREE_PRIVACY');
+        self::assertTrue($ng['privacy_available'], 'PV-112: private by the .ng registry, although go54 has no free privacy');
+        self::assertTrue($ng['privacy_by_registry']);
+        self::assertFalse($this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0]['privacy_by_registry']);
     }
 
     public function testAPinToARegistrarWeCannotRegisterWithIsRefusedAndAnOldOneIsIgnored(): void

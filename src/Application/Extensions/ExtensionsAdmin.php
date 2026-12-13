@@ -74,7 +74,7 @@ final readonly class ExtensionsAdmin
      *         cost: ?array<string, ?int>, usd: ?array<string, ?int>, ngn: ?array<string, ?int>, grace_days: int, grace_fee: int,
      *         redemption_days: int, redemption_fee: ?int, lifecycle_set: bool, category: ?string, category_shown: string,
      *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>,
-     *         privacy_offered: bool, privacy_available: bool
+     *         privacy_offered: bool, privacy_available: bool, privacy_by_registry: bool
      *     }>
      * }
      * @throws \PaxofiCloud\Application\Staff\StaffPermissionDenied
@@ -151,7 +151,9 @@ final readonly class ExtensionsAdmin
                 'overrides_ignored' => $prices === null ? [] : $prices->ignored,
                 // PV-104, PV-108: the staff switch, and whether the chosen registrar can make it private.
                 'privacy_offered' => $own->privacyOffered,
-                'privacy_available' => $choice->chosen !== null && WhoisPrivacy::offered($choice->chosen->registrar, $own->privacyOffered),
+                'privacy_available' => WhoisPrivacy::byRegistry($tld) || ($choice->chosen !== null && WhoisPrivacy::offered($choice->chosen->registrar, $own->privacyOffered)),
+                // PV-112: the .ng registry keeps every name private; the staff switch does not apply.
+                'privacy_by_registry' => WhoisPrivacy::byRegistry($tld),
             ];
         }
 

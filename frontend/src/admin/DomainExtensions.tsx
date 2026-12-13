@@ -443,13 +443,19 @@ function ExtensionForm({
 
       <fieldset className="pc-form-section">
         <legend>WHOIS privacy</legend>
-        <Checkbox label="Offer free WHOIS privacy at checkout" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
-        <p className="pc-field__hint">
-          Customers keep their details private unless they agree to publish them. Switch it off if the registrar refuses privacy for this extension; it
-          affects only new orders.
-        </p>
-        {row.privacyOffered && !row.privacyAvailable && (
-          <p className="pc-muted">The chosen registrar has no free privacy, so customers of this extension must agree to publish their details.</p>
+        {row.privacyByRegistry ? (
+          <p className="pc-muted">The .ng registry hides every registrant&apos;s details from public WHOIS, so every name here is private. There is nothing to switch.</p>
+        ) : (
+          <>
+            <Checkbox label="Offer free WHOIS privacy at checkout" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
+            <p className="pc-field__hint">
+              Customers keep their details private unless they agree to publish them. Switch it off if the registrar refuses privacy for this extension; it
+              affects only new orders.
+            </p>
+            {row.privacyOffered && !row.privacyAvailable && (
+              <p className="pc-muted">The chosen registrar has no free privacy, so customers of this extension must agree to publish their details.</p>
+            )}
+          </>
         )}
       </fieldset>
 

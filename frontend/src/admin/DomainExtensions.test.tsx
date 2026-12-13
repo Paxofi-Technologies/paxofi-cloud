@@ -132,6 +132,9 @@ describe('DomainExtensionsPage', () => {
       offers: [],
       usd: null,
       ngn: null,
+      privacy_offered: true,
+      privacy_available: true,
+      privacy_by_registry: true,
     });
     const fetchImpl = api({
       'GET /admin-api/v1/domain-extensions': { status: 200, body: page({ registrars: ['domainnameapi', 'namecheap', 'dynadot', 'go54'], rows: [ng] }) },
@@ -146,6 +149,9 @@ describe('DomainExtensionsPage', () => {
     expect(select).toHaveValue('');
     expect(within(dialog).getByText(/sold through go54 only/)).toBeInTheDocument();
     expect(within(dialog).getByText('go54 has no fresh price for this extension, so it is not on sale.')).toBeInTheDocument();
+    // PV-112: private by the .ng registry; no switch to show.
+    expect(within(dialog).getByText(/The .ng registry hides every registrant/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Offer free WHOIS privacy at checkout')).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Save .com.ng' }));
     expect(await within(dialog).findByText(/Nigerian extensions are sold through go54 only/)).toBeInTheDocument();

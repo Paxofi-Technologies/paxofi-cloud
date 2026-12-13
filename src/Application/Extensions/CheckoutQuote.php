@@ -17,6 +17,8 @@ final readonly class CheckoutQuote
         public string $rateSetId,
         /** PV-104: WHOIS privacy can be chosen for this line. */
         public bool $privacyOffered = false,
+        /** PV-112: the registry keeps the line private; the customer has no choice to make. */
+        public bool $privacyByRegistry = false,
     ) {
     }
 

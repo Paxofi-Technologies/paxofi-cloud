@@ -33,7 +33,7 @@ use PaxofiCloud\Domain\Money\Money;
  * re-quotes every line and writes the order and invoice in one transaction.
  * Premium names are not sold at MVP (CRT-003), so they block the order.
  *
- * @phpstan-type ReviewLine array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string, privacy: bool}
+ * @phpstan-type ReviewLine array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string, privacy: bool, registry: bool}
  * @phpstan-type Review array{account: string, expires: int, currency: string, tax: array{country: string, name: string, bp: int}, billing_country: string, visitor_country: ?string, confirm_country: bool, terms: string, jobs: list<string>, checked: array<string, array{status: string, premium: bool}>|null, lines: list<array{domain: string, line: ReviewLine|null}>}
  */
 final readonly class Checkout
@@ -186,6 +186,10 @@ final readonly class Checkout
             if ($privacy === WhoisPrivacy::Private && !$fresh['privacy']) {
                 throw new CheckoutRefused(CheckoutRefused::WHOIS_PRIVACY_UNAVAILABLE);
             }
+            // PV-112: the registry keeps it private; there is nothing to publish.
+            if ($privacy === WhoisPrivacy::Public && $fresh['registry']) {
+                throw new CheckoutRefused(CheckoutRefused::WHOIS_CHOICE_INVALID);
+            }
             $lines[] = new NewOrderLine($row['domain'], $fresh['price'], $fresh['tax'], $fresh['renew'], $fresh['registrar'], $fresh['cost_minor'], $fresh['cost_currency'], $fresh['fx'], $privacy, $privacy === WhoisPrivacy::Public ? $now : null);
         }
 
@@ -267,6 +271,7 @@ final readonly class Checkout
             'fx' => $quote->rateSetId,
             // PV-104: whether WHOIS privacy can be chosen; never part of the price check.
             'privacy' => $quote->privacyOffered,
+            'registry' => $quote->privacyByRegistry,
         ];
     }
 
@@ -374,7 +379,7 @@ final readonly class Checkout
                     return null;
                 }
                 // A review saved before PV-104 has no privacy flag; placing re-quotes it anyway.
-                $line = ['price' => $l['price'], 'renew' => $l['renew'], 'tax' => $l['tax'], 'registrar' => $l['registrar'], 'cost_minor' => $l['cost_minor'], 'cost_currency' => $l['cost_currency'], 'fx' => $l['fx'], 'privacy' => ($l['privacy'] ?? false) === true];
+                $line = ['price' => $l['price'], 'renew' => $l['renew'], 'tax' => $l['tax'], 'registrar' => $l['registrar'], 'cost_minor' => $l['cost_minor'], 'cost_currency' => $l['cost_currency'], 'fx' => $l['fx'], 'privacy' => ($l['privacy'] ?? false) === true, 'registry' => ($l['registry'] ?? false) === true];
             }
             $lines[] = ['domain' => $row['domain'], 'line' => $line];
         }
@@ -461,6 +466,8 @@ final readonly class Checkout
                 'renewal_price' => $line['renew'] ?? null,
                 // PV-102, PV-104: private by default where offered; otherwise the line can only be public.
                 'privacy_offered' => $line['privacy'] ?? false,
+                // PV-112: private by the .ng registry; no choice is shown.
+                'privacy_by_registry' => $line['registry'] ?? false,
             ];
         }
 

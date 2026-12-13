@@ -279,6 +279,7 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | PV-109 | **Stored and shown.** The choice and the consent time are stored on the order line (new nullable columns: no existing row changes). The customer sees "WHOIS privacy: On / Off" on the order. Staff see it on the order and the job. Registration jobs read the choice from the line, never from the request that placed the order. |
 | PV-110 | **Not in scope here.** Changing privacy after registration (each registrar's own privacy call), privacy on renewals and transfers, and offering Dynadot `partial`. Each is its own change (R-24). |
 | PV-111 | **Spaceship.** PV-100 is amended: Spaceship sends the line's choice under PV-106 instead of always `high`. |
+| PV-112 | **Privacy by the .ng registry.** Since June 2025 the .ng registry (NiRA) hides the registrant's name, email, phone and address from public WHOIS and RDAP for every name under `ng` (including `com.ng` and the other second levels). So a line whose extension ends in `ng` is private by the registry, whichever registrar holds it: checkout shows "Privacy Protection Enabled (by the .ng registry)" with nothing to untick and no consent step; the line is stored `private`; a request to make it public is refused as `whois_choice_invalid`; nothing extra is sent to go54 (its paid ID protection stays off, PV-T70); and the staff switch of PV-108 (1) does not apply, because staff cannot turn the registry's redaction off. Evidence is NiRA's June 2025 announcement; staff check a live .ng record after the first .ng registration (R-25). Amends PV-104. |
 
 ## 5. Threats (STRIDE)
 
@@ -355,6 +356,7 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | PV-T69 | R | Nobody can show that the customer agreed to publication | 2 | 2 | PV-103 consent time on the line and in the order-placed audit event | `CheckoutTest` |
 | PV-T70 | T | Turning privacy on charges us a fee the line was not priced for | 2 | 2 | PV-104, PV-106 only free options are sent; go54 not offered until confirmed (R-23) | each registrar's test |
 | PV-T71 | E | Staff publish a customer's details, or change privacy unaudited | 1 | 3 | PV-108 staff can only switch a line to private, with a reason; both staff controls are audited | `ExtensionsAdminTest`, `StaffJobActionsTest`, `ProvisioningStoreIntegrationTest` |
+| PV-T72 | I | A .ng customer is told their details are hidden while the registry publishes them | 1 | 3 | PV-112 relies on the registry's published redaction; R-25 checks a live record | `CheckoutTest`, `ExtensionsAdminTest` |
 
 ## 6. Residual risks
 
@@ -382,8 +384,9 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | R-20 | Spaceship registrations ignore `DOMAIN_DEFAULT_NAMESERVERS` (PV-96): name servers are a separate call, so the domain starts on Spaceship's own name servers. | Claude: once the setting is in use, set name servers after `registered` in a follow-up change. Until then staff set them in Spaceship. |
 | R-21 | A Spaceship registration that fails after the 202 (for example, a low balance) is not reported to us; the lookup never sees it and the job reaches staff only after its last attempt (about 5.5 hours). | Accepted for now: staff check the Spaceship order and give up and refund. Revisit with the async-operation status call if it happens. |
 | R-22 | ~~Spaceship has no cost source yet (PV-101), so it is never chosen.~~ Closed: the Spaceship price sync (domain-pricing §8.7, SP-8 to SP-10) gives it costs. | — |
-| R-23 | ~~DomainNameAPI's privacy price is unconfirmed~~ (confirmed free, 13 Dec 2026). go54's ID protection is a paid, renewable service, so go54 lines are not offered privacy. The .ng registry (NiRA) has redacted registrant details in public WHOIS for every .ng name since June 2025, which would make .ng lines private without any go54 add-on. | CEO: decide whether .ng lines are shown as protected by the registry (a new decision, after checking NiRA's own policy or a live RDAP record). |
+| R-23 | ~~DomainNameAPI's privacy price is unconfirmed~~ (confirmed free, 13 Dec 2026). go54's ID protection is a paid, renewable service, so go54 lines are not offered privacy. The .ng registry (NiRA) has redacted registrant details in public WHOIS for every .ng name since June 2025, which would make .ng lines private without any go54 add-on. | Closed by the CEO's decision: .ng lines are private by the registry (PV-112), checked by R-25. |
 | R-24 | Privacy cannot yet be changed after registration, and renewals and transfers do not carry it. | Claude: propose the change-privacy action, with its own threat model, when the CEO wants it. |
+| R-25 | PV-112 rests on NiRA's announcement, not a record we have looked up. | Staff: after the first .ng registration, look the name up in NiRA's WHOIS or RDAP and confirm the registrant's name, email, phone and address are hidden; if not, revert PV-112 so .ng lines need consent again. |
 
 ## 7. Review log
 
@@ -410,3 +413,4 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | 13 Dec 2026 | Before code: section 4.14, PV-102 to PV-111, PV-T67 to PV-T71, R-23, R-24. The customer chooses WHOIS privacy per domain at checkout, private by default; public only with explicit consent; free options only; a refused privacy request stops for staff; staff can switch privacy off per extension or a line to private, never to public. PV-100 amended (PV-111). |
 | 13 Dec 2026 | R-23 narrowed: DomainNameAPI privacy confirmed free; go54 ID protection is paid; .ng registry redaction noted for a CEO decision. |
 | 13 Dec 2026 | Built section 4.14: the choice and consent on the line (migration 0048), the checkout choice, each registrar's mapping, the extension switch and the staff switch to private. PV-108 (2) is limited to a job that waits for staff and is not uncertain. Evidence names updated. |
+| 13 Dec 2026 | Before code: PV-112, PV-T72, R-25. Lines under `ng` are private by the .ng registry's redaction, with no choice and no go54 add-on; R-23's .ng question closed by the CEO's decision. |

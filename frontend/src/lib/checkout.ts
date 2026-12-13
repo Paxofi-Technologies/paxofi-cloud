@@ -13,6 +13,8 @@ export interface ReviewLine {
   renewalPrice: number | null;
   /** PV-104: the registrar gives free WHOIS privacy for this line and staff have not switched it off. */
   privacyOffered: boolean;
+  /** PV-112: private by the .ng registry; there is nothing to choose. */
+  privacyByRegistry: boolean;
 }
 
 export interface Review {
@@ -86,6 +88,7 @@ export function readReview(data: unknown): Review | null {
         total: int(l.total),
         renewalPrice: int(l.renewal_price),
         privacyOffered: l.privacy_offered === true,
+        privacyByRegistry: l.privacy_by_registry === true,
       };
     }),
     subtotal: int(b.subtotal) ?? 0,

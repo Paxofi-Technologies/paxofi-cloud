@@ -83,7 +83,10 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   }
 
   // PV-104: a line without privacy can only be bought public, with consent (PV-103).
-  const publicDomains = review ? review.lines.filter((l) => !l.privacyOffered || optedPublic.has(l.domain)).map((l) => l.domain) : [];
+  // PV-112: a line kept private by the .ng registry is never public.
+  const publicDomains = review
+    ? review.lines.filter((l) => !l.privacyByRegistry && (!l.privacyOffered || optedPublic.has(l.domain))).map((l) => l.domain)
+    : [];
 
   function setPrivate(domain: string, keepPrivate: boolean) {
     setOptedPublic((current) => {
@@ -210,7 +213,9 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                     <td className="pc-num">{money(line.price)}</td>
                     <td className="pc-num">{line.renewalPrice === null ? '—' : `${money(line.renewalPrice)}/yr`}</td>
                     <td>
-                      {line.privacyOffered ? (
+                      {line.privacyByRegistry ? (
+                        <span className="pc-small">Privacy Protection Enabled (by the .ng registry)</span>
+                      ) : line.privacyOffered ? (
                         <Checkbox
                           label="Privacy Protection Enabled"
                           aria-label={`Privacy Protection Enabled for ${line.domain}`}

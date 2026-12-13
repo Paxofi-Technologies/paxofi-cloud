@@ -593,6 +593,8 @@ export interface ExtensionRow {
   privacyOffered: boolean;
   /** PV-104: privacy is offered at checkout: switched on and the chosen registrar gives it free. */
   privacyAvailable: boolean;
+  /** PV-112: every name under .ng is private by the registry; the switch does not apply. */
+  privacyByRegistry: boolean;
 }
 
 export interface DomainExtensions {
@@ -668,6 +670,7 @@ export async function fetchDomainExtensions(
       overridesIgnored: strings(r.overrides_ignored),
       privacyOffered: r.privacy_offered !== false,
       privacyAvailable: r.privacy_available === true,
+      privacyByRegistry: r.privacy_by_registry === true,
     });
   }
   const p = obj(body.pricing);

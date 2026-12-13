@@ -16,7 +16,7 @@ enum WhoisPrivacy: string
 
     /**
      * PV-104, PV-106: the registrars with a free privacy option we send. go54
-     * is not here until go54 confirms ID protection is free (R-23).
+     * is not here: its ID protection is a paid service (R-23).
      */
     public const array FREE_PRIVACY = ['domainnameapi', 'namecheap', 'dynadot', 'spaceship'];
 
@@ -30,5 +30,16 @@ enum WhoisPrivacy: string
     public static function offered(string $registrar, bool $extensionOffers): bool
     {
         return $extensionOffers && in_array($registrar, self::FREE_PRIVACY, true);
+    }
+
+    /**
+     * PV-112: the .ng registry hides registrant details for every name under
+     * `ng` (`ng`, `com.ng`, ...), whichever registrar holds it.
+     */
+    public static function byRegistry(string $tld): bool
+    {
+        $labels = explode('.', strtolower($tld));
+
+        return end($labels) === 'ng';
     }
 }
