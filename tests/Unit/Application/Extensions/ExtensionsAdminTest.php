@@ -72,8 +72,9 @@ final class ExtensionsAdminTest extends TestCase
             $trail,
         );
         $at = new \DateTimeImmutable('2026-10-25T02:30:00Z');
-        $this->costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1081, 'ng' => 900]), null, $at);
-        $this->costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['com' => 1000, 'xyz' => 199]), null, $at);
+        $this->costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900]), null, $at);
+        // DX-16: Namecheap and Dynadot are compared but never chosen; we cannot register with them.
+        $this->costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['com' => 900, 'xyz' => 199]), null, $at);
         $this->costs->saveSnapshot('dynadot', ScriptedPriceFeed::list(['com' => 1100]), null, $at);
     }
 
@@ -94,8 +95,12 @@ final class ExtensionsAdminTest extends TestCase
         self::assertSame(3, $view['total']);
         self::assertSame(['ng', 'com', 'xyz'], array_column($view['rows'], 'tld'), 'featured first, then alphabetical');
         $com = $view['rows'][1];
-        self::assertSame('namecheap', $com['chosen_registrar'], 'cheapest healthy offer');
-        self::assertSame(['namecheap', 'domainnameapi', 'dynadot'], array_column($com['offers'], 'registrar'));
+        self::assertSame('domainnameapi', $com['chosen_registrar'], 'DX-16: the cheapest healthy offer we can register with; Namecheap is cheaper but compared only');
+        self::assertSame(['namecheap', 'domainnameapi', 'dynadot'], array_column($com['offers'], 'registrar'), 'every healthy offer is still shown');
+        self::assertNull($view['rows'][2]['chosen_registrar'], 'only Namecheap prices .xyz, so it is not sold');
+        self::assertNull($view['rows'][2]['usd']);
+        self::assertSame(['namecheap'], array_column($view['rows'][2]['offers'], 'registrar'));
+        self::assertSame(['domainnameapi'], $view['registrars'], 'only a registrar we can register with may be pinned');
         self::assertSame(1250, $com['usd']['register'] ?? null);
         self::assertSame(1_875_000, $com['ngn']['register'] ?? null);
         self::assertSame(30, $com['grace_days']);
@@ -111,7 +116,7 @@ final class ExtensionsAdminTest extends TestCase
         self::assertNull($view['fx']);
         self::assertSame(['com'], array_column($view['rows'], 'tld'));
         self::assertNull($view['rows'][0]['usd']);
-        self::assertSame('namecheap', $view['rows'][0]['chosen_registrar']);
+        self::assertSame('domainnameapi', $view['rows'][0]['chosen_registrar']);
         // Staff still see the chosen registrar's cost before any pricing exists.
         $cost = $view['rows'][0]['cost'] ?? [];
         self::assertIsInt($cost['register'] ?? null);
@@ -168,13 +173,49 @@ final class ExtensionsAdminTest extends TestCase
 
     public function testAPinWinsAndIsAuditedWithTheNewState(): void
     {
-        $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => 'dynadot', 'featured_order' => 3, 'label' => 'sale', 'grace_days' => 40, 'grace_fee' => 0, 'redemption_days' => 30, 'redemption_fee' => 8000]);
+        // go54 costs more than DomainNameAPI for .com; the pin still wins.
+        $admin = new ExtensionsAdmin(
+            ['domainnameapi' => 'live', 'namecheap' => 'live', 'dynadot' => 'live', 'go54' => 'live'],
+            $this->authorizer,
+            $this->costs,
+            $this->settings,
+            $this->rates,
+            $this->limiter,
+            static fn (string $staffId, string $code): bool => false,
+            new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')),
+            AuditFixtures::trail($this->audit),
+        );
+        $this->costs->saveSnapshot('go54', ScriptedPriceFeed::list(['com' => 1200]), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
+        $admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => 'go54', 'featured_order' => 3, 'label' => 'sale', 'grace_days' => 40, 'grace_fee' => 0, 'redemption_days' => 30, 'redemption_fee' => 8000]);
 
-        $row = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
-        self::assertSame('dynadot', $row['chosen_registrar']);
+        $view = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com');
+        $row = $view['rows'][0];
+        self::assertSame(['domainnameapi', 'go54'], $view['registrars']);
+        self::assertSame('go54', $row['chosen_registrar']);
+        self::assertFalse($row['pin_unavailable']);
         self::assertSame(40, $row['grace_days']);
         self::assertSame(8000, $row['redemption_fee']);
         self::assertSame([AuditEventType::DOMAIN_EXTENSION_CHANGED], $this->audit->types());
+    }
+
+    public function testAPinToARegistrarWeCannotRegisterWithIsRefusedAndAnOldOneIsIgnored(): void
+    {
+        // DX-16, DX-T14.
+        foreach (['namecheap', 'dynadot', 'spaceship'] as $pin) {
+            try {
+                $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => $pin]);
+                self::fail('a pin to ' . $pin . ' was saved');
+            } catch (ExtensionChangeRefused $e) {
+                self::assertSame(ExtensionChangeRefused::REGISTRAR_NOT_ALLOWED, $e->reason);
+            }
+        }
+        self::assertSame([], $this->settings->extensions);
+        self::assertSame([], $this->audit->types());
+
+        // A pin stored before the rule: ignored, flagged, and the cheapest registrar we can register with is used.
+        $this->settings->save(new ExtensionSettings(new TldName('com'), pinnedRegistrar: 'dynadot'), self::CATALOGUE, new \DateTimeImmutable());
+        $row = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
+        self::assertSame(['domainnameapi', true], [$row['chosen_registrar'], $row['pin_unavailable']]);
     }
 
     public function testAPinToAnotherRegistrarIsRefusedForANigerianExtension(): void
@@ -199,7 +240,7 @@ final class ExtensionsAdminTest extends TestCase
     public function testStaffPricesAndCategoryAreSavedAuditedAndShown(): void
     {
         $this->price();
-        // Cost USD 10.00 (Namecheap), floor +10%: USD 11.00 / NGN 16,500.
+        // Cost USD 10.00 (DomainNameAPI), floor +10%: USD 11.00 / NGN 16,500.
         $this->admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), [
             'tld' => 'com', 'category' => 'business',
             'prices' => ['usd' => ['register' => 1199, 'renew' => null], 'ngn' => ['register' => 1_700_000]],

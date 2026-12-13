@@ -23,6 +23,10 @@ use PaxofiCloud\Domain\Pricing\ExchangeRates;
  * Other registrars' offers for them are dropped before ranking and there is
  * no fallback: without a healthy go54 offer the extension is not sold. A
  * stored pin to another registrar is ignored and flagged unavailable.
+ *
+ * DX-16: only a registrar we can register with (REGISTERS) is chosen. The
+ * others stay in `healthy`, so staff can still compare their costs; a pin to
+ * one of them is ignored and flagged unavailable.
  */
 final readonly class RegistrarChoice
 {
@@ -30,8 +34,13 @@ final readonly class RegistrarChoice
     public const int HEALTHY_HOURS = 72;
     /** GO-13: last label of the extension => the only registrar that may sell it. */
     public const array ONLY_REGISTRAR = ['ng' => 'go54'];
+    /**
+     * DX-16: the registrars the provider worker has a registration adapter for
+     * (THREAT-MODEL-PROVISIONING.md PV-15). Changed only together with an adapter.
+     */
+    public const array REGISTERS = ['domainnameapi', 'go54'];
 
-    /** @param list<RegistrarOffer> $healthy cheapest first */
+    /** @param list<RegistrarOffer> $healthy cheapest first, every registrar we compare, including those never chosen (DX-16) */
     private function __construct(
         public ?RegistrarOffer $chosen,
         public bool $pinUnavailable,
@@ -71,17 +80,25 @@ final readonly class RegistrarChoice
         usort($healthy, static fn (RegistrarOffer $a, RegistrarOffer $b): int => [$usd[spl_object_id($a)], array_search($a->registrar, self::RANKING, true)]
             <=> [$usd[spl_object_id($b)], array_search($b->registrar, self::RANKING, true)]);
 
+        // DX-16: compared, but chosen only among the registrars we can register with.
+        $sellable = array_values(array_filter($healthy, static fn (RegistrarOffer $offer): bool => self::canRegister($offer->registrar)));
         if ($pin !== null) {
-            foreach ($healthy as $offer) {
+            foreach ($sellable as $offer) {
                 if ($offer->registrar === $pin) {
                     return new self($offer, false, $healthy);
                 }
             }
 
-            return new self($healthy[0] ?? null, true, $healthy);
+            return new self($sellable[0] ?? null, true, $healthy);
         }
 
-        return new self($healthy[0] ?? null, false, $healthy);
+        return new self($sellable[0] ?? null, false, $healthy);
+    }
+
+    /** DX-16: whether new registrations may go to this registrar. */
+    public static function canRegister(string $registrar): bool
+    {
+        return in_array($registrar, self::REGISTERS, true);
     }
 
     /** GO-13: the one registrar allowed to sell this extension, or null when any may. */

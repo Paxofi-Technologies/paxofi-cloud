@@ -53,11 +53,12 @@ final class LookupCoverageTest extends TestCase
         $settings->pricing = new DomainPricingSettings(new Markup(2000), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
         $costs = new InMemoryDomainCostStore();
         $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
-        $costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['zz' => 900, 'yy' => 900, 'ww' => 900, 'br.com' => 900, 'eu.com' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
+        // DX-16: go54, not the registrar-check provider, is the one selling these (Namecheap would only be compared).
+        $costs->saveSnapshot('go54', ScriptedPriceFeed::list(['zz' => 900, 'yy' => 900, 'ww' => 900, 'br.com' => 900, 'eu.com' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-06T01:00:00Z'));
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-06T12:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'namecheap' => 'live'], $costs, $settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $this->clock);
         $lookups = new InMemoryDomainSearchSettingsStore();
         $lookups->saveLookup(new LookupSettings('yy', 'whois', 'whois.example.net'), 'x', new \DateTimeImmutable());
         $lookups->saveLookup(new LookupSettings('eu.com', 'whois', 'whois.centralnic.example'), 'x', new \DateTimeImmutable());
