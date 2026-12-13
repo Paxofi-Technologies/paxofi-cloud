@@ -261,7 +261,7 @@ describe('name ideas (DS-23)', () => {
       if (path.startsWith('/api/v1/domains/search'))
         return json({
           name: 'acme',
-          results: [result('acme.ng', 'available')],
+          results: [result('acme.ng', 'available'), result('acme.cam', 'taken')],
           ideas: [idea('getacme.com'), idea('acmehq.ng'), idea('acme.io')],
         });
       if (init?.method === 'POST') return json({ id: 'b'.repeat(32) }, 202);
@@ -272,6 +272,12 @@ describe('name ideas (DS-23)', () => {
             domain: 'acme.ng',
             status: 'available',
             premium: false,
+            register: null,
+          },
+          {
+            domain: 'acme.cam',
+            status: 'taken',
+            premium: true,
             register: null,
           },
           {
@@ -311,6 +317,10 @@ describe('name ideas (DS-23)', () => {
     expect(within(premium).getByText('Premium name: not sold online yet')).toBeTruthy();
     expect(within(premium).queryByRole('button')).toBeNull();
     expect(within(section as HTMLElement).getByRole('button', { name: 'Choose getacme.com' })).toBeTruthy();
+    // A registered name may be premium at the registry, but the badge is only for names one can buy.
+    const taken = screen.getByText('acme.cam').closest('li') as HTMLElement;
+    expect(within(taken).getByText('Taken')).toBeTruthy();
+    expect(within(taken).queryByText('Premium')).toBeNull();
   });
 });
 
