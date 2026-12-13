@@ -1,15 +1,15 @@
 # Domain cost prices — runbook
 
 How PaxofiCloud gets the cost of every domain extension from each registrar
-(DomainNameAPI, Namecheap and Dynadot). Design: `docs/security/THREAT-MODEL-DOMAIN-REGISTRAR.md`,
-`docs/security/THREAT-MODEL-DOMAIN-PRICING.md` (NC-1 to NC-9, DY-1 to DY-9) and CD-13 in
+(DomainNameAPI, Namecheap, Dynadot, go54 and Spaceship). Design: `docs/security/THREAT-MODEL-DOMAIN-REGISTRAR.md`,
+`docs/security/THREAT-MODEL-DOMAIN-PRICING.md` (NC-1 to NC-9, DY-1 to DY-9, SP-8 to SP-11) and CD-13 in
 `docs/security/THREAT-MODEL-COMMERCE.md`.
 
 ## What runs, and when
 
 - The `provider-worker` container checks about once a minute whether each
   registrar's daily sync is due. Each runs at **02:30 WAT** each day, once.
-- DomainNameAPI always runs. Namecheap and Dynadot each run only once their connection has been
+- DomainNameAPI always runs. Namecheap, Dynadot, go54 and Spaceship each run only once their connection has been
   entered under API providers → Domain registrars (so an unused registrar never raises alerts);
   the worker notices a new connection within a minute.
 - Namecheap's price sheet is read as four calls (register, renew, transfer,
@@ -24,6 +24,14 @@ How PaxofiCloud gets the cost of every domain extension from each registrar
   a first year cheaper than the renewal shows `promo`. Dynadot sends **no restore price**, so
   restore through Dynadot is not sold until staff set it. `DYNADOT_ENVIRONMENT=sandbox` uses the
   sandbox (never in production).
+- Spaceship's list is read from `GET /v1/tlds/pricing`, 25 extensions per page, one page at a
+  time at least 300 ms apart (Spaceship allows 25 pricing calls in 5 seconds); a 429 waits 2, 4
+  and 8 seconds before giving up. The list stops at Spaceship's `total`, on a short page, or on a
+  page with nothing new, and a list of more than 2,000 extensions fails the run. The one-year
+  cost of register, renew and transfer is the **higher** of `finalPrice` and `regularPrice`, so a
+  limited promotion never becomes our cost; a first year cheaper than the renewal shows `promo`.
+  Every price used must be in USD, or the whole run fails. Spaceship sends **no restore price**
+  and has no sandbox, so its costs are always live.
 - It reads the full extension list with one-year register, renew, transfer
   and restore costs, using the credential entered on the admin console's
   API providers → Domain registrars page.
@@ -102,32 +110,12 @@ production.
 The Domain costs page has one tab per registrar; "Sync now" asks only the
 registrar on screen.
 
-## Spaceship price check (SP-3, SP-7)
+## Retired: Spaceship price check (SP-3, SP-7, SP-11)
 
-Spaceship's API has no price list, so Spaceship is not part of the daily sync.
-The **Spaceship** tab of Domain costs runs a price check instead: staff with
-`catalogue.manage` press **Run price check** (at most once per 10 minutes,
-audited), and the provider worker sends **one** availability request for a
-made-up, random name (`paxofi-price-check-<16 hex>.<tld>`) in each of 20 common
-extensions. Nothing is registered: the client has a single read operation and
-the key has only `domains:read`. The button stays disabled until a Spaceship
-connection exists.
-
-The tab shows, per extension, Spaceship's answer, the one-year register price
-if it showed one, and any other operations that carried a price. Test names
-and Spaceship's text are never stored. The answer decides the next step:
-
-- **Prices shown for ordinary names:** a daily automatic Spaceship sync can be
-  built (SP-4).
-- **No prices shown:** Spaceship becomes a fallback for a short, staff-chosen
-  list of extensions with hand-entered costs that expire after 30 days (SP-5).
-
-A failed check shows its reason; "the registrar refused the API key" usually
-means the key lacks the `domains:read` scope.
-
-| Command | What it does | Exit codes |
-|---|---|---|
-| `prices:probe-spaceship` | Runs the price check now (`trigger=cli`). Prints counts or the failure reason. | 0 done, 1 failed or not configured |
+Spaceship now publishes a price list, so it is synced like the other registrars and the
+price-check tab has been removed from Domain costs. The `prices:probe-spaceship` command and the
+stored check history stay until a later clean-up (domain-pricing R-12). The command still sends one
+availability request and feeds no costs.
 
 ## Domain extensions and selling prices (DX-2 to DX-13)
 

@@ -307,6 +307,13 @@ final readonly class CliProvider implements Provider
                         $guard,
                         new SystemClock(),
                     ),
+                    // SP-8 to SP-10: the Spaceship price list, paged under its rate limit; no sandbox.
+                    SpaceshipClient::PROVIDER => new SpaceshipClient(
+                        $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                        $credentials,
+                        ProviderConnection::Spaceship->credentialId($environment),
+                        $guard,
+                    ),
                     default => throw new \InvalidArgumentException('Unknown price provider.'),
                 };
 
@@ -330,7 +337,7 @@ final readonly class CliProvider implements Provider
             $activeSyncs = static function () use ($c, $appEnv, $syncFor): array {
                 $syncs = [$syncFor(DomainNameApiClient::PROVIDER)];
                 $configured = (new MysqlProviderCredentialStatus(Resolve::get($c, Repository::class)))->configured();
-                foreach ([ProviderConnection::Namecheap, ProviderConnection::Dynadot, ProviderConnection::Go54] as $connection) {
+                foreach ([ProviderConnection::Namecheap, ProviderConnection::Dynadot, ProviderConnection::Go54, ProviderConnection::Spaceship] as $connection) {
                     if (isset($configured[$connection->credentialId(ProviderConnection::environmentFor($appEnv))])) {
                         $syncs[] = $syncFor($connection->value);
                     }
@@ -472,6 +479,8 @@ final readonly class CliProvider implements Provider
                 NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
                 Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
+                // SP-10: the Spaceship price list has no sandbox.
+                SpaceshipClient::PROVIDER => SpaceshipClient::ENVIRONMENT,
             ];
             $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
