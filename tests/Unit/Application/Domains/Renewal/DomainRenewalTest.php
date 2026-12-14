@@ -272,7 +272,7 @@ final class DomainRenewalTest extends TestCase
 
     public function testProductionRenewsNowhereUntilAnAdapterShips(): void
     {
-        self::assertSame(['domainnameapi', 'namecheap', 'spaceship'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163, PV-185');
+        self::assertSame(['domainnameapi', 'namecheap', 'spaceship', 'dynadot'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163, PV-185, PV-193');
         self::assertContains('domainnameapi', DomainRenewal::renewableIn('staging'));
     }
 
@@ -309,5 +309,22 @@ final class DomainRenewalTest extends TestCase
 
         $this->domains->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-12-10T00:00:00Z');
         self::assertNull($renewal()->quote(self::ALICE, self::DOMAIN)['reason'], 'DomainNameAPI still renews in grace');
+    }
+
+    public function testADynadotDomainIsRenewableOnlyUntilADayBeforeExpiry(): void
+    {
+        $this->costs->saveSnapshot('dynadot', ScriptedPriceFeed::list(['com' => 1000]), null, new \DateTimeImmutable('2026-12-14T02:30:00Z'));
+        $this->domains->domain(self::BOBS_DOMAIN, self::ALICE, 'alice-two.com', 'dynadot');
+        $renewal = fn (): DomainRenewal => $this->renewal(['domainnameapi', 'dynadot']);
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-15T12:00:01Z');
+        self::assertTrue($renewal()->quote(self::ALICE, self::BOBS_DOMAIN)['renewable'], 'a day and a second before expiry');
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-15T12:00:00Z');
+        $quote = $renewal()->quote(self::ALICE, self::BOBS_DOMAIN);
+        self::assertSame([false, DomainRenewalRefused::UNAVAILABLE, 'expiring'], [$quote['renewable'], $quote['reason'], $quote['state']], 'PV-192');
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-10T00:00:00Z');
+        self::assertSame(DomainRenewalRefused::UNAVAILABLE, $renewal()->quote(self::ALICE, self::BOBS_DOMAIN)['reason'], 'no Dynadot renewal in grace');
     }
 }
