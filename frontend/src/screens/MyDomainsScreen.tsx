@@ -202,7 +202,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                       )}
                       {canRenew && !d.renewalOrder && renewalState(d) !== 'expired' && (
                         <div>
-                          <Button variant="secondary" onClick={() => openRenewal(d)}>
+                          <Button variant="secondary" size="sm" onClick={() => openRenewal(d)}>
                             Renew
                           </Button>
                         </div>
@@ -225,6 +225,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                         <div>
                           <Button
                             variant="secondary"
+                            size="sm"
                             aria-label={`Change name servers for ${d.name}`}
                             disabled={nameServerChangeOpen(d.nameServers)}
                             onClick={() => {
