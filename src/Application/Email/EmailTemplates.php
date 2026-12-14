@@ -105,6 +105,7 @@ final readonly class EmailTemplates
         'hard_bounces' => 'Many of our emails are bouncing because the address does not exist: {affected} of {sent} messages sent in the last 24 hours had a hard bounce. Providers suspend accounts whose bounce rate stays high. Check the Email delivery page for which emails are affected.',
         'complaints' => 'Recipients are marking our emails as spam: {affected} of {sent} messages sent in the last 24 hours drew a complaint. Providers suspend accounts whose complaint rate stays above 0.3 %. Check the Email delivery page for which emails are affected.',
         'quota_exhausted' => 'The provider refused to send because the account is out of email credits or past its daily quota. Mail is retried later and goes through the failover provider if one is set. Check the plan and credits in the provider\'s dashboard.',
+        'quota_low' => 'The provider account has only {affected} email credits left. When they run out the provider refuses to send, and sign-in codes and invoices go out only through the failover provider if one is set. Top up or upgrade the plan in the provider\'s dashboard.',
     ];
 
     /** Report sources the delivery alert can name. */

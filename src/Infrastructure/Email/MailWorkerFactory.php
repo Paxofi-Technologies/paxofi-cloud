@@ -17,6 +17,7 @@ use PaxofiCloud\Application\Email\EmailDeliveryFailed;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Email\FailoverEmailSender;
 use PaxofiCloud\Infrastructure\Time\SystemClock;
+use PaxofiCloud\Integration\Email\BrevoAccountQuota;
 use PaxofiCloud\Integration\Email\BrevoEmailSender;
 use PaxofiCloud\Integration\Email\PostmarkEmailSender;
 use PaxofiCloud\Integration\Email\ResendEmailSender;
@@ -71,6 +72,27 @@ final class MailWorkerFactory
      * @param \Closure(string): (string|false) $getenv
      * @param (\Closure(EmailDeliveryFailed): void)|null $onFailure
      */
+    /**
+     * Brevo's remaining-credits reader for the quota warning (E-18), or null
+     * when BREVO_API_KEY is not set. Same key, transport and monitoring as
+     * sending; read only.
+     *
+     * @param \Closure(string): (string|false) $getenv
+     */
+    public static function brevoQuota(\Closure $getenv, Logger $logger, ?ServiceCallLog $calls = null): ?BrevoAccountQuota
+    {
+        $key = $getenv('BREVO_API_KEY');
+        if (!is_string($key) || $key === '') {
+            return null;
+        }
+        $transport = new ProviderHttpClient([BrevoEmailSender::endpoint()]);
+        if ($calls !== null) {
+            $transport = new MonitoredTransport($transport, $calls, new SystemClock(), [[BrevoEmailSender::endpoint(), MonitoredService::Brevo]]);
+        }
+
+        return new BrevoAccountQuota($transport, new ProviderCredential('brevo-api', $key), $logger);
+    }
+
     public static function sender(Configuration $config, \Closure $getenv, ?\Closure $onFailure = null, ?ServiceCallLog $calls = null): TransactionalEmailSender
     {
         $from = new Sender(self::string($config, 'mail.from_name'), new EmailAddress(self::string($config, 'mail.from_address')));

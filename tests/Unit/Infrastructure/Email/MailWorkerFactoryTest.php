@@ -8,7 +8,9 @@ use Paxofi\Core\Configuration\Repository;
 use PaxofiCloud\Application\Contracts\TransactionalEmailSender;
 use PaxofiCloud\Application\Email\FailoverEmailSender;
 use PaxofiCloud\Infrastructure\Email\MailWorkerFactory;
+use PaxofiCloud\Integration\Email\BrevoAccountQuota;
 use PaxofiCloud\Integration\Email\BrevoEmailSender;
+use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Integration\Email\Smtp\SmtpEmailSender;
 use PHPUnit\Framework\TestCase;
 
@@ -105,6 +107,14 @@ final class MailWorkerFactoryTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('"postmark", "resend", "brevo", "brevo-smtp" or "smtp"');
         $this->sender('sendmail', self::SMTP);
+    }
+
+    public function testTheBrevoQuotaCheckRunsOnlyWithABrevoApiKey(): void
+    {
+        $logger = new RecordingLogger();
+        self::assertInstanceOf(BrevoAccountQuota::class, MailWorkerFactory::brevoQuota(static fn (string $n): string|false => $n === 'BREVO_API_KEY' ? 'xkeysib-test' : false, $logger));
+        self::assertNull(MailWorkerFactory::brevoQuota(static fn (string $n): string|false => getenv('PXC_UNSET_' . $n), $logger));
+        self::assertNull(MailWorkerFactory::brevoQuota(static fn (string $n): string|false => $n === 'BREVO_SMTP_KEY' ? 'smtp' : ($n === 'BREVO_API_KEY' ? '' : false), $logger), 'the SMTP relay key cannot read the account');
     }
 
     public function testBrevoApiIsAProviderOfItsOwn(): void

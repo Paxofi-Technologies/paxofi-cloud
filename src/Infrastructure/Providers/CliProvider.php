@@ -212,7 +212,7 @@ final readonly class CliProvider implements Provider
             // Delivery alerts (email E-17): one instance per mail worker process, built when it runs.
             /** @var DeliveryAlerts|null $deliveryAlertsInstance */
             $deliveryAlertsInstance = null;
-            $deliveryAlerts = static function () use ($c, $clock, &$deliveryAlertsInstance): DeliveryAlerts {
+            $deliveryAlerts = static function () use ($c, $clock, $calls, &$deliveryAlertsInstance): DeliveryAlerts {
                 return $deliveryAlertsInstance ??= new DeliveryAlerts(
                     new MysqlEmailDeliveryStats(Resolve::get($c, Repository::class)),
                     Resolve::get($c, RedisClient::class),
@@ -220,6 +220,8 @@ final readonly class CliProvider implements Provider
                     Resolve::get($c, AuditTrail::class),
                     $clock,
                     Resolve::get($c, Logger::class),
+                    // Brevo quota early warning (email E-18): only when BREVO_API_KEY is set.
+                    MailWorkerFactory::brevoQuota(static fn (string $name): string|false => getenv($name), Resolve::get($c, Logger::class), $calls),
                 );
             };
             // Audit request context purge (identity T-51, §6.14): daily in the mail worker, or by audit:purge-context.
