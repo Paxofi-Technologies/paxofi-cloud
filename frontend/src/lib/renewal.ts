@@ -23,6 +23,18 @@ export function renewalState(d: Pick<OwnedDomain, 'expiresAt' | 'graceEndsAt'>, 
   return expires - at <= EXPIRING_DAYS * DAY_MS ? 'expiring' : 'active';
 }
 
+/** From this many days before expiry (and in grace) Renew is a button; earlier it is a quiet "Renew early" link. */
+export const RENEW_PROMINENT_DAYS = 60;
+
+/** Renewal is pushed only near expiry or in grace; an early renewal stays possible as a link. */
+export function renewalProminent(d: Pick<OwnedDomain, 'expiresAt' | 'graceEndsAt'>, now: Date = new Date()): boolean {
+  const state = renewalState(d, now);
+  if (state === 'grace' || state === 'expiring') return true;
+  if (state === 'expired') return false;
+  const expires = Date.parse(d.expiresAt);
+  return !Number.isNaN(expires) && expires - now.getTime() <= RENEW_PROMINENT_DAYS * DAY_MS;
+}
+
 export const RENEWAL_STATE_LABELS: Readonly<Record<RenewalState, string>> = {
   active: 'Active',
   expiring: 'Expires soon',

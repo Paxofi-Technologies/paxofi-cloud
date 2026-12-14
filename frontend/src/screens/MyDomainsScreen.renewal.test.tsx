@@ -164,4 +164,26 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     expect(within(waiting).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Renew' })).toHaveLength(1);
   });
+
+  it('pushes Renew only from 60 days before expiry; earlier, a quiet Renew early link opens the same dialog', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () =>
+        json(200, {
+          domains: [
+            domain({ name: 'soon.com.ng', expires_at: iso(45), grace_ends_at: iso(75) }),
+            domain({ id: 'f1000000000000000000000000000004', name: 'renewed.com.ng', expires_at: iso(400), grace_ends_at: iso(430) }),
+          ],
+        }),
+      'GET /api/v1/domains/renewal?domain_id=f1000000000000000000000000000004': () => json(200, quote({ domain_id: 'f1000000000000000000000000000004', domain: 'renewed.com.ng', state: 'active' })),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
+    const soon = (await screen.findByText('soon.com.ng')).closest('tr') as HTMLElement;
+    expect(within(soon).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
+    expect(within(soon).queryByRole('button', { name: 'Renew early' })).not.toBeInTheDocument();
+    const later = screen.getByText('renewed.com.ng').closest('tr') as HTMLElement;
+    expect(within(later).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
+    await user.click(within(later).getByRole('button', { name: 'Renew early' }));
+    expect(await screen.findByRole('dialog', { name: /Renew renewed\.com\.ng for 1 year/ })).toBeInTheDocument();
+  });
 });
