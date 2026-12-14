@@ -7,6 +7,8 @@ namespace PaxofiCloud\Infrastructure\Domains;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
+use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange;
@@ -42,7 +44,9 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             ro.id AS renewal_order_id, ro.number AS renewal_order_number, ri.number AS renewal_invoice_number,
             l.whois_privacy, p.order_id AS staff_private, COALESCE(es.privacy_offered, 1) AS privacy_offered,
             c.id AS change_id, c.privacy AS change_privacy, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
-            s.privacy AS succeeded_privacy
+            s.privacy AS succeeded_privacy,
+            n.id AS ns_change_id, n.nameservers AS ns_change_hosts, n.state AS ns_change_state, n.last_code AS ns_change_code,
+            n.requested_at AS ns_change_at, ns.nameservers AS ns_current
         FROM domains d
         JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
         LEFT JOIN order_line_privacy_changes p ON p.order_id = d.order_id AND p.line_no = d.line_no
@@ -52,6 +56,11 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         LEFT JOIN domain_privacy_changes s ON s.id = (
             SELECT s2.id FROM domain_privacy_changes s2 WHERE s2.domain_id = d.id AND s2.state = 'succeeded'
             ORDER BY s2.requested_at DESC, s2.id DESC LIMIT 1)
+        LEFT JOIN domain_nameserver_changes n ON n.id = (
+            SELECT n2.id FROM domain_nameserver_changes n2 WHERE n2.domain_id = d.id ORDER BY n2.requested_at DESC, n2.id DESC LIMIT 1)
+        LEFT JOIN domain_nameserver_changes ns ON ns.id = (
+            SELECT ns2.id FROM domain_nameserver_changes ns2 WHERE ns2.domain_id = d.id AND ns2.state = 'succeeded'
+            ORDER BY ns2.requested_at DESC, ns2.id DESC LIMIT 1)
         LEFT JOIN orders ro ON ro.id = (
             SELECT o2.id FROM order_lines rl JOIN orders o2 ON o2.id = rl.order_id
             WHERE rl.renews_domain_id = d.id AND o2.account_id = d.account_id
@@ -305,6 +314,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             self::optional($row, 'change_code'),
             self::time(Row::string($row, 'change_at')),
         );
+        $nsChangeId = self::optional($row, 'ns_change_id');
+        $nsCurrent = self::optional($row, 'ns_current');
 
         return new OwnedDomain(
             Row::string($row, 'id'),
@@ -323,6 +334,15 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 Row::string($row, 'renewal_order_number'),
                 Row::string($row, 'renewal_invoice_number'),
             ),
+            $nsCurrent === null ? null : NameServerHosts::split($nsCurrent),
+            $nsChangeId === null ? null : new NameServerChangeView(
+                $nsChangeId,
+                NameServerHosts::split(Row::string($row, 'ns_change_hosts')),
+                JobState::from(Row::string($row, 'ns_change_state')),
+                self::optional($row, 'ns_change_code'),
+                self::time(Row::string($row, 'ns_change_at')),
+            ),
+            NameServerHosts::unchangeableReason($registrar),
         );
     }
 

@@ -929,7 +929,7 @@ describe('OrdersPage (PY-21)', () => {
       });
       const first = render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
-      const view = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy' });
+      const view = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
       expect(view).toHaveTextContent('Hidden by the .ng registry');
       expect(view).toHaveTextContent('registrar_unauthorised');
       expect(within(view).queryByRole('button')).toBeNull();
@@ -937,7 +937,7 @@ describe('OrdersPage (PY-21)', () => {
 
       render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
-      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy' });
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
       expect(within(table).getAllByRole('button', { name: 'Make WHOIS private' })).toHaveLength(2);
       expect(within(table).queryByRole('button', { name: /public/i })).toBeNull();
       await user.click(within(table).getAllByRole('button', { name: 'Make WHOIS private' })[0] as HTMLElement);
@@ -950,6 +950,43 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/paxofi-test.com will be made private at the registrar/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([p]) => String(p).endsWith('/domains/make-private'));
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ domain_id: 'f1000000000000000000000000000001', reason: 'Customer asked by phone', code: '123456' });
+    });
+
+    it('shows each domain\'s name servers and any change, with no way to change them (PV-176)', async () => {
+      const user = userEvent.setup();
+      const registered = (id: string, name: string, nameservers: Record<string, unknown>) => ({
+        id,
+        name,
+        expires_at: '2027-12-01T10:00:00+00:00',
+        privacy: 'private',
+        change: null,
+        changeable: true,
+        unchangeable_reason: null,
+        nameservers: { current: null, change: null, changeable: true, unchangeable_reason: null, ...nameservers },
+        registrar: 'domainnameapi',
+        simulated: false,
+      });
+      const domains = [
+        registered('f1000000000000000000000000000001', 'paxofi-test.com', { current: ['ns1.host.net', 'ns2.host.net'] }),
+        registered('f2000000000000000000000000000002', 'paxofi-other.com', {
+          change: { nameservers: ['a.dns.net', 'b.dns.net'], state: 'needs_staff', code: 'domain_not_at_registrar', requested_at: '2026-12-14T09:00:00+00:00' },
+        }),
+      ];
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
+
+      const first = within(table).getByText('paxofi-test.com').closest('tr') as HTMLElement;
+      expect(first).toHaveTextContent('ns1.host.net, ns2.host.net');
+      const second = within(table).getByText('paxofi-other.com').closest('tr') as HTMLElement;
+      expect(second).toHaveTextContent('Set at registration');
+      expect(second).toHaveTextContent('To a.dns.net, b.dns.net · needs staff');
+      expect(second).toHaveTextContent('domain_not_at_registrar');
+      expect(within(table).queryByRole('button', { name: /name server/i })).toBeNull();
     });
 
     it('approves the price with a fresh code and reloads the order', async () => {

@@ -1,4 +1,5 @@
 import { postJson, type ApiResult } from './api';
+import { parseNameServers, type NameServerInfo } from './nameServers';
 
 /**
  * The customer's registered domains and their WHOIS privacy
@@ -27,6 +28,8 @@ export interface OwnedDomain {
   graceEndsAt: string;
   /** PV-143: the renewal order waiting for payment or being fulfilled. */
   renewalOrder: OpenRenewal | null;
+  /** PV-173: the domain's name servers and any change waiting. */
+  nameServers: NameServerInfo;
 }
 
 export interface OpenRenewal {
@@ -69,6 +72,7 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     unchangeableReason: reason,
     graceEndsAt: typeof r.grace_ends_at === 'string' ? r.grace_ends_at : r.expires_at,
     renewalOrder,
+    nameServers: parseNameServers(r.nameservers),
   };
 }
 

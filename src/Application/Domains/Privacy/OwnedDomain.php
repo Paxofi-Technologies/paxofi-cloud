@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Privacy;
 
+use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
+use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Domain\Domains\RenewalWindow;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
@@ -28,6 +30,16 @@ final readonly class OwnedDomain
         public int $graceDays = 30,
         /** PV-143: the open renewal order, if any. */
         public ?OpenRenewal $openRenewal = null,
+        /**
+         * PV-173: the hosts of the newest succeeded name server change; null when never changed here.
+         *
+         * @var list<string>|null
+         */
+        public ?array $nameServers = null,
+        /** PV-173: the newest name server change of any state. */
+        public ?NameServerChangeView $nameServerChange = null,
+        /** PV-165: null when a name server change is offered for this domain's registrar. */
+        public ?string $nameServersUnchangeable = NameServerHosts::UNAVAILABLE,
     ) {
     }
 
@@ -43,7 +55,12 @@ final readonly class OwnedDomain
         return $this->latest?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string} */
+    public function nameServerChangeOpen(): bool
+    {
+        return $this->nameServerChange?->isOpen() ?? false;
+    }
+
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -62,6 +79,13 @@ final readonly class OwnedDomain
             ],
             'changeable' => $this->unchangeable === null,
             'unchangeable_reason' => $this->unchangeable,
+            // PV-173: the client also hides the change once the grace period has ended (PV-165).
+            'nameservers' => [
+                'current' => $this->nameServers,
+                'change' => $this->nameServerChange?->toArray(),
+                'changeable' => $this->nameServersUnchangeable === null,
+                'unchangeable_reason' => $this->nameServersUnchangeable,
+            ],
         ];
     }
 

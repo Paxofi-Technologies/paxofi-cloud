@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Provisioning;
 
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Domain\Provisioning\Backoff;
@@ -36,6 +37,7 @@ final readonly class ProvisioningWorker
      * @param ProvisioningStaffAlerts|null $alerts told of every job that needs staff, and asked for the daily summary (PV-41, PV-45)
      * @param Logger|null $logger told of every handler exception, by class, code and place only (PV-8)
      * @param DomainPrivacyWorker|null $privacy WHOIS privacy changes after registration (PV-118)
+     * @param DomainNameServerWorker|null $nameServers name server changes (PV-170)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -45,6 +47,7 @@ final readonly class ProvisioningWorker
         private ?ProvisioningStaffAlerts $alerts = null,
         private ?Logger $logger = null,
         private ?DomainPrivacyWorker $privacy = null,
+        private ?DomainNameServerWorker $nameServers = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -63,7 +66,7 @@ final readonly class ProvisioningWorker
             }
         }
         $this->alerts?->dailySummary();
-        $ran = $this->privacy?->runOnce() ?? 0;
+        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0);
         if ($this->handlers === []) {
             return $ran;
         }

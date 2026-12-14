@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
@@ -588,6 +591,8 @@ final readonly class CliProvider implements Provider
                 $handler = $registrationHandler($registrars, $renewHandler);
                 // PV-120: only the registrars whose privacy call is built.
                 $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
+                // PV-171: only the registrars whose name server call is built.
+                $nameServerChangers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainNameServerChanger));
                 $alerts = self::provisioningAlerts($c);
 
                 return new ProvisioningWorker(
@@ -600,6 +605,14 @@ final readonly class CliProvider implements Provider
                         self::domainPrivacyStore($c),
                         new SystemClock(),
                         $changers,
+                        Resolve::get($c, AuditTrail::class),
+                        $alerts,
+                        Resolve::get($c, Logger::class),
+                    ),
+                    nameServers: new DomainNameServerWorker(
+                        new MysqlDomainNameServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c)),
+                        new SystemClock(),
+                        $nameServerChangers,
                         Resolve::get($c, AuditTrail::class),
                         $alerts,
                         Resolve::get($c, Logger::class),

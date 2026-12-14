@@ -123,6 +123,8 @@ final readonly class EmailTemplates
         'session_revoked' => 'Another device was signed out of your account',
         'other_sessions_revoked' => 'All other devices were signed out of your account',
         'password_reset' => 'Your password was reset and every device was signed out of your account',
+        // Provisioning PV-174: names no domain or host.
+        'domain_nameservers_changed' => 'A change of name servers was asked for on one of your domains',
     ];
 
     /** §6.25: staff session changes; the member's own action, or a security administrator's. */
@@ -408,6 +410,8 @@ final readonly class EmailTemplates
             'fraud_hold' => sprintf('Order %s was paid but is held for review before delivery (code %s). Open it to see why it was flagged, then release it for delivery or cancel and refund it in full.', $order, $code),
             // THREAT-MODEL-PROVISIONING.md PV-119: the order and the code only.
             'privacy_change' => sprintf('A WHOIS privacy change for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar.', $order, $code),
+            // PV-172: the order and the code only.
+            'nameserver_change' => sprintf('A name server change for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
         if ($uncertain) {

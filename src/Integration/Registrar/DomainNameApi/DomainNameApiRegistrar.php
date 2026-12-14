@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -29,7 +30,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * one with `POST domains/renew`, confirmed through `GET domains/info`
  * (PV-152 to PV-157, confirmed on OTE).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -110,6 +111,23 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         }
 
         return $outcome;
+    }
+
+    /** PV-171, PV-172: a write, behind the DR-4 guard; only the name and the hosts are sent. */
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::NameServers, [], [
+                'domainName' => $domain,
+                'nameServers' => $hosts,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retry('transport');
+        }
+
+        return DomainNameApiNameServerReply::of($response);
     }
 
     /** PV-152, PV-154: a write, behind the DR-4 guard; only the name and the period are sent. */

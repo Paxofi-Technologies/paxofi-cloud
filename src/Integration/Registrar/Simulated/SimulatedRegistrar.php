@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Simulated;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -23,9 +24,12 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * It renews them too (PV-150), with the same `simulate-taken-` and
  * `simulate-timeout-` behaviour; a simulated timeout never completed, so
  * confirming it finds the term not renewed.
+ * It changes their name servers (PV-171): a host starting `simulate-refused`
+ * is refused as the registry would, for testing the customer's failed path.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
 {
+    public const string NAMESERVER_REFUSED = 'simulate-refused';
     public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
     public const string TIMEOUT = 'simulate-timeout-';
@@ -92,6 +96,17 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         return str_starts_with($domain, self::PRIVACY_REFUSED) ? JobOutcome::needsStaff('privacy_refused') : JobOutcome::succeeded();
+    }
+
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        foreach ($hosts as $host) {
+            if (str_starts_with($host, self::NAMESERVER_REFUSED)) {
+                return JobOutcome::failed('nameservers_refused');
+            }
+        }
+
+        return JobOutcome::succeeded();
     }
 
     private static function reference(string $domain): string

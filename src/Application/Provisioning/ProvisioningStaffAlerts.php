@@ -39,6 +39,7 @@ final class ProvisioningStaffAlerts
     public const string REGISTRAR = 'registrar';
     public const string FRAUD_HOLD = 'fraud_hold';
     public const string PRIVACY_CHANGE = 'privacy_change';
+    public const string NAMESERVER_CHANGE = 'nameserver_change';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -71,6 +72,12 @@ final class ProvisioningStaffAlerts
     public function privacyChangeNeedsStaff(string $orderId, string $code): void
     {
         $this->alert(self::PRIVACY_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
+    }
+
+    /** PV-172: the provider worker has just recorded a name server change as needs_staff. */
+    public function nameServerChangeNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::NAMESERVER_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
     }
 
     /** PV-41 (b): the payments worker has just recorded a compensation that needs staff. */

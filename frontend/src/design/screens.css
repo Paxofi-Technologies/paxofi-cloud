@@ -190,3 +190,11 @@
 .pc-order-items { list-style: none; margin: 0; padding: 0; overflow-wrap: break-word; }
 .pc-order-items li + li { margin-top: 2px; }
 .pc-order-items__more { color: var(--pc-semantic-text-secondary); font-size: var(--pc-font-size-xs); }
+
+/* My domains: a domain's name servers, one per line (provisioning PV-173). */
+.pc-plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
