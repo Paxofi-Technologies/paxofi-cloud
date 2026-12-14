@@ -4,6 +4,7 @@
 - **History:** the first version, merged earlier on 14 Dec 2026 in #242, chose Amazon Route 53. The CEO rejected that the same day, and this version replaces it.
 - **Scope:** Customer DNS zones and records (SRS DOM-006…013, Sprint 5), hosting records (Sprint 6) and default name servers for new registrations (provisioning PV-18, R-20).
 - **Date:** 2026-12-14
+- **Amended:** 2026-12-14 (CEO decision): rule 1 now places `ns3` with a different provider from Hetzner; rule 12 adds one-server-at-a-time changes; new rule 14 records when to reconsider extra outside capacity.
 
 ## Context
 
@@ -41,10 +42,10 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
 1. **One primary, two public secondaries.** The primary holds the MySQL backend and the HTTP API, and is reachable only on the private network, never from the internet. Three public servers answer queries:
    - `ns1`, on a VPS in one Hetzner location;
    - `ns2`, on a VPS in a **different** location, for example Falkenstein and Helsinki;
-   - `ns3`, on the dedicated server or a third location.
+   - `ns3`, with a **different provider from Hetzner** (a dedicated server or VPS at another company, on another network).
 
-   Losing any one server or one data centre leaves at least two name servers answering.
-2. **Zone transfers.** Secondaries receive zones by NOTIFY with AXFR/IXFR, signed with TSIG keys. They run as PowerDNS *autosecondaries*, so a zone created on the primary appears on all three public servers without any configuration change.
+   Losing any one server, one data centre, or Hetzner as a whole still leaves at least one name server answering. A single Hetzner network incident can therefore not take every customer domain offline. The primary may stay at Hetzner, because the public servers keep answering from their own copies while it is down. Only changes wait until it is back.
+2. **Zone transfers.** Secondaries receive zones by NOTIFY with AXFR/IXFR, signed with TSIG keys. `ns3`, outside Hetzner's private network, reaches the primary over a WireGuard tunnel, so the primary is still never exposed to the internet. They run as PowerDNS *autosecondaries*, so a zone created on the primary appears on all three public servers without any configuration change.
 3. **Rate limiting and abuse.** `dnsdist` in front of each public server applies per-source rate limits, refuses `ANY` queries and drops malformed packets. The servers are authoritative only: recursion is off everywhere, so they cannot be used as open resolvers. Firewalls allow 53/udp and 53/tcp from the internet, and nothing else except SSH from staff IPs and the private network.
 4. **Branded name-server hosts.** `ns1`–`ns3.paxoficloud.com` are registered as child name servers (host objects with glue) at the registrar for `paxoficloud.com`, using each server's IPv4 and IPv6 address. The matching A and AAAA records go in the `paxoficloud.com` zone. Changing a server later only changes these host records.
 
@@ -60,16 +61,21 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
 
 **Operations**
 
-12. **Built as code.** The DNS servers are built from cloud-init or Ansible in `deploy/dns/`, the same way as staging, with no hand-built servers. Server and dnsdist versions are pinned and updated through Dependabot or a monthly patch window.
+12. **Built as code.** The DNS servers are built from cloud-init or Ansible in `deploy/dns/`, the same way as staging, with no hand-built servers. Server and dnsdist versions are pinned and updated through Dependabot or a monthly patch window. **One server at a time:** every change to the servers (software update, configuration, firewall) is applied to one public name server first. It is checked for authoritative answers and the current serial, and only then rolled out to the next. A bad change can therefore never break all three at once.
 13. **Monitoring.** The service status page (SS) queries each public name server for a canary record every minute, and staff are emailed when one stops answering or serves a stale serial. The primary's MySQL is backed up nightly with the platform backups. Each secondary also holds a full copy of every zone.
+14. **When to reconsider outside capacity.** Our servers stay the only DNS service by CEO decision. This decision is reviewed with the CEO, and not changed by engineering alone, when either of these happens first:
+    - an attack or outage takes down two or more public name servers at once;
+    - we reach about **10,000 customer zones**.
+
+    The option to decide then is a managed secondary that copies our zones by the same zone transfers. Because customers only see `ns1`–`ns3.paxoficloud.com`, it could be added without any customer changing anything.
 
 ## Consequences
 
 - **No outside DNS vendor:** no new supplier, contract or per-zone fee. The cost is three small servers.
 - **Portability:** customers only ever see `ns1`–`ns3.paxoficloud.com`. Registrar failover (ConnectReseller) and transfers never change a customer's DNS, and the servers can be moved by updating three host records.
-- **We own the uptime:** an outage of our DNS takes customer websites and email offline. That is why three public servers in at least two locations is a minimum, not an option. A large DDoS against the name servers is the main residual risk. It is reduced by the provider's network DDoS filtering, dnsdist rate limits and separate locations. If needed later, a secondary at another network can be added through the same zone transfers without changing customers' name servers.
+- **We own the uptime:** an outage of our DNS takes customer websites and email offline. That is why three public servers in at least two locations is a minimum, not an option. A large DDoS against the name servers is the main residual risk. It is reduced by the provider's network DDoS filtering, dnsdist rate limits and separate locations. Placing `ns3` with a different provider from Hetzner removes the single-provider outage risk. If attacks or growth outgrow three servers, rule 14 sets when to review adding capacity.
 - **CEO inputs (no AWS):**
-  - three servers, or permission to create them in the Hetzner project: two small VPS in different locations plus `ns3` on the dedicated server or a third location;
+  - three servers: two small VPS in different Hetzner locations (or permission to create them in the Hetzner project), plus `ns3` with a **different provider from Hetzner**, on a dedicated server or VPS at another company;
   - registration of the child name servers `ns1`–`ns3.paxoficloud.com` at the registrar for `paxoficloud.com`, once their IP addresses exist.
 - **Hosting (Sprint 6):** cPanel accounts use our zone for their A, MX and TXT records. WHM's own DNS is not authoritative for customer domains.
 - **VPS (Sprint 7):** reverse DNS (PTR) stays with the IP owner (Hetzner).
