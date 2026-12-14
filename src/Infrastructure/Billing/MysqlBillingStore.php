@@ -9,7 +9,9 @@ use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Billing\BillingAccount;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Contracts\BillingStore;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
 use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Infrastructure\Identity\MysqlAccountRoles;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /** MySQL billing details (migration 0023, commerce threat model CD-21). */
@@ -82,12 +84,9 @@ final readonly class MysqlBillingStore implements BillingStore
         );
     }
 
-    public function isOwner(string $identityId, string $accountId): bool
+    public function may(string $identityId, string $accountId, CustomerPermission $permission): bool
     {
-        return $this->repository->fetchAll(
-            'SELECT 1 AS ok FROM account_members WHERE account_id = :account AND identity_id = :identity AND role = \'owner\'',
-            ['account' => $accountId, 'identity' => $identityId],
-        ) !== [];
+        return (new MysqlAccountRoles($this->repository))->roleOf($accountId, $identityId)?->can($permission) === true;
     }
 
     /** @param array<string, mixed> $row */

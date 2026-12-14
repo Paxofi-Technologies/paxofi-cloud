@@ -17,6 +17,7 @@ use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
 
 /**
  * Starting a payment for an invoice (THREAT-MODEL-PAYMENTS.md PY-5, PY-6,
@@ -90,7 +91,7 @@ final readonly class InvoicePayments
         if (preg_match(self::KEY, $idempotencyKey) !== 1) {
             throw new PaymentRefused(PaymentRefused::KEY_INVALID);
         }
-        if (!$this->billing->isOwner($identityId, $accountId)) {
+        if (!$this->billing->may($identityId, $accountId, CustomerPermission::PaymentsMake)) {
             throw new PaymentRefused(PaymentRefused::NOT_OWNER);
         }
         $requestHash = hash('sha256', 'pay|' . $orderId . '|' . $gatewayName);

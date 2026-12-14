@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchSession, signOut } from './session';
+import { can, fetchSession, signOut } from './session';
 
 function respond(status: number, body: unknown) {
   return vi.fn(() =>
@@ -9,16 +9,36 @@ function respond(status: number, body: unknown) {
 
 describe('session client (D-6, T-21)', () => {
   it('reads who is signed in and the CSRF token', async () => {
-    const fetchImpl = respond(200, { identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' }, csrf_token: 'tok' });
+    const fetchImpl = respond(200, {
+      identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' },
+      csrf_token: 'tok',
+      role: 'technical',
+      permissions: ['orders.view', 'domains.view', 'domains.manage'],
+    });
 
     await expect(fetchSession(fetchImpl)).resolves.toEqual({
       kind: 'signed_in',
-      session: { fullName: 'Ada Okafor', email: 'ada@example.ng', csrfToken: 'tok' },
+      session: {
+        fullName: 'Ada Okafor',
+        email: 'ada@example.ng',
+        csrfToken: 'tok',
+        role: 'technical',
+        permissions: ['orders.view', 'domains.view', 'domains.manage'],
+      },
     });
     const [path, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(path).toBe('/api/v1/auth/session');
     expect(init.credentials).toBe('same-origin');
     expect(init.cache).toBe('no-store');
+  });
+
+  it('allows nothing when the role or permissions are missing (THREAT-MODEL-IDENTITY §6.33)', async () => {
+    const result = await fetchSession(respond(200, { identity: { full_name: 'Ada', email: 'ada@example.ng' }, csrf_token: 'tok', permissions: 'all' }));
+    expect(result.kind).toBe('signed_in');
+    if (result.kind !== 'signed_in') return;
+    expect(result.session.role).toBeNull();
+    expect(result.session.permissions).toEqual([]);
+    expect(can(result.session, 'orders.view')).toBe(false);
   });
 
   it('treats 401 as signed out and anything unexpected as unavailable', async () => {

@@ -18,7 +18,10 @@ import {
 export interface MyDomainsScreenProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
-  onFindDomains: () => void;
+  /** Opens domain search; left out when the role cannot place orders (§6.33). */
+  onFindDomains?: (() => void) | undefined;
+  /** Whether the role may change WHOIS privacy (§6.33); the server refuses otherwise. */
+  canManage?: boolean;
 }
 
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
@@ -29,7 +32,7 @@ const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
  * needs the consent statement ticked again (PV-115); a change waits for the
  * registrar and is shown as "Changing to …" until it is done.
  */
-export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains }: MyDomainsScreenProps) {
+export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true }: MyDomainsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [asking, setAsking] = useState<{ domain: OwnedDomain; to: Privacy } | null>(null);
@@ -98,11 +101,13 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains }: MyDomai
         {domains?.length === 0 && (
           <div className="pc-stack">
             <p className="pc-muted">You have no registered domains yet.</p>
-            <div>
-              <Button variant="secondary" onClick={onFindDomains}>
-                Find a domain
-              </Button>
-            </div>
+            {onFindDomains && (
+              <div>
+                <Button variant="secondary" onClick={onFindDomains}>
+                  Find a domain
+                </Button>
+              </div>
+            )}
           </div>
         )}
         {domains && domains.length > 0 && (
@@ -133,7 +138,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains }: MyDomai
                       {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
                     <td>
-                      {d.changeable && (
+                      {canManage && d.changeable && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
                           {d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>

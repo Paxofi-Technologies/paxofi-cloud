@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Domain\Identity;
+
+/**
+ * One thing a member of a customer account may do (THREAT-MODEL-IDENTITY
+ * §6.33, T-69). Values are stable: the session API and logs use them.
+ */
+enum CustomerPermission: string
+{
+    case OrdersView = 'orders.view';
+    case DomainsView = 'domains.view';
+    case BillingView = 'billing.view';
+    case PaymentsMake = 'payments.make';
+    case OrdersPlace = 'orders.place';
+    case OrdersCancel = 'orders.cancel';
+    case DomainsManage = 'domains.manage';
+    case BillingDetails = 'account.billing_details';
+}

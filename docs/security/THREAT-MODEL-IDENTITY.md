@@ -238,6 +238,9 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale; risk = L × I.
 | T-64 | S/E/R | The operator reset of a member's sign-in is abused: someone resets another member to take over the account, a reset link is intercepted or the reset runs silently, or a reset leaves an old phone, passkey or session working | 1 | 3 | §6.30: only from the host shell or the deploy agent (staging environment approval, P-3), never from the web; the address comes from a secret and is checked against an **active** member; the setup link goes only to the member's stored address and lasts 24 hours; in one transaction the password, authenticator, recovery codes and open links are removed and every passkey disabled; all staff sessions of the member end; roles are kept; audited (`staff.sign_in_reset`, `staff.sign_in_reset_refused`), and the link email says it was a reset | ACC-004, AUD-001 | `StaffSignInResetTest`, `StaffPasskeysIntegrationTest` |
 | T-65 | E/R | A stolen staff-manager session, or a manager acting alone, gives roles (for example Billing, to issue refunds) or removes another manager's | 2 | 3 | §6.31: a fresh authenticator code, recovery code or passkey for every add, remove and approve, 5 tries per 15 minutes; no self-grant; Super Admin needs a second person; the last manager is kept; every change and refusal audited | `StaffRolesTest`, `AdminRouteCoverageTest`, `AdminApp.test.tsx` |
 | T-66 | D/R | A Super Admin grant nobody can approve stays pending with no way to cancel it, and staff cannot tell who could approve it | 2 | 1 | §6.32: Withdraw with a fresh code, audited; the page names possible approvers or says there are none; the server still enforces the two-person rule | `AdminApp.test.tsx`, `StaffRolesTest` |
+| T-67 | E | A new customer route ships without a role rule, so any member can use it | 2 | 3 | §6.33: one rule per route in `CustomerRoutes::RULES`; routes without a rule answer 404 before the controller; CI fails on a missing or stale rule | ACC-005 | `CustomerRouteCoverageTest` |
+| T-68 | E | A member whose role was lowered or who was removed keeps their old access until the session ends | 2 | 3 | §6.33: the role is read from `account_members` on every request, never cached; no membership means 403 | ACC-005 | `CustomerRoleMiddlewareTest`, `CustomerRolesIntegrationTest` |
+| T-69 | E/I | A `read_only`, `billing` or `technical` member places orders, changes domains or reads data their role excludes | 2 | 3 | §6.33: deny-by-default permission matrix checked before the controller; uniform `403 account_role_forbidden` | ACC-005 | `CustomerRoleMiddlewareTest`, `CustomerRoleTest` |
 
 ### 6.9 Edge and transport (API-004…006, SEC-007)
 
@@ -348,6 +351,31 @@ Staging finding: a Super Admin grant was requested for a member, but the only st
 - **Approve only where the server would allow it.** The Approve button is hidden on grants the member asked for **or** would receive; the server already refused both (`same_person`).
 - **Who can approve.** Under each pending grant the page names the active members whose roles carry `staff.manage` (read from the role catalogue the server sends, §6.31), other than the requester and the grantee. When there is none it says so, and that the approver must be an active Security Admin or Super Admin other than those two. This is a hint computed in the browser from data the staff manager can already see; the server checks again on approval.
 - **Not changed.** The two-person rule (SEC-017) stays as it is. Giving another trusted member Security Admin, which takes effect at once, remains the way to get a second approver; that is a CEO decision, not something the page does for them.
+
+### 6.33 Customer account roles enforced on every customer route (provisioning R-28, 14 Dec 2026)
+
+`account_members.role` has stored `owner`, `admin`, `billing`, `technical` or `read_only` since Sprint 1, but only four places check it: checkout, paying, cancelling an order and saving billing details each require `owner`. Every other customer route only checks that the caller has a session for the account. Today every account has exactly one member, its owner, so nothing is exposed yet. But inviting members (a later feature) would hand every invitee owner-level access to domains and data. This section makes the role decide access on every route before any invitation exists.
+
+- **One rule per route (T-67).** Every `/api/v1` route has exactly one rule in `CustomerRoutes::RULES`: `public` (no session), `personal` (a session, any role, scoped to the caller's own identity: MFA, own sessions, own activity, sign-out, the session itself) or one customer permission. `CustomerRouteCoverageTest` reads every `/api/v1` route registered in `HttpProvider`. It fails if a route has no rule, or if a rule names a route that does not exist. A route that is not in the table is answered `404 route_not_found` before its controller runs, so a forgotten route fails closed.
+- **Permissions and roles (deny by default).** The matrix is fixed in code (`CustomerRole::permissions()`); an unknown role value grants nothing.
+
+| Permission | Routes | owner | admin | billing | technical | read_only |
+|---|---|---|---|---|---|---|
+| `orders.view` | orders list and detail | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `domains.view` | My domains list | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `billing.view` | invoice, invoice and credit-note PDFs, billing details, payment options and detail | ✓ | ✓ | ✓ | – | ✓ |
+| `payments.make` | start and check a payment | ✓ | ✓ | ✓ | – | – |
+| `orders.place` | cart, checkout review, place order | ✓ | ✓ | – | – | – |
+| `orders.cancel` | cancel an unpaid order | ✓ | ✓ | – | – | – |
+| `domains.manage` | change WHOIS privacy | ✓ | ✓ | – | ✓ | – |
+| `account.billing_details` | save billing details (the invoice and registrant contact) | ✓ | – | – | – | – |
+
+- **Roles read on every request (T-68).** The gate reads the caller's row in `account_members` for the session's account on each request; it is never cached in the session. A role change or removal applies to the next request. A session whose identity is no longer a member of its account gets `403 account_role_forbidden`, like a missing permission.
+- **Same answer, nothing leaked (T-69).** A denied request gets `403 account_role_forbidden`, with no body detail naming the role or the permission. The gate runs after the session and CSRF checks (`401`, `403 csrf_token_invalid` keep their meaning) and before the controller, so no data is read and no input is parsed for a denied caller. Tenant isolation (§6.7) is unchanged: the controller still scopes every query by the session's account.
+- **The four owner checks follow the matrix.** Checkout, payment, cancellation and saving billing details each checked `owner` in their service. They now ask the same role lookup for their permission (`orders.place`, `payments.make`, `orders.cancel`, `account.billing_details`), so the gate and the service agree, and the service still refuses if it is ever called another way. This widens access only where the matrix says: `admin` may check out, pay and cancel, and `billing` may pay. Saving billing details stays owner-only, because those details become the registrant of every domain.
+- **What the browser is told.** `GET /api/v1/auth/session` adds the caller's `role` and `permissions`. The portal hides actions the caller cannot take, but the server decides; hiding is a convenience, not a control.
+- **Logged, not audited.** A denial is logged at warning level with the route, the permission and the identity id (no IP, no body). It is not written to the audit log, so a script cannot flood the append-only log with denials. Denials should not occur through the portal, because it hides those actions.
+- **Not in scope.** Inviting members, changing roles and removing members. Each needs its own section, including who may grant `owner` and the last-owner rule.
 
 ## 7. Sprint 1 security test plan
 
@@ -598,3 +626,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-11 | §6.23 founder roles gain Provisioning Operator (CEO decision; provisioning threat model R-8), so the sole founder can act on provisioning jobs that need staff; R-6 updated; written before the code | Claude (security engineering) |
 | 2026-12-12 | §6.5 customer password reset built (IAM-012) as T-25 to T-27, D-7 and D-8 specify; implementation notes added under §6.5. Closes the gap where the account-exists email linked to a `/reset-password` page that did not exist. | Claude (security engineering) |
 | 2026-12-13 | §6.32 withdraw a pending Super Admin grant from the Staff page (existing revocation, fresh code, audited), Approve hidden on the member's own grants, and the page names who may approve; T-66. Written before the code. | Claude (security engineering) |
+| 2026-12-14 | §6.33 customer account roles enforced on every customer route (provisioning R-28): one rule per `/api/v1` route, deny-by-default permission matrix, role read on every request, uniform 403, denials logged not audited; T-67 to T-69. Written before the code. | Claude (security engineering) |

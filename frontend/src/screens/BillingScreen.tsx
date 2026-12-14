@@ -8,6 +8,10 @@ import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, t
 export interface BillingScreenProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
+  /** What the role allows (THREAT-MODEL-IDENTITY §6.33). The server refuses the rest; these only hide it. */
+  canPay?: boolean;
+  canCancel?: boolean;
+  canEditDetails?: boolean;
 }
 
 const LABELS: Record<BillingField, string> = {
@@ -24,7 +28,7 @@ const LABELS: Record<BillingField, string> = {
 };
 
 /** Billing details (SRS ACC-004): the name and address printed on invoices, and the account's billing currency. */
-export function BillingScreen({ csrfToken, fetchImpl }: BillingScreenProps) {
+export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel = true, canEditDetails = true }: BillingScreenProps) {
   const [billing, setBilling] = useState<BillingState | null>(null);
   const [form, setForm] = useState<BillingDetails>(EMPTY_DETAILS);
   const [errors, setErrors] = useState<Partial<Record<BillingField | 'form', string>>>({});
@@ -109,7 +113,7 @@ export function BillingScreen({ csrfToken, fetchImpl }: BillingScreenProps) {
         </Card>
       )}
 
-      <OrdersCard csrfToken={csrfToken} fetchImpl={fetchImpl} />
+      <OrdersCard csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} canCancel={canCancel} />
 
       <Card title="Billing details">
         {billing === null && message === null ? (
@@ -118,6 +122,8 @@ export function BillingScreen({ csrfToken, fetchImpl }: BillingScreenProps) {
           </p>
         ) : (
           <form onSubmit={(e) => void submit(e)} noValidate>
+            {!canEditDetails && <p className="pc-muted">Only the account owner can change billing details.</p>}
+            <fieldset className="pc-fieldset" disabled={!canEditDetails}>
             <div className="pc-form-grid">
               {BILLING_FIELDS.filter((f) => f !== 'country').map((field) => (
                 <TextField
@@ -148,12 +154,15 @@ export function BillingScreen({ csrfToken, fetchImpl }: BillingScreenProps) {
                 {errors.country && <p className="pc-field__error">{errors.country}</p>}
               </div>
             </div>
+            </fieldset>
             {errors.form && <Alert tone="danger">{errors.form}</Alert>}
-            <div className="pc-row pc-form-actions">
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : 'Save billing details'}
-              </Button>
-            </div>
+            {canEditDetails && (
+              <div className="pc-row pc-form-actions">
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save billing details'}
+                </Button>
+              </div>
+            )}
           </form>
         )}
       </Card>
@@ -162,7 +171,7 @@ export function BillingScreen({ csrfToken, fetchImpl }: BillingScreenProps) {
 }
 
 /** The account's orders (ORD-004): snapshot totals, newest first. */
-function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: typeof fetch | undefined }) {
+function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: string; fetchImpl?: typeof fetch | undefined; canPay: boolean; canCancel: boolean }) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Order | null>(null);
@@ -261,7 +270,7 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
                       <Button variant="secondary" onClick={() => setViewing(o)} aria-haspopup="dialog" aria-label={`View invoice ${o.invoiceNumber}`}>
                         View invoice
                       </Button>
-                      {o.status === 'pending_payment' && (
+                      {canCancel && o.status === 'pending_payment' && (
                         <Button variant="ghost" onClick={() => setCancelling(o)} aria-haspopup="dialog" aria-label={`Cancel order ${o.number}`}>
                           Cancel order
                         </Button>
@@ -275,7 +284,7 @@ function OrdersCard({ csrfToken, fetchImpl }: { csrfToken: string; fetchImpl?: t
         </div>
       )}
       <Modal open={viewing !== null} title={viewing ? `Invoice ${viewing.invoiceNumber}` : 'Invoice'} size="lg" onClose={() => setViewing(null)}>
-        {viewing && <InvoiceView key={viewing.id} orderId={viewing.id} csrfToken={csrfToken} fetchImpl={fetchImpl} />}
+        {viewing && <InvoiceView key={viewing.id} orderId={viewing.id} csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} />}
       </Modal>
       <Modal
         open={cancelling !== null}

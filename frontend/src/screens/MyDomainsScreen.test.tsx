@@ -123,6 +123,14 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     expect(await within(dialog).findByText('You have changed this domain several times today. Try again in about 2 hours.')).toBeInTheDocument();
   });
 
+  it('shows no privacy switch to a role that cannot manage domains (THREAT-MODEL-IDENTITY §6.33)', async () => {
+    const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain({ privacy: 'public' })] }) });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={false} />);
+
+    expect(await screen.findByText('Public')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Make (private|public)/ })).not.toBeInTheDocument();
+  });
+
   it('offers the search when there are no domains', async () => {
     const user = userEvent.setup();
     const onFind = vi.fn();

@@ -22,11 +22,14 @@ export function InvoiceView({
   csrfToken,
   fetchImpl,
   navigate,
+  canPay = true,
 }: {
   orderId: string;
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
   navigate?: (url: string) => void;
+  /** Whether the role may pay (THREAT-MODEL-IDENTITY §6.33); the server refuses otherwise. */
+  canPay?: boolean;
 }) {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +186,7 @@ export function InvoiceView({
         </section>
       )}
 
-      {invoice.status === 'unpaid' && <PayPanel orderId={orderId} csrfToken={csrfToken} fetchImpl={fetchImpl} {...(navigate ? { navigate } : {})} />}
+      {canPay && invoice.status === 'unpaid' && <PayPanel orderId={orderId} csrfToken={csrfToken} fetchImpl={fetchImpl} {...(navigate ? { navigate } : {})} />}
 
       <div className="pc-invoice__actions">
         <Button variant="primary" disabled={downloading !== null} onClick={() => download(invoicePdfPath(orderId), invoice.number)}>

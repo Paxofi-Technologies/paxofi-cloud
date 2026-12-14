@@ -4,14 +4,17 @@ import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 
 export interface DashboardScreenProps {
-  onFindDomain: () => void;
-  /** Opens Billing, where unpaid invoices are paid. */
-  onBilling: () => void;
+  /** Opens domain search; left out when the role cannot place orders (§6.33). */
+  onFindDomain?: (() => void) | undefined;
+  /** Opens Billing, where unpaid invoices are paid; left out when the role cannot see billing. */
+  onBilling?: (() => void) | undefined;
   /** The signed-in customer's name. */
   fullName: string;
   /** Real two-step verification state; the banner shows only when it is off. */
   mfaEnabled?: boolean;
   onSetUpMfa?: () => void;
+  /** Whether the role may pay invoices (§6.33); the server refuses otherwise. */
+  canPay?: boolean;
   fetchImpl?: typeof fetch | undefined;
 }
 
@@ -28,7 +31,7 @@ const statusTone = (status: string) => (status === 'pending_payment' ? 'warning'
  * The customer's home page (THREAT-MODEL-COMMERCE.md CD-29). Every figure comes from the
  * account's own orders; nothing is invented while services are not provisioned yet.
  */
-export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled = true, onSetUpMfa, fetchImpl }: DashboardScreenProps) {
+export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled = true, onSetUpMfa, canPay = true, fetchImpl }: DashboardScreenProps) {
   const firstName = fullName.split(' ')[0] || fullName;
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -61,7 +64,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
           <h1>Welcome back, {firstName}</h1>
           <p className="pc-muted">Here is what is happening on your account.</p>
         </div>
-        <Button onClick={onFindDomain}>Register a domain</Button>
+        {onFindDomain && <Button onClick={onFindDomain}>Register a domain</Button>}
       </div>
 
       {!mfaEnabled && (
@@ -101,15 +104,17 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
           )}
 
           <div className="pc-grid-2">
-            <Card title="Recent orders" actions={orders.length > 0 ? <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
+            <Card title="Recent orders" actions={orders.length > 0 ? onBilling && <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
               {orders.length === 0 ? (
                 <div className="pc-stack">
-                  <p className="pc-muted">You have no orders yet. Find a domain name to get started.</p>
-                  <div>
-                    <Button variant="secondary" onClick={onFindDomain}>
-                      Find a domain
-                    </Button>
-                  </div>
+                  <p className="pc-muted">{onFindDomain ? 'You have no orders yet. Find a domain name to get started.' : 'This account has no orders yet.'}</p>
+                  {onFindDomain && (
+                    <div>
+                      <Button variant="secondary" onClick={onFindDomain}>
+                        Find a domain
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="pc-table-scroll">
@@ -160,9 +165,11 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                     {next.tax > 0 ? ` · includes ${next.taxName || 'tax'}` : ''}
                   </p>
                   <div className="pc-card__footer">
-                    <Button variant="secondary" block onClick={onBilling}>
-                      Pay now
-                    </Button>
+                    {canPay && onBilling && (
+                      <Button variant="secondary" block onClick={onBilling}>
+                        Pay now
+                      </Button>
+                    )}
                     {unpaid.length > 1 && <p className="pc-small pc-muted">You have {unpaid.length} unpaid invoices.</p>}
                     <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
                   </div>

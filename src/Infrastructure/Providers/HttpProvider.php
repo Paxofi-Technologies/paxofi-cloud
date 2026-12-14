@@ -68,6 +68,9 @@ use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
 use PaxofiCloud\Http\Middleware\ApiWriteGuardMiddleware;
 use PaxofiCloud\Http\Middleware\BodySizeLimitMiddleware;
+use PaxofiCloud\Http\Middleware\CustomerRoleMiddleware;
+use PaxofiCloud\Application\Contracts\AccountRoles;
+use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Http\Middleware\ErrorBoundaryMiddleware;
 use PaxofiCloud\Http\Middleware\RouteFallbackMiddleware;
 use PaxofiCloud\Http\Middleware\SecurityHeadersMiddleware;
@@ -168,15 +171,25 @@ final class HttpProvider implements Provider
             $logger = Resolve::get($c, Logger::class);
             $configuration = Resolve::get($c, Configuration::class);
 
-            return new MiddlewareStack(
+            $stack = [
                 // Outermost: headers apply even to error responses.
                 new SecurityHeadersMiddleware(),
                 new ErrorBoundaryMiddleware($logger, $configuration->get('app.debug', false) === true),
                 new BodySizeLimitMiddleware(),
                 new ApiWriteGuardMiddleware(self::appUrl($configuration)),
                 new AdminApiGuardMiddleware(self::adminUrl($configuration)),
-                new RouteFallbackMiddleware(),
-            );
+            ];
+            if ($configuration->get('app.role') !== 'payments-web') {
+                // THREAT-MODEL-IDENTITY §6.33: the customer API's role gate, before any controller.
+                $stack[] = new CustomerRoleMiddleware(
+                    static fn (): Sessions => Resolve::get($c, Sessions::class),
+                    static fn (): AccountRoles => Resolve::get($c, AccountRoles::class),
+                    $logger,
+                );
+            }
+            $stack[] = new RouteFallbackMiddleware();
+
+            return new MiddlewareStack(...$stack);
         });
 
         $container->singleton(ProblemDetailsExceptionHandler::class, static function (Container $c): ProblemDetailsExceptionHandler {

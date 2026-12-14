@@ -254,6 +254,7 @@
 /* ---------- Form sections (modals, settings) ---------- */
 .pc-form-section { border: 0; margin: 0 0 var(--pc-space-5); padding: 0; }
 .pc-form-section > legend { padding: 0; margin-bottom: var(--pc-space-3); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-primary); }
+.pc-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .pc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pc-space-4); }
 .pc-form-grid .pc-field { margin: 0; }
 .pc-form-grid__wide { grid-column: 1 / -1; }

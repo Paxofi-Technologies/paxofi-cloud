@@ -66,8 +66,8 @@ final class BillingStoreIntegrationTest extends IntegrationTestCase
         self::assertSame('100001', $found->details->postcode);
         self::assertNull($found->details->tin, 'a blank optional field is stored as null');
         self::assertSame(Currency::NGN, $found->currency);
-        self::assertTrue($this->store->isOwner(self::OWNER, self::ACCOUNT));
-        self::assertFalse($this->store->isOwner(self::OWNER, 'b1000000000000000000000000000002'));
+        self::assertTrue($this->store->may(self::OWNER, self::ACCOUNT, \PaxofiCloud\Domain\Identity\CustomerPermission::BillingDetails));
+        self::assertFalse($this->store->may(self::OWNER, 'b1000000000000000000000000000002', \PaxofiCloud\Domain\Identity\CustomerPermission::BillingDetails));
     }
 
     public function testALockedCurrencyCannotBeChangedBySavingAgain(): void

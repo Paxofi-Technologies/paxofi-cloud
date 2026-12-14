@@ -14,7 +14,7 @@ import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
 import { fetchMfaStatus } from './lib/mfa';
 import { paymentIdForPath } from './lib/payments';
-import { fetchSession, signOut, type SessionState } from './lib/session';
+import { can, fetchSession, signOut, type SessionState } from './lib/session';
 
 const NAV: readonly NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
@@ -147,6 +147,11 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   }
 
   const { session } = state;
+  // THREAT-MODEL-IDENTITY §6.33: the server refuses what the role does not allow; the portal only hides it.
+  const canOrder = can(session, 'orders.place');
+  const canSeeBilling = can(session, 'billing.view');
+  const nav = NAV.filter((item) => (item.id === 'domains' ? canOrder : item.id === 'billing' ? canSeeBilling : true));
+  const shown: Screen = (screen === 'domains' || screen === 'checkout') && !canOrder ? 'dashboard' : screen === 'billing' && !canSeeBilling ? 'dashboard' : screen;
 
   function go(next: Screen) {
     setPaymentId(null);
@@ -164,11 +169,12 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
 
   return (
     <AppShell
-      nav={NAV}
-      current={screen === 'checkout' ? 'domains' : screen}
+      nav={nav}
+      current={shown === 'checkout' ? 'domains' : shown}
       onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'billing' || id === 'security' ? id : 'dashboard')}
       userName={session.fullName}
       topbarActions={
+        canOrder && (
         <CartButton
           csrfToken={session.csrfToken}
           fetchImpl={fetchImpl}
@@ -177,22 +183,24 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onCheckout={() => go('checkout')}
           onFindDomains={() => go('domains')}
         />
+        )
       }
       onSignOut={() => {
         if (!signingOut) void handleSignOut();
       }}
     >
-      {screen === 'dashboard' && (
+      {shown === 'dashboard' && (
         <DashboardScreen
           fullName={session.fullName}
           mfaEnabled={mfaEnabled ?? true}
-          onFindDomain={() => go('domains')}
-          onBilling={() => go('billing')}
+          onFindDomain={canOrder ? () => go('domains') : undefined}
+          onBilling={canSeeBilling ? () => go('billing') : undefined}
+          canPay={can(session, 'payments.make')}
           onSetUpMfa={() => go('security')}
           fetchImpl={fetchImpl}
         />
       )}
-      {screen === 'domains' && (
+      {shown === 'domains' && (
         <DomainSearchScreen
           csrfToken={session.csrfToken}
           fetchImpl={fetchImpl}
@@ -201,8 +209,15 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onCartChange={() => setCartVersion((v) => v + 1)}
         />
       )}
-      {screen === 'my-domains' && <MyDomainsScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} onFindDomains={() => go('domains')} />}
-      {screen === 'checkout' && (
+      {shown === 'my-domains' && (
+        <MyDomainsScreen
+          csrfToken={session.csrfToken}
+          fetchImpl={fetchImpl}
+          onFindDomains={canOrder ? () => go('domains') : undefined}
+          canManage={can(session, 'domains.manage')}
+        />
+      )}
+      {shown === 'checkout' && (
         <CheckoutScreen
           csrfToken={session.csrfToken}
           fetchImpl={fetchImpl}
@@ -211,11 +226,19 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onCartChange={() => setCartVersion((v) => v + 1)}
         />
       )}
-      {screen === 'billing' && paymentId !== null && (
+      {shown === 'billing' && paymentId !== null && (
         <PaymentReturnScreen key={paymentId} paymentId={paymentId} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onBilling={() => go('billing')} />
       )}
-      {screen === 'billing' && paymentId === null && <BillingScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} />}
-      {screen === 'security' && <SecurityScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} onStatusChange={(status) => setMfaEnabled(status.totpEnabled)} />}
+      {shown === 'billing' && paymentId === null && (
+        <BillingScreen
+          csrfToken={session.csrfToken}
+          fetchImpl={fetchImpl}
+          canPay={can(session, 'payments.make')}
+          canCancel={can(session, 'orders.cancel')}
+          canEditDetails={can(session, 'account.billing_details')}
+        />
+      )}
+      {shown === 'security' && <SecurityScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} onStatusChange={(status) => setMfaEnabled(status.totpEnabled)} />}
     </AppShell>
   );
 }
