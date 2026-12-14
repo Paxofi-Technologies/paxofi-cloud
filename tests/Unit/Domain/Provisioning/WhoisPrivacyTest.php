@@ -28,4 +28,15 @@ final class WhoisPrivacyTest extends TestCase
         self::assertSame(WhoisPrivacy::Private, WhoisPrivacy::ofStored(null), 'PV-102');
         self::assertSame(WhoisPrivacy::Public, WhoisPrivacy::ofStored('public'));
     }
+
+    public function testPrivacyCanBeChangedOnlyWhereTheCallIsBuiltAndOffered(): void
+    {
+        self::assertNull(WhoisPrivacy::unchangeableReason('spaceship', 'com', true), 'PV-113');
+        self::assertNull(WhoisPrivacy::unchangeableReason('domainnameapi', 'co.uk', true));
+        self::assertSame('registry', WhoisPrivacy::unchangeableReason('spaceship', 'com.ng', true), 'PV-112 first');
+        self::assertSame('registrar', WhoisPrivacy::unchangeableReason('namecheap', 'com', true), 'R-27');
+        self::assertSame('registrar', WhoisPrivacy::unchangeableReason('dynadot', 'com', true), 'R-27');
+        self::assertSame('registrar', WhoisPrivacy::unchangeableReason('go54', 'com', true), 'R-23');
+        self::assertSame('extension', WhoisPrivacy::unchangeableReason('spaceship', 'com', false), 'PV-108 (1)');
+    }
 }

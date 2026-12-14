@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -14,15 +15,17 @@ use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
+use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
 
 /**
  * Domain registration at DomainNameAPI (THREAT-MODEL-PROVISIONING.md PV-15,
  * PV-21): `POST domains/register-with-contacts` and `GET domains/info`, both
  * through the client's guarded call(). Request fields follow the vendor's
  * own client (DR-1, inferred, R-3). Only the status, `success`, `domainName`
- * and `id` of a reply are read.
+ * and `id` of a reply are read. It also changes a registered domain's
+ * privacy with `POST domains/privacy` (PV-118 to PV-120, R-26).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -81,6 +84,28 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar
         }
 
         return JobOutcome::retryUncertain('registration_unconfirmed');
+    }
+
+    /** PV-120: the vendor client's DomainPrivacyInput, which has no reason field. */
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::Privacy, [], [
+                'domainName' => $domain,
+                'privacyStatus' => $privacy === WhoisPrivacy::Private,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return PrivacyReply::writesDisabled();
+        } catch (RegistrarUnavailable $e) {
+            return PrivacyReply::ofUnavailable($e);
+        }
+        $outcome = PrivacyReply::ofStatus($response->status);
+        // PV-119: a 2xx that says it did not succeed is a refusal, for staff.
+        if ($outcome->result === JobOutcome::SUCCEEDED && (self::json($response)['success'] ?? null) === false) {
+            return JobOutcome::needsStaff('privacy_refused');
+        }
+
+        return $outcome;
     }
 
     /** PV-21 for a register reply. */

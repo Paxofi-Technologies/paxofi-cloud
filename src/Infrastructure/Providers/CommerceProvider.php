@@ -32,6 +32,9 @@ use PaxofiCloud\Http\Controllers\BillingDetailsController;
 use PaxofiCloud\Application\Checkout\Checkout;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
+use PaxofiCloud\Http\Controllers\DomainsController;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
 use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
@@ -179,6 +182,14 @@ final class CommerceProvider implements Provider
                     new SystemClock(),
                 ),
             );
+        });
+        // The customer's domains and their WHOIS privacy (THREAT-MODEL-PROVISIONING.md PV-114 to PV-117): changes are queued, never sent from here.
+        $container->singleton(DomainsController::class, static function (Container $c): DomainsController {
+            return new DomainsController(new DomainPrivacy(
+                new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ), Resolve::get($c, Sessions::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {

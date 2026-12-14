@@ -20,6 +20,13 @@ enum WhoisPrivacy: string
      */
     public const array FREE_PRIVACY = ['domainnameapi', 'namecheap', 'dynadot', 'spaceship'];
 
+    /**
+     * PV-113, PV-120: the registrars whose privacy call is built, so privacy
+     * can be changed after registration. Namecheap and Dynadot wait for their
+     * documentation (R-27); go54 has no free privacy (R-23).
+     */
+    public const array CHANGEABLE = ['domainnameapi', 'spaceship'];
+
     /** A line stored before the choice existed is registered as private (PV-102). */
     public static function ofStored(?string $value): self
     {
@@ -30,6 +37,17 @@ enum WhoisPrivacy: string
     public static function offered(string $registrar, bool $extensionOffers): bool
     {
         return $extensionOffers && in_array($registrar, self::FREE_PRIVACY, true);
+    }
+
+    /** PV-113: why a registered domain's privacy can or cannot be changed; null when it can. */
+    public static function unchangeableReason(string $registrar, string $tld, bool $extensionOffers): ?string
+    {
+        return match (true) {
+            self::byRegistry($tld) => 'registry',
+            !in_array($registrar, self::CHANGEABLE, true) => 'registrar',
+            !$extensionOffers => 'extension',
+            default => null,
+        };
     }
 
     /**

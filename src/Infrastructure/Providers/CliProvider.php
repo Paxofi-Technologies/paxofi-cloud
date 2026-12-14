@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
 use PaxofiCloud\Integration\Security\TurnstileVerification;
@@ -485,7 +488,8 @@ final readonly class CliProvider implements Provider
             $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
-            $registrationHandler = static function () use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
+            // PV-118: the same registrars, unwrapped, change privacy after registration; handed back through $privacyChangers.
+            $registrationHandler = static function (?array &$privacyChangers = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -542,6 +546,8 @@ final readonly class CliProvider implements Provider
                     $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);
                 }
 
+                $privacyChangers = $registrars;
+
                 // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
                 $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
                 $registrars = array_map(static fn (DomainRegistrar $registrar): DomainRegistrar => new CircuitBreakingRegistrar($registrar, $circuit), $registrars);
@@ -585,13 +591,29 @@ final readonly class CliProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 self::provisioningAlerts($c),
-            ), static fn (): ProvisioningWorker => new ProvisioningWorker(
-                self::provisioningJobs($c),
-                new SystemClock(),
-                [$registrationHandler()],
-                alerts: self::provisioningAlerts($c),
-                logger: Resolve::get($c, Logger::class),
-            ), static fn (): ServiceCheckWorker => new ServiceCheckWorker(
+            ), static function () use ($c, $registrationHandler): ProvisioningWorker {
+                $registrars = [];
+                $handler = $registrationHandler($registrars);
+                // PV-120: only the registrars whose privacy call is built.
+                $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
+                $alerts = self::provisioningAlerts($c);
+
+                return new ProvisioningWorker(
+                    self::provisioningJobs($c),
+                    new SystemClock(),
+                    [$handler],
+                    alerts: $alerts,
+                    logger: Resolve::get($c, Logger::class),
+                    privacy: new DomainPrivacyWorker(
+                        self::domainPrivacyStore($c),
+                        new SystemClock(),
+                        $changers,
+                        Resolve::get($c, AuditTrail::class),
+                        $alerts,
+                        Resolve::get($c, Logger::class),
+                    ),
+                );
+            }, static fn (): ServiceCheckWorker => new ServiceCheckWorker(
                 Resolve::get($c, RedisClient::class),
                 new TlsReachability(),
                 new SystemClock(),
@@ -819,6 +841,11 @@ final readonly class CliProvider implements Provider
         }
 
         return $hosts;
+    }
+
+    private static function domainPrivacyStore(Container $c): MysqlDomainPrivacyStore
+    {
+        return new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
     }
 
     private static function provisioningJobs(Container $c): MysqlProvisioningJobStore

@@ -142,17 +142,24 @@ final class RegistrarWriteCoverageTest extends TestCase
 
     public function testSpaceshipWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
-        // PV-93, PV-T66: saving a contact and registering are the only Spaceship writes.
+        // PV-93, PV-T66: saving a contact, registering and (PV-120) changing privacy are the only Spaceship writes.
         $writes = array_values(array_filter(SpaceshipOperation::cases(), static fn (SpaceshipOperation $o): bool => $o->spec()[2]->isWrite()));
-        self::assertSame([SpaceshipOperation::ContactSave, SpaceshipOperation::DomainCreate], $writes);
-        self::assertSame([RegistrarAction::Contacts, RegistrarAction::Register], [SpaceshipOperation::ContactSave->spec()[2], SpaceshipOperation::DomainCreate->spec()[2]]);
+        self::assertSame([SpaceshipOperation::ContactSave, SpaceshipOperation::DomainCreate, SpaceshipOperation::PrivacyPreference], $writes);
+        self::assertSame(
+            [RegistrarAction::Contacts, RegistrarAction::Register, RegistrarAction::Privacy],
+            [SpaceshipOperation::ContactSave->spec()[2], SpaceshipOperation::DomainCreate->spec()[2], SpaceshipOperation::PrivacyPreference->spec()[2]],
+        );
 
         $credentials = new StaticCredentialSource(['spaceship-staging' => '{"api_key":"abcdefgh12","api_secret":"secret-1234"}']);
         $audit = new InMemoryAuditLog();
         $guard = new RegistrarWriteGuard(false, new AuditTrail($audit, new FixedClock(new \DateTimeImmutable('2026-10-25T06:00:00Z')), new RecordingLogger()));
         $transport = new FakeProviderTransport();
         $client = new SpaceshipClient($transport, $credentials, 'spaceship-staging', $guard);
-        foreach ([[SpaceshipOperation::ContactSave, null, ['firstName' => 'A']], [SpaceshipOperation::DomainCreate, 'example.com', ['years' => 1]]] as [$operation, $domain, $json]) {
+        foreach ([
+            [SpaceshipOperation::ContactSave, null, ['firstName' => 'A']],
+            [SpaceshipOperation::DomainCreate, 'example.com', ['years' => 1]],
+            [SpaceshipOperation::PrivacyPreference, 'example.com', ['privacyLevel' => 'public', 'userConsent' => true]],
+        ] as [$operation, $domain, $json]) {
             try {
                 $client->call($operation, $domain, $json);
                 self::fail('a Spaceship write went out with writes disabled: ' . $operation->value);
@@ -161,7 +168,7 @@ final class RegistrarWriteCoverageTest extends TestCase
         }
         self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
         self::assertSame([], $transport->sent);
-        self::assertCount(2, $audit->events);
+        self::assertCount(3, $audit->events);
 
         // Reads pass the guard even with writes disabled, and only then is the credential loaded.
         $transport->expect('POST', '/domains/available', 200, ['domains' => []])

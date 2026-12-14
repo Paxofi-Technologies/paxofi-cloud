@@ -381,4 +381,18 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertNull(JobOutcome::succeeded('ref with spaces')->providerRef);
         self::assertSame('abc-123.X:9', JobOutcome::succeeded('abc-123.X:9')->providerRef);
     }
+
+    public function testEachPassAlsoRunsDuePrivacyChanges(): void
+    {
+        $domains = new \PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore();
+        $domains->domain('f1000000000000000000000000000001', 'a1000000000000000000000000000001', 'example.com');
+        $domains->add(new \PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange('f1000000000000000000000000000001', null, \PaxofiCloud\Domain\Provisioning\WhoisPrivacy::Public, 'customer', 'd1000000000000000000000000000001', null, $this->clock->now(), $this->clock->now()), 5, 86400);
+        $changer = new \PaxofiCloud\Tests\Support\ScriptedPrivacyChanger('spaceship', false, [JobOutcome::succeeded()]);
+        $privacy = new \PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker($domains, $this->clock, [$changer], \PaxofiCloud\Tests\Support\AuditFixtures::trail());
+
+        $ran = (new ProvisioningWorker($this->store, $this->clock, [], privacy: $privacy))->runOnce();
+
+        self::assertSame(1, $ran, 'even with no job handler');
+        self::assertCount(1, $changer->calls);
+    }
 }

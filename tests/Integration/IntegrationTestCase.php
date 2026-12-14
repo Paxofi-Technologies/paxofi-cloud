@@ -54,6 +54,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo = self::pdo();
         $pdo->exec('DROP TABLE IF EXISTS order_line_privacy_changes');
         $pdo->exec('DROP TABLE IF EXISTS order_compensations');
+        $pdo->exec('DROP TABLE IF EXISTS domain_privacy_changes');
         $pdo->exec('DROP TABLE IF EXISTS domains');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_job_events');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_jobs');
