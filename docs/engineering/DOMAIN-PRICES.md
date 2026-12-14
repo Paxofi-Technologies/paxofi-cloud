@@ -110,12 +110,13 @@ production.
 The Domain costs page has one tab per registrar; "Sync now" asks only the
 registrar on screen.
 
-## Retired: Spaceship price check (SP-3, SP-7, SP-11)
+## Removed: Spaceship price check (SP-3, SP-7, SP-11, SP-12)
 
-Spaceship now publishes a price list, so it is synced like the other registrars and the
-price-check tab has been removed from Domain costs. The `prices:probe-spaceship` command and the
-stored check history stay until a later clean-up (domain-pricing R-12). The command still sends one
-availability request and feeds no costs.
+Spaceship now publishes a price list, so it is synced like the other registrars. The old price
+check is gone: its Domain costs tab, the `prices:probe-spaceship` command, the provider worker's
+check step and its admin endpoints are removed, and migration 0049 drops its history tables
+(`spaceship_price_checks`, `spaceship_price_check_items`). The drop cannot be undone. "Sync now" on
+the Spaceship tab now always runs the price sync.
 
 ## Domain extensions and selling prices (DX-2 to DX-13)
 

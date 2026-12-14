@@ -14,10 +14,8 @@ use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Pricing\FxRateUpdater;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
-use PaxofiCloud\Application\Registrar\PriceCheckRun;
 use PaxofiCloud\Application\Registrar\ApiCheckRun;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
-use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
 use PaxofiCloud\Application\Registrar\SyncRun;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 
@@ -30,8 +28,7 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * DR-8). The list of registrars is rebuilt at each of those checks, so a
  * registrar whose connection was just entered joins within a minute (NC-9).
  * It refreshes exchange rates once they are 20 hours old (tried at most
- * hourly), and runs a Spaceship price check when the admin console asks for one
- * (SP-3), once a Spaceship connection exists. It answers customer
+ * hourly). It answers customer
  * availability checks and staff lookup tests every loop, and about once a
  * minute moves the daily lookup self-test on by a few extensions (DS-31).
  * Every loop it also starts fulfilment of paid orders and runs due
@@ -50,7 +47,6 @@ final readonly class ProvidersWorkCommand implements Command
      * @param \Closure(): CredentialIntakeWorker $intake built lazily so keys are read only when it runs
      * @param (\Closure(): list<DomainCostSync>)|null $prices one price sync per active registrar, also built lazily
      * @param (\Closure(int): void)|null $sleep
-     * @param (\Closure(): ?SpaceshipPriceCheck)|null $spaceship the price check, or null while Spaceship is not connected
      * @param (\Closure(): FxRateUpdater)|null $fx exchange rates, refreshed when the accepted set is a day old (DX-1, DX-5)
      * @param (\Closure(): RegistrarCheckWorker)|null $registrarCheck customer availability checks (DS-13), answered every loop
      * @param (\Closure(): DomainLookupTestWorker)|null $lookupTest staff "Test a lookup" (DS-28), answered every loop
@@ -66,7 +62,6 @@ final readonly class ProvidersWorkCommand implements Command
         private Console $console,
         private ?\Closure $sleep = null,
         private ?\Closure $prices = null,
-        private ?\Closure $spaceship = null,
         private ?\Closure $fx = null,
         private ?\Closure $registrarCheck = null,
         private ?\Closure $lookupTest = null,
@@ -106,7 +101,6 @@ final readonly class ProvidersWorkCommand implements Command
             sleep($seconds);
         };
         $prices = [];
-        $check = null;
         $apiChecks = [];
         $fxTriedAt = 0;
         $deadline = time() + $maxSeconds;
@@ -189,16 +183,12 @@ final readonly class ProvidersWorkCommand implements Command
                 if ($due) {
                     $nextScheduleCheck = time() + self::SCHEDULE_CHECK_SECONDS;
                     $prices = $this->pricesSyncs();
-                    $check = $this->spaceshipCheck();
                     $apiChecks = $this->apiChecks();
                     // At most one exchange-rate attempt per hour, whether it worked or not.
                     if ($this->fx !== null && time() - $fxTriedAt >= 3600) {
                         $fxTriedAt = time();
                         $this->refreshRates();
                     }
-                }
-                if ($check !== null) {
-                    $this->runCheck($check);
                 }
                 foreach ($apiChecks as $apiCheck) {
                     $this->runApiCheck($apiCheck);
@@ -252,32 +242,6 @@ final readonly class ProvidersWorkCommand implements Command
             }
         } catch (\Throwable $e) {
             $this->console->error('Exchange rate update error: ' . $e::class);
-        }
-    }
-
-    private function spaceshipCheck(): ?SpaceshipPriceCheck
-    {
-        if ($this->spaceship === null) {
-            return null;
-        }
-        try {
-            return ($this->spaceship)();
-        } catch (\Throwable $e) {
-            $this->console->error('Spaceship price check could not be prepared: ' . $e::class);
-
-            return null;
-        }
-    }
-
-    private function runCheck(SpaceshipPriceCheck $check): void
-    {
-        try {
-            $run = $check->runIfRequested();
-            if ($run instanceof PriceCheckRun) {
-                $this->console->line(sprintf('Spaceship price check: %s, %d of %d priced.', $run->failure ?? 'done', $run->priced(), $run->asked));
-            }
-        } catch (\Throwable $e) {
-            $this->console->error('Spaceship price check error: ' . $e::class);
         }
     }
 

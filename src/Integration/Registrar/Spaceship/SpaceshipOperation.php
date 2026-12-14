@@ -9,13 +9,12 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
 /**
  * Every Spaceship call this adapter may make, with its method, path and the
  * registrar action it performs. A request can only be built from one of
- * these, so a write can never go out under a read's name (DR-4, SP-T4). A
+ * these, so a write can never go out under a read's name (DR-4). A
  * path with `{domain}` is filled only with a name RegistrationRequest has
  * checked (THREAT-MODEL-PROVISIONING.md PV-93).
  */
 enum SpaceshipOperation: string
 {
-    case Availability = 'domains_available';
     case DomainPricing = 'domain_pricing';
     case ContactSave = 'contact_save';
     case DomainCreate = 'domain_create';
@@ -26,7 +25,6 @@ enum SpaceshipOperation: string
     public function spec(): array
     {
         return match ($this) {
-            self::Availability => ['POST', '/domains/available', RegistrarAction::Availability],
             self::DomainPricing => ['GET', '/domains/{domain}/pricing', RegistrarAction::Availability],
             self::ContactSave => ['PUT', '/contacts', RegistrarAction::Contacts],
             self::DomainCreate => ['POST', '/domains/{domain}', RegistrarAction::Register],
