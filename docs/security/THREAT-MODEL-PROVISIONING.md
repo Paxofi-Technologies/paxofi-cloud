@@ -356,7 +356,7 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | PV-T69 | R | Nobody can show that the customer agreed to publication | 2 | 2 | PV-103 consent time on the line and in the order-placed audit event | `CheckoutTest` |
 | PV-T70 | T | Turning privacy on charges us a fee the line was not priced for | 2 | 2 | PV-104, PV-106 only free options are sent; go54 not offered until confirmed (R-23) | each registrar's test |
 | PV-T71 | E | Staff publish a customer's details, or change privacy unaudited | 1 | 3 | PV-108 staff can only switch a line to private, with a reason; both staff controls are audited | `ExtensionsAdminTest`, `StaffJobActionsTest`, `ProvisioningStoreIntegrationTest` |
-| PV-T72 | I | A .ng customer is told their details are hidden while the registry publishes them | 1 | 3 | PV-112 relies on the registry's published redaction; R-25 checks a live record | `CheckoutTest`, `ExtensionsAdminTest` |
+| PV-T72 | I | A .ng customer is told their details are hidden while the registry publishes them | 1 | 3 | PV-112 relies on the registry's redaction, confirmed on live records (R-25, 14 Dec 2026) | `CheckoutTest`, `ExtensionsAdminTest` |
 
 ## 6. Residual risks
 
@@ -386,7 +386,7 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | R-22 | ~~Spaceship has no cost source yet (PV-101), so it is never chosen.~~ Closed: the Spaceship price sync (domain-pricing §8.7, SP-8 to SP-10) gives it costs. | — |
 | R-23 | ~~DomainNameAPI's privacy price is unconfirmed~~ (confirmed free, 13 Dec 2026). go54's ID protection is a paid, renewable service, so go54 lines are not offered privacy. The .ng registry (NiRA) has redacted registrant details in public WHOIS for every .ng name since June 2025, which would make .ng lines private without any go54 add-on. | Closed by the CEO's decision: .ng lines are private by the registry (PV-112), checked by R-25. |
 | R-24 | Privacy cannot yet be changed after registration, and renewals and transfers do not carry it. | Claude: propose the change-privacy action, with its own threat model, when the CEO wants it. |
-| R-25 | PV-112 rests on NiRA's announcement, not a record we have looked up. | Staff: after the first .ng registration, look the name up in NiRA's WHOIS or RDAP and confirm the registrant's name, email, phone and address are hidden; if not, revert PV-112 so .ng lines need consent again. |
+| R-25 | ~~PV-112 rests on NiRA's announcement, not a record we have looked up.~~ Closed 14 Dec 2026: the CEO looked up two live .ng names in public WHOIS, one under `ng` held by go54 and one under `com.ng` held by another registrar. Both records show only the domain (dates, status, name servers) and the registrar; neither has any registrant section, so no name, email, phone or address is published. NiRA's own RDAP server was returning errors that day, so the check used a public WHOIS lookup. | Staff: if a .ng record is ever seen with registrant details, revert PV-112 so .ng lines need consent again. |
 
 ## 7. Review log
 
@@ -415,3 +415,4 @@ CEO request, 13 Dec 2026: the customer chooses, during the order, whether their 
 | 13 Dec 2026 | Built section 4.14: the choice and consent on the line (migration 0048), the checkout choice, each registrar's mapping, the extension switch and the staff switch to private. PV-108 (2) is limited to a job that waits for staff and is not uncertain. Evidence names updated. |
 | 13 Dec 2026 | Before code: PV-112, PV-T72, R-25. Lines under `ng` are private by the .ng registry's redaction, with no choice and no go54 add-on; R-23's .ng question closed by the CEO's decision. |
 | 14 Dec 2026 | R-10 closed: the CEO confirmed a second staff member holds `billing.refund.approve`. |
+| 14 Dec 2026 | R-25 closed: two live .ng WHOIS records (`ng` at go54, `com.ng` at another registrar) publish no registrant details, confirming PV-112. PV-T72 updated. |
