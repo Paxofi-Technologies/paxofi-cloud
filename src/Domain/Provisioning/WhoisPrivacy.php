@@ -22,10 +22,10 @@ enum WhoisPrivacy: string
 
     /**
      * PV-113, PV-120: the registrars whose privacy call is built, so privacy
-     * can be changed after registration. Namecheap and Dynadot wait for their
-     * documentation (R-27); go54 has no free privacy (R-23).
+     * can be changed after registration (Dynadot by PV-130). Namecheap waits
+     * for its documentation (R-27); go54 has no free privacy (R-23).
      */
-    public const array CHANGEABLE = ['domainnameapi', 'spaceship'];
+    public const array CHANGEABLE = ['domainnameapi', 'dynadot', 'spaceship'];
 
     /** A line stored before the choice existed is registered as private (PV-102). */
     public static function ofStored(?string $value): self

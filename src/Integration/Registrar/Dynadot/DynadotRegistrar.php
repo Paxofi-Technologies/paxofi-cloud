@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Dynadot;
 
-use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
+use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
 
 /**
  * Domain registration at Dynadot (THREAT-MODEL-PROVISIONING.md §4.12,
@@ -21,9 +23,10 @@ use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
  * the client's guarded, signed call(). Dynadot publishes each command's error
  * codes, so a 400 is a clean refusal; a 409 can mean the domain is already
  * ours, so it is uncertain and only the lookup decides (PV-90). No premium,
- * coupon or reseller parameters are ever sent (PV-87).
+ * coupon or reseller parameters are ever sent (PV-87). Privacy is changed
+ * with `set_privacy` (§4.16, PV-128 to PV-131).
  */
-final readonly class DynadotRegistrar implements DomainRegistrar
+final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger
 {
     private const array CONTACTS = ['registrant_contact', 'admin_contact', 'tech_contact', 'billing_contact'];
 
@@ -112,6 +115,35 @@ final readonly class DynadotRegistrar implements DomainRegistrar
         }
 
         return JobOutcome::retryUncertain('registration_unconfirmed');
+    }
+
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    {
+        try {
+            // PV-128: `full` is the free privacy; `partial` is never sent.
+            $response = $this->client->call(DynadotOperation::Privacy, $domain, ['privacy_level' => $privacy === WhoisPrivacy::Public ? 'off' : 'full']);
+        } catch (RegistrarWritesDisabled) {
+            return PrivacyReply::writesDisabled();
+        } catch (RegistrarUnavailable $e) {
+            return PrivacyReply::ofUnavailable($e);
+        }
+        if (in_array($response->status, [301, 302], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        $document = self::document($response);
+        $code = self::code($response, $document);
+
+        // PV-129: Dynadot's own codes; the message is never read.
+        return match (true) {
+            $code === 200 && self::success($response->status) && $document !== null => JobOutcome::succeeded(),
+            $code === 401 => JobOutcome::needsStaff('registrar_unauthorised'),
+            // At Dynadot a 403 means this domain may not have that privacy (PV-T82).
+            $code === 400, $code === 403 => JobOutcome::needsStaff('privacy_refused'),
+            $code === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $code === 429 => JobOutcome::retry('rate_limited'),
+            // 409 includes "try again later"; 5xx and anything unreadable are retried (PV-118 ends them at staff).
+            default => JobOutcome::retry('provider_error'),
+        };
     }
 
     /** @param array<array-key, mixed>|null $document */
