@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Orders;
 
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -31,6 +33,8 @@ final readonly class AdminOrders
         private AdminOrderSearch $search,
         private RateLimiter $limiter,
         private AuditTrail $audit,
+        /** THREAT-MODEL-PROVISIONING.md PV-123: the order's registered domains and their privacy. */
+        private ?DomainPrivacyStore $domains = null,
     ) {
     }
 
@@ -100,6 +104,10 @@ final readonly class AdminOrders
         $account = is_array($customer) && is_string($customer['account_id'] ?? null) ? $customer['account_id'] : null;
         if ($this->limiter->hit('order-viewed:' . $staffId . ':' . $orderId, 1, self::VIEW_RECORD_WINDOW_SECONDS) === 0) {
             $this->audit->record(AuditEventType::ORDER_VIEWED, AuditEvent::SUCCESS, $client, accountId: $account, details: ['subject' => $staffId, 'order' => $orderId]);
+        }
+
+        if ($this->domains !== null) {
+            $detail['domains'] = array_map(static fn (OwnedDomain $d): array => $d->toStaffArray(), $this->domains->forOrder($orderId));
         }
 
         return $detail;

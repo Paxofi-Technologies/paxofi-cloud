@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Simulated;
 
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
  * The registrar staging uses instead of a real one (THREAT-MODEL-PROVISIONING.md
@@ -14,9 +16,12 @@ use PaxofiCloud\Domain\Provisioning\JobOutcome;
  * nothing; it answers as the named registrar would, so the whole flow can be
  * tested. Names starting `simulate-taken-` are refused and names starting
  * `simulate-timeout-` behave like a timeout. It cannot be built in production.
+ * It also changes the privacy of the domains it "registered" (PV-126):
+ * `simulate-privacy-refused-` names are refused, for testing the staff path.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger
 {
+    public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
     public const string TIMEOUT = 'simulate-timeout-';
 
@@ -55,6 +60,11 @@ final readonly class SimulatedRegistrar implements DomainRegistrar
         return str_starts_with($domain, self::TIMEOUT) || str_starts_with($domain, self::TAKEN)
             ? JobOutcome::retryUncertain('registration_unconfirmed')
             : JobOutcome::succeeded(self::reference($domain));
+    }
+
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    {
+        return str_starts_with($domain, self::PRIVACY_REFUSED) ? JobOutcome::needsStaff('privacy_refused') : JobOutcome::succeeded();
     }
 
     private static function reference(string $domain): string

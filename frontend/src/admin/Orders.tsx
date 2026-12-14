@@ -2,10 +2,11 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
+import { changeFailed, changeOpen, UNCHANGEABLE_TEXT } from '../lib/myDomains';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
-import { describeWait } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob } from './adminApi';
+import { describeWait, type ApiResult } from '../lib/api';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, makeDomainPrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob, type AdminOrderDomain } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -339,6 +340,8 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   const [jobAction, setJobAction] = useState<{ job: AdminProvisioningJob; action: StaffJobAction } | null>(null);
   // Provisioning PV-108 (2): the "Make WHOIS private" dialog.
   const [privateJob, setPrivateJob] = useState<AdminProvisioningJob | null>(null);
+  // Provisioning PV-123: the "Make private" dialog for a registered domain.
+  const [privateDomain, setPrivateDomain] = useState<AdminOrderDomain | null>(null);
   const mayManageJobs = session !== undefined && session.permissions.includes('provisioning.job.manage');
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
   const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
@@ -460,7 +463,39 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onMakeDomainPrivate={
+          mayManageJobs
+            ? (domain) => {
+                setNotice(null);
+                setCheckMessage(null);
+                setPrivateDomain(domain);
+              }
+            : undefined
+        }
       />
+      {session !== undefined && (
+        <Modal
+          open={privateDomain !== null}
+          title={privateDomain !== null ? `Make WHOIS private: ${privateDomain.name}` : 'Make WHOIS private'}
+          description="The registrar will hide the customer's details for this domain. Only the customer can make it public again."
+          onClose={() => setPrivateDomain(null)}
+        >
+          {privateDomain !== null && (
+            <MakePrivateForm
+              key={privateDomain.id}
+              domain={privateDomain.name}
+              submit={(reason, code) => makeDomainPrivate(session.csrfToken, { domain_id: privateDomain.id, reason, code }, fetchImpl)}
+              doneMessage={`${privateDomain.name} will be made private at the registrar within a few minutes.`}
+              onCancel={() => setPrivateDomain(null)}
+              onDone={(message) => {
+                setPrivateDomain(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
       {session !== undefined && (
         <Modal
           open={privateJob !== null}
@@ -471,9 +506,9 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
           {privateJob !== null && (
             <MakePrivateForm
               key={privateJob.id}
-              job={privateJob}
-              session={session}
-              fetchImpl={fetchImpl}
+              domain={privateJob.domain}
+              submit={(reason, code) => makeJobLinePrivate(session.csrfToken, { job_id: privateJob.id, reason, code }, fetchImpl)}
+              doneMessage={`${privateJob.domain} will be registered with WHOIS privacy. Retry the job when it is ready to register.`}
               onCancel={() => setPrivateJob(null)}
               onDone={(message) => {
                 setPrivateJob(null);
@@ -782,6 +817,7 @@ function OrderDetailBody({
   onRelease,
   onJobAction,
   onMakePrivate,
+  onMakeDomainPrivate,
   checking = null,
   fetchImpl,
 }: {
@@ -794,6 +830,7 @@ function OrderDetailBody({
   onRelease?: (() => void) | undefined;
   onJobAction?: ((job: AdminProvisioningJob, action: StaffJobAction) => void) | undefined;
   onMakePrivate?: ((job: AdminProvisioningJob) => void) | undefined;
+  onMakeDomainPrivate?: ((domain: AdminOrderDomain) => void) | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
@@ -1063,6 +1100,72 @@ function OrderDetailBody({
           </p>
         )}
       </Card>
+
+      {detail.domains.length > 0 && (
+        <Card title="Registered domains">
+          <div className="pc-table-scroll">
+            <table className="pc-table">
+              <caption className="pc-visually-hidden">Domains registered from this order, with their WHOIS privacy</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Domain</th>
+                  <th scope="col">Registrar</th>
+                  <th scope="col">WHOIS privacy</th>
+                  <th scope="col">Last change</th>
+                  {onMakeDomainPrivate !== undefined && <th scope="col">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {detail.domains.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      {d.name}
+                      {d.simulated && (
+                        <>
+                          {' '}
+                          <Badge tone="warning">Simulated</Badge>
+                        </>
+                      )}
+                    </td>
+                    <td>{d.registrar}</td>
+                    <td>
+                      <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{d.privacy === 'private' ? 'Private' : 'Public'}</Badge>
+                      {d.unchangeableReason !== null && <span className="pc-muted"> {UNCHANGEABLE_TEXT[d.unchangeableReason]}</span>}
+                    </td>
+                    <td>
+                      {d.change === null ? (
+                        <span className="pc-muted">—</span>
+                      ) : (
+                        <>
+                          To {d.change.privacy} · {changeOpen(d) ? 'waiting' : changeFailed(d) ? 'needs staff' : d.change.state} ({formatWhen(d.change.requestedAt)})
+                          {d.lastCode !== null && (
+                            <>
+                              {' '}
+                              <code>{d.lastCode}</code>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </td>
+                    {onMakeDomainPrivate !== undefined && (
+                      <td>
+                        {/* PV-123: only to private; offered where the server would allow it, and the server checks again. */}
+                        {d.changeable && d.privacy === 'public' && !changeOpen(d) ? (
+                          <Button variant="secondary" onClick={() => onMakeDomainPrivate(d)}>
+                            Make WHOIS private
+                          </Button>
+                        ) : (
+                          <span className="pc-muted">—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <Card title="Refunds">
         {refunds.length === 0 ? (
@@ -1604,19 +1707,26 @@ const MAKE_PRIVATE_ERRORS: Record<string, string> = {
   already_private: 'This domain is already set to private.',
   privacy_not_offered: 'This registrar has no free WHOIS privacy we can turn on.',
   permission_denied: 'Your roles do not include provisioning jobs.',
+  privacy_change_pending: 'A privacy change for this domain is already waiting.',
+  privacy_unchanged: 'This domain is already private.',
+  privacy_change_unavailable: 'Privacy cannot be changed for this domain at its registrar.',
+  domain_not_found: 'This domain was not found. Reload the order.',
 };
 
-/** Provisioning PV-108 (2): switch a waiting job's line to WHOIS privacy, with a reason and the member's own fresh code. */
+/**
+ * Switch a domain to WHOIS privacy with a reason and the member's own fresh code: a waiting job's line before
+ * registration (provisioning PV-108 (2)) or a registered domain (PV-123). There is no switch to public.
+ */
 function MakePrivateForm({
-  job,
-  session,
-  fetchImpl,
+  domain,
+  submit: send,
+  doneMessage,
   onCancel,
   onDone,
 }: {
-  job: AdminProvisioningJob;
-  session: StaffSession;
-  fetchImpl?: typeof fetch | undefined;
+  domain: string;
+  submit: (reason: string, code: string) => Promise<ApiResult>;
+  doneMessage: string;
   onCancel: () => void;
   onDone: (message: string) => void;
 }) {
@@ -1638,11 +1748,11 @@ function MakePrivateForm({
     }
     setSaving(true);
     setError(null);
-    const result = await makeJobLinePrivate(session.csrfToken, { job_id: job.id, reason: reason.trim(), code }, fetchImpl);
+    const result = await send(reason.trim(), code);
     setSaving(false);
     setCode('');
     if (result.kind === 'ok') {
-      onDone(`${job.domain} will be registered with WHOIS privacy. Retry the job when it is ready to register.`);
+      onDone(doneMessage);
       return;
     }
     setError(
@@ -1655,9 +1765,9 @@ function MakePrivateForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label={`Make WHOIS private for ${job.domain}`}>
+    <form onSubmit={(e) => void submit(e)} aria-label={`Make WHOIS private for ${domain}`}>
       <fieldset className="pc-form-section">
-        <legend>{job.domain}</legend>
+        <legend>{domain}</legend>
         <div className="pc-field">
           <label className="pc-field__label" htmlFor={reasonId}>
             Reason

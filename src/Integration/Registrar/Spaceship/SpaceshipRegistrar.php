@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -14,6 +15,7 @@ use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
 use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
+use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
 
 /**
  * Domain registration at Spaceship (THREAT-MODEL-PROVISIONING.md §4.13,
@@ -21,8 +23,9 @@ use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
  * the name's own price class (premium names stop here, PV-94), one saved
  * contact (PV-95), then the asynchronous register call, whose 202 is only
  * "accepted": the lookup decides when the domain is ours (PV-97, PV-98).
+ * It also changes a registered domain's privacy (PV-118 to PV-121).
  */
-final readonly class SpaceshipRegistrar implements DomainRegistrar
+final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger
 {
     private const string CONTACT_ID = '/^[A-Za-z0-9]{27,32}$/';
 
@@ -116,6 +119,26 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar
             'creating' => JobOutcome::retryUncertain('registration_pending'),
             default => JobOutcome::retryUncertain('registration_unconfirmed'),
         };
+    }
+
+    /**
+     * PV-120: `userConsent` is Spaceship's confirmation flag for any change; a
+     * public change is only queued once the customer's consent is stored (PV-115).
+     */
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    {
+        try {
+            $response = $this->client->call(SpaceshipOperation::PrivacyPreference, $domain, [
+                'privacyLevel' => $privacy === WhoisPrivacy::Public ? 'public' : 'high',
+                'userConsent' => true,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return PrivacyReply::writesDisabled();
+        } catch (RegistrarUnavailable $e) {
+            return PrivacyReply::ofUnavailable($e);
+        }
+
+        return PrivacyReply::ofStatus($response->status);
     }
 
     /**

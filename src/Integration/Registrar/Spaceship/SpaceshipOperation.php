@@ -20,6 +20,7 @@ enum SpaceshipOperation: string
     case DomainCreate = 'domain_create';
     case DomainInfo = 'domain_info';
     case TldPricing = 'tld_pricing';
+    case PrivacyPreference = 'privacy_preference';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -31,6 +32,8 @@ enum SpaceshipOperation: string
             self::DomainInfo => ['GET', '/domains/{domain}', RegistrarAction::DomainDetails],
             // THREAT-MODEL-DOMAIN-PRICING.md SP-8.
             self::TldPricing => ['GET', '/tlds/pricing', RegistrarAction::PriceList],
+            // THREAT-MODEL-PROVISIONING.md PV-120: a write, so the guard checks it first.
+            self::PrivacyPreference => ['PUT', '/domains/{domain}/privacy/preference', RegistrarAction::Privacy],
         };
     }
 

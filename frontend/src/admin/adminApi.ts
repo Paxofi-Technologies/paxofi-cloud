@@ -1,4 +1,5 @@
 import { postJson, type ApiResult } from '../lib/api';
+import { parseDomain, type OwnedDomain } from '../lib/myDomains';
 
 /**
  * Client for the staff admin API (identity threat model §6.18). It answers
@@ -1539,6 +1540,26 @@ export const actOnProvisioningJob = (
 export const makeJobLinePrivate = (csrfToken: string, body: { job_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/orders/jobs/make-private`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** Provisioning PV-123: a registered domain of the order, with its WHOIS privacy and the last change's code. */
+export interface AdminOrderDomain extends OwnedDomain {
+  registrar: string;
+  simulated: boolean;
+  lastCode: string | null;
+}
+
+function orderDomainRow(raw: unknown): AdminOrderDomain | null {
+  const domain = parseDomain(raw);
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null;
+  if (domain === null || r === null || typeof r.registrar !== 'string') return null;
+  const change = typeof r.change === 'object' && r.change !== null ? (r.change as Record<string, unknown>) : null;
+  const code = change !== null && typeof change.code === 'string' && /^[a-z][a-z_]{0,31}$/.test(change.code) ? change.code : null;
+  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code };
+}
+
+/** Provisioning PV-123: ask for a registered domain to be made private, with a reason. There is no switch to public. */
+export const makeDomainPrivate = (csrfToken: string, body: { domain_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domains/make-private`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 export interface AdminOrderDetail {
   order: {
     id: string;
@@ -1575,6 +1596,7 @@ export interface AdminOrderDetail {
   provisioning: AdminProvisioningJob[];
   compensation: AdminOrderCompensation | null;
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
+  domains: AdminOrderDomain[];
 }
 
 export type AdminOrderResult = { kind: 'loaded'; detail: AdminOrderDetail } | { kind: 'not_found' } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
@@ -1757,6 +1779,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       provisioning: (Array.isArray(body?.provisioning) ? body.provisioning : []).map(provisioningJobRow).filter((r): r is AdminProvisioningJob => r !== null),
       compensation: compensationRow(body?.compensation),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
+      domains: (Array.isArray(body?.domains) ? body.domains : []).map(orderDomainRow).filter((d): d is AdminOrderDomain => d !== null),
     },
   };
 }

@@ -405,6 +405,8 @@ final readonly class EmailTemplates
             ),
             'compensation' => sprintf('The automatic refund of undelivered lines on order %s needs staff (code %s). Refund it by hand if it is due.', $order, $code),
             'fraud_hold' => sprintf('Order %s was paid but is held for review before delivery (code %s). Open it to see why it was flagged, then release it for delivery or cancel and refund it in full.', $order, $code),
+            // THREAT-MODEL-PROVISIONING.md PV-119: the order and the code only.
+            'privacy_change' => sprintf('A WHOIS privacy change for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
         if ($uncertain) {

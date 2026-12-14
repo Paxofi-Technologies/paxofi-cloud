@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Provisioning;
 
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
@@ -18,7 +19,8 @@ use PaxofiCloud\Domain\Provisioning\JobState;
  * time under a lease, runs the kind's handler outside any transaction and
  * records the classified outcome. Only kinds with a handler are claimed
  * (PV-10). An uncertain job is never marked failed: money may have been
- * spent, so a person decides (PV-7, PV-T8).
+ * spent, so a person decides (PV-7, PV-T8). Each pass also runs due WHOIS
+ * privacy changes of registered domains (PV-118).
  */
 final readonly class ProvisioningWorker
 {
@@ -33,6 +35,7 @@ final readonly class ProvisioningWorker
      * @param \Closure(int, int): int|null $random jitter source, for tests
      * @param ProvisioningStaffAlerts|null $alerts told of every job that needs staff, and asked for the daily summary (PV-41, PV-45)
      * @param Logger|null $logger told of every handler exception, by class, code and place only (PV-8)
+     * @param DomainPrivacyWorker|null $privacy WHOIS privacy changes after registration (PV-118)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -41,6 +44,7 @@ final readonly class ProvisioningWorker
         private ?\Closure $random = null,
         private ?ProvisioningStaffAlerts $alerts = null,
         private ?Logger $logger = null,
+        private ?DomainPrivacyWorker $privacy = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -49,7 +53,7 @@ final readonly class ProvisioningWorker
         $this->handlers = $byKind;
     }
 
-    /** @return int jobs run in this pass */
+    /** @return int jobs and privacy changes run in this pass */
     public function runOnce(): int
     {
         foreach ($this->jobs->reclaimExpired($this->clock->now()) as $reclaimed) {
@@ -59,21 +63,22 @@ final readonly class ProvisioningWorker
             }
         }
         $this->alerts?->dailySummary();
+        $ran = $this->privacy?->runOnce() ?? 0;
         if ($this->handlers === []) {
-            return 0;
+            return $ran;
         }
         $kinds = array_map(static fn (string $kind): JobKind => JobKind::from($kind), array_keys($this->handlers));
-        $ran = 0;
-        while ($ran < self::BATCH) {
+        $jobs = 0;
+        while ($jobs < self::BATCH) {
             $job = $this->jobs->claim($kinds, $this->clock->now(), self::LEASE_SECONDS);
             if ($job === null) {
                 break;
             }
             $this->run($job);
-            $ran++;
+            $jobs++;
         }
 
-        return $ran;
+        return $ran + $jobs;
     }
 
     private function run(ClaimedJob $job): void
