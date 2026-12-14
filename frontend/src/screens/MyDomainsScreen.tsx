@@ -9,6 +9,7 @@ import {
   PRIVACY_ERRORS,
   publicConsentText,
   requestPrivacyChange,
+  NG_STILL_PUBLIC,
   UNCHANGEABLE_TEXT,
   type OwnedDomain,
   type Privacy,
@@ -129,6 +130,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains }: MyDomai
                       {changeOpen(d) && d.change && <p className="pc-muted">Changing to {label(d.change.privacy)}…</p>}
                       {changeFailed(d) && <p className="pc-muted">We could not change this; our team has been told.</p>}
                       {d.unchangeableReason && <p className="pc-muted">{UNCHANGEABLE_TEXT[d.unchangeableReason]}</p>}
+                      {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
                     <td>
                       {d.changeable && (
