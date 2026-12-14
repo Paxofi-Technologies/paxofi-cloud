@@ -41,7 +41,7 @@ final readonly class DomainRenewal
 {
     public const int YEARS = 1;
     /** PV-149, R-33: production registrars whose real renew call has shipped. A code list, not a setting. */
-    public const array PRODUCTION_RENEWS = [];
+    public const array PRODUCTION_RENEWS = ['domainnameapi'];
     private const string ID = '/^[a-f0-9]{32}$/';
     private const string KEY = '/^[A-Za-z0-9_-]{16,64}$/';
 
