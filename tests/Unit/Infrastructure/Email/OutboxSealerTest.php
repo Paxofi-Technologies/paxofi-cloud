@@ -33,10 +33,15 @@ final class OutboxSealerTest extends TestCase
         $pair = OutboxSealer::generateKeyPair();
         $other = OutboxSealer::generateKeyPair();
         $worker = OutboxSealer::forOpening($pair['public'], $pair['secret']);
+        // Flip one bit of the last byte, so the payload always changes (replacing characters
+        // with fixed ones left it unchanged whenever they already matched, about 1 run in 4,000).
+        $raw = sodium_base642bin(OutboxSealer::forSealing($pair['public'])->seal('xyz'), SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+        $raw[-1] = $raw[-1] ^ "\x01";
+        $tampered = sodium_bin2base64($raw, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
 
         foreach ([
             OutboxSealer::forSealing($other['public'])->seal('x'),
-            substr(OutboxSealer::forSealing($pair['public'])->seal('xyz'), 0, -2) . 'AA',
+            $tampered,
             'not-base64!!',
         ] as $bad) {
             try {
