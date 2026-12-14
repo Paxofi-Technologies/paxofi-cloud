@@ -97,11 +97,13 @@ final readonly class MysqlOrderStore implements OrderStore
                 );
                 foreach ($order->lines as $i => $line) {
                     $this->connection->execute(
-                        'INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, whois_privacy, whois_public_consent_at)
-                         VALUES (:order, :no, \'domain_register\', :domain, 1, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx, :privacy, :consent)',
+                        'INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, whois_privacy, whois_public_consent_at, renews_domain_id)
+                         VALUES (:order, :no, :kind, :domain, 1, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx, :privacy, :consent, :renews)',
                         [
                             'order' => $order->orderId,
                             'no' => $i + 1,
+                            'kind' => $line->kind(),
+                            'renews' => $line->renewsDomainId,
                             'domain' => $line->domain,
                             'price' => $line->priceMinor,
                             'tax' => $line->taxMinor,
@@ -111,7 +113,8 @@ final readonly class MysqlOrderStore implements OrderStore
                             'cost' => $line->costMinor,
                             'cost_currency' => $line->costCurrency,
                             'fx' => $line->fxSetId,
-                            'privacy' => $line->privacy->value,
+                            // PV-141: a renewal keeps the domain's privacy as it is.
+                            'privacy' => $line->renewsDomainId === null ? $line->privacy->value : null,
                             'consent' => $line->publicConsentAt === null ? null : self::utc($line->publicConsentAt),
                         ],
                     );
@@ -159,7 +162,7 @@ final readonly class MysqlOrderStore implements OrderStore
                         [
                             'invoice' => $order->invoiceId,
                             'no' => $i + 1,
-                            'description' => 'Domain registration: ' . $line->domain . ' (1 year)',
+                            'description' => $line->description(),
                             'amount' => $line->priceMinor,
                             'tax' => $line->taxMinor,
                             'total' => $line->totalMinor(),

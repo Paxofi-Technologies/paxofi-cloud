@@ -215,6 +215,8 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           fetchImpl={fetchImpl}
           onFindDomains={canOrder ? () => go('domains') : undefined}
           canManage={can(session, 'domains.manage')}
+          canRenew={canOrder}
+          onBilling={canSeeBilling ? () => go('billing') : undefined}
         />
       )}
       {shown === 'checkout' && (

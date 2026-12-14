@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal } from '../components';
 import { describeWait } from '../lib/api';
+import { formatRate } from '../lib/billing';
+import { newIdempotencyKey } from '../lib/checkout';
+import { formatMoney, money } from '../lib/money';
 import {
   changeFailed,
   changeOpen,
@@ -14,6 +17,7 @@ import {
   type OwnedDomain,
   type Privacy,
 } from '../lib/myDomains';
+import { fetchRenewalQuote, placeRenewal, RENEWAL_STATE_LABELS, renewalMessage, renewalState, type RenewalQuote, type RenewalState } from '../lib/renewal';
 
 export interface MyDomainsScreenProps {
   csrfToken: string;
@@ -22,9 +26,17 @@ export interface MyDomainsScreenProps {
   onFindDomains?: (() => void) | undefined;
   /** Whether the role may change WHOIS privacy (§6.33); the server refuses otherwise. */
   canManage?: boolean;
+  /** Whether the role may place orders, which a renewal is (§6.33, PV-147); the server refuses otherwise. */
+  canRenew?: boolean;
+  /** Opens Billing, where the renewal invoice is paid. */
+  onBilling?: (() => void) | undefined;
 }
 
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
+
+const dateText = (iso: string): string => new Date(iso).toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
+
+const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger'>> = { active: 'success', expiring: 'warning', grace: 'danger', expired: 'danger' };
 
 /**
  * The customer's registered domains with a WHOIS privacy switch
@@ -32,7 +44,7 @@ const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
  * needs the consent statement ticked again (PV-115); a change waits for the
  * registrar and is shown as "Changing to …" until it is done.
  */
-export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true }: MyDomainsScreenProps) {
+export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true, canRenew = false, onBilling }: MyDomainsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [asking, setAsking] = useState<{ domain: OwnedDomain; to: Privacy } | null>(null);
@@ -40,6 +52,12 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [renewing, setRenewing] = useState<OwnedDomain | null>(null);
+  const [quote, setQuote] = useState<RenewalQuote | null>(null);
+  const [renewError, setRenewError] = useState<string | null>(null);
+  const [renewTerms, setRenewTerms] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const renewKey = useRef('');
 
   useEffect(() => {
     let active = true;
@@ -78,7 +96,39 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
     else setError('We could not reach PaxofiCloud. Check your connection and try again.');
   }
 
+  function openRenewal(domain: OwnedDomain) {
+    setNotice(null);
+    setRenewError(null);
+    setRenewTerms(false);
+    setQuote(null);
+    renewKey.current = newIdempotencyKey();
+    setRenewing(domain);
+    void fetchRenewalQuote(domain.id, fetchImpl).then((result) => {
+      if (result.kind === 'ok') setQuote(result.quote);
+      else setRenewError(result.message);
+    });
+  }
+
+  async function renew() {
+    if (!renewing || !quote) return;
+    setPlacing(true);
+    setRenewError(null);
+    const result = await placeRenewal(renewing.id, renewTerms, renewKey.current, csrfToken, fetchImpl);
+    setPlacing(false);
+    if (result.kind === 'error') {
+      setRenewError(result.message);
+      return;
+    }
+    const open = { orderId: result.orderId, orderNumber: result.orderNumber, invoiceNumber: result.invoiceNumber };
+    setDomains((list) => list?.map((d) => (d.id === renewing.id ? { ...d, renewalOrder: open } : d)) ?? list);
+    setNotice(
+      `Renewal ordered for ${renewing.name}${result.invoiceNumber ? ` (invoice ${result.invoiceNumber})` : ''}. Pay the invoice in Billing and we will renew it straight away.`,
+    );
+    setRenewing(null);
+  }
+
   const toPublic = asking?.to === 'public';
+  const price = quote?.price ?? null;
 
   return (
     <div className="pc-stack">
@@ -117,6 +167,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                 <tr>
                   <th scope="col">Domain</th>
                   <th scope="col">Expires</th>
+                  <th scope="col">Renewal</th>
                   <th scope="col">WHOIS privacy</th>
                   <th scope="col">
                     <span className="pc-visually-hidden">Change</span>
@@ -129,7 +180,28 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                     <td>
                       <strong>{d.name}</strong>
                     </td>
-                    <td>{new Date(d.expiresAt).toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' })}</td>
+                    <td>{dateText(d.expiresAt)}</td>
+                    <td>
+                      <Badge tone={STATE_TONES[renewalState(d)]}>{RENEWAL_STATE_LABELS[renewalState(d)]}</Badge>
+                      {renewalState(d) === 'grace' && <p className="pc-small pc-muted">Renew by {dateText(d.graceEndsAt)} to keep it.</p>}
+                      {d.renewalOrder && (
+                        <p className="pc-small pc-muted">
+                          Renewal awaiting payment (invoice {d.renewalOrder.invoiceNumber}).{' '}
+                          {onBilling && (
+                            <Button variant="ghost" onClick={onBilling}>
+                              Open Billing
+                            </Button>
+                          )}
+                        </p>
+                      )}
+                      {canRenew && !d.renewalOrder && renewalState(d) !== 'expired' && (
+                        <div>
+                          <Button variant="secondary" onClick={() => openRenewal(d)}>
+                            Renew
+                          </Button>
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
                       {changeOpen(d) && d.change && <p className="pc-muted">Changing to {label(d.change.privacy)}…</p>}
@@ -176,6 +248,68 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
       >
         {error && <Alert tone="danger">{error}</Alert>}
         {toPublic && asking && <Checkbox label={publicConsentText(asking.domain.name)} checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
+      </Modal>
+
+      <Modal
+        open={renewing !== null}
+        title={`Renew ${renewing?.name ?? ''} for 1 year`}
+        description="The renewal is added to the domain's current expiry, so renewing early loses no time."
+        onClose={() => {
+          if (!placing) setRenewing(null);
+        }}
+        footer={
+          <div className="pc-row pc-form-actions">
+            <Button variant="secondary" onClick={() => setRenewing(null)} disabled={placing}>
+              Cancel
+            </Button>
+            <Button onClick={() => void renew()} disabled={placing || !quote?.renewable || !renewTerms}>
+              Place renewal order
+            </Button>
+          </div>
+        }
+      >
+        {renewError && <Alert tone="danger">{renewError}</Alert>}
+        {renewing && quote === null && !renewError && (
+          <p className="pc-muted" role="status">
+            Getting the price…
+          </p>
+        )}
+        {quote && !quote.renewable && !renewError && <Alert tone="warning">{renewalMessage(quote.reason)}</Alert>}
+        {quote && price && quote.renewable && (
+          <div className="pc-stack">
+            <dl className="pc-totals">
+              <div>
+                <dt>Renewal, 1 year</dt>
+                <dd>{formatMoney(money(price.renew, quote.currency))}</dd>
+              </div>
+              {price.graceFee > 0 && (
+                <div>
+                  <dt>Late renewal fee (grace period)</dt>
+                  <dd>{formatMoney(money(price.graceFee, quote.currency))}</dd>
+                </div>
+              )}
+              <div>
+                <dt>
+                  {price.taxName} ({formatRate(price.taxRateBp)})
+                </dt>
+                <dd>{formatMoney(money(price.tax, quote.currency))}</dd>
+              </div>
+              <div className="pc-totals__total">
+                <dt>Total due</dt>
+                <dd>{formatMoney(money(price.total, quote.currency))}</dd>
+              </div>
+            </dl>
+            <p className="pc-muted">
+              New expiry: <strong>{dateText(quote.newExpiresAt)}</strong> (now {dateText(quote.expiresAt)}).
+            </p>
+            <p className="pc-small pc-muted">We create an invoice. The domain is renewed once it is paid.</p>
+            <Checkbox
+              label={`I agree to the PaxofiCloud Terms of Service (version ${quote.termsVersion}).`}
+              checked={renewTerms}
+              onChange={(e) => setRenewTerms(e.target.checked)}
+            />
+          </div>
+        )}
       </Modal>
     </div>
   );

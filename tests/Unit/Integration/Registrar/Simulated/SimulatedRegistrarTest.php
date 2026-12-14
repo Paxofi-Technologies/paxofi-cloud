@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Simulated;
 
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
 use PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi\DomainNameApiRegistrarTest;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-16, PV-T11. */
+/** THREAT-MODEL-PROVISIONING.md PV-16, PV-T11, PV-150. */
 final class SimulatedRegistrarTest extends TestCase
 {
     public function testItCanNeverBeBuiltInProduction(): void
@@ -36,5 +37,21 @@ final class SimulatedRegistrarTest extends TestCase
         $timeout = $sim->register($as('simulate-timeout-x.com.ng'));
         self::assertSame([JobOutcome::RETRY, true], [$timeout->result, $timeout->uncertain]);
         self::assertSame('registration_unconfirmed', $sim->find('simulate-timeout-x.com.ng')->code);
+    }
+    public function testItRenewsAndConfirmsLikeARegistrar(): void
+    {
+        $sim = new SimulatedRegistrar('go54', 'staging');
+        $as = static fn (string $domain): RenewalRequest => new RenewalRequest($domain, 1, new \DateTimeImmutable('2027-03-01'));
+
+        $ok = $sim->renew($as('shop.com.ng'));
+        self::assertSame(JobOutcome::SUCCEEDED, $ok->result);
+        self::assertMatchesRegularExpression('/^SIM-[0-9a-f]{16}$/', (string) $ok->providerRef);
+        self::assertSame(JobOutcome::SUCCEEDED, $sim->confirm($as('shop.com.ng'))->result, 'the registry shows the new expiry');
+
+        self::assertSame([JobOutcome::FAILED, 'registrar_refused'], [$sim->renew($as('simulate-taken-x.com.ng'))->result, $sim->renew($as('simulate-taken-x.com.ng'))->code]);
+        $timeout = $sim->renew($as('simulate-timeout-x.com.ng'));
+        self::assertSame([JobOutcome::RETRY, true], [$timeout->result, $timeout->uncertain]);
+        $confirm = $sim->confirm($as('simulate-timeout-x.com.ng'));
+        self::assertSame([JobOutcome::RETRY, 'renewal_unconfirmed'], [$confirm->result, $confirm->code], 'the old expiry is not a renewal');
     }
 }

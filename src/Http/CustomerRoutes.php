@@ -67,6 +67,9 @@ final class CustomerRoutes
         'POST /api/v1/checkout/orders' => 'orders.place',
         'POST /api/v1/orders/cancel' => 'orders.cancel',
         'POST /api/v1/domains/privacy' => 'domains.manage',
+        // Renewal (provisioning PV-140): the quote is read-only; placing it is an order.
+        'GET /api/v1/domains/renewal' => 'domains.view',
+        'POST /api/v1/domains/renewal' => 'orders.place',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

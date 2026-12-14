@@ -23,6 +23,16 @@ export interface OwnedDomain {
   change: PrivacyChange | null;
   changeable: boolean;
   unchangeableReason: UnchangeableReason | null;
+  /** PV-142: the end of the registry's grace period; equal to expiresAt when the server sent none. */
+  graceEndsAt: string;
+  /** PV-143: the renewal order waiting for payment or being fulfilled. */
+  renewalOrder: OpenRenewal | null;
+}
+
+export interface OpenRenewal {
+  orderId: string;
+  orderNumber: string;
+  invoiceNumber: string;
 }
 
 const STATES: readonly ChangeState[] = ['queued', 'running', 'retry_wait', 'succeeded', 'failed', 'needs_staff'];
@@ -44,7 +54,22 @@ export function parseDomain(value: unknown): OwnedDomain | null {
   const state = STATES.find((s) => s === c?.state);
   const change = c && changePrivacy && state && typeof c.requested_at === 'string' ? { privacy: changePrivacy, state, requestedAt: c.requested_at } : null;
   const reason = REASONS.find((s) => s === r.unchangeable_reason) ?? null;
-  return { id: r.id, name: r.name, expiresAt: r.expires_at, privacy, change, changeable: r.changeable === true && reason === null, unchangeableReason: reason };
+  const o = obj(r.renewal_order);
+  const renewalOrder =
+    o && typeof o.order_id === 'string' && typeof o.order_number === 'string' && typeof o.invoice_number === 'string'
+      ? { orderId: o.order_id, orderNumber: o.order_number, invoiceNumber: o.invoice_number }
+      : null;
+  return {
+    id: r.id,
+    name: r.name,
+    expiresAt: r.expires_at,
+    privacy,
+    change,
+    changeable: r.changeable === true && reason === null,
+    unchangeableReason: reason,
+    graceEndsAt: typeof r.grace_ends_at === 'string' ? r.grace_ends_at : r.expires_at,
+    renewalOrder,
+  };
 }
 
 /** PV-117: a change is waiting while it is queued, running or between retries. */
