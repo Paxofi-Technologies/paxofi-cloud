@@ -82,11 +82,15 @@ use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
+use PaxofiCloud\Application\Provisioning\Renewal\CircuitBreakingRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewHandler;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrarCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\NameServers;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
@@ -460,7 +464,7 @@ final readonly class CliProvider implements Provider
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
             // PV-118: the same registrars, unwrapped, change privacy after registration; handed back through $privacyChangers.
-            $registrationHandler = static function (?array &$privacyChangers = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
+            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -521,6 +525,22 @@ final readonly class CliProvider implements Provider
 
                 // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
                 $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
+                // PV-144, PV-149: renewal at the registrars with a renew call (on staging, the simulator), behind the same breaker.
+                $renewers = [];
+                foreach ($registrars as $registrar) {
+                    if ($registrar instanceof DomainRenewer) {
+                        $renewers[] = new CircuitBreakingRenewer($registrar, $circuit);
+                    }
+                }
+                $renewHandler = new DomainRenewHandler(
+                    new MysqlRenewalStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                    $renewers,
+                    $costStore,
+                    $costEnvironments,
+                    Resolve::get($c, FxRateStore::class),
+                    $audit,
+                    new SystemClock(),
+                );
                 $registrars = array_map(static fn (DomainRegistrar $registrar): DomainRegistrar => new CircuitBreakingRegistrar($registrar, $circuit), $registrars);
 
                 return new DomainRegisterHandler(
@@ -564,7 +584,8 @@ final readonly class CliProvider implements Provider
                 self::provisioningAlerts($c),
             ), static function () use ($c, $registrationHandler): ProvisioningWorker {
                 $registrars = [];
-                $handler = $registrationHandler($registrars);
+                $renewHandler = null;
+                $handler = $registrationHandler($registrars, $renewHandler);
                 // PV-120: only the registrars whose privacy call is built.
                 $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
                 $alerts = self::provisioningAlerts($c);
@@ -572,7 +593,7 @@ final readonly class CliProvider implements Provider
                 return new ProvisioningWorker(
                     self::provisioningJobs($c),
                     new SystemClock(),
-                    [$handler],
+                    $renewHandler instanceof DomainRenewHandler ? [$handler, $renewHandler] : [$handler],
                     alerts: $alerts,
                     logger: Resolve::get($c, Logger::class),
                     privacy: new DomainPrivacyWorker(

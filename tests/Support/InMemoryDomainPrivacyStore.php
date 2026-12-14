@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Support;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange;
+use PaxofiCloud\Application\Domains\Privacy\OpenRenewal;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Domains\Privacy\PrivacyChangeView;
 use PaxofiCloud\Application\Domains\Privacy\PrivacyRequestResult;
@@ -21,6 +22,12 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $domains = [];
     /** @var array<string, array{domain: string, account: string, privacy: WhoisPrivacy, by: string, actor: string, reason: ?string, consent: ?\DateTimeImmutable, at: \DateTimeImmutable, state: JobState, attempts: int, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, code: ?string}> */
     public array $changes = [];
+    /** @var array<string, \DateTimeImmutable> renewal tests: domain id => current expiry */
+    public array $expiry = [];
+    /** @var array<string, int> domain id => grace days */
+    public array $graceDays = [];
+    /** @var array<string, OpenRenewal> domain id => open renewal order */
+    public array $openRenewals = [];
 
     public function domain(string $id, string $account, string $name, string $registrar = 'spaceship', WhoisPrivacy $registered = WhoisPrivacy::Private, bool $offered = true, bool $simulated = false, string $order = 'c1000000000000000000000000000001'): void
     {
@@ -156,10 +163,12 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             $d['name'],
             $d['registrar'],
             $d['simulated'],
-            new \DateTimeImmutable('2027-12-01T00:00:00Z'),
+            $this->expiry[$id] ?? new \DateTimeImmutable('2027-12-01T00:00:00Z'),
             $privacy,
             WhoisPrivacy::unchangeableReason($d['registrar'], $tld, $d['offered']),
             $latest,
+            $this->graceDays[$id] ?? 30,
+            $this->openRenewals[$id] ?? null,
         );
     }
 }

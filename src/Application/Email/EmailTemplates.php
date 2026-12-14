@@ -111,7 +111,7 @@ final readonly class EmailTemplates
     /** Report sources the delivery alert can name. */
     private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
     /** Provisioning PV-43: job kinds in plain words. */
-    private const array JOB_KINDS = ['domain_register' => 'domain registration'];
+    private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal'];
     /** Provisioning PV-55: registrars that have a circuit breaker. */
     private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)'];
 

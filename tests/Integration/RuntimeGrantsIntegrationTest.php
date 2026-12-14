@@ -8,6 +8,8 @@ use PaxofiCloud\Infrastructure\Database\GrantsRefused;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewedDomain;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -181,6 +183,31 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domains'), 'a second record of the same line is a no-op');
         self::assertDenied($app, "UPDATE domains SET name = 'other.com'");
         self::assertDenied($app, 'DELETE FROM domains');
+    }
+
+    public function testTheRuntimeUserReadsAndRecordsARenewalOnceButNeverRewritesIt(): void
+    {
+        // Provisioning PV-146: the store's own statements, as the runtime user (SELECT and INSERT on domain_renewals only).
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        $owner = self::pdo();
+        $owner->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'domainnameapi', NULL, 1, NOW(6), '2027-12-12 10:00:00')");
+        $owner->exec("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, renews_domain_id)
+                    VALUES (REPEAT('o', 32), 2, 'domain_renew', 'grants-test.com', 1, 100, 0, 100, 100, 'domainnameapi', 50, 'USD', REPEAT('f', 32), REPEAT('a', 32))");
+
+        $app = self::runtime();
+        $store = new MysqlRenewalStore(new PdoConnection($app), new PdoRepository($app));
+        $line = $store->line(str_repeat('o', 32), 2);
+        self::assertNotNull($line);
+        $at = new \DateTimeImmutable('2026-12-14 10:00:00 UTC');
+        $renewal = static fn (): RenewedDomain => new RenewedDomain(bin2hex(random_bytes(16)), str_repeat('a', 32), str_repeat('o', 32), 2, 1, $line->expiresBefore, $line->expiresBefore->modify('+1 year'), true, $at);
+        $store->record($renewal());
+        $store->record($renewal());
+        self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domain_renewals'), 'a second record of the same line is a no-op');
+        self::assertDenied($app, 'UPDATE domain_renewals SET expires_at = expires_at + INTERVAL 1 YEAR');
+        self::assertDenied($app, 'DELETE FROM domain_renewals');
     }
 
     public function testTheRuntimeUserQueuesAndRunsPrivacyChangesButNeverRewritesWhoAskedOrTheConsent(): void

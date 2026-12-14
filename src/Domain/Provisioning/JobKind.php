@@ -8,4 +8,5 @@ namespace PaxofiCloud\Domain\Provisioning;
 enum JobKind: string
 {
     case DomainRegister = 'domain_register';
+    case DomainRenew = 'domain_renew';
 }

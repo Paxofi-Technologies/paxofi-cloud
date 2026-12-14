@@ -9,6 +9,9 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainCostReport;
 use PaxofiCloud\Application\Contracts\ExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Pricing\CostCurrency;
+use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\ExchangeRates;
 
@@ -51,13 +54,7 @@ final class ExtensionQuotes
      */
     public function checkoutQuote(string $tld): ?CheckoutQuote
     {
-        if (!$this->loaded) {
-            $this->loaded = true;
-            $this->pricing = $this->store->pricing();
-            $stored = $this->rates->latestAccepted();
-            $this->exchange = $stored?->rates;
-            $this->rateSetId = $stored?->id;
-        }
+        $this->load();
         if ($this->pricing === null || $this->exchange === null || $this->rateSetId === null) {
             return null;
         }
@@ -71,6 +68,66 @@ final class ExtensionQuotes
         $offered = $byRegistry || WhoisPrivacy::offered($choice->chosen->registrar, isset($this->settings()[$tld]) ? $this->settings()[$tld]->privacyOffered : true);
 
         return $prices->usd['register'] === null ? null : new CheckoutQuote($prices, $choice->chosen->registrar, $choice->chosen->cost->register, $this->rateSetId, $offered, $byRegistry);
+    }
+
+    /**
+     * PV-141: the one-year renew price at the registrar holding the domain,
+     * never the registrar checkout would choose today. Null when that
+     * registrar has no healthy accepted cost for the extension (DX-3), or the
+     * renewal is below the margin floor: not sold online (fails closed).
+     */
+    public function renewalQuote(string $tld, string $registrar): ?RenewalQuote
+    {
+        $this->load();
+        if ($this->pricing === null || $this->exchange === null || $this->rateSetId === null) {
+            return null;
+        }
+        $cutoff = $this->clock->now()->modify('-' . RegistrarChoice::HEALTHY_HOURS . ' hours');
+        $offer = null;
+        foreach ($this->offers()[$tld] ?? [] as $candidate) {
+            if ($candidate->registrar === $registrar && $candidate->fetchedAt >= $cutoff) {
+                $offer = $candidate;
+            }
+        }
+        if ($offer === null) {
+            return null;
+        }
+        $own = $this->settings()[$tld] ?? null;
+        $prices = ExtensionPrices::for($offer->cost, $this->pricing, $this->exchange, $own);
+        $usd = $prices->usd['renew'];
+        $ngn = $prices->ngn['renew'];
+        if ($usd === null || $ngn === null || $usd <= 0 || $ngn <= 0) {
+            return null;
+        }
+        // DX-9: the grace fee is in USD cents; NGN uses the same rate set, rounded up.
+        $fee = $own === null ? 0 : ($own->graceFeeMinor ?? 0);
+        try {
+            $feeNgn = $fee === 0 ? 0 : Decimal::ceilToInt($this->exchange->convert($fee, CostCurrency::USD, Currency::NGN));
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return new RenewalQuote(
+            $usd,
+            $ngn,
+            $registrar,
+            $offer->cost->renew,
+            $this->rateSetId,
+            $own === null ? ExtensionSettings::DEFAULT_GRACE_DAYS : ($own->graceDays ?? ExtensionSettings::DEFAULT_GRACE_DAYS),
+            $fee,
+            $feeNgn,
+        );
+    }
+
+    private function load(): void
+    {
+        if (!$this->loaded) {
+            $this->loaded = true;
+            $this->pricing = $this->store->pricing();
+            $stored = $this->rates->latestAccepted();
+            $this->exchange = $stored?->rates;
+            $this->rateSetId = $stored?->id;
+        }
     }
 
     /** @return list<string> every extension some registrar offers, alphabetical; quote() decides which are sold */

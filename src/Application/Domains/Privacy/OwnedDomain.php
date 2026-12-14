@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Privacy;
 
+use PaxofiCloud\Domain\Domains\RenewalWindow;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
@@ -23,6 +24,10 @@ final readonly class OwnedDomain
         public WhoisPrivacy $privacy,
         public ?string $unchangeable,
         public ?PrivacyChangeView $latest,
+        /** DX-9, PV-142: the extension's grace days. */
+        public int $graceDays = 30,
+        /** PV-143: the open renewal order, if any. */
+        public ?OpenRenewal $openRenewal = null,
     ) {
     }
 
@@ -38,13 +43,16 @@ final readonly class OwnedDomain
         return $this->latest?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string} */
     public function toArray(): array
     {
         return [
             'id' => $this->id,
             'name' => $this->name,
             'expires_at' => $this->expiresAt->format(\DATE_ATOM),
+            // PV-148: the client works out the state from these two dates.
+            'grace_ends_at' => RenewalWindow::graceEnds($this->expiresAt, $this->graceDays)->format(\DATE_ATOM),
+            'renewal_order' => $this->openRenewal?->toArray(),
             'privacy' => $this->privacy->value,
             'change' => $this->latest === null ? null : [
                 'privacy' => $this->latest->privacy->value,

@@ -10,6 +10,7 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange;
+use PaxofiCloud\Application\Domains\Privacy\OpenRenewal;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Domains\Privacy\PrivacyChangeView;
 use PaxofiCloud\Application\Domains\Privacy\PrivacyRequestResult;
@@ -35,7 +36,10 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
      * PV-108 (2), whether the extension offers privacy, the newest change and
      * the newest succeeded change.
      */
-    private const string SELECT = "SELECT d.id, d.account_id, d.order_id, d.name, d.registrar, d.simulated, d.expires_at,
+    private const string SELECT = "SELECT d.id, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
+            COALESCE((SELECT MAX(r.expires_at) FROM domain_renewals r WHERE r.domain_id = d.id), d.expires_at) AS expires_at,
+            COALESCE(es.grace_days, 30) AS grace_days,
+            ro.id AS renewal_order_id, ro.number AS renewal_order_number, ri.number AS renewal_invoice_number,
             l.whois_privacy, p.order_id AS staff_private, COALESCE(es.privacy_offered, 1) AS privacy_offered,
             c.id AS change_id, c.privacy AS change_privacy, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
             s.privacy AS succeeded_privacy
@@ -47,7 +51,13 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             SELECT c2.id FROM domain_privacy_changes c2 WHERE c2.domain_id = d.id ORDER BY c2.requested_at DESC, c2.id DESC LIMIT 1)
         LEFT JOIN domain_privacy_changes s ON s.id = (
             SELECT s2.id FROM domain_privacy_changes s2 WHERE s2.domain_id = d.id AND s2.state = 'succeeded'
-            ORDER BY s2.requested_at DESC, s2.id DESC LIMIT 1)";
+            ORDER BY s2.requested_at DESC, s2.id DESC LIMIT 1)
+        LEFT JOIN orders ro ON ro.id = (
+            SELECT o2.id FROM order_lines rl JOIN orders o2 ON o2.id = rl.order_id
+            WHERE rl.renews_domain_id = d.id AND o2.account_id = d.account_id
+              AND o2.status IN ('pending_payment', 'paid', 'fraud_review', 'fulfilling')
+            ORDER BY o2.placed_at DESC, o2.id DESC LIMIT 1)
+        LEFT JOIN invoices ri ON ri.order_id = ro.id AND ri.account_id = ro.account_id";
 
     public function __construct(
         private Connection $connection,
@@ -307,6 +317,12 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             $privacy,
             WhoisPrivacy::unchangeableReason($registrar, $tld, Row::int($row, 'privacy_offered') === 1),
             $latest,
+            Row::int($row, 'grace_days'),
+            self::optional($row, 'renewal_order_id') === null ? null : new OpenRenewal(
+                Row::string($row, 'renewal_order_id'),
+                Row::string($row, 'renewal_order_number'),
+                Row::string($row, 'renewal_invoice_number'),
+            ),
         );
     }
 

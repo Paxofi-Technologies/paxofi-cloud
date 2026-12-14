@@ -7,6 +7,8 @@ namespace PaxofiCloud\Integration\Registrar\Simulated;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
@@ -18,8 +20,11 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * `simulate-timeout-` behave like a timeout. It cannot be built in production.
  * It also changes the privacy of the domains it "registered" (PV-126):
  * `simulate-privacy-refused-` names are refused, for testing the staff path.
+ * It renews them too (PV-150), with the same `simulate-taken-` and
+ * `simulate-timeout-` behaviour; a simulated timeout never completed, so
+ * confirming it finds the term not renewed.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
 {
     public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
@@ -60,6 +65,28 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
         return str_starts_with($domain, self::TIMEOUT) || str_starts_with($domain, self::TAKEN)
             ? JobOutcome::retryUncertain('registration_unconfirmed')
             : JobOutcome::succeeded(self::reference($domain));
+    }
+
+    public function renew(RenewalRequest $request): JobOutcome
+    {
+        if (str_starts_with($request->domain, self::TAKEN)) {
+            return JobOutcome::failed('registrar_refused');
+        }
+        if (str_starts_with($request->domain, self::TIMEOUT)) {
+            return JobOutcome::retryUncertain('transport');
+        }
+
+        return JobOutcome::succeeded(self::reference($request->domain));
+    }
+
+    public function confirm(RenewalRequest $request): JobOutcome
+    {
+        // The simulator's registry: a timed-out renewal left the old expiry, every other one is renewed.
+        $registryExpiry = str_starts_with($request->domain, self::TIMEOUT) || str_starts_with($request->domain, self::TAKEN)
+            ? $request->expiresBefore
+            : $request->newExpiry();
+
+        return $request->confirmedBy($registryExpiry) ? JobOutcome::succeeded(self::reference($request->domain)) : JobOutcome::retryUncertain('renewal_unconfirmed');
     }
 
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
 use PaxofiCloud\Application\Domains\PrivateExtensions;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
@@ -34,6 +35,7 @@ use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
+use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
@@ -185,11 +187,29 @@ final class CommerceProvider implements Provider
         });
         // The customer's domains and their WHOIS privacy (THREAT-MODEL-PROVISIONING.md PV-114 to PV-117): changes are queued, never sent from here.
         $container->singleton(DomainsController::class, static function (Container $c): DomainsController {
+            $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+            $config = Resolve::get($c, Configuration::class);
+            $terms = $config->get('identity.terms_version');
+            $env = $config->get('app.env');
+
             return new DomainsController(new DomainPrivacy(
-                new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                $domains,
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
-            ), Resolve::get($c, Sessions::class));
+            ), Resolve::get($c, Sessions::class), new DomainRenewal(
+                // Renewal (THREAT-MODEL-PROVISIONING.md §4.18): an ordinary order at the holding registrar.
+                $domains,
+                Resolve::get($c, ExtensionQuotes::class),
+                new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlTaxRateStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, MysqlOrderStore::class),
+                new MysqlNamedLock(Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                is_string($terms) ? $terms : '',
+                DomainRenewal::renewableIn(is_string($env) ? $env : ''),
+            ));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {
