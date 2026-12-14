@@ -21,6 +21,7 @@ use PaxofiCloud\Http\Controllers\CartController;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Http\Controllers\OrdersController;
+use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
 use PaxofiCloud\Http\Controllers\CatalogueController;
@@ -138,6 +139,9 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/orders/invoice/pdf', static fn (HttpRequest $r): HttpResponse => $documents()->invoice($r));
             $router->get('/api/v1/orders/credit-note/pdf', static fn (HttpRequest $r): HttpResponse => $documents()->creditNote($r));
             $router->post('/api/v1/orders/cancel', static fn (HttpRequest $r): HttpResponse => $orders()->cancel($r));
+            $domains = static fn (): DomainsController => Resolve::get($c, DomainsController::class);
+            $router->get('/api/v1/domains', static fn (HttpRequest $r): HttpResponse => $domains()->list($r));
+            $router->post('/api/v1/domains/privacy', static fn (HttpRequest $r): HttpResponse => $domains()->changePrivacy($r));
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));

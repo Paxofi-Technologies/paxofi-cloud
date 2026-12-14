@@ -397,6 +397,11 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('Order PXO-2026-000042 was paid but is held for review before delivery (code flagged_for_review).', $held->textBody);
         self::assertStringContainsString('release it for delivery or cancel and refund it in full', $held->textBody, 'PV-69: both ways forward, no reason');
 
+        $privacy = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'privacy_change', 'kind' => '', 'code' => 'privacy_refused', 'uncertain' => '0',
+        ], 'k3c');
+        self::assertStringContainsString('A WHOIS privacy change for a domain on order PXO-2026-000042 needs staff (code privacy_refused).', $privacy->textBody);
+
         foreach ([
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'loss_hold', 'order' => 'example.ng'],
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'Provider said <b>no</b>'],

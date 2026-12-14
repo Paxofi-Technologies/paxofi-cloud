@@ -1,0 +1,96 @@
+import { postJson, type ApiResult } from './api';
+
+/**
+ * The customer's registered domains and their WHOIS privacy
+ * (THREAT-MODEL-PROVISIONING.md PV-114 to PV-122). Changes are queued on the
+ * server and applied by the provider worker; the page shows them as waiting.
+ */
+export type Privacy = 'private' | 'public';
+export type ChangeState = 'queued' | 'running' | 'retry_wait' | 'succeeded' | 'failed' | 'needs_staff';
+export type UnchangeableReason = 'registry' | 'registrar' | 'extension';
+
+export interface PrivacyChange {
+  privacy: Privacy;
+  state: ChangeState;
+  requestedAt: string;
+}
+
+export interface OwnedDomain {
+  id: string;
+  name: string;
+  expiresAt: string;
+  privacy: Privacy;
+  change: PrivacyChange | null;
+  changeable: boolean;
+  unchangeableReason: UnchangeableReason | null;
+}
+
+const STATES: readonly ChangeState[] = ['queued', 'running', 'retry_wait', 'succeeded', 'failed', 'needs_staff'];
+const REASONS: readonly UnchangeableReason[] = ['registry', 'registrar', 'extension'];
+
+function obj(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+const privacyOf = (value: unknown): Privacy | null => (value === 'private' || value === 'public' ? value : null);
+
+/** One domain from the API, or null when it is not the expected shape. */
+export function parseDomain(value: unknown): OwnedDomain | null {
+  const r = obj(value);
+  const privacy = privacyOf(r?.privacy);
+  if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{32}$/.test(r.id) || typeof r.name !== 'string' || typeof r.expires_at !== 'string' || privacy === null) return null;
+  const c = obj(r.change);
+  const changePrivacy = privacyOf(c?.privacy);
+  const state = STATES.find((s) => s === c?.state);
+  const change = c && changePrivacy && state && typeof c.requested_at === 'string' ? { privacy: changePrivacy, state, requestedAt: c.requested_at } : null;
+  const reason = REASONS.find((s) => s === r.unchangeable_reason) ?? null;
+  return { id: r.id, name: r.name, expiresAt: r.expires_at, privacy, change, changeable: r.changeable === true && reason === null, unchangeableReason: reason };
+}
+
+/** PV-117: a change is waiting while it is queued, running or between retries. */
+export const changeOpen = (d: OwnedDomain): boolean => d.change !== null && ['queued', 'running', 'retry_wait'].includes(d.change.state);
+
+/** PV-122: the last change did not go through, so the old privacy still stands. */
+export const changeFailed = (d: OwnedDomain): boolean => d.change !== null && (d.change.state === 'failed' || d.change.state === 'needs_staff');
+
+/** null when the list could not be loaded. */
+export async function fetchMyDomains(fetchImpl: typeof fetch = fetch): Promise<OwnedDomain[] | null> {
+  let response: Response;
+  try {
+    response = await fetchImpl('/api/v1/domains?page=1', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    return null;
+  }
+  const rows = obj(data)?.domains;
+  if (!Array.isArray(rows)) return null;
+  return rows.map(parseDomain).filter((d): d is OwnedDomain => d !== null);
+}
+
+/** PV-115: public is sent only with the customer's consent ticked. */
+export const requestPrivacyChange = (domainId: string, privacy: Privacy, consent: boolean, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<ApiResult> =>
+  postJson('/api/v1/domains/privacy', { domain_id: domainId, privacy, consent: privacy === 'public' && consent }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** PV-115: the statement the customer ticks, worded for one domain. */
+export const publicConsentText = (domain: string): string =>
+  `I agree that the name, organisation, postal address, email address and phone number in my billing details will be published in the public WHOIS and RDAP directory for ${domain}.`;
+
+export const UNCHANGEABLE_TEXT: Readonly<Record<UnchangeableReason, string>> = {
+  registry: 'Hidden by the .ng registry',
+  registrar: 'Not available for this domain yet',
+  extension: 'Not offered for this extension',
+};
+
+export const PRIVACY_ERRORS: Readonly<Record<string, string>> = {
+  whois_consent_required: 'Please tick the statement to publish your details, or keep the domain private.',
+  privacy_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',
+  privacy_unchanged: 'This domain already has that setting.',
+  privacy_change_unavailable: 'Privacy cannot be changed for this domain.',
+  domain_not_found: 'We could not find that domain in your account.',
+};

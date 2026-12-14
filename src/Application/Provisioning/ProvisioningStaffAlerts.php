@@ -38,6 +38,7 @@ final class ProvisioningStaffAlerts
     public const string COMPENSATION = 'compensation';
     public const string REGISTRAR = 'registrar';
     public const string FRAUD_HOLD = 'fraud_hold';
+    public const string PRIVACY_CHANGE = 'privacy_change';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -64,6 +65,12 @@ final class ProvisioningStaffAlerts
     public function jobNeedsStaff(string $orderId, JobKind $kind, string $code, bool $uncertain): void
     {
         $this->alert(self::JOB, $orderId, $code, $uncertain, $kind, Permission::ProvisioningJobManage);
+    }
+
+    /** PV-119: the provider worker has just recorded a WHOIS privacy change as needs_staff. */
+    public function privacyChangeNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::PRIVACY_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
     }
 
     /** PV-41 (b): the payments worker has just recorded a compensation that needs staff. */

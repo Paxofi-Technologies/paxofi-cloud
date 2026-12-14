@@ -311,4 +311,19 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertSame(['waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '2'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
         self::assertSame(['alert' => 'summary', 'waiting' => 0, 'uncertain_jobs' => 0, 'held_orders' => 2, 'members' => 2], $this->audit->events[0]->details ?? null);
     }
+
+    public function testAPrivacyChangeThatNeedsStaffEmailsOperatorsWithTheOrderNumberAndCodeOnly(): void
+    {
+        $this->alerts()->privacyChangeNeedsStaff(self::ORDER, 'privacy_refused');
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients(), 'PV-119: those who can act on it, and managers');
+        self::assertSame([
+            'alert' => 'privacy_change',
+            'order' => 'PXO-2026-000042',
+            'kind' => '',
+            'code' => 'privacy_refused',
+            'uncertain' => '0',
+            'time' => '2026-12-12T10:00:00Z',
+        ], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+    }
 }

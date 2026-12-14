@@ -99,9 +99,12 @@ one, add the staging server's IPv4 address to it.
 
 Spaceship takes two values (THREAT-MODEL-DOMAIN-PRICING.md, SP-1, SP-2): the **API key** and the
 **API secret**, from API Manager in the Spaceship account. Create a key for PaxofiCloud with
-**exactly** the `domains:read`, `contacts:write` and `domains:billing` scopes
-(THREAT-MODEL-PROVISIONING.md PV-99) and check the scope list before entering it: no transfer, DNS
-or other access. `domains:read` covers the daily price sync; the other two are for registration.
+**exactly** the `domains:read`, `domains:write`, `contacts:write` and `domains:billing` scopes
+(THREAT-MODEL-PROVISIONING.md PV-99, amended by PV-121) and check the scope list before entering it:
+no transfer, DNS or other access. `domains:read` covers the daily price sync, `contacts:write` and
+`domains:billing` are for registration, and `domains:write` is for WHOIS privacy changes. A key
+without `domains:write` still registers domains, but every Spaceship privacy change stops for staff
+with the code `registrar_unauthorised` until the key is replaced.
 Never enter a full-access key. The secret is shown once, when the key is created. Both values travel only in
 request headers (`X-API-Secret`, `X-API-Key`).
 

@@ -13,6 +13,12 @@ use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use Paxofi\Core\Persistence\PdoConnection;
 use Paxofi\Core\Persistence\PdoRepository;
+use Paxofi\Core\Persistence\TransactionManager;
+use PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange;
+use PaxofiCloud\Application\Domains\Privacy\PrivacyRequestResult;
+use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PDO;
 use PDOException;
 
@@ -164,16 +170,7 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         // Provisioning PV-23, PV-T43: the store's own statement, run as the runtime user (SELECT and INSERT on domains only).
         [$connection, $repository] = self::owner();
         (new RuntimeGrants($connection, $repository))->apply(self::USER);
-        $owner = self::pdo();
-        $owner->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
-        $owner->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
-                    VALUES (REPEAT('e', 32), 'g@example.test', REPEAT('9', 64), 'G', '+2348000000000', '\$argon2id\$x', 'active', 'v1', NOW(6), NOW(6))");
-        $owner->exec("INSERT INTO orders (id, number, account_id, placed_by, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
-                        billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
-                    VALUES (REPEAT('o', 32), 'PXO-2026-000001', REPEAT('d', 32), REPEAT('e', 32), 'fulfilling', 'NGN', 100, 0, 100, 'NG', 'VAT', 750,
-                        'NG', NULL, 0, 'v1', 'key-0000000000000001', REPEAT('h', 64), NOW(6), NOW(6), NOW(6))");
-        $owner->exec("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id)
-                    VALUES (REPEAT('o', 32), 1, 'domain_register', 'grants-test.com', 1, 100, 0, 100, 100, 'domainnameapi', 50, 'USD', REPEAT('f', 32))");
+        self::seedOrderLine();
 
         $app = self::runtime();
         $store = new MysqlRegistrationStore(new PdoConnection($app), new PdoRepository($app));
@@ -184,6 +181,35 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domains'), 'a second record of the same line is a no-op');
         self::assertDenied($app, "UPDATE domains SET name = 'other.com'");
         self::assertDenied($app, 'DELETE FROM domains');
+    }
+
+    public function testTheRuntimeUserQueuesAndRunsPrivacyChangesButNeverRewritesWhoAskedOrTheConsent(): void
+    {
+        // Provisioning PV-116, PV-T77: the store's own statements, including the order-row lock, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'spaceship', NULL, 0, NOW(6), NOW(6) + INTERVAL 1 YEAR)");
+        $app = self::runtime();
+        $connection = new PdoConnection($app);
+        $store = new MysqlDomainPrivacyStore($connection, new PdoRepository($app), new TransactionManager($connection));
+        $domainId = str_repeat('a', 32);
+        $at = new \DateTimeImmutable('2026-12-14 09:00:00 UTC');
+
+        $added = $store->add(new NewPrivacyChange($domainId, str_repeat('d', 32), WhoisPrivacy::Public, NewPrivacyChange::CUSTOMER, str_repeat('e', 32), null, $at, $at), 5, 86400);
+        self::assertSame(PrivacyRequestResult::ADDED, $added->result);
+        $claimed = $store->claim($at, 600);
+        self::assertNotNull($claimed);
+        self::assertTrue($store->finish($claimed, JobState::Succeeded, null, null, $at));
+        self::assertSame(WhoisPrivacy::Public, $store->find(str_repeat('d', 32), $domainId)?->privacy);
+        $staff = $store->add(new NewPrivacyChange($domainId, null, WhoisPrivacy::Private, NewPrivacyChange::STAFF, str_repeat('b', 32), 'Asked by phone', null, $at), 5, 86400);
+        self::assertSame(PrivacyRequestResult::ADDED, $staff->result);
+
+        foreach (["privacy = 'private'", "actor_id = REPEAT('x', 32)", 'consent_at = NULL', "requested_by = 'staff'", "reason = 'x'", 'requested_at = NOW(6)'] as $set) {
+            self::assertDenied($app, 'UPDATE domain_privacy_changes SET ' . $set);
+        }
+        self::assertDenied($app, 'DELETE FROM domain_privacy_changes');
     }
 
     public function testATableWithoutAPolicyStopsTheRelease(): void
@@ -210,6 +236,21 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         [$connection, $repository] = self::owner();
         $this->expectException(GrantsRefused::class);
         (new RuntimeGrants($connection, $repository))->apply("x'@'%' WITH GRANT OPTION --");
+    }
+
+    /** An account, its owner, a fulfilling order and one domain line, written by the schema owner. */
+    private static function seedOrderLine(): void
+    {
+        $owner = self::pdo();
+        $owner->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
+        $owner->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+                    VALUES (REPEAT('e', 32), 'g@example.test', REPEAT('9', 64), 'G', '+2348000000000', '\$argon2id\$x', 'active', 'v1', NOW(6), NOW(6))");
+        $owner->exec("INSERT INTO orders (id, number, account_id, placed_by, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
+                        billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
+                    VALUES (REPEAT('o', 32), 'PXO-2026-000001', REPEAT('d', 32), REPEAT('e', 32), 'fulfilling', 'NGN', 100, 0, 100, 'NG', 'VAT', 750,
+                        'NG', NULL, 0, 'v1', 'key-0000000000000001', REPEAT('h', 64), NOW(6), NOW(6), NOW(6))");
+        $owner->exec("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id)
+                    VALUES (REPEAT('o', 32), 1, 'domain_register', 'grants-test.com', 1, 100, 0, 100, 100, 'domainnameapi', 50, 'USD', REPEAT('f', 32))");
     }
 
     private static function assertDenied(PDO $pdo, string $sql): void

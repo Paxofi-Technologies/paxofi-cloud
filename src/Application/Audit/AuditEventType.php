@@ -174,6 +174,11 @@ final class AuditEventType
     public const string REFUND_EXTERNAL_CHECK_REQUESTED = 'refund.external_check_requested';
     public const string REFUND_EXTERNAL_RECORDED = 'refund.external_recorded';
     public const string REFUND_EXTERNAL_RECORD_REQUESTED = 'refund.external_record_requested';
+    // WHOIS privacy changes after registration (THREAT-MODEL-PROVISIONING.md PV-124): ids and codes only, never the domain name.
+    public const string DOMAIN_PRIVACY_CHANGE_REQUESTED = 'domain.privacy_change_requested';
+    public const string DOMAIN_PRIVACY_CHANGE_REFUSED = 'domain.privacy_change_refused';
+    public const string DOMAIN_PRIVACY_CHANGE_SUCCEEDED = 'domain.privacy_change_succeeded';
+    public const string DOMAIN_PRIVACY_CHANGE_NEEDS_STAFF = 'domain.privacy_change_needs_staff';
 
     private function __construct()
     {

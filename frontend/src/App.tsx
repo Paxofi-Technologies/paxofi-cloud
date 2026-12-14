@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Alert, AppShell, Button, CartButton, type NavItem } from './components';
-import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ReceiptIcon, ServerIcon, ShieldIcon } from './components/icons';
+import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon } from './components/icons';
 import { BillingScreen } from './screens/BillingScreen';
 import { CheckoutScreen } from './screens/CheckoutScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { DomainSearchScreen } from './screens/DomainSearchScreen';
+import { MyDomainsScreen } from './screens/MyDomainsScreen';
 import { PaymentReturnScreen } from './screens/PaymentReturnScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
@@ -18,6 +19,7 @@ import { fetchSession, signOut, type SessionState } from './lib/session';
 const NAV: readonly NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
   { id: 'domains', label: 'Domains', icon: <GlobeIcon /> },
+  { id: 'my-domains', label: 'My domains', icon: <TagIcon /> },
   { id: 'hosting', label: 'Hosting', icon: <ServerIcon />, comingIn: 'Soon' },
   { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon' },
   { id: 'billing', label: 'Billing', icon: <ReceiptIcon /> },
@@ -25,10 +27,17 @@ const NAV: readonly NavItem[] = [
   { id: 'security', label: 'Security', icon: <ShieldIcon /> },
 ];
 
-type Screen = 'dashboard' | 'domains' | 'checkout' | 'billing' | 'security';
+type Screen = 'dashboard' | 'domains' | 'my-domains' | 'checkout' | 'billing' | 'security';
 
 /** Each portal page has its own address, so refresh, links in emails and back/forward land on it. */
-const SCREEN_PATHS: Readonly<Record<Screen, string>> = { dashboard: '/', domains: '/domains', checkout: '/checkout', billing: '/billing', security: '/security' };
+const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
+  dashboard: '/',
+  domains: '/domains',
+  'my-domains': '/my-domains',
+  checkout: '/checkout',
+  billing: '/billing',
+  security: '/security',
+};
 
 export function screenForPath(path: string): Screen | null {
   const match = (Object.keys(SCREEN_PATHS) as Screen[]).find((screen) => SCREEN_PATHS[screen] === path);
@@ -157,7 +166,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     <AppShell
       nav={NAV}
       current={screen === 'checkout' ? 'domains' : screen}
-      onNavigate={(id) => go(id === 'domains' || id === 'billing' || id === 'security' ? id : 'dashboard')}
+      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'billing' || id === 'security' ? id : 'dashboard')}
       userName={session.fullName}
       topbarActions={
         <CartButton
@@ -192,6 +201,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onCartChange={() => setCartVersion((v) => v + 1)}
         />
       )}
+      {screen === 'my-domains' && <MyDomainsScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} onFindDomains={() => go('domains')} />}
       {screen === 'checkout' && (
         <CheckoutScreen
           csrfToken={session.csrfToken}

@@ -137,6 +137,8 @@ use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Application\Provisioning\StaffJobActions;
+use PaxofiCloud\Application\Domains\Privacy\StaffDomainPrivacy;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Application\Provisioning\FraudRelease;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Payments\StaffOrderCancellation;
@@ -813,6 +815,15 @@ final class IdentityProvider implements Provider
                 new StaffJobActions(Resolve::get($c, StaffAuthorizer::class), $store, $limiter, $verify, new SystemClock(), Resolve::get($c, AuditTrail::class)),
                 // PV-60 to PV-64: release an order held for fraud review, under the same permission and code rules.
                 new FraudRelease(Resolve::get($c, StaffAuthorizer::class), $store, $limiter, $verify, new SystemClock(), Resolve::get($c, AuditTrail::class)),
+                // PV-123: a registered domain to private, under the same permission and code rules.
+                new StaffDomainPrivacy(
+                    new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    Resolve::get($c, StaffAuthorizer::class),
+                    $limiter,
+                    $verify,
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                ),
             );
         });
 
@@ -841,6 +852,7 @@ final class IdentityProvider implements Provider
                 new MysqlAdminOrderSearch(Resolve::get($c, Repository::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
+                new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
             ), Resolve::get($c, InvoicePdfs::class));
         });
 

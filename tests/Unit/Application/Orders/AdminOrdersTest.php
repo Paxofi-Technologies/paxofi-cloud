@@ -131,6 +131,27 @@ final class AdminOrdersTest extends TestCase
         }
         self::assertNull($this->search->limit);
     }
+
+    public function testTheDetailListsTheOrdersDomainsWithTheirPrivacy(): void
+    {
+        $domains = new \PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore();
+        $domains->domain('f1000000000000000000000000000001', self::ACCOUNT, 'example.com', order: self::ORDER);
+        $domains->domain('f2000000000000000000000000000002', self::ACCOUNT, 'other.com', order: str_repeat('9', 32));
+        $directory = new InMemoryStaffDirectory();
+        $directory->add(self::SUPPORT, 'active', StaffRole::Support);
+        $trail = AuditFixtures::trail($this->log);
+        $orders = new AdminOrders(new StaffAuthorizer($directory, $trail), $this->search, $this->limiter, $trail, $domains);
+
+        $detail = $orders->detail(self::SUPPORT, self::ORDER, AuditFixtures::client());
+
+        self::assertIsArray($detail);
+        $listed = $detail['domains'] ?? null;
+        self::assertIsArray($listed);
+        self::assertCount(1, $listed, 'PV-123: this order only');
+        $first = $listed[0] ?? null;
+        self::assertIsArray($first);
+        self::assertSame(['example.com', 'private', true, 'spaceship', false], [$first['name'], $first['privacy'], $first['changeable'], $first['registrar'], $first['simulated']]);
+    }
 }
 
 final class FakeOrderSearch implements AdminOrderSearch

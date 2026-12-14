@@ -903,6 +903,55 @@ describe('OrdersPage (PY-21)', () => {
       expect(screen.queryByRole('button', { name: 'Make WHOIS private' })).toBeNull();
     });
 
+    it('shows registered domains with their privacy and makes a public one private, never public (PV-123)', async () => {
+      const user = userEvent.setup();
+      const registered = (over: Record<string, unknown>) => ({
+        id: 'f1000000000000000000000000000001',
+        name: 'paxofi-test.com',
+        expires_at: '2027-12-01T10:00:00+00:00',
+        privacy: 'public',
+        change: null,
+        changeable: true,
+        unchangeable_reason: null,
+        registrar: 'spaceship',
+        simulated: false,
+        ...over,
+      });
+      const domains = [
+        registered({}),
+        registered({ id: 'f2000000000000000000000000000002', name: 'paxofi-test.com.ng', privacy: 'private', changeable: false, unchangeable_reason: 'registry', registrar: 'go54' }),
+        registered({ id: 'f3000000000000000000000000000003', name: 'paxofi-other.com', change: { privacy: 'private', state: 'needs_staff', code: 'registrar_unauthorised', requested_at: '2026-12-14T09:00:00+00:00' } }),
+      ];
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
+        'POST /admin-api/v1/domains/make-private': { status: 200, body: { domain: registered({}) } },
+      });
+      const first = render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const view = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy' });
+      expect(view).toHaveTextContent('Hidden by the .ng registry');
+      expect(view).toHaveTextContent('registrar_unauthorised');
+      expect(within(view).queryByRole('button')).toBeNull();
+      first.unmount();
+
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy' });
+      expect(within(table).getAllByRole('button', { name: 'Make WHOIS private' })).toHaveLength(2);
+      expect(within(table).queryByRole('button', { name: /public/i })).toBeNull();
+      await user.click(within(table).getAllByRole('button', { name: 'Make WHOIS private' })[0] as HTMLElement);
+
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Reason'), 'Customer asked by phone');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Make WHOIS private' }));
+
+      expect(await screen.findByText(/paxofi-test.com will be made private at the registrar/)).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([p]) => String(p).endsWith('/domains/make-private'));
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ domain_id: 'f1000000000000000000000000000001', reason: 'Customer asked by phone', code: '123456' });
+    });
+
     it('approves the price with a fresh code and reloads the order', async () => {
       const user = userEvent.setup();
       const fetchImpl = api({ ...routes({}), 'POST /admin-api/v1/orders/jobs/action': { status: 200, body: { action: 'approve_price' } } });
