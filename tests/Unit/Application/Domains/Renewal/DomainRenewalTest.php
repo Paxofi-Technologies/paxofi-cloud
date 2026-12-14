@@ -89,7 +89,7 @@ final class DomainRenewalTest extends TestCase
     {
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-14T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live', 'namecheap' => 'live'], $this->costs, $this->settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live', 'namecheap' => 'live', 'dynadot' => 'live'], $this->costs, $this->settings, $rates, $this->clock);
 
         return new DomainRenewal($this->domains, $quotes, $this->billing, new InMemoryTaxRateStore(), $this->orders, $this->lock, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, '2026-10-01', $renewable ?? ['domainnameapi', 'go54']);
     }
