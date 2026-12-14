@@ -19,7 +19,7 @@ import {
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { NameServersDialog } from './NameServersDialog';
-import { fetchRenewalQuote, placeRenewal, RENEWAL_STATE_LABELS, renewalMessage, renewalState, type RenewalQuote, type RenewalState } from '../lib/renewal';
+import { fetchRenewalQuote, placeRenewal, RENEWAL_STATE_LABELS, renewalMessage, renewalProminent, renewalState, type RenewalQuote, type RenewalState } from '../lib/renewal';
 
 export interface MyDomainsScreenProps {
   csrfToken: string;
@@ -202,9 +202,15 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                       )}
                       {canRenew && !d.renewalOrder && renewalState(d) !== 'expired' && (
                         <div>
-                          <Button variant="secondary" onClick={() => openRenewal(d)}>
-                            Renew
-                          </Button>
+                          {renewalProminent(d) ? (
+                            <Button variant="secondary" size="sm" onClick={() => openRenewal(d)}>
+                              Renew
+                            </Button>
+                          ) : (
+                            <button type="button" className="pc-link-button pc-small" onClick={() => openRenewal(d)}>
+                              Renew early
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -225,6 +231,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                         <div>
                           <Button
                             variant="secondary"
+                            size="sm"
                             aria-label={`Change name servers for ${d.name}`}
                             disabled={nameServerChangeOpen(d.nameServers)}
                             onClick={() => {
