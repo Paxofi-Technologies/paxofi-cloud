@@ -206,7 +206,7 @@ final class DomainPrivacyTest extends TestCase
     {
         $cases = [
             'registry' => ['f2000000000000000000000000000002', 'example.com.ng', 'spaceship', true],
-            'registrar' => ['f3000000000000000000000000000003', 'example.net', 'namecheap', true],
+            'registrar' => ['f3000000000000000000000000000003', 'example.net', 'go54', true],
             'extension' => ['f4000000000000000000000000000004', 'example.org', 'domainnameapi', false],
         ];
         foreach ($cases as $reason => [$id, $name, $registrar, $offered]) {

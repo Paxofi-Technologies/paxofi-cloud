@@ -62,7 +62,7 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
             : JobOutcome::succeeded(self::reference($domain));
     }
 
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         return str_starts_with($domain, self::PRIVACY_REFUSED) ? JobOutcome::needsStaff('privacy_refused') : JobOutcome::succeeded();
     }

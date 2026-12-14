@@ -125,7 +125,7 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivac
      * PV-120: `userConsent` is Spaceship's confirmation flag for any change; a
      * public change is only queued once the customer's consent is stored (PV-115).
      */
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         try {
             $response = $this->client->call(SpaceshipOperation::PrivacyPreference, $domain, [

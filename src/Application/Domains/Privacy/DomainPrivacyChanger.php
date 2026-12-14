@@ -22,5 +22,10 @@ interface DomainPrivacyChanger
     /** True only for the staging simulator (PV-126). */
     public function simulated(): bool;
 
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome;
+    /**
+     * @param ?string $contactEmail the account owner's email, read when the
+     *                              change was claimed; only Namecheap uses it,
+     *                              as the privacy forwarding address (PV-134)
+     */
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome;
 }

@@ -20,6 +20,8 @@ final readonly class ClaimedPrivacyChange
         public WhoisPrivacy $privacy,
         public int $attempt,
         public string $leaseToken,
+        /** PV-134: the account owner's email now, for Namecheap's forwarding address. */
+        public ?string $ownerEmail = null,
     ) {
     }
 }

@@ -29,7 +29,7 @@ final class ScriptedPrivacyChanger implements DomainPrivacyChanger
         return $this->simulated;
     }
 
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         $this->calls[] = [$domain, $privacy];
         $next = array_shift($this->script) ?? JobOutcome::retry('provider_error');

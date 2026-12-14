@@ -78,10 +78,11 @@ final class RegistrarWriteCoverageTest extends TestCase
 
     public function testNamecheapWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
-        // PV-77, PV-T56: domains.create is the only Namecheap write.
+        // PV-77, PV-T56, PV-133: domains.create and the whoisguard enable/disable are the only Namecheap writes.
         $writes = array_values(array_filter(NamecheapOperation::cases(), static fn (NamecheapOperation $o): bool => $o->action()->isWrite()));
-        self::assertSame([NamecheapOperation::DomainsCreate], $writes);
+        self::assertSame([NamecheapOperation::DomainsCreate, NamecheapOperation::WhoisguardEnable, NamecheapOperation::WhoisguardDisable], $writes);
         self::assertSame(RegistrarAction::Register, NamecheapOperation::DomainsCreate->action());
+        self::assertSame([RegistrarAction::Privacy, RegistrarAction::Privacy, RegistrarAction::DomainDetails], [NamecheapOperation::WhoisguardEnable->action(), NamecheapOperation::WhoisguardDisable->action(), NamecheapOperation::WhoisguardGetList->action()]);
 
         $credentials = new StaticCredentialSource(['namecheap-staging' => '{"api_user":"a","username":"a","api_key":"abcdefgh12","client_ip":"8.8.4.4"}']);
         $audit = new InMemoryAuditLog();

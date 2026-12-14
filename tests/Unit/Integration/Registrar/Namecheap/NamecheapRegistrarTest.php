@@ -77,15 +77,15 @@ final class NamecheapRegistrarTest extends TestCase
         return self::ok('<DomainGetInfoResult Status="Ok" ID="9007" DomainName="' . $domain . '" OwnerName="paxofi" IsOwner="' . $owner . '" IsPremium="false"><DomainDetails><CreatedDate>12/13/2026</CreatedDate></DomainDetails></DomainGetInfoResult>');
     }
 
-    public function testPublicSendsNoFreePrivacy(): void
+    public function testPublicAddsTheFreeSubscriptionSwitchedOff(): void
     {
-        // PV-106: the customer chose public at checkout, with consent.
+        // PV-106, PV-136: the customer chose public at checkout, with consent; the subscription is added but left off.
         $this->transport->expectRaw('POST', '/xml.response', 200, self::created());
 
         $this->registrar()->register(self::request(privacy: WhoisPrivacy::Public));
 
         $form = $this->transport->sent[0]['request']->form ?? [];
-        self::assertSame(['no', 'no'], [$form['AddFreeWhoisguard'] ?? null, $form['WGEnabled'] ?? null]);
+        self::assertSame(['yes', 'no'], [$form['AddFreeWhoisguard'] ?? null, $form['WGEnabled'] ?? null]);
     }
 
     public function testARegistrationSendsTheContactsAndNoPremiumParameters(): void

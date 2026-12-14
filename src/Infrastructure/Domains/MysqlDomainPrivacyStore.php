@@ -181,7 +181,9 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedPrivacyChange {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.privacy, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated
+                "SELECT c.id, c.domain_id, c.privacy, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
+                    (SELECT idn.email FROM account_members m JOIN identities idn ON idn.id = m.identity_id
+                     WHERE m.account_id = d.account_id AND m.role = 'owner' ORDER BY m.created_at, idn.id LIMIT 1) AS owner_email
                  FROM domain_privacy_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                  ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
@@ -217,6 +219,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 WhoisPrivacy::from(Row::string($row, 'privacy')),
                 $attempt,
                 $token,
+                is_string($row['owner_email'] ?? null) ? $row['owner_email'] : null,
             );
         });
     }

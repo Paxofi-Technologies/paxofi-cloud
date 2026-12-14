@@ -75,7 +75,7 @@ final readonly class DomainPrivacyWorker
         // PV-126: a real domain never reaches the simulator, a simulated one never a real registrar.
         $changer = $this->changers[self::key($change->registrar, $change->simulated)] ?? null;
         try {
-            $outcome = $changer === null ? JobOutcome::needsStaff('registrar_unsupported') : $changer->changePrivacy($change->domain, $change->privacy);
+            $outcome = $changer === null ? JobOutcome::needsStaff('registrar_unsupported') : $changer->changePrivacy($change->domain, $change->privacy, $change->ownerEmail);
         } catch (\Throwable $e) {
             $outcome = JobOutcome::retry('handler_error');
             $this->logger?->error('domain_privacy.change_error', ['change' => $change->id, 'error' => $e::class, 'at' => basename($e->getFile()) . ':' . $e->getLine()]);
