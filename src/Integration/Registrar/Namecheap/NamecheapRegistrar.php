@@ -8,6 +8,8 @@ use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -23,9 +25,11 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * not published where we can read them, so every error we cannot name is
  * uncertain and only the lookup decides (PV-81, R-16). Premium, early-access
  * and promotion parameters are never sent (PV-78). Privacy is changed with
- * the whoisguard commands (§4.17, PV-132 to PV-139).
+ * the whoisguard commands (§4.17, PV-132 to PV-139). A domain is renewed
+ * with `namecheap.domains.renew` and confirmed through getInfo (§4.20,
+ * PV-158 to PV-164).
  */
-final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger
+final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
 {
     private const array CONTACT_BLOCKS = ['Registrant', 'Tech', 'Admin', 'AuxBilling'];
     /** PV-132: at most this many getList pages of 100 are read per change. */
@@ -34,6 +38,21 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
     private const string ALREADY_OR_ABSENT = '2011331';
     /** PV-135: the forwarded email address is not valid. */
     private const string FORWARD_EMAIL_INVALID = '2011369';
+    /** PV-161: renew errors that come before any order, so nothing was charged. */
+    private const array RENEW_REFUSALS = [
+        '2020166', // expired: needs reactivation (PV-159)
+        '2011170', // promotion code
+        '2011280', // TLD invalid
+        '2528166', // order creation failed
+        '2015170', '2015167', '2015610', '2515623', '2511623', '2515610', // premium
+    ];
+    /** PV-161: "the order chargeable for the Username is not found", at the authentication phase. */
+    private const string RENEW_CHARGEABLE_MISSING = '2033409';
+    /** PV-161: "Domain is not associated with your account". */
+    private const string RENEW_NOT_OURS = '2016166';
+    /** PV-162: getInfo's invalid domain, and its unavailable or access denied. */
+    private const array INFO_NOT_OURS = ['2030166', '4011103'];
+    private const string EXPIRED_DATE = '/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{2}):(\d{2}) (AM|PM))?$/';
 
     public function __construct(private NamecheapClient $client)
     {
@@ -126,6 +145,113 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
         }
 
         return JobOutcome::retryUncertain('registration_unconfirmed');
+    }
+
+    /** PV-158, PV-161: a write behind the DR-4 guard, with the name and years only. */
+    public function renew(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->post(NamecheapOperation::DomainsRenew, [
+                'DomainName' => $request->domain,
+                'Years' => (string) $request->years,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('transport');
+        }
+        $status = $response->status;
+        if (self::refusedCredential($status)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        if ($status === 429) {
+            return JobOutcome::retry('rate_limited');
+        }
+        if ($status < 200 || $status > 299) {
+            return JobOutcome::retryUncertain('registrar_error');
+        }
+        $reply = self::reply($response, 'DomainRenewResult', ['DomainName', 'Renew'], ['ExpiredDate']);
+        if ($reply === null) {
+            return JobOutcome::retryUncertain('reply_unreadable');
+        }
+        if (!$reply->ok) {
+            return match (true) {
+                self::unauthorised($reply->errors), in_array(self::RENEW_CHARGEABLE_MISSING, $reply->errors, true) => JobOutcome::needsStaff('registrar_unauthorised'),
+                in_array(self::RENEW_NOT_OURS, $reply->errors, true) => JobOutcome::needsStaff('domain_not_at_registrar'),
+                // Only when every error is a published pre-order refusal; anything else may follow an order.
+                array_diff($reply->errors, self::RENEW_REFUSALS) === [] => JobOutcome::failed('registrar_refused'),
+                default => JobOutcome::retryUncertain('registrar_error'),
+            };
+        }
+        $result = $reply->result ?? [];
+        $expiry = self::expiredDate($reply->texts['ExpiredDate'] ?? null);
+        if (strtolower($result['DomainName'] ?? '') === $request->domain && strtolower($result['Renew'] ?? '') === 'true'
+            && $expiry !== null && $request->confirmedBy($expiry)) {
+            return JobOutcome::succeeded();
+        }
+
+        return JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-145, PV-162: reads the expiry Namecheap holds; never sends a renewal. */
+    public function confirm(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->post(NamecheapOperation::DomainsGetInfo, ['DomainName' => $request->domain]);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        if (self::refusedCredential($response->status)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        if ($response->status === 429) {
+            return JobOutcome::retry('rate_limited');
+        }
+        $reply = $response->status >= 200 && $response->status <= 299 ? self::reply($response, 'DomainGetInfoResult', ['DomainName', 'IsOwner'], ['ExpiredDate']) : null;
+        if ($reply === null) {
+            return JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        if (!$reply->ok) {
+            return match (true) {
+                self::unauthorised($reply->errors) => JobOutcome::needsStaff('registrar_unauthorised'),
+                array_intersect($reply->errors, self::INFO_NOT_OURS) !== [] => JobOutcome::needsStaff('domain_not_at_registrar'),
+                default => JobOutcome::retryUncertain('renewal_unconfirmed'),
+            };
+        }
+        $result = $reply->result ?? [];
+        if (strtolower($result['DomainName'] ?? '') !== $request->domain) {
+            return JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        if (strtolower($result['IsOwner'] ?? '') !== 'true') {
+            return JobOutcome::needsStaff('domain_not_at_registrar');
+        }
+        $expiry = self::expiredDate($reply->texts['ExpiredDate'] ?? null);
+
+        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-160: `M/D/YYYY`, optionally with `h:mm:ss AM|PM`, read as UTC; anything else is no date. */
+    public static function expiredDate(?string $value): ?\DateTimeImmutable
+    {
+        if ($value === null || preg_match(self::EXPIRED_DATE, $value, $m) !== 1) {
+            return null;
+        }
+        [$month, $day, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        if (!checkdate($month, $day, $year)) {
+            return null;
+        }
+        [$hour, $minute, $second] = [0, 0, 0];
+        if (isset($m[4], $m[5], $m[6], $m[7])) {
+            [$hour, $minute, $second] = [(int) $m[4], (int) $m[5], (int) $m[6]];
+            if ($hour < 1 || $hour > 12 || $minute > 59 || $second > 59) {
+                return null;
+            }
+            $hour = $hour % 12 + ($m[7] === 'PM' ? 12 : 0);
+        }
+
+        return (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
+            ->setDate($year, $month, $day)
+            ->setTime($hour, $minute, $second);
     }
 
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
@@ -237,11 +363,14 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
         return in_array($status, [301, 302, 401, 403], true);
     }
 
-    /** @param list<string> $attributes */
-    private static function reply(ProviderResponse $response, string $element, array $attributes): ?NamecheapReply
+    /**
+     * @param list<string> $attributes
+     * @param list<string> $texts
+     */
+    private static function reply(ProviderResponse $response, string $element, array $attributes, array $texts = []): ?NamecheapReply
     {
         try {
-            return NamecheapReply::parse($response->body, $element, $attributes);
+            return NamecheapReply::parse($response->body, $element, $attributes, $texts);
         } catch (MalformedProviderResponse) {
             return null;
         }

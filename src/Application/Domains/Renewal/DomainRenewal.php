@@ -41,7 +41,10 @@ final readonly class DomainRenewal
 {
     public const int YEARS = 1;
     /** PV-149, R-33: production registrars whose real renew call has shipped. A code list, not a setting. */
-    public const array PRODUCTION_RENEWS = ['domainnameapi'];
+    public const array PRODUCTION_RENEWS = ['domainnameapi', 'namecheap'];
+    /** PV-159: registrars that renew only before expiry (an expired domain needs reactivation), with a day's margin for R-34. */
+    public const array RENEWS_BEFORE_EXPIRY_ONLY = ['namecheap'];
+    private const string BEFORE_EXPIRY_MARGIN = '-1 day';
     private const string ID = '/^[a-f0-9]{32}$/';
     private const string KEY = '/^[A-Za-z0-9_-]{16,64}$/';
 
@@ -245,6 +248,7 @@ final readonly class DomainRenewal
             $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
             $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,
             $quote === null => DomainRenewalRefused::UNAVAILABLE,
+            in_array($domain->registrar, self::RENEWS_BEFORE_EXPIRY_ONLY, true) && $now >= $domain->expiresAt->modify(self::BEFORE_EXPIRY_MARGIN) => DomainRenewalRefused::UNAVAILABLE,
             !RenewalWindow::withinTermLimit(RenewalWindow::renewedUntil($domain->expiresAt, self::YEARS), $now) => DomainRenewalRefused::TERM_LIMIT,
             default => null,
         };
