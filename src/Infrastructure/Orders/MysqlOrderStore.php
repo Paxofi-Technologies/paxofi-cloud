@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Orders;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -96,8 +97,8 @@ final readonly class MysqlOrderStore implements OrderStore
                 );
                 foreach ($order->lines as $i => $line) {
                     $this->connection->execute(
-                        'INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id)
-                         VALUES (:order, :no, \'domain_register\', :domain, 1, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx)',
+                        'INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, whois_privacy, whois_public_consent_at)
+                         VALUES (:order, :no, \'domain_register\', :domain, 1, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx, :privacy, :consent)',
                         [
                             'order' => $order->orderId,
                             'no' => $i + 1,
@@ -110,6 +111,8 @@ final readonly class MysqlOrderStore implements OrderStore
                             'cost' => $line->costMinor,
                             'cost_currency' => $line->costCurrency,
                             'fx' => $line->fxSetId,
+                            'privacy' => $line->privacy->value,
+                            'consent' => $line->publicConsentAt === null ? null : self::utc($line->publicConsentAt),
                         ],
                     );
                 }
@@ -319,8 +322,11 @@ final readonly class MysqlOrderStore implements OrderStore
         $lines = [];
         foreach ($this->repository->fetchAll(
             // PV-66: a line registered by the staging simulator says so; never set in production (PV-16).
-            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated
+            // PV-109: the WHOIS choice as registered: a staff switch to private wins, and no choice means private.
+            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated,
+                    CASE WHEN p.order_id IS NOT NULL THEN \'private\' ELSE l.whois_privacy END AS whois_privacy
              FROM order_lines l LEFT JOIN domains d ON d.order_id = l.order_id AND d.line_no = l.line_no
+             LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
              WHERE l.order_id = :id ORDER BY l.line_no',
             ['id' => $orderId],
         ) as $row) {
@@ -332,6 +338,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'total' => Row::int($row, 'total_minor'),
                 'renewal_price' => Row::int($row, 'renewal_price_minor'),
                 'simulated' => Row::int($row, 'simulated') === 1,
+                'whois_privacy' => WhoisPrivacy::ofStored(is_string($row['whois_privacy'] ?? null) ? $row['whois_privacy'] : null)->value,
             ];
         }
 

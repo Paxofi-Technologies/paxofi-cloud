@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Extensions;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -72,7 +73,8 @@ final readonly class ExtensionsAdmin
      *         chosen_registrar: ?string, only_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string}>,
      *         cost: ?array<string, ?int>, usd: ?array<string, ?int>, ngn: ?array<string, ?int>, grace_days: int, grace_fee: int,
      *         redemption_days: int, redemption_fee: ?int, lifecycle_set: bool, category: ?string, category_shown: string,
-     *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>
+     *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>,
+     *         privacy_offered: bool, privacy_available: bool, privacy_by_registry: bool
      *     }>
      * }
      * @throws \PaxofiCloud\Application\Staff\StaffPermissionDenied
@@ -147,6 +149,11 @@ final readonly class ExtensionsAdmin
                     'ngn' => array_map(static fn (string $a): ?int => $own->override('ngn', $a), array_combine(ExtensionSettings::OVERRIDE_ACTIONS, ExtensionSettings::OVERRIDE_ACTIONS)),
                 ],
                 'overrides_ignored' => $prices === null ? [] : $prices->ignored,
+                // PV-104, PV-108: the staff switch, and whether the chosen registrar can make it private.
+                'privacy_offered' => $own->privacyOffered,
+                'privacy_available' => WhoisPrivacy::byRegistry($tld) || ($choice->chosen !== null && WhoisPrivacy::offered($choice->chosen->registrar, $own->privacyOffered)),
+                // PV-112: the .ng registry keeps every name private; the staff switch does not apply.
+                'privacy_by_registry' => WhoisPrivacy::byRegistry($tld),
             ];
         }
 
@@ -171,14 +178,15 @@ final readonly class ExtensionsAdmin
     }
 
     /**
-     * @param array<array-key, mixed> $input tld, pinned_registrar, featured_order, label, grace_days, grace_fee, redemption_days, redemption_fee
+     * @param array<array-key, mixed> $input tld, pinned_registrar, featured_order, label, grace_days, grace_fee, redemption_days, redemption_fee, category, prices, privacy_offered (missing means offered, PV-108)
      * @throws ExtensionChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
      */
     public function saveExtension(string $staffId, ClientContext $client, array $input): void
     {
         $this->authorizer->authorize($staffId, Permission::CatalogueManage, $client);
-        $allowed = ['tld', 'pinned_registrar', 'featured_order', 'label', 'grace_days', 'grace_fee', 'redemption_days', 'redemption_fee', 'category', 'prices'];
-        if (array_diff(array_keys($input), $allowed) !== [] || !is_string($input['tld'] ?? null)) {
+        $allowed = ['tld', 'pinned_registrar', 'featured_order', 'label', 'grace_days', 'grace_fee', 'redemption_days', 'redemption_fee', 'category', 'prices', 'privacy_offered'];
+        $privacy = $input['privacy_offered'] ?? true;
+        if (array_diff(array_keys($input), $allowed) !== [] || !is_string($input['tld'] ?? null) || !is_bool($privacy)) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);
         }
         try {
@@ -193,6 +201,7 @@ final readonly class ExtensionsAdmin
                 self::nullableInt($input['redemption_fee'] ?? null),
                 self::nullableString($input['category'] ?? null),
                 self::overrides($input['prices'] ?? null),
+                $privacy,
             );
         } catch (\InvalidArgumentException) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);

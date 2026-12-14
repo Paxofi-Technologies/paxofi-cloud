@@ -37,6 +37,8 @@ final readonly class ExtensionSettings
         public ?int $redemptionFeeMinor = null,
         public ?string $category = null,
         array $overrides = [],
+        /** PV-108: staff can switch WHOIS privacy off for this extension; offered by default. */
+        public bool $privacyOffered = true,
     ) {
         if ($category !== null && !in_array($category, ExtensionCategory::ALL, true)) {
             throw new \InvalidArgumentException('Unknown category.');
@@ -110,6 +112,7 @@ final readonly class ExtensionSettings
             'lifecycle' => ($this->graceDays ?? 'default') . '.' . ($this->graceFeeMinor ?? 0) . '.' . ($this->redemptionDays ?? 'default') . '.' . ($this->redemptionFeeMinor ?? 'registrar'),
             'usd' => $this->overrideCode('usd'),
             'ngn' => $this->overrideCode('ngn'),
+            'privacy' => $this->privacyOffered ? 'offered' : 'off',
         ];
     }
 }

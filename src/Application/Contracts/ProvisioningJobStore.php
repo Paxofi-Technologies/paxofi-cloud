@@ -77,6 +77,16 @@ interface ProvisioningJobStore
     public function staffAction(string $jobId, StaffJobAction $action, bool $confirmed, \DateTimeImmutable $now): StaffActionResult;
 
     /**
+     * PV-108 (2), in one transaction with the order and then the job locked:
+     * switches the job's line to private while the job waits for staff and
+     * no attempt may have reached the registrar. Inserts the line's one
+     * privacy change and a `staff_action` event with code `make_private`.
+     * Refused when the line is private already or its registrar has no free
+     * privacy (PV-104); nothing changes on a refusal.
+     */
+    public function makeLinePrivate(string $jobId, string $staffId, string $reason, \DateTimeImmutable $now): StaffActionResult;
+
+    /**
      * The staff view of an order's jobs, by line (PV-13), with the actions
      * each job that needs staff allows (PV-32).
      *

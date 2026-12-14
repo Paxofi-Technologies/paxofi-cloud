@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Dynadot;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
@@ -51,12 +52,12 @@ final class DynadotRegistrarTest extends TestCase
     }
 
     /** @param list<string> $nameServers */
-    private static function request(?string $postcode = '100001', array $nameServers = [], ?string $company = 'Obi Ltd'): RegistrationRequest
+    private static function request(?string $postcode = '100001', array $nameServers = [], ?string $company = 'Obi Ltd', WhoisPrivacy $privacy = WhoisPrivacy::Private): RegistrationRequest
     {
         $registrant = Registrant::from(new RegistrationLine('o', 1, 'a', 'example.com', 2, 1, Currency::USD, 'dynadot', 'Ada Obi', $company, '1 Road', 'Suite 2', 'Lagos', 'Lagos', $postcode, 'NG', '+2348012345678', 'a@example.com'));
         self::assertNotNull($registrant);
 
-        return new RegistrationRequest('example.com', 2, $registrant, $nameServers);
+        return new RegistrationRequest('example.com', 2, $registrant, $nameServers, $privacy);
     }
 
     /** @return array<string, mixed> */
@@ -69,6 +70,26 @@ final class DynadotRegistrarTest extends TestCase
     private static function info(string $domain = 'example.com', string $status = 'active'): array
     {
         return ['code' => 200, 'message' => 'Success', 'data' => ['domain_info' => ['domain_name' => $domain, 'expiration_date' => 1828000000000, 'status' => $status, 'locked' => true]]];
+    }
+
+    public function testPrivacyFollowsTheLineAndARefusedPrivacyStopsForStaff(): void
+    {
+        // PV-106: public sends `off`; `partial` is never used.
+        $this->transport->expect('POST', self::REGISTER, 200, self::registered());
+        $this->registrar()->register(self::request(privacy: WhoisPrivacy::Public));
+        $json = $this->transport->sent[0]['request']->json;
+        self::assertIsArray($json);
+        self::assertIsArray($json['domain']);
+        self::assertSame('off', $json['domain']['privacy']);
+
+        // PV-107, PV-T67: a refused privacy request is never retried as public or refunded.
+        $this->transport->expect('POST', self::REGISTER, 400, ['code' => 400, 'message' => 'The example.com is not allowed to set full privacy.']);
+        $refused = $this->registrar()->register(self::request());
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'privacy_unavailable', false], [$refused->result, $refused->code, $refused->uncertain]);
+
+        // The same text on a public line is an ordinary refusal.
+        $this->transport->expect('POST', self::REGISTER, 400, ['code' => 400, 'message' => 'The example.com is not allowed to set full privacy.']);
+        self::assertSame('registrar_refused', $this->registrar()->register(self::request(privacy: WhoisPrivacy::Public))->code);
     }
 
     public function testARegistrationSendsTheContactsSignedAndNoPremiumOrCoupon(): void
@@ -96,7 +117,7 @@ final class DynadotRegistrarTest extends TestCase
                 'tech_contact' => $contact,
                 'billing_contact' => $contact,
                 'name_server_list' => ['ns1.example.net', 'ns2.example.net'],
-                'privacy' => 'off',
+                'privacy' => 'full',
             ],
             'currency' => 'usd',
             'register_premium' => false,

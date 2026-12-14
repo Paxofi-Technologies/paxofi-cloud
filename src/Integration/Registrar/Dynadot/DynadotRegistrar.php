@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Dynadot;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -53,7 +54,8 @@ final readonly class DynadotRegistrar implements DomainRegistrar
         if ($request->nameServers !== []) {
             $domain['name_server_list'] = $request->nameServers;
         }
-        $domain['privacy'] = 'off';
+        // PV-106: `full` is Dynadot's free privacy; `partial` is never used.
+        $domain['privacy'] = $request->privacy === WhoisPrivacy::Public ? 'off' : 'full';
         // PV-87: charged in USD like our cost snapshot; never a premium price.
         $body = ['domain' => $domain, 'currency' => 'usd', 'register_premium' => false];
 
@@ -78,6 +80,8 @@ final readonly class DynadotRegistrar implements DomainRegistrar
         return match (true) {
             in_array($code, [401, 403, 404], true) => JobOutcome::needsStaff('registrar_unauthorised'),
             $code === 402 => JobOutcome::needsStaff('registrar_balance_low'),
+            // PV-107: "not allowed to set full privacy" stops for staff; it is never retried as public.
+            $code === 400 && $request->privacy === WhoisPrivacy::Private && stripos(substr($response->body, 0, 4096), 'privacy') !== false => JobOutcome::needsStaff('privacy_unavailable'),
             $code === 400 => JobOutcome::failed('registrar_refused'),
             $code === 429 => JobOutcome::retry('rate_limited'),
             $code === 200 && self::success($response->status) => self::registered($document, $request->domain),

@@ -25,7 +25,7 @@ const review = (status: 'pending' | 'ready', lines: Record<string, unknown>[], e
   auto_renew: false,
   ...extra,
 });
-const LINE = { domain: 'paxofi-test.com', years: 1, status: 'available', price: 1_650_000, tax: 123_750, total: 1_773_750, renewal_price: 1_815_000 };
+const LINE = { domain: 'paxofi-test.com', years: 1, status: 'available', price: 1_650_000, tax: 123_750, total: 1_773_750, renewal_price: 1_815_000, privacy_offered: true };
 
 describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
   it('polls until the registry answers, shows totals and renewal, and places the order once with one key', async () => {
@@ -118,8 +118,43 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(body).toEqual({ review_id: ID, accept_terms: true, confirm_billing_country: true });
   });
 
+  it('keeps every line private unless the customer opts out, and needs consent to publish (PV-102 to PV-104)', async () => {
+    const user = userEvent.setup();
+    let body: unknown = null;
+    const NET = { ...LINE, domain: 'paxofi-test.net', privacy_offered: false };
+    const NG = { ...LINE, domain: 'paxofi-test.ng', privacy_offered: true, privacy_by_registry: true };
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/checkout/orders') {
+        body = JSON.parse(String(init?.body));
+        return Promise.resolve(json(201, { order_id: 'b'.repeat(32), order_number: 'PXO-2026-000002', invoice_number: 'PXC-2026-000002', status: 'pending_payment' }));
+      }
+      return Promise.resolve(json(201, review('ready', [LINE, NET, NG])));
+    }) as unknown as typeof fetch;
+    render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
+
+    const keep = await screen.findByLabelText('Privacy Protection Enabled for paxofi-test.com');
+    expect(keep).toBeChecked();
+    expect(screen.getByText(/Not available for this extension/)).toBeInTheDocument();
+    // PV-112: nothing to untick for .ng, and it is never sent as public.
+    expect(screen.getByText('Privacy Protection Enabled (by the .ng registry)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Privacy Protection Enabled for paxofi-test.ng')).toBeNull();
+    await user.click(screen.getByLabelText(/Terms of Service/));
+    const place = screen.getByRole('button', { name: /Place order/ });
+    expect(place).toBeDisabled();
+    expect(screen.getByLabelText(/published in the public WHOIS for paxofi-test.net\./)).not.toBeChecked();
+
+    await user.click(keep);
+    const consent = screen.getByLabelText(/published in the public WHOIS for paxofi-test.com, paxofi-test.net\./);
+    await user.click(consent);
+    await user.click(place);
+
+    expect(await screen.findByText('Order PXO-2026-000002')).toBeInTheDocument();
+    expect(body).toEqual({ review_id: ID, accept_terms: true, whois_public: ['paxofi-test.com', 'paxofi-test.net'], whois_public_consent: true });
+  });
+
   it('ignores malformed reviews', () => {
     expect(readReview({ id: 'x', currency: 'NGN' })).toBeNull();
     expect(readReview({ ...review('ready', [{ ...LINE, status: 'weird', price: 1.5 }]) })?.lines[0]).toMatchObject({ status: 'unknown', price: null });
+    expect(readReview(review('ready', [{ ...LINE, privacy_offered: 'yes' }]))?.lines[0]?.privacyOffered).toBe(false);
   });
 });

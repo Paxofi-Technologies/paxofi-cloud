@@ -1,6 +1,6 @@
 import { CatalogueBackupCard } from './CatalogueBackup';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Modal, PROMO_LABELS, PromoLabel, TextField } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, Modal, PROMO_LABELS, PromoLabel, TextField } from '../components';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -316,6 +316,7 @@ function ExtensionForm({
   const [redemptionDays, setRedemptionDays] = useState(String(row.redemptionDays));
   const [redemptionFee, setRedemptionFee] = useState(row.redemptionFee === null ? '' : minorToAmount(row.redemptionFee));
   const [category, setCategory] = useState(row.category ?? '');
+  const [privacy, setPrivacy] = useState(row.privacyOffered);
   const [prices, setPrices] = useState<Record<'usd' | 'ngn', Record<string, string>>>(() => {
     const text = (v: number | null | undefined) => (v === null || v === undefined ? '' : minorToAmount(v));
     return {
@@ -367,6 +368,7 @@ function ExtensionForm({
         redemption_days: redemption,
         redemption_fee: redemptionFeeMinor,
         category: category === '' ? null : category,
+        privacy_offered: privacy,
         prices: priceInput,
       },
       fetchImpl,
@@ -435,6 +437,24 @@ function ExtensionForm({
                 ))}
               </tbody>
             </table>
+          </>
+        )}
+      </fieldset>
+
+      <fieldset className="pc-form-section">
+        <legend>WHOIS privacy</legend>
+        {row.privacyByRegistry ? (
+          <p className="pc-muted">The .ng registry hides every registrant&apos;s details from public WHOIS, so every name here is private. There is nothing to switch.</p>
+        ) : (
+          <>
+            <Checkbox label="Offer free WHOIS privacy at checkout" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
+            <p className="pc-field__hint">
+              Customers keep their details private unless they agree to publish them. Switch it off if the registrar refuses privacy for this extension; it
+              affects only new orders.
+            </p>
+            {row.privacyOffered && !row.privacyAvailable && (
+              <p className="pc-muted">The chosen registrar has no free privacy, so customers of this extension must agree to publish their details.</p>
+            )}
           </>
         )}
       </fieldset>

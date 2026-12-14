@@ -30,6 +30,8 @@ final readonly class RuntimeGrants
         'document_sequences' => ['SELECT', 'INSERT', 'UPDATE'],
         'orders' => ['SELECT', 'INSERT', 'UPDATE (status, status_changed_at)'],
         'order_lines' => ['SELECT', 'INSERT'],
+        // Staff switch of a line to WHOIS privacy (provisioning PV-108): written once, never edited.
+        'order_line_privacy_changes' => ['SELECT', 'INSERT'],
         'invoices' => ['SELECT', 'INSERT', 'UPDATE (status, status_changed_at)'],
         'invoice_lines' => ['SELECT', 'INSERT'],
         // Gateway webhooks (PY-7): genuine events are written once, never edited or removed.

@@ -96,7 +96,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
             return $refusal;
         }
 
-        return $this->recorded($line, $registrar, $registrar->register(new RegistrationRequest($line->domain, $line->years, $registrant, $this->nameServers)));
+        return $this->recorded($line, $registrar, $registrar->register(new RegistrationRequest($line->domain, $line->years, $registrant, $this->nameServers, $line->privacy)));
     }
 
     /** PV-23: a success is written to `domains` before the job is finished; a crash in between leaves an uncertain job that finds it. */

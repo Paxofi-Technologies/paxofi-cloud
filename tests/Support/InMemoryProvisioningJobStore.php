@@ -14,6 +14,7 @@ use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\StaffJobAction;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /** The provisioning job store's rules (PV-1 to PV-12, PV-26) without a database; MysqlProvisioningJobStore is tested against MySQL. */
 final class InMemoryProvisioningJobStore implements ProvisioningJobStore
@@ -26,6 +27,12 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
 
     /** @var list<array{job: string, event: string, attempt: int, code: ?string}> */
     public array $events = [];
+
+    /** @var array<string, array{registrar: string, privacy: WhoisPrivacy}> "order:line" => the line's registrar and privacy (PV-108) */
+    public array $lines = [];
+
+    /** @var array<string, array{staff: string, reason: string, at: \DateTimeImmutable}> "order:line" => the staff switch to private */
+    public array $privacyChanges = [];
 
     /** @param array<int, string> $lines line number => kind */
     public function paid(string $orderId, array $lines = [1 => 'domain_register'], bool $flagged = false, bool $invoicePaid = true, bool $openRefund = false): void
@@ -169,6 +176,34 @@ final class InMemoryProvisioningJobStore implements ProvisioningJobStore
         if ($state === JobState::Failed) {
             $this->rollUp($row['order_id']);
         }
+
+        return $result(StaffActionResult::ACTED);
+    }
+
+    public function makeLinePrivate(string $jobId, string $staffId, string $reason, \DateTimeImmutable $now): StaffActionResult
+    {
+        $row = $this->jobs[$jobId] ?? null;
+        if ($row === null) {
+            return new StaffActionResult(StaffActionResult::JOB_NOT_FOUND);
+        }
+        $account = $this->orders[$row['order_id']]['account'] ?? 'acc-unknown';
+        $result = static fn (string $r): StaffActionResult => new StaffActionResult($r, $row['order_id'], $account, $row['code'], $row['uncertain']);
+        if ($row['state'] !== JobState::NeedsStaff) {
+            return $result(StaffActionResult::JOB_NOT_WAITING);
+        }
+        if ($row['uncertain']) {
+            return $result(StaffJobAction::NOT_ALLOWED);
+        }
+        $key = $row['order_id'] . ':' . $row['line_no'];
+        $line = $this->lines[$key] ?? ['registrar' => 'domainnameapi', 'privacy' => WhoisPrivacy::Public];
+        if (isset($this->privacyChanges[$key]) || $line['privacy'] === WhoisPrivacy::Private) {
+            return $result(StaffActionResult::ALREADY_PRIVATE);
+        }
+        if (!WhoisPrivacy::offered($line['registrar'], true)) {
+            return $result(StaffActionResult::PRIVACY_NOT_OFFERED);
+        }
+        $this->privacyChanges[$key] = ['staff' => $staffId, 'reason' => $reason, 'at' => $now];
+        $this->events[] = ['job' => $jobId, 'event' => 'staff_action', 'attempt' => 0, 'code' => 'make_private'];
 
         return $result(StaffActionResult::ACTED);
     }

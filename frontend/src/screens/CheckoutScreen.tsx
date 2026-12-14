@@ -39,6 +39,9 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   const [confirmCountry, setConfirmCountry] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState<{ orderNumber: string; invoiceNumber: string } | null>(null);
+  // PV-102: every line is private unless the customer turns privacy off for it.
+  const [optedPublic, setOptedPublic] = useState<ReadonlySet<string>>(new Set());
+  const [publishConsent, setPublishConsent] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const key = useRef(newIdempotencyKey());
   const started = useRef(-1);
@@ -50,6 +53,8 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     key.current = newIdempotencyKey();
+    setOptedPublic(new Set());
+    setPublishConsent(false);
     setReview(null);
     setError(null);
     void startReview(csrfToken, fetchImpl).then(function follow(result): void {
@@ -77,10 +82,29 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
     setAttempt((n) => n + 1);
   }
 
+  // PV-104: a line without privacy can only be bought public, with consent (PV-103).
+  // PV-112: a line kept private by the .ng registry is never public.
+  const publicDomains = review
+    ? review.lines.filter((l) => !l.privacyByRegistry && (!l.privacyOffered || optedPublic.has(l.domain))).map((l) => l.domain)
+    : [];
+
+  function setPrivate(domain: string, keepPrivate: boolean) {
+    setOptedPublic((current) => {
+      const next = new Set(current);
+      if (keepPrivate) next.delete(domain);
+      else next.add(domain);
+      return next;
+    });
+    setPublishConsent(false);
+  }
+
   async function submit() {
     if (!review) return;
     setPlacing(true);
-    const result = await placeOrder(review.id, terms, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl);
+    const result = await placeOrder(review.id, terms, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl, {
+      publicDomains,
+      consent: publishConsent,
+    });
     setPlacing(false);
     if (result.kind === 'ok') {
       setPlaced({ orderNumber: result.orderNumber, invoiceNumber: result.invoiceNumber });
@@ -168,6 +192,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                 <th scope="col" className="pc-num">
                   Renews at
                 </th>
+                <th scope="col">WHOIS privacy</th>
                 <th scope="col">
                   <span className="pc-visually-hidden">Actions</span>
                 </th>
@@ -187,6 +212,20 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                     </td>
                     <td className="pc-num">{money(line.price)}</td>
                     <td className="pc-num">{line.renewalPrice === null ? '—' : `${money(line.renewalPrice)}/yr`}</td>
+                    <td>
+                      {line.privacyByRegistry ? (
+                        <span className="pc-small">Privacy Protection Enabled (by the .ng registry)</span>
+                      ) : line.privacyOffered ? (
+                        <Checkbox
+                          label="Privacy Protection Enabled"
+                          aria-label={`Privacy Protection Enabled for ${line.domain}`}
+                          checked={!optedPublic.has(line.domain)}
+                          onChange={(e) => setPrivate(line.domain, e.target.checked)}
+                        />
+                      ) : (
+                        <span className="pc-small pc-muted">Not available for this extension: your details will be public.</span>
+                      )}
+                    </td>
                     <td className="pc-num">
                       {line.status !== 'available' && line.status !== 'checking' && (
                         <Button size="sm" variant="secondary" onClick={() => void remove(line.domain)}>
@@ -220,6 +259,9 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
           <p className="pc-small pc-muted">
             Renewal prices are before tax and may change; we tell you before any renewal. Auto-renew is off: you renew each domain yourself.
           </p>
+          <p className="pc-small pc-muted">
+            WHOIS privacy is free. With it, the public WHOIS shows the registrar&apos;s privacy service instead of your name, address, email and phone.
+          </p>
 
           {review.status === 'ready' && !review.blocked && (
             <div className="pc-stack">
@@ -230,13 +272,21 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                   onChange={(e) => setConfirmCountry(e.target.checked)}
                 />
               )}
+              {publicDomains.length > 0 && (
+                <Checkbox
+                  label={`I agree that my name, address, email and phone will be published in the public WHOIS for ${publicDomains.join(', ')}.`}
+                  checked={publishConsent}
+                  onChange={(e) => setPublishConsent(e.target.checked)}
+                />
+              )}
               <Checkbox
                 label={`I agree to the PaxofiCloud Terms of Service (version ${review.termsVersion}).`}
                 checked={terms}
                 onChange={(e) => setTerms(e.target.checked)}
               />
               <div className="pc-row">
-                <Button onClick={() => void submit()} disabled={placing || !terms || (review.confirmBillingCountry && !confirmCountry)}>
+                <Button onClick={() => void submit()} disabled={placing || !terms || (review.confirmBillingCountry && !confirmCountry) || (publicDomains.length > 0 && !publishConsent)}
+                >
                   {placing ? 'Placing order…' : `Place order · ${money(review.total)}`}
                 </Button>
               </div>

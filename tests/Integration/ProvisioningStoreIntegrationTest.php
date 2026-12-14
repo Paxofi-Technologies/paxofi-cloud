@@ -27,6 +27,7 @@ use PaxofiCloud\Domain\Payments\RefundReason;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\StaffJobAction;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\StaffActionResult;
 use PaxofiCloud\Application\Provisioning\FraudReleaseResult;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
@@ -111,7 +112,8 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
             $this->now,
             $this->now->modify('+72 hours'),
             [
-                new NewOrderLine('paxofi-test.com', 50_000_000, 3_750_000, 53_750_000, 'domainnameapi', 1000, 'USD', str_repeat('f', 32)),
+                // PV-103: the customer chose to publish the .com line, with consent.
+                new NewOrderLine('paxofi-test.com', 50_000_000, 3_750_000, 53_750_000, 'domainnameapi', 1000, 'USD', str_repeat('f', 32), WhoisPrivacy::Public, $this->now),
                 new NewOrderLine('paxofi-test.com.ng', 50_000_000, 3_750_000, 53_750_000, 'go54', 300_000, 'NGN', str_repeat('f', 32)),
             ],
         ));
@@ -317,6 +319,40 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         sort($actions);
         self::assertSame(['approve_price', 'give_up'], $actions);
         self::assertSame([[], []], array_column($view, 'actions'), 'finished jobs offer nothing');
+    }
+
+    public function testTheLineKeepsTheCustomersChoiceAndStaffCanOnlySwitchItToPrivate(): void
+    {
+        // PV-102, PV-103, PV-109: stored on the line, read by registration, shown on the order.
+        self::assertSame('2026-12-08 10:00:00.000000', self::column("SELECT whois_public_consent_at FROM order_lines WHERE order_id = '{$this->orderId}' AND line_no = 1"));
+        self::assertSame(WhoisPrivacy::Public, $this->registrations->line($this->orderId, 1)?->privacy);
+        self::assertSame(WhoisPrivacy::Private, $this->registrations->line($this->orderId, 2)?->privacy);
+        self::assertSame(['public', 'private'], array_column($this->orderStore->find(self::ALICE, $this->orderId)['lines'] ?? [], 'whois_privacy'));
+
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $first = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        $second = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+        $byLine = [$first->lineNo => $first, $second->lineNo => $second];
+        // PV-108 (2): never while the worker holds the job.
+        self::assertSame(StaffActionResult::JOB_NOT_WAITING, $this->jobs->makeLinePrivate($byLine[1]->id, self::BOLA, 'Customer asked', $this->now)->result);
+        self::assertTrue($this->jobs->finish($byLine[1], JobState::NeedsStaff, 'loss_hold', null, false, null, $this->now));
+        self::assertTrue($this->jobs->finish($byLine[2], JobState::NeedsStaff, 'loss_hold', null, false, null, $this->now));
+
+        self::assertSame(StaffActionResult::ALREADY_PRIVATE, $this->jobs->makeLinePrivate($byLine[2]->id, self::BOLA, 'Customer asked', $this->now)->result);
+        $made = $this->jobs->makeLinePrivate($byLine[1]->id, self::BOLA, 'Customer asked by email', $this->now);
+        self::assertSame([StaffActionResult::ACTED, $this->orderId, self::ALICE], [$made->result, $made->orderId, $made->accountId]);
+        self::assertSame(StaffActionResult::ALREADY_PRIVATE, $this->jobs->makeLinePrivate($byLine[1]->id, self::CHIKA, 'Again', $this->now)->result, 'one change per line');
+
+        self::assertSame(WhoisPrivacy::Private, $this->registrations->line($this->orderId, 1)?->privacy, 'registration reads the staff change first');
+        self::assertSame(['private', 'private'], array_column($this->orderStore->find(self::ALICE, $this->orderId)['lines'] ?? [], 'whois_privacy'));
+        self::assertSame('Customer asked by email', self::column("SELECT reason FROM order_line_privacy_changes WHERE order_id = '{$this->orderId}' AND line_no = 1"));
+        self::assertSame(self::BOLA, self::column("SELECT staff_id FROM order_line_privacy_changes WHERE order_id = '{$this->orderId}' AND line_no = 1"));
+        self::assertSame('public', self::column("SELECT whois_privacy FROM order_lines WHERE order_id = '{$this->orderId}' AND line_no = 1"), 'the customer\'s own choice is kept as it was');
+        self::assertSame(1, self::rows("SELECT COUNT(*) FROM provisioning_job_events WHERE job_id = '{$byLine[1]->id}' AND event = 'staff_action' AND code = 'make_private'"));
+        self::assertSame('needs_staff', self::column("SELECT state FROM provisioning_jobs WHERE id = '{$byLine[1]->id}'"));
     }
 
     /** PV-7, PV-41, PV-45, PV-48: what staff alerts read, and where staff find the order. */

@@ -14,6 +14,9 @@ final readonly class StaffActionResult
     public const string ACTED = 'acted';
     public const string JOB_NOT_FOUND = 'job_not_found';
     public const string JOB_NOT_WAITING = 'job_not_waiting';
+    // PV-108 (2): the line is private already, or its registrar has no free privacy to send.
+    public const string ALREADY_PRIVATE = 'already_private';
+    public const string PRIVACY_NOT_OFFERED = 'privacy_not_offered';
 
     public function __construct(
         public string $result,

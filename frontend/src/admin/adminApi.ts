@@ -589,6 +589,12 @@ export interface ExtensionRow {
   overrides: { usd: Record<string, number | null>; ngn: Record<string, number | null> };
   /** Staff prices not charged right now, e.g. "usd.renew" (below today's floor or not sold). */
   overridesIgnored: string[];
+  /** PV-108 (1): staff have not switched WHOIS privacy off for this extension. */
+  privacyOffered: boolean;
+  /** PV-104: privacy is offered at checkout: switched on and the chosen registrar gives it free. */
+  privacyAvailable: boolean;
+  /** PV-112: every name under .ng is private by the registry; the switch does not apply. */
+  privacyByRegistry: boolean;
 }
 
 export interface DomainExtensions {
@@ -662,6 +668,9 @@ export async function fetchDomainExtensions(
       categoryShown: typeof r.category_shown === 'string' ? r.category_shown : 'other',
       overrides: { usd: overrideMap(obj(r.overrides)?.usd), ngn: overrideMap(obj(r.overrides)?.ngn) },
       overridesIgnored: strings(r.overrides_ignored),
+      privacyOffered: r.privacy_offered !== false,
+      privacyAvailable: r.privacy_available === true,
+      privacyByRegistry: r.privacy_by_registry === true,
     });
   }
   const p = obj(body.pricing);
@@ -688,7 +697,7 @@ export async function fetchDomainExtensions(
 
 export type ExtensionPriceInput = { usd: Record<string, number | null>; ngn: Record<string, number | null> };
 
-export const saveExtensionSettings = (csrfToken: string, body: Record<string, string | number | null | ExtensionPriceInput>, fetchImpl: typeof fetch = fetch) =>
+export const saveExtensionSettings = (csrfToken: string, body: Record<string, string | number | boolean | null | ExtensionPriceInput>, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/domain-extensions/settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const saveDomainPricing = (csrfToken: string, body: Record<string, string | number>, fetchImpl: typeof fetch = fetch) =>
@@ -1342,6 +1351,10 @@ export interface AdminOrderLine {
   taxMinor: number;
   totalMinor: number;
   registrar: string;
+  /** PV-109: what the domain is registered with; anything but `public` reads as private (PV-102). */
+  whoisPrivacy: 'private' | 'public';
+  /** PV-108 (2): staff switched the line to private. */
+  whoisStaffPrivate: boolean;
 }
 
 export interface AdminPaymentAttempt {
@@ -1522,6 +1535,10 @@ export const actOnProvisioningJob = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/orders/jobs/action`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** Provisioning PV-108 (2): switch a waiting job's line to WHOIS privacy, with a reason. There is no switch to public. */
+export const makeJobLinePrivate = (csrfToken: string, body: { job_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/orders/jobs/make-private`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 export interface AdminOrderDetail {
   order: {
     id: string;
@@ -1684,7 +1701,16 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
     const lineTax = minor(l?.tax_minor);
     const lineTotal = minor(l?.total_minor);
     if (l && typeof l.domain === 'string' && price !== null && lineTax !== null && lineTotal !== null) {
-      lines.push({ domain: l.domain, years: minor(l.years) ?? 1, priceMinor: price, taxMinor: lineTax, totalMinor: lineTotal, registrar: typeof l.registrar === 'string' ? l.registrar : '' });
+      lines.push({
+        domain: l.domain,
+        years: minor(l.years) ?? 1,
+        priceMinor: price,
+        taxMinor: lineTax,
+        totalMinor: lineTotal,
+        registrar: typeof l.registrar === 'string' ? l.registrar : '',
+        whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
+        whoisStaffPrivate: l.whois_staff_private === true,
+      });
     }
   }
   const i = obj(body?.invoice);

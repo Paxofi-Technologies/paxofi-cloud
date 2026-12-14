@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationLine;
@@ -40,12 +41,12 @@ final class DomainNameApiRegistrarTest extends TestCase
         return new DomainNameApiRegistrar(new DomainNameApiClient($this->transport, $credentials, 'domainnameapi-production', DomainNameApiEnvironment::Live, $guard));
     }
 
-    public static function request(): RegistrationRequest
+    public static function request(WhoisPrivacy $privacy = WhoisPrivacy::Private): RegistrationRequest
     {
         $registrant = Registrant::from(new RegistrationLine('o', 1, 'a', 'example.com', 1, 1, Currency::USD, 'domainnameapi', 'Ada Obi', 'Obi Ltd', '1 Road', 'Suite 2', 'Lagos', 'Lagos', null, 'NG', '+2348012345678', 'a@example.com'));
         self::assertNotNull($registrant);
 
-        return new RegistrationRequest('example.com', 1, $registrant, []);
+        return new RegistrationRequest('example.com', 1, $registrant, [], $privacy);
     }
 
     public function testASuccessfulRegistrationSendsTheContactsAndKeepsTheId(): void
@@ -61,12 +62,24 @@ final class DomainNameApiRegistrarTest extends TestCase
         self::assertSame(1, $body['period']);
         self::assertSame(DomainNameApiRegistrar::DEFAULT_NAME_SERVERS, $body['nameServers']);
         self::assertTrue($body['isLocked']);
+        self::assertTrue($body['privacyEnabled'], 'PV-106: private by default');
         self::assertEquals(new \stdClass(), $body['tldAttributes']);
         self::assertIsArray($body['contacts']);
         self::assertSame(['Registrant', 'Admin', 'Tech', 'Billing'], array_column($body['contacts'], 'contactType'));
         $c = $body['contacts'][0];
         self::assertIsArray($c);
         self::assertSame(['Ada', 'Obi', 'Obi Ltd', 'a@example.com', '1 Road Suite 2', 'NG', '234', '8012345678', ''], [$c['firstName'], $c['lastName'], $c['companyName'], $c['eMail'], $c['address'], $c['country'], $c['phoneCountryCode'], $c['phone'], $c['postalCode']]);
+    }
+
+    public function testPublicSendsPrivacyOff(): void
+    {
+        $this->transport->expect('POST', '/domains/register-with-contacts', 200, ['id' => 98765, 'domainName' => 'example.com', 'status' => 'Active']);
+
+        $this->registrar()->register(self::request(WhoisPrivacy::Public));
+
+        $body = $this->transport->sent[0]['request']->json;
+        self::assertIsArray($body);
+        self::assertFalse($body['privacyEnabled'], 'PV-106: the customer chose public, with consent');
     }
 
     /** @return iterable<string, array{int, string, string, string}> */
