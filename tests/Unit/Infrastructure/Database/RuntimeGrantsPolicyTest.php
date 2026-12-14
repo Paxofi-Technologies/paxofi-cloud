@@ -14,9 +14,15 @@ final class RuntimeGrantsPolicyTest extends TestCase
     public function testThePolicyNamesExactlyTheTablesTheMigrationsCreate(): void
     {
         $tables = [Migrator::TABLE];
-        foreach (glob(dirname(__DIR__, 4) . '/migrations/*.sql') ?: [] as $file) {
-            preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([a-z0-9_]+)`?/i', (string) file_get_contents($file), $m);
+        $files = glob(dirname(__DIR__, 4) . '/migrations/*.sql') ?: [];
+        sort($files, SORT_STRING);
+        foreach ($files as $file) {
+            $sql = (string) file_get_contents($file);
+            preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([a-z0-9_]+)`?/i', $sql, $m);
             array_push($tables, ...$m[1]);
+            // A table a later migration drops leaves the policy too (SP-12).
+            preg_match_all('/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?`?([a-z0-9_]+)`?/i', $sql, $m);
+            $tables = array_values(array_diff($tables, $m[1]));
         }
         sort($tables);
         $policy = array_keys(RuntimeGrants::POLICY);

@@ -112,12 +112,9 @@ use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRegistrar;
-use PaxofiCloud\Application\Registrar\SpaceshipPriceCheck;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
 use PaxofiCloud\Infrastructure\Registrar\MysqlApiCheckStore;
-use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
-use PaxofiCloud\Cli\PricesProbeSpaceshipCommand;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapEnvironment;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapRegistrar;
@@ -348,33 +345,6 @@ final readonly class CliProvider implements Provider
 
                 return $syncs;
             };
-            // Spaceship price check (SP-3, SP-7): built only in the provider worker, which can open the key.
-            $spaceshipCheck = static function () use ($calls, $c, $appEnv): SpaceshipPriceCheck {
-                $audit = Resolve::get($c, AuditTrail::class);
-                $connection = Resolve::get($c, Connection::class);
-                $repository = Resolve::get($c, Repository::class);
-
-                return new SpaceshipPriceCheck(
-                    new SpaceshipClient(
-                        $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
-                        new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
-                        ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
-                        new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit),
-                    ),
-                    new MysqlPriceCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
-                    new MysqlProviderSyncRequests($connection, $repository),
-                    $audit,
-                    new SystemClock(),
-                    Resolve::get($c, Logger::class),
-                    static fn (): string => bin2hex(random_bytes(8)),
-                );
-            };
-            // The worker runs checks only once a Spaceship connection has been entered.
-            $activeSpaceshipCheck = static function () use ($c, $appEnv, $spaceshipCheck): ?SpaceshipPriceCheck {
-                $configured = (new MysqlProviderCredentialStatus(Resolve::get($c, Repository::class)))->configured();
-
-                return isset($configured[ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv))]) ? $spaceshipCheck() : null;
-            };
             // Read-only registrar API checks (GO-10): built only in the provider worker, which can open the key,
             // and only for a registrar whose connection has been entered.
             $apiChecks = static function () use ($calls, $c, $appEnv): array {
@@ -476,7 +446,6 @@ final readonly class CliProvider implements Provider
                 new SystemClock(),
             );
             $registry->register(new PricesSyncCommand($syncFor, $console));
-            $registry->register(new PricesProbeSpaceshipCommand($spaceshipCheck, $console));
             $costEnvironments = [
                 DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
                 NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
@@ -586,7 +555,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, $console, null, $activeSyncs, $activeSpaceshipCheck, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest, $apiChecks, static fn (): FulfilmentStarter => new FulfilmentStarter(
+            }, $console, null, $activeSyncs, static fn (): FxRateUpdater => Resolve::get($c, FxRateUpdater::class), $registrarCheck, $lookupTest, $selfTest, $apiChecks, static fn (): FulfilmentStarter => new FulfilmentStarter(
                 self::provisioningJobs($c),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),

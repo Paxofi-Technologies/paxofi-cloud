@@ -75,12 +75,8 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'DROP TABLE identities');
         self::assertSame('test.event', self::scalar(self::pdo(), 'SELECT event_type FROM audit_events WHERE seq = 1'), 'the event is unchanged');
 
-        // Spaceship price checks are append-only too (SP-7).
-        $app->exec("INSERT INTO spaceship_price_checks (id, trigger_kind, checked_at, outcome, reason, names_asked, names_answered, names_priced)
-                    VALUES (REPEAT('c', 32), 'cli', NOW(6), 'done', NULL, 20, 0, 0)");
-        self::assertDenied($app, "UPDATE spaceship_price_checks SET names_priced = 1 WHERE id = REPEAT('c', 32)");
-        self::assertDenied($app, "DELETE FROM spaceship_price_checks WHERE id = REPEAT('c', 32)");
-        self::assertDenied($app, "DELETE FROM spaceship_price_check_items WHERE check_id = REPEAT('c', 32)");
+        // The retired Spaceship price check's tables are gone (SP-12, migration 0049).
+        self::assertEquals(0, self::scalar(self::pdo(), "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'spaceship\\_price\\_check%'"));
 
         // Registrar API checks are append-only too (GO-10).
         $app->exec("INSERT INTO registrar_api_checks (id, provider, trigger_kind, checked_at, outcome, reason) VALUES (REPEAT('c', 32), 'go54', 'cli', NOW(6), 'done', NULL)");
