@@ -150,12 +150,12 @@ final class RegistrarWriteCoverageTest extends TestCase
 
     public function testSpaceshipWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
-        // PV-93, PV-T66: saving a contact, registering and (PV-120) changing privacy are the only Spaceship writes.
+        // PV-93, PV-T66: saving a contact, registering, (PV-120) changing privacy and (PV-179) renewing are the only Spaceship writes.
         $writes = array_values(array_filter(SpaceshipOperation::cases(), static fn (SpaceshipOperation $o): bool => $o->spec()[2]->isWrite()));
-        self::assertSame([SpaceshipOperation::ContactSave, SpaceshipOperation::DomainCreate, SpaceshipOperation::PrivacyPreference], $writes);
+        self::assertSame([SpaceshipOperation::ContactSave, SpaceshipOperation::DomainCreate, SpaceshipOperation::PrivacyPreference, SpaceshipOperation::DomainRenew], $writes);
         self::assertSame(
-            [RegistrarAction::Contacts, RegistrarAction::Register, RegistrarAction::Privacy],
-            [SpaceshipOperation::ContactSave->spec()[2], SpaceshipOperation::DomainCreate->spec()[2], SpaceshipOperation::PrivacyPreference->spec()[2]],
+            [RegistrarAction::Contacts, RegistrarAction::Register, RegistrarAction::Privacy, RegistrarAction::Renew],
+            [SpaceshipOperation::ContactSave->spec()[2], SpaceshipOperation::DomainCreate->spec()[2], SpaceshipOperation::PrivacyPreference->spec()[2], SpaceshipOperation::DomainRenew->spec()[2]],
         );
 
         $credentials = new StaticCredentialSource(['spaceship-staging' => '{"api_key":"abcdefgh12","api_secret":"secret-1234"}']);
@@ -167,6 +167,7 @@ final class RegistrarWriteCoverageTest extends TestCase
             [SpaceshipOperation::ContactSave, null, ['firstName' => 'A']],
             [SpaceshipOperation::DomainCreate, 'example.com', ['years' => 1]],
             [SpaceshipOperation::PrivacyPreference, 'example.com', ['privacyLevel' => 'public', 'userConsent' => true]],
+            [SpaceshipOperation::DomainRenew, 'example.com', ['years' => 1, 'currentExpirationDate' => '2027-01-01T00:00:00.000Z']],
         ] as [$operation, $domain, $json]) {
             try {
                 $client->call($operation, $domain, $json);
@@ -176,7 +177,7 @@ final class RegistrarWriteCoverageTest extends TestCase
         }
         self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
         self::assertSame([], $transport->sent);
-        self::assertCount(3, $audit->events);
+        self::assertCount(4, $audit->events);
 
         // Reads pass the guard even with writes disabled, and only then is the credential loaded.
         $transport->expect('GET', '/domains/example.com/pricing', 200, ['domain' => 'example.com', 'priceClass' => 'standard'])

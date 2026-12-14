@@ -103,6 +103,8 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   registrar_refused: 'The registrar refused the request (for example, the name is taken, or the domain was renewed too recently).',
   renewal_unconfirmed: "The registrar's expiry does not show this renewal yet, after an attempt that may have reached it. It is checked again; if it still does not show, check the domain at the registrar before retrying or refunding.",
   domain_not_at_registrar: 'The registrar says this domain is not in our account. Check where the domain is held before retrying or refunding.',
+  renewal_processing: 'The registrar accepted the renewal and is still processing it. Its expiry is checked again automatically.',
+  renewed_elsewhere: "The registrar's expiry already shows this renewal, but this job never sent one, so the domain was renewed some other way. Nothing was sent or charged. Check the domain at the registrar, then give up and refund or mark it as done.",
   renewal_term_limit: 'Renewing would take the domain past the 10-year limit, so nothing was sent. Give up and refund.',
   simulated_mismatch: 'This line and its domain disagree on whether they are simulated (staging test data), so nothing was sent.',
   registrar_balance_low: 'Our account at the registrar does not have enough funds for this order. Top it up, then retry.',

@@ -41,7 +41,7 @@ final readonly class DomainRenewal
 {
     public const int YEARS = 1;
     /** PV-149, R-33: production registrars whose real renew call has shipped. A code list, not a setting. */
-    public const array PRODUCTION_RENEWS = ['domainnameapi', 'namecheap'];
+    public const array PRODUCTION_RENEWS = ['domainnameapi', 'namecheap', 'spaceship'];
     /** PV-159: registrars that renew only before expiry (an expired domain needs reactivation), with a day's margin for R-34. */
     public const array RENEWS_BEFORE_EXPIRY_ONLY = ['namecheap'];
     private const string BEFORE_EXPIRY_MARGIN = '-1 day';
