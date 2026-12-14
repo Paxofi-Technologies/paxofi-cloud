@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App, returnPath } from './App';
 
-const SESSION = { identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' }, csrf_token: 'csrf-123' };
+const OWNER_PERMISSIONS = ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details'];
+const SESSION = { identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' }, csrf_token: 'csrf-123', role: 'owner', permissions: OWNER_PERMISSIONS };
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -103,6 +104,21 @@ describe('App routing and session (§6.11)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Security' })).toBeInTheDocument();
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
+  });
+
+  it('hides what a read-only member cannot do and keeps them off those pages (THREAT-MODEL-IDENTITY §6.33)', async () => {
+    window.history.replaceState(null, '', '/domains');
+    const readOnly = { ...SESSION, role: 'read_only', permissions: ['orders.view', 'domains.view', 'billing.view'] };
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(path === '/api/v1/auth/session' ? json(200, readOnly) : path === '/api/v1/account/mfa' ? json(200, { totp_enabled: true, recovery_codes_left: 10 }) : json(200, { orders: [] })),
+    ) as unknown as typeof fetch;
+    render(<App path="/domains" fetchImpl={fetchImpl} navigate={vi.fn()} />);
+
+    expect(await screen.findByRole('heading', { name: 'Welcome back, Ada' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Register a domain' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Domains$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Billing$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /cart/i })).not.toBeInTheDocument();
   });
 
   it('keeps the address in step with the page and follows back/forward', async () => {

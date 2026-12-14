@@ -226,6 +226,24 @@ describe('billing helpers', () => {
     expect(screen.queryByRole('button', { name: 'Cancel order PXO-2026-000003' })).not.toBeInTheDocument();
   });
 
+  it('shows a member who is not the owner the details read-only, with no cancel (THREAT-MODEL-IDENTITY §6.33)', async () => {
+    const orderId = 'c'.repeat(32);
+    const fetchImpl = vi.fn((path: string) => {
+      if (path.startsWith('/api/v1/orders?')) {
+        return Promise.resolve(json(200, { orders: [{ id: orderId, number: 'PXO-2026-000003', status: 'pending_payment', currency: 'NGN', subtotal: 1000, tax: 0, total: 1000, tax_name: 'VAT', tax_rate_bp: 0, placed_at: '2026-10-25T12:00:00+00:00', invoice_number: 'PXC-2026-000003', invoice_status: 'unpaid', lines: [] }], has_more: false }));
+      }
+      return Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: null, countries: COUNTRIES }));
+    }) as unknown as typeof fetch;
+
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canPay={false} canCancel={false} canEditDetails={false} />);
+
+    expect(await screen.findByText('Only the account owner can change billing details.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'View invoice PXC-2026-000003' })).toBeInTheDocument();
+    expect(screen.getByLabelText('City')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save billing details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order PXO-2026-000003' })).not.toBeInTheDocument();
+  });
+
   it('explains why a cancel was refused while a payment is in progress (PT-23)', async () => {
     const user = userEvent.setup();
     const orderId = 'd'.repeat(32);

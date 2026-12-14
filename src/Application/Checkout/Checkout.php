@@ -24,6 +24,7 @@ use PaxofiCloud\Application\Extensions\ExtensionQuotes;
 use PaxofiCloud\Domain\Billing\TaxRate;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
 
 /**
  * Checkout for domain registrations (THREAT-MODEL-COMMERCE.md CD-23, CD-24;
@@ -133,7 +134,7 @@ final readonly class Checkout
         if (preg_match(self::KEY, $idempotencyKey) !== 1) {
             throw new CheckoutRefused(CheckoutRefused::KEY_INVALID);
         }
-        if (!$this->billing->isOwner($identityId, $accountId)) {
+        if (!$this->billing->may($identityId, $accountId, CustomerPermission::OrdersPlace)) {
             throw new CheckoutRefused(CheckoutRefused::NOT_OWNER);
         }
         // The privacy choice is part of the request: the same key with another choice is a different request (PV-T68).

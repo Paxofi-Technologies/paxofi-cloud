@@ -167,6 +167,8 @@ use Paxofi\Core\Contracts\Logger;
 use Paxofi\Core\Contracts\Provider;
 use Paxofi\Core\Contracts\RedisClient;
 use Paxofi\Core\Contracts\Repository;
+use PaxofiCloud\Application\Contracts\AccountRoles;
+use PaxofiCloud\Infrastructure\Identity\MysqlAccountRoles;
 use Paxofi\Core\Contracts\TransactionManager;
 
 /**
@@ -247,6 +249,8 @@ final class IdentityProvider implements Provider
             Resolve::get($c, SignInAlerts::class),
             Resolve::get($c, AuditTrail::class),
         ));
+        // THREAT-MODEL-IDENTITY §6.33: roles read on every request, never cached.
+        $container->singleton(AccountRoles::class, static fn (Container $c): AccountRoles => new MysqlAccountRoles(Resolve::get($c, Repository::class)));
         $container->singleton(Sessions::class, static fn (Container $c): Sessions => new Sessions(
             new RedisSessionStore(Resolve::get($c, RedisClient::class)),
             new SystemClock(),

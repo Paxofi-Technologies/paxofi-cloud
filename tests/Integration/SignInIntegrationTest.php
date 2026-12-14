@@ -10,6 +10,8 @@ use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Contracts\RedisClient;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
+use PaxofiCloud\Domain\Identity\CustomerRole;
 use PaxofiCloud\Http\HttpRuntime;
 use PaxofiCloud\Http\RequestFactory;
 use PaxofiCloud\Http\SessionCookie;
@@ -82,7 +84,9 @@ final class SignInIntegrationTest extends IntegrationTestCase
 
         $session = $this->get('/api/v1/auth/session', $sessionId);
         self::assertSame(200, $session->status());
-        self::assertSame(['identity' => ['full_name' => 'Ada Okafor', 'email' => $email], 'csrf_token' => $csrf], self::json($session));
+        // §6.33: the registering identity owns its account, and the portal learns what that allows.
+        $owner = array_map(static fn (CustomerPermission $p): string => $p->value, CustomerRole::Owner->permissions());
+        self::assertSame(['identity' => ['full_name' => 'Ada Okafor', 'email' => $email], 'csrf_token' => $csrf, 'role' => 'owner', 'permissions' => $owner], self::json($session));
 
         // T-21: sign-out needs the session's own CSRF token.
         self::assertSame(403, $this->post('/api/v1/auth/sign-out', [], $sessionId)->status());

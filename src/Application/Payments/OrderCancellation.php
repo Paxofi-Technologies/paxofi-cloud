@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Contracts\BillingStore;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\InvoiceExpiryStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
 
 /**
  * The customer cancels an unpaid order (THREAT-MODEL-PAYMENTS.md PY-16,
@@ -38,7 +39,7 @@ final readonly class OrderCancellation
     /** @throws PaymentRefused NOT_OWNER, TOO_MANY, ORDER_NOT_FOUND, PAYMENT_IN_PROGRESS or NOT_CANCELLABLE */
     public function cancel(string $identityId, string $accountId, string $orderId, ClientContext $client): void
     {
-        if (!$this->billing->isOwner($identityId, $accountId)) {
+        if (!$this->billing->may($identityId, $accountId, CustomerPermission::OrdersCancel)) {
             throw new PaymentRefused(PaymentRefused::NOT_OWNER);
         }
         $retry = $this->limiter->hit('orders:cancel:' . hash('sha256', $accountId), self::CANCELS_PER_HOUR, 3600);

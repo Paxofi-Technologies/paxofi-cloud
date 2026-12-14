@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Http;
+
+use PaxofiCloud\Domain\Identity\CustomerPermission;
+
+/**
+ * Every customer API route and its one access rule (THREAT-MODEL-IDENTITY
+ * §6.33, T-67). CustomerRouteCoverageTest checks this table against the
+ * routes HttpProvider registers; CustomerRoleMiddleware answers 404 for an
+ * `/api/v1` route that is not here.
+ */
+final class CustomerRoutes
+{
+    /** No session needed. */
+    public const string PUBLIC = 'public';
+
+    /** A session, any role: the route only touches the caller's own identity. */
+    public const string PERSONAL = 'personal';
+
+    /** @var array<string, string> "METHOD /path" => PUBLIC, PERSONAL or a CustomerPermission value */
+    public const array RULES = [
+        'POST /api/v1/auth/register' => self::PUBLIC,
+        'POST /api/v1/auth/verify-email' => self::PUBLIC,
+        'POST /api/v1/auth/resend-verification' => self::PUBLIC,
+        'POST /api/v1/auth/password-reset/request' => self::PUBLIC,
+        'POST /api/v1/auth/password-reset' => self::PUBLIC,
+        'GET /api/v1/auth/challenge' => self::PUBLIC,
+        'POST /api/v1/auth/sign-in' => self::PUBLIC,
+        'POST /api/v1/auth/sign-in/mfa' => self::PUBLIC,
+        'GET /api/v1/catalogue' => self::PUBLIC,
+        'GET /api/v1/domains/search' => self::PUBLIC,
+        'GET /api/v1/domains/prices' => self::PUBLIC,
+        'POST /api/v1/domains/check' => self::PUBLIC,
+        'GET /api/v1/domains/check' => self::PUBLIC,
+
+        'GET /api/v1/auth/session' => self::PERSONAL,
+        'POST /api/v1/auth/sign-out' => self::PERSONAL,
+        'GET /api/v1/account/mfa' => self::PERSONAL,
+        'POST /api/v1/account/mfa/totp/setup' => self::PERSONAL,
+        'POST /api/v1/account/mfa/totp/confirm' => self::PERSONAL,
+        'POST /api/v1/account/mfa/recovery-codes' => self::PERSONAL,
+        'POST /api/v1/account/mfa/disable' => self::PERSONAL,
+        'GET /api/v1/account/activity' => self::PERSONAL,
+        'GET /api/v1/account/sessions' => self::PERSONAL,
+        'POST /api/v1/account/sessions/revoke' => self::PERSONAL,
+        'POST /api/v1/account/sessions/revoke-others' => self::PERSONAL,
+
+        'GET /api/v1/orders' => 'orders.view',
+        'GET /api/v1/orders/detail' => 'orders.view',
+        'GET /api/v1/domains' => 'domains.view',
+        'GET /api/v1/orders/invoice' => 'billing.view',
+        'GET /api/v1/orders/invoice/pdf' => 'billing.view',
+        'GET /api/v1/orders/credit-note/pdf' => 'billing.view',
+        'GET /api/v1/account/billing' => 'billing.view',
+        'GET /api/v1/payments/options' => 'billing.view',
+        'GET /api/v1/payments/detail' => 'billing.view',
+        'POST /api/v1/payments' => 'payments.make',
+        'POST /api/v1/payments/check' => 'payments.make',
+        'GET /api/v1/cart' => 'orders.place',
+        'POST /api/v1/cart/domains' => 'orders.place',
+        'POST /api/v1/cart/remove' => 'orders.place',
+        'POST /api/v1/checkout/review' => 'orders.place',
+        'GET /api/v1/checkout/review' => 'orders.place',
+        'POST /api/v1/checkout/orders' => 'orders.place',
+        'POST /api/v1/orders/cancel' => 'orders.cancel',
+        'POST /api/v1/domains/privacy' => 'domains.manage',
+        'POST /api/v1/account/billing' => 'account.billing_details',
+    ];
+
+    /** The rule for a request, or null when the route is not in the table. HEAD follows GET. */
+    public static function rule(string $method, string $path): ?string
+    {
+        $method = $method === 'HEAD' ? 'GET' : $method;
+
+        return self::RULES[$method . ' ' . $path] ?? null;
+    }
+
+    public static function permission(string $rule): ?CustomerPermission
+    {
+        return CustomerPermission::tryFrom($rule);
+    }
+}

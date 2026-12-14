@@ -7,6 +7,8 @@ namespace PaxofiCloud\Tests\Support;
 use PaxofiCloud\Application\Billing\BillingAccount;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Contracts\BillingStore;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
+use PaxofiCloud\Domain\Identity\CustomerRole;
 use PaxofiCloud\Domain\Money\Currency;
 
 final class InMemoryBillingStore implements BillingStore
@@ -15,6 +17,8 @@ final class InMemoryBillingStore implements BillingStore
     public array $accounts = [];
     /** @var array<string, string> account => owner identity */
     public array $owners = [];
+    /** @var array<string, array<string, CustomerRole>> account => identity => role, for members other than the owner */
+    public array $members = [];
 
     public function find(string $accountId): ?BillingAccount
     {
@@ -28,9 +32,11 @@ final class InMemoryBillingStore implements BillingStore
         $this->accounts[$accountId] = new BillingAccount($details, $locked === null ? $currency : $before->currency, $locked);
     }
 
-    public function isOwner(string $identityId, string $accountId): bool
+    public function may(string $identityId, string $accountId, CustomerPermission $permission): bool
     {
-        return ($this->owners[$accountId] ?? null) === $identityId;
+        $role = ($this->owners[$accountId] ?? null) === $identityId ? CustomerRole::Owner : ($this->members[$accountId][$identityId] ?? null);
+
+        return $role?->can($permission) === true;
     }
 
     public function lock(string $accountId, \DateTimeImmutable $at): void

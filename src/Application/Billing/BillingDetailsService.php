@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\TaxRateStore;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Domain\Billing\TaxRate;
+use PaxofiCloud\Domain\Identity\CustomerPermission;
 
 /**
  * Reads and saves the session account's billing details (commerce threat
@@ -49,7 +50,7 @@ final readonly class BillingDetailsService
      */
     public function save(string $identityId, string $accountId, array $input, ClientContext $client): BillingAccount
     {
-        if (!$this->store->isOwner($identityId, $accountId)) {
+        if (!$this->store->may($identityId, $accountId, CustomerPermission::BillingDetails)) {
             throw new BillingRefused(BillingRefused::NOT_OWNER);
         }
         $retry = $this->limiter->hit('billing:save:' . hash('sha256', $accountId), self::SAVES_PER_HOUR, 3600);

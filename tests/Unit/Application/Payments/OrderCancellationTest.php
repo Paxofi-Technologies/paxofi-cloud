@@ -14,6 +14,7 @@ use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryInvoiceExpiryStore;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use PaxofiCloud\Domain\Identity\CustomerRole;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-PAYMENTS.md PY-16, PT-23, PT-24; CRT-006, ORD-006: the owner cancels an unpaid order. */
@@ -113,6 +114,18 @@ final class OrderCancellationTest extends TestCase
         self::assertSame(PaymentRefused::NOT_OWNER, $this->refusal(fn () => $this->cancel(self::MEMBER)));
         self::assertSame('unpaid', $this->invoices->invoices[self::INVOICE]['status']);
         self::assertSame([], $this->limiter->hits, 'a non-owner does not spend the owner\'s allowance');
+    }
+
+    /** THREAT-MODEL-IDENTITY §6.33: an admin may cancel; billing, technical and read-only may not. */
+    public function testTheRoleMatrixDecidesWhoMayCancel(): void
+    {
+        foreach ([CustomerRole::Billing, CustomerRole::Technical, CustomerRole::ReadOnly] as $role) {
+            $this->billing->members[self::ACCOUNT][self::MEMBER] = $role;
+            self::assertSame(PaymentRefused::NOT_OWNER, $this->refusal(fn () => $this->cancel(self::MEMBER)), $role->value);
+        }
+        $this->billing->members[self::ACCOUNT][self::MEMBER] = CustomerRole::Admin;
+        $this->cancel(self::MEMBER);
+        self::assertSame('cancelled', $this->invoices->invoices[self::INVOICE]['status']);
     }
 
     public function testCancelsAreRateLimitedPerAccount(): void

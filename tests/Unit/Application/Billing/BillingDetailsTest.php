@@ -17,6 +17,7 @@ use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryTaxRateStore;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use PaxofiCloud\Domain\Identity\CustomerRole;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-COMMERCE.md CD-21, CD-22, C-38…C-40; SRS ACC-004, PRC-003, PRC-008. Test data only. */
@@ -102,6 +103,21 @@ final class BillingDetailsTest extends TestCase
             self::fail('a non-owner must be refused');
         } catch (BillingRefused $e) {
             self::assertSame(BillingRefused::NOT_OWNER, $e->reason);
+        }
+        self::assertNull($this->store->find(self::ACCOUNT));
+    }
+
+    /** THREAT-MODEL-IDENTITY §6.33: billing details stay owner-only, even for an admin. */
+    public function testNoOtherRoleMaySave(): void
+    {
+        foreach ([CustomerRole::Admin, CustomerRole::Billing, CustomerRole::Technical, CustomerRole::ReadOnly] as $role) {
+            $this->store->members[self::ACCOUNT][self::OTHER] = $role;
+            try {
+                $this->service->save(self::OTHER, self::ACCOUNT, self::input(), AuditFixtures::client());
+                self::fail($role->value . ' must be refused');
+            } catch (BillingRefused $e) {
+                self::assertSame(BillingRefused::NOT_OWNER, $e->reason);
+            }
         }
         self::assertNull($this->store->find(self::ACCOUNT));
     }

@@ -10,6 +10,24 @@ export interface SignedIn {
   fullName: string;
   email: string;
   csrfToken: string;
+  /** The role in the session's account, or null with no membership (THREAT-MODEL-IDENTITY §6.33). */
+  role: string | null;
+  /** What the role allows. The server checks every request; this only hides what it would refuse. */
+  permissions: readonly string[];
+}
+
+export type CustomerPermission =
+  | 'orders.view'
+  | 'domains.view'
+  | 'billing.view'
+  | 'payments.make'
+  | 'orders.place'
+  | 'orders.cancel'
+  | 'domains.manage'
+  | 'account.billing_details';
+
+export function can(session: SignedIn, permission: CustomerPermission): boolean {
+  return session.permissions.includes(permission);
 }
 
 export type SessionState = { kind: 'signed_in'; session: SignedIn } | { kind: 'signed_out' } | { kind: 'unavailable' };
@@ -54,5 +72,9 @@ function parseSession(data: unknown): SignedIn | null {
   const { full_name: fullName, email } = identity as Record<string, unknown>;
   if (typeof fullName !== 'string' || typeof email !== 'string') return null;
 
-  return { fullName, email, csrfToken: record.csrf_token };
+  // Deny by default: a missing or malformed list shows no actions.
+  const role = typeof record.role === 'string' ? record.role : null;
+  const permissions = Array.isArray(record.permissions) ? record.permissions.filter((p): p is string => typeof p === 'string') : [];
+
+  return { fullName, email, csrfToken: record.csrf_token, role, permissions };
 }
