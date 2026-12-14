@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
+
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
+use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Integration\Provider\Http\ExactJson;
+use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
+use PaxofiCloud\Integration\Provider\Http\ProviderResponse;
+
+/**
+ * The fixed classification of DomainNameAPI's answers to a renewal and to the
+ * lookup that confirms one (THREAT-MODEL-PROVISIONING.md PV-153 to PV-155).
+ * Only the status, `success`, `domainName`, `expirationDate` and `error.code`
+ * are read; DomainNameAPI's message text is never read or kept.
+ */
+final class DomainNameApiRenewalReply
+{
+    /** Seen on OTE: renewing again within the renew period. */
+    public const string RENEWED_RECENTLY = 'Dna.DomainService:Domain:10051';
+    public const string DOMAIN_NOT_FOUND = 'Dna.DomainService:Domain:10007';
+    /** From the vendor client's scenarios: the reseller balance is too low. */
+    public const string BALANCE_LOW = 'Dna.DepositService:Deposit:10002';
+
+    /** PV-153: DomainNameAPI's info dates carry no offset and are Turkey time (UTC+3, the OTE run). */
+    private const string DEFAULT_OFFSET = '+03:00';
+    private const string DATE = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})?$/';
+
+    public static function ofRenew(ProviderResponse $response, RenewalRequest $request): JobOutcome
+    {
+        $status = $response->status;
+        $body = self::json($response);
+        $error = self::errorCode($body);
+        if ($status >= 200 && $status <= 299) {
+            if (($body['success'] ?? null) === false) {
+                return JobOutcome::failed('registrar_refused');
+            }
+            $expiry = ($body['success'] ?? null) === true ? self::date($body['expirationDate'] ?? null) : null;
+
+            return $expiry !== null && $request->confirmedBy($expiry)
+                ? JobOutcome::succeeded()
+                : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+
+        return match (true) {
+            $error === self::BALANCE_LOW => JobOutcome::needsStaff('registrar_balance_low'),
+            $error === self::DOMAIN_NOT_FOUND, $status === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $error === self::RENEWED_RECENTLY => JobOutcome::failed('registrar_refused'),
+            in_array($status, [400, 422], true) => JobOutcome::failed('registrar_refused'),
+            default => self::common($status, 'registrar_error'),
+        };
+    }
+
+    public static function ofInfo(ProviderResponse $response, RenewalRequest $request): JobOutcome
+    {
+        $status = $response->status;
+        $body = self::json($response);
+        if ($status >= 200 && $status <= 299) {
+            $name = $body['domainName'] ?? $body['name'] ?? null;
+            $expiry = is_string($name) && strtolower($name) === $request->domain ? self::date($body['expirationDate'] ?? null) : null;
+
+            return $expiry !== null && $request->confirmedBy($expiry)
+                ? JobOutcome::succeeded()
+                : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        if ($status === 404 || self::errorCode($body) === self::DOMAIN_NOT_FOUND) {
+            return JobOutcome::needsStaff('domain_not_at_registrar');
+        }
+
+        return self::common($status, 'renewal_unconfirmed');
+    }
+
+    /** PV-153: the only date shapes accepted; anything else is "no date". */
+    public static function date(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) || preg_match(self::DATE, $value, $m) !== 1) {
+            return null;
+        }
+        $fraction = substr(str_pad($m[2] ?? '', 6, '0'), 0, 6);
+        $offset = ($m[3] ?? '') === '' ? self::DEFAULT_OFFSET : ($m[3] === 'Z' ? '+00:00' : $m[3]);
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s.uP', $m[1] . '.' . $fraction . $offset);
+        if ($date === false || $date->format('Y-m-d\TH:i:s') !== $m[1]) {
+            return null;
+        }
+
+        return $date->setTimezone(new \DateTimeZone('UTC'));
+    }
+
+    private static function common(int $status, string $uncertain): JobOutcome
+    {
+        return match (true) {
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            default => JobOutcome::retryUncertain($uncertain),
+        };
+    }
+
+    /** @return array<array-key, mixed>|null */
+    private static function json(ProviderResponse $response): ?array
+    {
+        try {
+            return $response->body === '' ? null : ExactJson::decode($response->body);
+        } catch (MalformedProviderResponse) {
+            return null;
+        }
+    }
+
+    /** @param array<array-key, mixed>|null $body */
+    private static function errorCode(?array $body): ?string
+    {
+        $error = $body['error'] ?? null;
+        $code = is_array($error) ? ($error['code'] ?? null) : ($body['code'] ?? null);
+
+        return is_string($code) ? $code : null;
+    }
+}

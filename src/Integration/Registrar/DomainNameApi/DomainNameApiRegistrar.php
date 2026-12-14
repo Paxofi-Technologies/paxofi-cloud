@@ -9,6 +9,8 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -23,9 +25,11 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * through the client's guarded call(). Request fields follow the vendor's
  * own client (DR-1, inferred, R-3). Only the status, `success`, `domainName`
  * and `id` of a reply are read. It also changes a registered domain's
- * privacy with `POST domains/privacy` (PV-118 to PV-120, R-26).
+ * privacy with `POST domains/privacy` (PV-118 to PV-120, R-26), and renews
+ * one with `POST domains/renew`, confirmed through `GET domains/info`
+ * (PV-152 to PV-157, confirmed on OTE).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -106,6 +110,35 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         }
 
         return $outcome;
+    }
+
+    /** PV-152, PV-154: a write, behind the DR-4 guard; only the name and the period are sent. */
+    public function renew(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::Renew, [], [
+                'domainName' => $request->domain,
+                'period' => $request->years,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('transport');
+        }
+
+        return DomainNameApiRenewalReply::ofRenew($response, $request);
+    }
+
+    /** PV-145, PV-155: reads the expiry the registrar holds; never sends a renewal. */
+    public function confirm(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::DomainInfo, ['DomainName' => $request->domain]);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+
+        return DomainNameApiRenewalReply::ofInfo($response, $request);
     }
 
     /** PV-21 for a register reply. */
