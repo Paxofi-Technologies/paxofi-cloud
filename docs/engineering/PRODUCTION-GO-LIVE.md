@@ -54,12 +54,14 @@ a cheap `.name.ng`).
 To switch registrations off again, remove the file (or the line) and restart
 the provider worker. Jobs waiting on it then stop at "needs staff" again.
 
-The same switch covers renewals (PV-156, PV-163). Customers can renew domains
-held at DomainNameAPI and Namecheap online in production; with the switch off, a
-paid renewal stops at "needs staff" with `writes_disabled` and nothing is
-renewed. Namecheap domains can be renewed online only until one day before
-expiry (PV-159); after that, staff handle them. Domains at the other registrars
-show "contact support" until each one's renew call ships.
+The same switch covers renewals (PV-156, PV-163, PV-185). Customers can renew
+domains held at DomainNameAPI, Namecheap and Spaceship online in production;
+with the switch off, a paid renewal stops at "needs staff" with
+`writes_disabled` and nothing is renewed. Namecheap domains can be renewed
+online only until one day before expiry (PV-159); after that, staff handle
+them. The Spaceship key needs the `domains:read` and `domains:billing` scopes
+(registration already needs both). Domains at the other registrars show
+"contact support" until each one's renew call ships.
 
 It also covers customer name server changes (PV-171). Customers can change the
 name servers of domains held at DomainNameAPI from My domains; with the switch

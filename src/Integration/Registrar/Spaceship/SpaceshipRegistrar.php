@@ -9,6 +9,8 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -23,11 +25,17 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * the name's own price class (premium names stop here, PV-94), one saved
  * contact (PV-95), then the asynchronous register call, whose 202 is only
  * "accepted": the lookup decides when the domain is ours (PV-97, PV-98).
- * It also changes a registered domain's privacy (PV-118 to PV-121).
+ * It also changes a registered domain's privacy (PV-118 to PV-121), and
+ * renews a domain from the expiry Spaceship holds (§4.22, PV-179 to PV-186).
  */
-final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger
+final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
 {
     private const string CONTACT_ID = '/^[A-Za-z0-9]{27,32}$/';
+    /** PV-180: the statuses Spaceship renews; later ones need a restore we have not built. */
+    private const array RENEWABLE = ['registered', 'grace1'];
+    /** PV-182: ISO-8601 with a required offset, at most 27 characters. */
+    private const string EXPIRATION_DATE = '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/D';
+    private const int EXPIRATION_DATE_MAX = 27;
 
     public function __construct(private SpaceshipClient $client)
     {
@@ -119,6 +127,113 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivac
             'creating' => JobOutcome::retryUncertain('registration_pending'),
             default => JobOutcome::retryUncertain('registration_unconfirmed'),
         };
+    }
+
+    /**
+     * PV-180, PV-181, PV-183: read the domain first (a read buys nothing),
+     * then one renew call from the expiry Spaceship holds.
+     */
+    public function renew(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $read = $this->client->call(SpaceshipOperation::DomainInfo, $request->domain);
+        } catch (RegistrarUnavailable $e) {
+            return self::unavailable($e, false);
+        }
+        $status = $read->status;
+        if (!self::success($status)) {
+            return match (true) {
+                $status === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+                in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+                $status === 429 => JobOutcome::retry('rate_limited'),
+                default => JobOutcome::retry('registrar_error'),
+            };
+        }
+        $info = self::read($read);
+        $name = $info['name'] ?? null;
+        $current = $info['expirationDate'] ?? null;
+        $expiry = self::expirationDate($current);
+        if (!is_string($name) || strtolower($name) !== $request->domain || !is_string($current) || $expiry === null) {
+            return JobOutcome::retry('registrar_error');
+        }
+        if (!in_array($info['lifecycleStatus'] ?? null, self::RENEWABLE, true)) {
+            // Nothing was sent, so the line is refunded.
+            return JobOutcome::failed('registrar_refused');
+        }
+        if ($request->confirmedBy($expiry)) {
+            // PV-180: renewed outside this job; never charged again or claimed as ours.
+            return JobOutcome::needsStaff('renewed_elsewhere');
+        }
+
+        try {
+            $response = $this->client->call(SpaceshipOperation::DomainRenew, $request->domain, [
+                'years' => $request->years,
+                'currentExpirationDate' => $current,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return self::unavailable($e, true);
+        }
+        $status = $response->status;
+
+        return match (true) {
+            // PV-183: accepted, not finished; only confirm decides.
+            $status === 202 => JobOutcome::retryUncertain('renewal_processing'),
+            self::success($status) => JobOutcome::retryUncertain('renewal_unconfirmed'),
+            in_array($status, [400, 422], true) => JobOutcome::failed('registrar_refused'),
+            $status === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            default => JobOutcome::retryUncertain('registrar_error'),
+        };
+    }
+
+    /** PV-145, PV-184: reads the expiry Spaceship holds; never sends a renewal. */
+    public function confirm(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->call(SpaceshipOperation::DomainInfo, $request->domain);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        $status = $response->status;
+        if ($status === 404) {
+            return JobOutcome::needsStaff('domain_not_at_registrar');
+        }
+        if (in_array($status, [301, 302, 401, 403], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        if ($status === 429) {
+            return JobOutcome::retry('rate_limited');
+        }
+        $info = self::success($status) ? self::read($response) : [];
+        $name = $info['name'] ?? null;
+        $expiry = self::expirationDate($info['expirationDate'] ?? null);
+        if (is_string($name) && strtolower($name) === $request->domain && $expiry !== null && $request->confirmedBy($expiry)) {
+            return JobOutcome::succeeded();
+        }
+
+        return JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-182: ISO-8601 with an offset and a real date and time; anything else is no date. */
+    public static function expirationDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) || strlen($value) > self::EXPIRATION_DATE_MAX || preg_match(self::EXPIRATION_DATE, $value, $m) !== 1) {
+            return null;
+        }
+        [$year, $month, $day, $hour, $minute, $second] = [(int) $m[1], (int) $m[2], (int) $m[3], (int) $m[4], (int) $m[5], (int) $m[6]];
+        if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
+            return null;
+        }
+        $offset = $m[7] === 'Z' ? '+00:00' : $m[7];
+        if ((int) substr($offset, 1, 2) > 14 || (int) substr($offset, 4, 2) > 59) {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:sP', sprintf('%04d-%02d-%02dT%02d:%02d:%02d%s', $year, $month, $day, $hour, $minute, $second, $offset));
+
+        return $date === false ? null : $date;
     }
 
     /**

@@ -272,7 +272,7 @@ final class DomainRenewalTest extends TestCase
 
     public function testProductionRenewsNowhereUntilAnAdapterShips(): void
     {
-        self::assertSame(['domainnameapi', 'namecheap'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163');
+        self::assertSame(['domainnameapi', 'namecheap', 'spaceship'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163, PV-185');
         self::assertContains('domainnameapi', DomainRenewal::renewableIn('staging'));
     }
 
