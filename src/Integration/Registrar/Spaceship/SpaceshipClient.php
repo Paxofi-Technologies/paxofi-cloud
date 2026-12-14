@@ -4,14 +4,10 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Spaceship;
 
-use PaxofiCloud\Application\Contracts\DomainAvailabilityCheck;
 use PaxofiCloud\Application\Contracts\DomainPriceFeed;
-use PaxofiCloud\Application\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
-use PaxofiCloud\Domain\Pricing\CostCurrency;
-use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\FeedFieldInventory;
 use PaxofiCloud\Domain\Registrar\SkippedTld;
 use PaxofiCloud\Domain\Registrar\TldCostList;
@@ -26,8 +22,8 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
 
 /**
  * Spaceship adapter (THREAT-MODEL-DOMAIN-PRICING.md §8.3 and §8.7). Our own
- * client, no SDK. It reads the bulk availability check (SP-3), the TLD price
- * list for the daily sync (SP-8 to SP-10) and, for registration, the calls of
+ * client, no SDK. It reads the TLD price list for the daily sync (SP-8 to
+ * SP-10) and makes, for registration, the calls of
  * THREAT-MODEL-PROVISIONING.md PV-93.
  *
  * The secret goes in the endpoint's `X-API-Secret` header and the key in
@@ -36,7 +32,7 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * price list, a bounded number of times (SP-8); every other call is one
  * request.
  */
-final readonly class SpaceshipClient implements DomainAvailabilityCheck, DomainPriceFeed
+final readonly class SpaceshipClient implements DomainPriceFeed
 {
     public const string PROVIDER = 'spaceship';
     public const string BASE_URL = 'https://spaceship.dev/api/v1';
@@ -51,7 +47,6 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck, DomainP
     public const int PAUSE_MS = 300;
     /** SP-8: a 429 is retried this many times per page, after these pauses. */
     private const array RATE_LIMIT_WAITS_MS = [2_000, 4_000, 8_000];
-    private const string NAME = '/^(?=.{4,255}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/';
 
     public function __construct(
         private ProviderTransport $transport,
@@ -141,34 +136,6 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck, DomainP
         throw new RegistrarUnavailable('too_many_pages');
     }
 
-    public function check(array $names): array
-    {
-        if ($names === [] || count($names) > self::MAX_NAMES || count(array_unique($names)) !== count($names)) {
-            throw new \InvalidArgumentException('Between 1 and 20 different names per availability check.');
-        }
-        foreach ($names as $name) {
-            if (preg_match(self::NAME, $name) !== 1) {
-                throw new \InvalidArgumentException('Availability names must be lower-case ASCII domain names.');
-            }
-        }
-
-        [$method, $path, $action] = SpaceshipOperation::Availability->spec();
-        $this->guard->check($action, self::PROVIDER);
-        $credential = $this->credential();
-
-        try {
-            $response = $this->transport->send(
-                self::BASE_URL,
-                new ProviderRequest($method, $path, [], ['domains' => $names], $credential->keyHeader()),
-                $credential->secret($this->credentialId),
-            );
-        } catch (TransportFailure) {
-            throw new RegistrarUnavailable('transport');
-        }
-
-        return self::answers($response->status, $response->body, $names);
-    }
-
     /**
      * One call for registration (THREAT-MODEL-PROVISIONING.md PV-93): the write
      * guard first, then the credential, then exactly one request with no retry.
@@ -181,7 +148,7 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck, DomainP
     public function call(SpaceshipOperation $operation, ?string $domain = null, ?array $json = null): ProviderResponse
     {
         [$method, $template, $action] = $operation->spec();
-        if (in_array($operation, [SpaceshipOperation::Availability, SpaceshipOperation::TldPricing], true) || $operation->needsDomain() !== ($domain !== null)) {
+        if ($operation === SpaceshipOperation::TldPricing || $operation->needsDomain() !== ($domain !== null)) {
             throw new \LogicException('This Spaceship operation does not go through call() this way.');
         }
         $this->guard->check($action, self::PROVIDER);
@@ -264,87 +231,5 @@ final readonly class SpaceshipClient implements DomainAvailabilityCheck, DomainP
         }
 
         return SpaceshipCredential::from($stored);
-    }
-
-    /**
-     * Fixed reasons from the HTTP status; Spaceship's own text is never kept.
-     * Answers for names we did not ask about, or repeated answers, are dropped.
-     *
-     * @param list<string> $asked
-     * @return list<AvailabilityAnswer>
-     */
-    private static function answers(int $status, string $body, array $asked): array
-    {
-        if (in_array($status, [301, 302, 401, 403], true)) {
-            throw new RegistrarUnavailable('unauthorised');
-        }
-        if ($status === 429) {
-            throw new RegistrarUnavailable('rate_limited');
-        }
-        if ($status < 200 || $status > 299) {
-            throw new RegistrarUnavailable('provider_error');
-        }
-        try {
-            $document = ExactJson::decode($body, 8);
-        } catch (MalformedProviderResponse) {
-            throw new RegistrarUnavailable('malformed');
-        }
-        $list = $document['domains'] ?? null;
-        if (!is_array($list) || !array_is_list($list)) {
-            throw new RegistrarUnavailable('malformed');
-        }
-
-        $wanted = array_fill_keys($asked, true);
-        $answers = [];
-        foreach ($list as $raw) {
-            $domain = is_array($raw) && is_string($raw['domain'] ?? null) ? strtolower($raw['domain']) : null;
-            if ($domain === null || !isset($wanted[$domain])) {
-                continue;
-            }
-            unset($wanted[$domain]);
-            $answers[] = self::answer($domain, $raw);
-        }
-
-        return $answers;
-    }
-
-    /** @param array<array-key, mixed> $raw */
-    private static function answer(string $domain, array $raw): AvailabilityAnswer
-    {
-        $result = $raw['result'] ?? null;
-        $result = is_string($result) && preg_match(AvailabilityAnswer::WORD, $result) === 1 ? $result : 'other';
-
-        $register = null;
-        $other = [];
-        $pricing = $raw['premiumPricing'] ?? null;
-        foreach (is_array($pricing) && array_is_list($pricing) ? $pricing : [] as $entry) {
-            if (!is_array($entry) || !is_string($entry['operation'] ?? null) || !is_string($entry['price'] ?? null)) {
-                continue;
-            }
-            $operation = strtolower($entry['operation']);
-            if (preg_match(AvailabilityAnswer::WORD, $operation) !== 1) {
-                continue;
-            }
-            try {
-                // A zero, negative or unreadable price is no price.
-                $price = CostAmount::fromDecimalText(CostCurrency::USD, $entry['price']);
-            } catch (\InvalidArgumentException) {
-                continue;
-            }
-            $currency = is_string($entry['currency'] ?? null) ? strtoupper($entry['currency']) : '';
-            if ($operation === 'register') {
-                if ($currency === 'USD' && $register === null) {
-                    $register = $price;
-                }
-                continue;
-            }
-            if (count($other) < AvailabilityAnswer::MAX_OTHER_OPERATIONS) {
-                $other[$operation] = true;
-            }
-        }
-        $other = array_keys($other);
-        sort($other, SORT_STRING);
-
-        return new AvailabilityAnswer($domain, $result, $register, $other);
     }
 }

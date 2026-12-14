@@ -24,7 +24,6 @@ use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainCostsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
-use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
@@ -99,8 +98,6 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/provider-connections' => 'provider_credentials.manage',
         'GET /admin-api/v1/domain-costs' => 'catalogue.view',
         'POST /admin-api/v1/domain-costs/sync' => 'catalogue.manage',
-        'GET /admin-api/v1/spaceship-price-check' => 'catalogue.view',
-        'POST /admin-api/v1/spaceship-price-check/run' => 'catalogue.manage',
         'GET /admin-api/v1/go54-api-check' => 'catalogue.view',
         'POST /admin-api/v1/go54-api-check/run' => 'catalogue.manage',
         'GET /admin-api/v1/domain-extensions' => 'catalogue.view',
@@ -284,7 +281,6 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminDomainCostsController => throw new ReachedController(),
             static fn (): AdminAuditLogController => throw new ReachedController(),
             static fn (): AdminSessionsController => throw new ReachedController(),
-            static fn (): AdminSpaceshipPriceCheckController => throw new ReachedController(),
             static fn (): AdminDomainExtensionsController => throw new ReachedController(),
             static fn (): AdminTaxRatesController => throw new ReachedController(),
             static fn (): AdminDomainSearchController => throw new ReachedController(),

@@ -111,9 +111,6 @@ use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Infrastructure\Secrets\MysqlCredentialIntake;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStatus;
-use PaxofiCloud\Infrastructure\Registrar\MysqlPriceCheckStore;
-use PaxofiCloud\Application\Registrar\SpaceshipPriceCheckAdmin;
-use PaxofiCloud\Http\Controllers\Admin\AdminSpaceshipPriceCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheckAdmin;
 use PaxofiCloud\Infrastructure\Registrar\MysqlApiCheckStore;
@@ -845,23 +842,6 @@ final class IdentityProvider implements Provider
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
             ), Resolve::get($c, InvoicePdfs::class));
-        });
-
-        // Spaceship price check (SP-3, SP-7): the web tier reads results and queues checks; it never calls Spaceship.
-        $container->singleton(AdminSpaceshipPriceCheckController::class, static function (Container $c): AdminSpaceshipPriceCheckController {
-            $connection = Resolve::get($c, Connection::class);
-            $repository = Resolve::get($c, Repository::class);
-            $env = Resolve::get($c, Configuration::class)->get('app.env');
-
-            return new AdminSpaceshipPriceCheckController(new SpaceshipPriceCheckAdmin(
-                ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor(is_string($env) ? $env : '')),
-                Resolve::get($c, StaffAuthorizer::class),
-                new MysqlPriceCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
-                new MysqlProviderSyncRequests($connection, $repository),
-                new MysqlProviderCredentialStatus($repository),
-                new SystemClock(),
-                Resolve::get($c, AuditTrail::class),
-            ));
         });
 
         // Service status (THREAT-MODEL-SERVICE-STATUS.md SS-5 to SS-7): reads real-call outcomes; Check now is queued for the provider worker.
