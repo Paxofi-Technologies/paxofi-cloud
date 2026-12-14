@@ -87,7 +87,7 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
     }
 
     /** PV-120: the vendor client's DomainPrivacyInput, which has no reason field. */
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         try {
             $response = $this->client->call(DomainNameApiOperation::Privacy, [], [

@@ -117,7 +117,7 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
         return JobOutcome::retryUncertain('registration_unconfirmed');
     }
 
-    public function changePrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         try {
             // PV-128: `full` is the free privacy; `partial` is never sent.

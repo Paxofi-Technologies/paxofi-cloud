@@ -58,10 +58,11 @@ final class DomainPrivacyIntegrationTest extends IntegrationTestCase
                 billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
             VALUES (?, 'PXO-2026-000001', ?, ?, 'fulfilled', 'NGN', 300, 0, 300, 'NG', 'VAT', 750, 'NG', NULL, 0, 'v1', 'key-0000000000000001', REPEAT('h', 64), NOW(6), NOW(6), NOW(6))")
             ->execute([self::ORDER, self::ALICE, self::IDENTITY]);
+        $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([self::ALICE, self::IDENTITY]);
         $lines = [
             [1, 'privacy-test.com', 'spaceship', 'public', self::COM],
             [2, 'privacy-test.com.ng', 'spaceship', null, self::NG],
-            [3, 'privacy-test.net', 'namecheap', null, self::NET],
+            [3, 'privacy-test.net', 'go54', null, self::NET],
         ];
         foreach ($lines as [$no, $name, $registrar, $privacy, $id]) {
             $pdo->prepare("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id,
@@ -164,6 +165,7 @@ final class DomainPrivacyIntegrationTest extends IntegrationTestCase
         $claimed = $this->store->claim($this->now, 600);
         self::assertNotNull($claimed);
         self::assertSame(['privacy-test.com', 'spaceship', false, WhoisPrivacy::Private, 1], [$claimed->domain, $claimed->registrar, $claimed->simulated, $claimed->privacy, $claimed->attempt]);
+        self::assertSame('p@example.test', $claimed->ownerEmail, 'PV-134, PV-T85: the account owner\'s own email, read at claim time');
         self::assertNull($this->store->claim($this->now, 600), 'one worker at a time');
 
         $reclaimed = $this->store->reclaimExpired($this->now->modify('+11 minutes'), 5);

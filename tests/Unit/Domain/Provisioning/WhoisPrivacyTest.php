@@ -34,7 +34,7 @@ final class WhoisPrivacyTest extends TestCase
         self::assertNull(WhoisPrivacy::unchangeableReason('spaceship', 'com', true), 'PV-113');
         self::assertNull(WhoisPrivacy::unchangeableReason('domainnameapi', 'co.uk', true));
         self::assertSame('registry', WhoisPrivacy::unchangeableReason('spaceship', 'com.ng', true), 'PV-112 first');
-        self::assertSame('registrar', WhoisPrivacy::unchangeableReason('namecheap', 'com', true), 'R-27');
+        self::assertNull(WhoisPrivacy::unchangeableReason('namecheap', 'com', true), 'PV-137');
         self::assertNull(WhoisPrivacy::unchangeableReason('dynadot', 'com', true), 'PV-130');
         self::assertSame('registrar', WhoisPrivacy::unchangeableReason('go54', 'com', true), 'R-23');
         self::assertSame('extension', WhoisPrivacy::unchangeableReason('spaceship', 'com', false), 'PV-108 (1)');
