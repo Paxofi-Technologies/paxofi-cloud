@@ -18,6 +18,7 @@ enum DynadotOperation: string
     case TldPrice = 'get_tld_price';
     case Register = 'register';
     case DomainInfo = 'domain_info';
+    case Privacy = 'set_privacy';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -26,6 +27,8 @@ enum DynadotOperation: string
             self::TldPrice => ['GET', '/domains/get_tld_price', RegistrarAction::PriceList],
             self::Register => ['POST', '/domains/{domain}/register', RegistrarAction::Register],
             self::DomainInfo => ['GET', '/domains/{domain}', RegistrarAction::DomainDetails],
+            // PV-128: a write, so the guard checks it first.
+            self::Privacy => ['PUT', '/domains/{domain}/privacy', RegistrarAction::Privacy],
         };
     }
 
