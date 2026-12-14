@@ -186,8 +186,9 @@ final class MailCommandsTest extends TestCase
         }, alerts: $alerts);
 
         self::assertSame(0, $command->execute(['--max-seconds=1']));
-        self::assertSame(1, $builds, 'checked once, then not again for 15 minutes');
+        self::assertSame(2, $builds, 'rates and quota checked once each, then not again for 15 minutes and an hour');
         self::assertStringContainsString('Email delivery alerts failed: RuntimeException', $streams->errors());
+        self::assertStringContainsString('Email quota check failed: RuntimeException', $streams->errors());
 
         $builds = 0;
         [$worker] = $this->plainWorker();

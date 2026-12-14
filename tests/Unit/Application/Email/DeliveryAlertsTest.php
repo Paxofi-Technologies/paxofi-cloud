@@ -8,11 +8,13 @@ use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailDeliveryStats;
+use PaxofiCloud\Application\Contracts\EmailQuota;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\DeliveryCounts;
 use PaxofiCloud\Application\Email\DeliveryFailureKind;
 use PaxofiCloud\Application\Email\EmailDeliveryFailed;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Email\QuotaReading;
 use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\FailingRedis;
@@ -24,7 +26,7 @@ use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PHPUnit\Framework\TestCase;
 
-/** Email threat model E-17; M-30 to M-33. */
+/** Email threat model E-17, E-18; M-30 to M-33, M-35 to M-38. */
 final class DeliveryAlertsTest extends TestCase
 {
     private RecordingOutbox $outbox;
@@ -43,7 +45,7 @@ final class DeliveryAlertsTest extends TestCase
         $this->logger = new RecordingLogger();
     }
 
-    private function alerts(?RedisClient $redis = null, bool $statsFail = false): DeliveryAlerts
+    private function alerts(?RedisClient $redis = null, bool $statsFail = false, ?EmailQuota $quota = null): DeliveryAlerts
     {
         $directory = new InMemoryStaffDirectory();
         $directory->add(str_repeat('m1', 16), 'active', StaffRole::SecurityAdmin);
@@ -65,7 +67,7 @@ final class DeliveryAlertsTest extends TestCase
             }
         };
 
-        return new DeliveryAlerts($stats, $redis ?? new InMemoryRedis(), new StaffManagerAlerts($directory, $this->outbox, $this->logger), new AuditTrail($this->audit, $this->clock, $this->logger), $this->clock, $this->logger);
+        return new DeliveryAlerts($stats, $redis ?? new InMemoryRedis(), new StaffManagerAlerts($directory, $this->outbox, $this->logger), new AuditTrail($this->audit, $this->clock, $this->logger), $this->clock, $this->logger, $quota);
     }
 
     /** @return array<string, DeliveryCounts> */
@@ -160,6 +162,78 @@ final class DeliveryAlertsTest extends TestCase
         // The relay is the same Brevo account, so it is the same alert.
         $alerts->providerFailed(new EmailDeliveryFailed(DeliveryFailureKind::Transient, 'brevo-smtp', 'x', alertCode: DeliveryAlerts::QUOTA_EXHAUSTED));
         self::assertCount(1, $this->outbox->queued);
+    }
+
+    private static function quota(?QuotaReading $reading, bool $throws = false): EmailQuota
+    {
+        return new class ($reading, $throws) implements EmailQuota {
+            public int $reads = 0;
+
+            public function __construct(private ?QuotaReading $reading, private bool $throws)
+            {
+            }
+
+            public function remaining(): ?QuotaReading
+            {
+                $this->reads++;
+                if ($this->throws) {
+                    throw new \RuntimeException('bug');
+                }
+
+                return $this->reading;
+            }
+        };
+    }
+
+    public function testLowBrevoCreditsAlertAtTheLineOncePerDay(): void
+    {
+        $redis = new InMemoryRedis();
+        $alerts = $this->alerts($redis, quota: self::quota(new QuotaReading(DeliveryAlerts::QUOTA_LOW_CREDITS, false)));
+
+        self::assertSame(1, $alerts->checkQuota());
+        self::assertSame(0, $alerts->checkQuota(), 'once a day');
+        self::assertCount(1, $this->outbox->queued);
+        self::assertSame(['name' => 'Ada Manager', 'problem' => 'quota_low', 'source' => 'brevo', 'affected' => '1000', 'sent' => '0', 'time' => '2026-12-12T10:00:00Z'], $this->outbox->queued[0]['parameters']);
+        self::assertSame(['problem' => 'quota_low', 'source' => 'brevo', 'affected' => 1000, 'sent' => 0, 'window_hours' => 24], $this->audit->events[0]->details);
+
+        // A quota refusal later the same day is a different problem and still alerts.
+        $alerts->providerFailed(new EmailDeliveryFailed(DeliveryFailureKind::Transient, 'brevo', 'x', alertCode: DeliveryAlerts::QUOTA_EXHAUSTED));
+        self::assertCount(2, $this->outbox->queued);
+    }
+
+    public function testCreditsAboveTheLineRaiseNothing(): void
+    {
+        self::assertSame(0, $this->alerts(quota: self::quota(new QuotaReading(DeliveryAlerts::QUOTA_LOW_CREDITS + 1, false)))->checkQuota());
+        self::assertSame(0, $this->alerts(quota: self::quota(new QuotaReading(DeliveryAlerts::QUOTA_LOW_FREE_CREDITS + 1, true)))->checkQuota());
+        self::assertSame([], $this->outbox->queued);
+        self::assertSame([], $this->audit->events);
+    }
+
+    public function testAFreePlanUsesTheLowerLine(): void
+    {
+        self::assertSame(0, $this->alerts(quota: self::quota(new QuotaReading(500, true)))->checkQuota());
+        self::assertSame(1, $this->alerts(quota: self::quota(new QuotaReading(DeliveryAlerts::QUOTA_LOW_FREE_CREDITS, true)))->checkQuota());
+        self::assertSame('100', $this->outbox->queued[0]['parameters']['affected']);
+    }
+
+    public function testZeroCreditsAlert(): void
+    {
+        self::assertSame(1, $this->alerts(quota: self::quota(new QuotaReading(0, false)))->checkQuota());
+    }
+
+    public function testUnknownCreditsOrNoBrevoRaiseNothingAndAFaultIsLogged(): void
+    {
+        self::assertSame(0, $this->alerts(quota: self::quota(null))->checkQuota());
+        self::assertSame(0, $this->alerts()->checkQuota(), 'no BREVO_API_KEY, no check');
+        self::assertSame(0, $this->alerts(quota: self::quota(null, throws: true))->checkQuota());
+        self::assertSame([], $this->outbox->queued);
+        self::assertContains('email.delivery_alert_failed', array_column($this->logger->records, 'message'));
+    }
+
+    public function testLowCreditsWithoutTheDailyClaimQueueNothing(): void
+    {
+        self::assertSame(0, $this->alerts(new FailingRedis(), quota: self::quota(new QuotaReading(0, false)))->checkQuota());
+        self::assertSame([], $this->outbox->queued);
     }
 
     public function testThresholdArithmetic(): void

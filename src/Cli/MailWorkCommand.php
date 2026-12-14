@@ -16,7 +16,8 @@ use PaxofiCloud\Infrastructure\Email\EmailWorker;
  * restarts it with fresh memory and configuration. Once per process, during
  * the daily retention hour, it also deletes old finished rows (email threat
  * model E-16); a retention failure is reported and sending carries on. Every
- * 15 minutes it checks the delivery rates for staff alerts (E-17). In the
+ * 15 minutes it checks the delivery rates for staff alerts (E-17), and every
+ * hour Brevo's remaining credits (E-18). In the
  * same daily hour it also purges audit request context older than 180 days
  * (identity threat model T-51, §6.14), with the same failure rule.
  */
@@ -71,6 +72,7 @@ final readonly class MailWorkCommand implements Command
         $auditContext = null;
         $auditContextDone = $once || $this->auditContext === null;
         $nextAlertCheck = $once || $this->alerts === null ? null : time();
+        $nextQuotaCheck = $nextAlertCheck;
         do {
             $processed = $worker->runOnce();
             if ($nextAlertCheck !== null && time() >= $nextAlertCheck && $this->alerts !== null) {
@@ -80,6 +82,15 @@ final readonly class MailWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // Alerts never stop mail (E-17).
                     $this->console->error('Email delivery alerts failed: ' . $e::class);
+                }
+            }
+            if ($nextQuotaCheck !== null && time() >= $nextQuotaCheck && $this->alerts !== null) {
+                $nextQuotaCheck = time() + DeliveryAlerts::QUOTA_CHECK_EVERY_SECONDS;
+                try {
+                    ($this->alerts)()->checkQuota();
+                } catch (\Throwable $e) {
+                    // A quota check never stops mail (E-18, M-38).
+                    $this->console->error('Email quota check failed: ' . $e::class);
                 }
             }
             if (!$retentionDone && $this->retention !== null) {

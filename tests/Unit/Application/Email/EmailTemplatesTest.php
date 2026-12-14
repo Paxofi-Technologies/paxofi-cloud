@@ -350,6 +350,12 @@ final class EmailTemplatesTest extends TestCase
         ], 'k7');
         self::assertStringContainsString('out of email credits', $quota->textBody);
 
+        $low = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::EMAIL_DELIVERY_PROBLEM, [
+            'name' => 'Ada', 'problem' => 'quota_low', 'source' => 'brevo', 'affected' => '840', 'sent' => '0', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k7b');
+        self::assertStringContainsString('only 840 email credits left', $low->textBody);
+        self::assertStringContainsString('only 840 email credits left', $low->htmlBody);
+
         foreach ([
             ['problem' => '<script>', 'source' => 'brevo', 'affected' => '1', 'sent' => '1'],
             ['problem' => 'complaints', 'source' => 'smtp', 'affected' => '1', 'sent' => '1'],
