@@ -21,6 +21,9 @@ use PaxofiCloud\Application\Domains\Privacy\PrivacyRequestResult;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
+use PaxofiCloud\Application\Domains\NameServers\NameServerRequestResult;
+use PaxofiCloud\Application\Domains\NameServers\NewNameServerChange;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
 use PDO;
 use PDOException;
 
@@ -237,6 +240,36 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
             self::assertDenied($app, 'UPDATE domain_privacy_changes SET ' . $set);
         }
         self::assertDenied($app, 'DELETE FROM domain_privacy_changes');
+    }
+
+    public function testTheRuntimeUserQueuesAndRunsNameServerChangesButNeverRewritesTheHostsOrWhoAsked(): void
+    {
+        // Provisioning PV-168: the store's own statements, including the order-row lock, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'domainnameapi', NULL, 0, NOW(6), NOW(6) + INTERVAL 1 YEAR)");
+        $app = self::runtime();
+        $connection = new PdoConnection($app);
+        $repository = new PdoRepository($app);
+        $transactions = new TransactionManager($connection);
+        $domains = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+        $store = new MysqlDomainNameServerStore($connection, $repository, $transactions, $domains);
+        $domainId = str_repeat('a', 32);
+        $at = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+
+        $added = $store->add(new NewNameServerChange($domainId, str_repeat('d', 32), ['ns1.host.net', 'ns2.host.net'], str_repeat('e', 32), $at), 5, 86400);
+        self::assertSame(NameServerRequestResult::ADDED, $added->result);
+        $claimed = $store->claim($at, 600);
+        self::assertNotNull($claimed);
+        self::assertTrue($store->finish($claimed, JobState::Succeeded, null, null, $at));
+        self::assertSame(['ns1.host.net', 'ns2.host.net'], $domains->find(str_repeat('d', 32), $domainId)?->nameServers);
+
+        foreach (["nameservers = 'ns1.evil.net,ns2.evil.net'", "actor_id = REPEAT('x', 32)", "domain_id = REPEAT('b', 32)", 'requested_at = NOW(6)'] as $set) {
+            self::assertDenied($app, 'UPDATE domain_nameserver_changes SET ' . $set);
+        }
+        self::assertDenied($app, 'DELETE FROM domain_nameserver_changes');
     }
 
     public function testATableWithoutAPolicyStopsTheRelease(): void

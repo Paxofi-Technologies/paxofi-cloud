@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../compo
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { changeFailed, changeOpen, UNCHANGEABLE_TEXT } from '../lib/myDomains';
+import { nameServerChangeOpen } from '../lib/nameServers';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -1109,13 +1110,14 @@ function OrderDetailBody({
         <Card title="Registered domains">
           <div className="pc-table-scroll">
             <table className="pc-table">
-              <caption className="pc-visually-hidden">Domains registered from this order, with their WHOIS privacy</caption>
+              <caption className="pc-visually-hidden">Domains registered from this order, with their WHOIS privacy and name servers</caption>
               <thead>
                 <tr>
                   <th scope="col">Domain</th>
                   <th scope="col">Registrar</th>
                   <th scope="col">WHOIS privacy</th>
                   <th scope="col">Last change</th>
+                  <th scope="col">Name servers</th>
                   {onMakeDomainPrivate !== undefined && <th scope="col">Actions</th>}
                 </tr>
               </thead>
@@ -1149,6 +1151,22 @@ function OrderDetailBody({
                             </>
                           )}
                         </>
+                      )}
+                    </td>
+                    <td>
+                      {/* PV-176: staff see the name servers and any change; there is no staff action to change them. */}
+                      {d.nameServers.current ? d.nameServers.current.join(', ') : <span className="pc-muted">Set at registration</span>}
+                      {d.nameServers.change !== null && (
+                        <div className="pc-small">
+                          To {d.nameServers.change.nameservers.join(', ')} ·{' '}
+                          {nameServerChangeOpen(d.nameServers) ? 'waiting' : d.nameServers.change.state === 'needs_staff' ? 'needs staff' : d.nameServers.change.state} ({formatWhen(d.nameServers.change.requestedAt)})
+                          {d.nameServers.change.code !== null && (
+                            <>
+                              {' '}
+                              <code>{d.nameServers.change.code}</code>
+                            </>
+                          )}
+                        </div>
                       )}
                     </td>
                     {onMakeDomainPrivate !== undefined && (

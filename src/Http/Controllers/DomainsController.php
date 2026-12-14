@@ -7,11 +7,17 @@ namespace PaxofiCloud\Http\Controllers;
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServers;
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServersRefused;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyRefused;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewalRefused;
+use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
+use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
+use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
+use PaxofiCloud\Application\Identity\Mfa\MfaUnavailable;
 use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Http\Authenticated;
 use PaxofiCloud\Http\JsonBody;
@@ -25,13 +31,19 @@ use PaxofiCloud\Http\RequestId;
  *   POST /api/v1/domains/privacy {domain_id, privacy, consent}   ask for a privacy change
  *   GET  /api/v1/domains/renewal?domain_id=           the renewal quote (PV-148)
  *   POST /api/v1/domains/renewal {domain_id, accept_terms} + Idempotency-Key   place a renewal order (PV-140)
+ *   POST /api/v1/domains/nameservers {domain_id, nameservers, password, code|recovery_code}   change name servers (PV-166)
  * Scoped by the session's account in SQL; another account's domain is 404,
  * the same as an unknown id. The POST needs the CSRF token.
  */
 final readonly class DomainsController
 {
-    public function __construct(private DomainPrivacy $privacy, private Sessions $sessions, private ?DomainRenewal $renewal = null)
-    {
+    public function __construct(
+        private DomainPrivacy $privacy,
+        private Sessions $sessions,
+        private ?DomainRenewal $renewal = null,
+        private ?DomainNameServers $nameServers = null,
+        private ?MfaSettings $stepUp = null,
+    ) {
     }
 
     public function renewalQuote(HttpRequest $request): HttpResponse
@@ -136,6 +148,53 @@ final readonly class DomainsController
                 DomainPrivacyRefused::NOT_FOUND => 404,
                 DomainPrivacyRefused::PENDING, DomainPrivacyRefused::UNCHANGED, DomainPrivacyRefused::UNAVAILABLE => 409,
                 DomainPrivacyRefused::TOO_MANY => 429,
+                default => 422,
+            };
+            $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];
+
+            return ProblemDetails::response($status, $e->reason, RequestId::of($request), headers: $headers);
+        }
+
+        return self::json(202, ['domain' => $domain->toArray()]);
+    }
+
+    /**
+     * PV-166: a fresh password (and code, when two-step verification is on)
+     * first, exactly as for signing out another device; then PV-165 to PV-169.
+     */
+    public function changeNameServers(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        if ($this->nameServers === null || $this->stepUp === null) {
+            return ProblemDetails::response(404, 'not_found', RequestId::of($request));
+        }
+        $data = JsonBody::object($request);
+        if ($data === null) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        $client = RequestClient::of($request);
+        $proof = array_intersect_key($data, ['password' => true, 'code' => true, 'recovery_code' => true]);
+        $input = array_diff_key($data, $proof);
+        try {
+            $this->stepUp->stepUp($session->identityId, $proof, $client, 'change_nameservers');
+        } catch (InvalidMfaInput $e) {
+            return ProblemDetails::response(422, 'validation_failed', RequestId::of($request), errors: $e->errors);
+        } catch (MfaThrottled $e) {
+            return ProblemDetails::response(429, 'too_many_attempts', RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfterSeconds]);
+        } catch (MfaUnavailable) {
+            return ProblemDetails::response(503, 'mfa_unavailable', RequestId::of($request));
+        }
+        try {
+            $domain = $this->nameServers->request($session->identityId, $session->accountId, $client, $input);
+        } catch (DomainNameServersRefused $e) {
+            $status = match ($e->reason) {
+                DomainNameServersRefused::MALFORMED => 400,
+                DomainNameServersRefused::NOT_FOUND => 404,
+                DomainNameServersRefused::PENDING, DomainNameServersRefused::UNCHANGED, DomainNameServersRefused::UNAVAILABLE => 409,
+                DomainNameServersRefused::TOO_MANY => 429,
                 default => 422,
             };
             $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];

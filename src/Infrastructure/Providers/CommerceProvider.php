@@ -37,6 +37,10 @@ use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServers;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
+use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
+use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
 use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
@@ -209,7 +213,14 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
                 DomainRenewal::renewableIn(is_string($env) ? $env : ''),
-            ));
+            ), new DomainNameServers(
+                // Name server changes (THREAT-MODEL-PROVISIONING.md §4.21): queued for the provider worker.
+                new MysqlDomainNameServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
+                $domains,
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, SignInAlerts::class),
+            ), Resolve::get($c, MfaSettings::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {

@@ -55,6 +55,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS order_line_privacy_changes');
         $pdo->exec('DROP TABLE IF EXISTS order_compensations');
         $pdo->exec('DROP TABLE IF EXISTS domain_privacy_changes');
+        $pdo->exec('DROP TABLE IF EXISTS domain_nameserver_changes');
         $pdo->exec('DROP TABLE IF EXISTS domain_renewals');
         // Migration 0051: a renewal line names its domain, and the domain names its registration line.
         $renewsKey = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'order_lines' AND CONSTRAINT_NAME = 'fk_order_lines_renews'");

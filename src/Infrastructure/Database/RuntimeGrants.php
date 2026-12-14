@@ -59,6 +59,8 @@ final readonly class RuntimeGrants
         'domain_renewals' => ['SELECT', 'INSERT'],
         // WHOIS privacy changes after registration (PV-116): who asked, what for and the consent are written once; only the job columns move.
         'domain_privacy_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        // Name server changes (PV-168): the host list and who asked are written once; only the job columns move.
+        'domain_nameserver_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
         // Automatic refunds of undelivered lines (PV-38): one row per order, written once.
         'order_compensations' => ['SELECT', 'INSERT'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.

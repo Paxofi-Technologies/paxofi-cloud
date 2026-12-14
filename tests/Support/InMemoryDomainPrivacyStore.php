@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Support;
 
+use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
+use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\NewPrivacyChange;
@@ -28,6 +30,12 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $graceDays = [];
     /** @var array<string, OpenRenewal> domain id => open renewal order */
     public array $openRenewals = [];
+    /**
+     * Name server changes, written by InMemoryDomainNameServerStore (PV-173).
+     *
+     * @var array<string, array{domain: string, account: string, hosts: list<string>, actor: string, at: \DateTimeImmutable, state: JobState, attempts: int, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, code: ?string}>
+     */
+    public array $nameServerChanges = [];
 
     public function domain(string $id, string $account, string $name, string $registrar = 'spaceship', WhoisPrivacy $registered = WhoisPrivacy::Private, bool $offered = true, bool $simulated = false, string $order = 'c1000000000000000000000000000001'): void
     {
@@ -155,6 +163,11 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             default => $d['registered'],
         };
         $latest = $latestId === null ? null : new PrivacyChangeView($latestId, $mine[$latestId]['privacy'], $mine[$latestId]['state'], $mine[$latestId]['code'], $mine[$latestId]['at']);
+        $ns = array_filter($this->nameServerChanges, static fn (array $c): bool => $c['domain'] === $id);
+        $nsLatestId = array_key_last($ns);
+        $nsDone = array_filter($ns, static fn (array $c): bool => $c['state'] === JobState::Succeeded);
+        $nsCurrent = $nsDone === [] ? null : $nsDone[array_key_last($nsDone)]['hosts'];
+        $nsLatest = $nsLatestId === null ? null : new NameServerChangeView($nsLatestId, $ns[$nsLatestId]['hosts'], $ns[$nsLatestId]['state'], $ns[$nsLatestId]['code'], $ns[$nsLatestId]['at']);
 
         return new OwnedDomain(
             $id,
@@ -169,6 +182,9 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             $latest,
             $this->graceDays[$id] ?? 30,
             $this->openRenewals[$id] ?? null,
+            $nsCurrent,
+            $nsLatest,
+            NameServerHosts::unchangeableReason($d['registrar']),
         );
     }
 }

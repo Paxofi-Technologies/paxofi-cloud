@@ -17,6 +17,8 @@ import {
   type OwnedDomain,
   type Privacy,
 } from '../lib/myDomains';
+import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
+import { NameServersDialog } from './NameServersDialog';
 import { fetchRenewalQuote, placeRenewal, RENEWAL_STATE_LABELS, renewalMessage, renewalState, type RenewalQuote, type RenewalState } from '../lib/renewal';
 
 export interface MyDomainsScreenProps {
@@ -30,6 +32,8 @@ export interface MyDomainsScreenProps {
   canRenew?: boolean;
   /** Opens Billing, where the renewal invoice is paid. */
   onBilling?: (() => void) | undefined;
+  /** Whether two-step verification is on, so the name server step-up asks for a code up front (PV-166). */
+  mfaEnabled?: boolean;
 }
 
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
@@ -44,7 +48,7 @@ const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger
  * needs the consent statement ticked again (PV-115); a change waits for the
  * registrar and is shown as "Changing to …" until it is done.
  */
-export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true, canRenew = false, onBilling }: MyDomainsScreenProps) {
+export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true, canRenew = false, onBilling, mfaEnabled = false }: MyDomainsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [asking, setAsking] = useState<{ domain: OwnedDomain; to: Privacy } | null>(null);
@@ -58,6 +62,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
   const [renewTerms, setRenewTerms] = useState(false);
   const [placing, setPlacing] = useState(false);
   const renewKey = useRef('');
+  const [nsFor, setNsFor] = useState<OwnedDomain | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +140,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
       <div className="pc-page-header">
         <div>
           <h1>My domains</h1>
-          <p className="pc-muted">Your registered domains, and whether your contact details are hidden from the public WHOIS directory.</p>
+          <p className="pc-muted">Your registered domains, their name servers, and whether your contact details are hidden from the public WHOIS directory.</p>
         </div>
       </div>
 
@@ -168,6 +173,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                   <th scope="col">Domain</th>
                   <th scope="col">Expires</th>
                   <th scope="col">Renewal</th>
+                  <th scope="col">Name servers</th>
                   <th scope="col">WHOIS privacy</th>
                   <th scope="col">
                     <span className="pc-visually-hidden">Change</span>
@@ -198,6 +204,35 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                         <div>
                           <Button variant="secondary" onClick={() => openRenewal(d)}>
                             Renew
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      {d.nameServers.current ? (
+                        <ul className="pc-plain-list pc-small">
+                          {d.nameServers.current.map((host) => (
+                            <li key={host}>{host}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="pc-small pc-muted">Set at registration</p>
+                      )}
+                      {nameServerChangeOpen(d.nameServers) && <p className="pc-small pc-muted">Changing…</p>}
+                      {nameServerProblem(d.nameServers) && <p className="pc-small pc-muted">{nameServerProblem(d.nameServers)}</p>}
+                      {!d.nameServers.changeable && <p className="pc-small pc-muted">Name server changes are not available for this domain yet</p>}
+                      {canManage && d.nameServers.changeable && renewalState(d) !== 'expired' && (
+                        <div>
+                          <Button
+                            variant="secondary"
+                            aria-label={`Change name servers for ${d.name}`}
+                            disabled={nameServerChangeOpen(d.nameServers)}
+                            onClick={() => {
+                              setNotice(null);
+                              setNsFor(d);
+                            }}
+                          >
+                            Change
                           </Button>
                         </div>
                       )}
@@ -249,6 +284,19 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
         {error && <Alert tone="danger">{error}</Alert>}
         {toPublic && asking && <Checkbox label={publicConsentText(asking.domain.name)} checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
       </Modal>
+
+      <NameServersDialog
+        domain={nsFor}
+        csrfToken={csrfToken}
+        mfaEnabled={mfaEnabled}
+        fetchImpl={fetchImpl}
+        onClose={() => setNsFor(null)}
+        onDone={(updated) => {
+          if (updated) setDomains((list) => list?.map((d) => (d.id === updated.id ? updated : d)) ?? list);
+          setNotice(`We are changing the name servers for ${nsFor?.name ?? 'your domain'}. This usually takes a few minutes, then up to 48 hours to reach everyone. We have emailed you about it.`);
+          setNsFor(null);
+        }}
+      />
 
       <Modal
         open={renewing !== null}

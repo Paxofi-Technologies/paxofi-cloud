@@ -179,6 +179,12 @@ final class AuditEventType
     public const string DOMAIN_PRIVACY_CHANGE_REFUSED = 'domain.privacy_change_refused';
     public const string DOMAIN_PRIVACY_CHANGE_SUCCEEDED = 'domain.privacy_change_succeeded';
     public const string DOMAIN_PRIVACY_CHANGE_NEEDS_STAFF = 'domain.privacy_change_needs_staff';
+    // Name server changes (THREAT-MODEL-PROVISIONING.md PV-175): ids, counts and codes only, never the domain or the hosts.
+    public const string DOMAIN_NAMESERVERS_CHANGE_REQUESTED = 'domain.nameservers_change_requested';
+    public const string DOMAIN_NAMESERVERS_CHANGE_REFUSED = 'domain.nameservers_change_refused';
+    public const string DOMAIN_NAMESERVERS_CHANGE_SUCCEEDED = 'domain.nameservers_change_succeeded';
+    public const string DOMAIN_NAMESERVERS_CHANGE_FAILED = 'domain.nameservers_change_failed';
+    public const string DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF = 'domain.nameservers_change_needs_staff';
 
     private function __construct()
     {

@@ -62,7 +62,7 @@ export interface StepUp {
   factor?: { kind: 'code' | 'recovery'; value: string } | undefined;
 }
 
-function stepUpBody(proof: StepUp): Record<string, string> {
+export function stepUpBody(proof: StepUp): Record<string, string> {
   if (!proof.factor) return { password: proof.password };
   return proof.factor.kind === 'code' ? { password: proof.password, code: proof.factor.value } : { password: proof.password, recovery_code: proof.factor.value };
 }

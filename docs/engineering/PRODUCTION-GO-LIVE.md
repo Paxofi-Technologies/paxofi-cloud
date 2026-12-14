@@ -61,6 +61,12 @@ renewed. Namecheap domains can be renewed online only until one day before
 expiry (PV-159); after that, staff handle them. Domains at the other registrars
 show "contact support" until each one's renew call ships.
 
+It also covers customer name server changes (PV-171). Customers can change the
+name servers of domains held at DomainNameAPI from My domains; with the switch
+off, a change stops at "needs staff" with `writes_disabled` and nothing is sent.
+Domains at the other registrars show "not available yet". Staff cannot change
+name servers for a customer (PV-176).
+
 Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
 the name servers new domains get. When it is empty, DomainNameAPI uses its own
 parking name servers and go54 uses its default.
