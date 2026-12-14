@@ -177,7 +177,7 @@ final class RegistrarWriteCoverageTest extends TestCase
         }
         self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
         self::assertSame([], $transport->sent);
-        self::assertCount(3, $audit->events);
+        self::assertCount(4, $audit->events);
 
         // Reads pass the guard even with writes disabled, and only then is the credential loaded.
         $transport->expect('GET', '/domains/example.com/pricing', 200, ['domain' => 'example.com', 'priceClass' => 'standard'])
