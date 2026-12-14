@@ -5,6 +5,7 @@ import { formatRate } from '../lib/billing';
 import { fetchCart, removeFromCart } from '../lib/cart';
 import { fetchReview, newIdempotencyKey, placeOrder, startReview, type LineStatus, type Review } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
+import { NG_STILL_PUBLIC } from '../lib/myDomains';
 
 export interface CheckoutScreenProps {
   csrfToken: string;
@@ -214,7 +215,10 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                     <td className="pc-num">{line.renewalPrice === null ? '—' : `${money(line.renewalPrice)}/yr`}</td>
                     <td>
                       {line.privacyByRegistry ? (
-                        <span className="pc-small">Privacy Protection Enabled (by the .ng registry)</span>
+                        <>
+                          <span className="pc-small">Privacy Protection Enabled (by the .ng registry)</span>
+                          <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>
+                        </>
                       ) : line.privacyOffered ? (
                         <Checkbox
                           label="Privacy Protection Enabled"

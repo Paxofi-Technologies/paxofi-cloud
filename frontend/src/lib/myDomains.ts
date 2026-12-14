@@ -81,6 +81,9 @@ export const requestPrivacyChange = (domainId: string, privacy: Privacy, consent
 export const publicConsentText = (domain: string): string =>
   `I agree that the name, organisation, postal address, email address and phone number in my billing details will be published in the public WHOIS and RDAP directory for ${domain}.`;
 
+/** R-29: the .ng registry still publishes the organisation and country. */
+export const NG_STILL_PUBLIC = 'Your organisation name and country stay public.';
+
 export const UNCHANGEABLE_TEXT: Readonly<Record<UnchangeableReason, string>> = {
   registry: 'Hidden by the .ng registry',
   registrar: 'Not available for this domain yet',

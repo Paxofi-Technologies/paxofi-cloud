@@ -91,9 +91,12 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
 
     const ng = (await screen.findByText('example.com.ng')).closest('tr') as HTMLElement;
     expect(within(ng).getByText('Hidden by the .ng registry')).toBeInTheDocument();
+    // R-29: the registry still publishes the organisation and country.
+    expect(within(ng).getByText('Your organisation name and country stay public.')).toBeInTheDocument();
     expect(within(ng).queryByRole('button')).not.toBeInTheDocument();
     const net = screen.getByText('example.net').closest('tr') as HTMLElement;
     expect(within(net).getByText('Not available for this domain yet')).toBeInTheDocument();
+    expect(within(net).queryByText('Your organisation name and country stay public.')).toBeNull();
     const com = screen.getByText('example.com').closest('tr') as HTMLElement;
     expect(within(com).getByText('Public')).toBeInTheDocument();
     expect(within(com).getByText('We could not change this; our team has been told.')).toBeInTheDocument();

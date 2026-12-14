@@ -137,6 +137,8 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(screen.getByText(/Not available for this extension/)).toBeInTheDocument();
     // PV-112: nothing to untick for .ng, and it is never sent as public.
     expect(screen.getByText('Privacy Protection Enabled (by the .ng registry)')).toBeInTheDocument();
+    // R-29: said on the .ng line only.
+    expect(screen.getAllByText('Your organisation name and country stay public.')).toHaveLength(1);
     expect(screen.queryByLabelText('Privacy Protection Enabled for paxofi-test.ng')).toBeNull();
     await user.click(screen.getByLabelText(/Terms of Service/));
     const place = screen.getByRole('button', { name: /Place order/ });
