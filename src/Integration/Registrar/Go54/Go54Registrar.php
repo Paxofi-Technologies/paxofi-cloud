@@ -200,7 +200,7 @@ final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer, Do
     public function changeNameServers(string $domain, array $hosts): JobOutcome
     {
         $form = ['domain' => $domain];
-        foreach (array_values($hosts) as $i => $host) {
+        foreach ($hosts as $i => $host) {
             $form['nameservers[' . $i . ']'] = $host;
         }
         try {
