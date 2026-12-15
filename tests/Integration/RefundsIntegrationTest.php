@@ -741,6 +741,12 @@ final class RefundsIntegrationTest extends IntegrationTestCase
             array_keys($byId[$small->refundId]),
             'an allow-list: never the internal note',
         );
+
+        // G3 demo 2: the list flags the failed payout, and the order needs attention.
+        $row = $search->search(\PaxofiCloud\Application\Orders\AdminOrderQuery::from([]), 10)[0] ?? null;
+        self::assertIsArray($row);
+        self::assertTrue($row['refund_failed']);
+        self::assertCount(1, $search->search(\PaxofiCloud\Application\Orders\AdminOrderQuery::from(['attention' => '1']), 10));
     }
 
     /** INV-005 (PD-2, PD-5, PT-57): the PDF's data comes from the stored invoice, payment and credit notes, scoped by account. */

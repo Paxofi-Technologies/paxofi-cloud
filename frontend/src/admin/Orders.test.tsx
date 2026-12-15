@@ -219,7 +219,7 @@ describe('OrdersPage (PY-21)', () => {
     expect(refunds).toHaveTextContent('₦10,128.18');
     expect(refunds).toHaveTextContent('Completed');
     expect(refunds).toHaveTextContent('CN-2026-000001');
-    expect(refunds).toHaveTextContent('The gateway refused the refund.');
+    expect(refunds).toHaveTextContent('The gateway refused the refund for a reason we could not read.');
     expect(refunds).not.toHaveTextContent('Internal note');
   });
 
@@ -575,6 +575,12 @@ describe('OrdersPage (PY-21)', () => {
     it('marks an order with a job that needs staff on the list (provisioning PV-48)', async () => {
       render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: { ...list(), orders: [{ ...row, needs_staff: true }] } } })} />);
       expect(await screen.findByText('Needs staff')).toBeInTheDocument();
+    });
+
+    it('marks an order whose refund failed, even when the invoice says refunded', async () => {
+      render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: { ...list(), orders: [{ ...row, invoice_status: 'refunded', refund_failed: true }] } } })} />);
+      expect(await screen.findByText('Refund failed')).toBeInTheDocument();
+      expect(screen.getByText('Refunded')).toBeInTheDocument();
     });
 
     it('shows no needs-staff badge otherwise', async () => {

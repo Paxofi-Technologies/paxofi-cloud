@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Payments;
 
+use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
 use PaxofiCloud\Integration\Provider\Http\MalformedProviderResponse;
@@ -25,6 +26,49 @@ final class GatewayResponses
         if ($status >= 500 || $status < 200) {
             throw new GatewayUnavailable('provider_error');
         }
+    }
+
+    /**
+     * Known causes of a refused refund, checked in order against the
+     * gateway's message, code and type (lower case). First match wins.
+     */
+    private const array REFUSALS = [
+        'refused_already_refunded' => '/fully (reversed|refunded)|already (been )?(reversed|refunded)|has been (reversed|refunded)|nothing (left )?to refund/',
+        'refused_low_balance' => '/insufficient|not enough (funds|balance)|balance/',
+        'refused_not_settled' => '/not (yet )?settled|settlement|pending|still processing|(cannot|can\'t) be refunded (yet|at this time|now)|try again later/',
+        'refused_currency' => '/currency/',
+        'refused_amount' => '/amount|exceed/',
+        'refused_unknown_payment' => '/transaction (was )?not found|transaction does not exist|(no|invalid|unknown) transaction|not found/',
+        'refused_not_allowed' => '/not (allowed|permitted|enabled|supported)|permission|disabled|test mode|live mode|kyc|compliance/',
+    ];
+
+    /**
+     * A refund the gateway refused (a 4xx not handled by failIfUnusable),
+     * as one fixed reason code (PY-19, PT-54). The gateway's text is read
+     * only here, to pick the code, and is never kept or logged.
+     */
+    public static function refundRefusal(int $status, string $body): GatewayRefundRefused
+    {
+        try {
+            $document = self::document($body);
+        } catch (GatewayUnavailable) {
+            return new GatewayRefundRefused(GatewayRefundRefused::UNRECOGNISED, $status);
+        }
+        $text = '';
+        foreach (['message', 'code', 'type'] as $key) {
+            if (is_string($document[$key] ?? null)) {
+                $text .= ' ' . substr($document[$key], 0, 500);
+            }
+        }
+        // Codes such as `refunds_not_enabled` read like the message words.
+        $text = strtr(strtolower($text), '_-', '  ');
+        foreach (self::REFUSALS as $reason => $pattern) {
+            if (preg_match($pattern, $text) === 1) {
+                return new GatewayRefundRefused($reason, $status);
+            }
+        }
+
+        return new GatewayRefundRefused(GatewayRefundRefused::UNRECOGNISED, $status);
     }
 
     /** @return array<array-key, mixed> */

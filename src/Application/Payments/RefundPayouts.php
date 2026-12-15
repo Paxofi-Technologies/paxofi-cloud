@@ -84,8 +84,9 @@ final readonly class RefundPayouts
 
         try {
             $refund = $this->gateways->for($payout->gateway)->refund($payout);
-        } catch (GatewayRefundRefused) {
-            $this->failed($payout, 'gateway_refused');
+        } catch (GatewayRefundRefused $e) {
+            // A fixed reason code and the HTTP status only, never the gateway's words (PY-19).
+            $this->failed($payout, $e->reason, $e->httpStatus);
 
             return;
         } catch (GatewayUnavailable $e) {
@@ -188,21 +189,29 @@ final readonly class RefundPayouts
         ]);
     }
 
-    private function failed(RefundPayout $payout, string $reason): void
+    private function failed(RefundPayout $payout, string $reason, ?int $httpStatus = null): void
     {
         $outcome = $this->payouts->fail($payout->refundId, $reason, $this->clock->now());
         if ($outcome === null) {
             return;
         }
-        $this->logger->warning('refunds.payout_failed', ['refund' => $payout->refundId, 'gateway' => $payout->gateway->value, 'reason' => $reason]);
-        $this->audit->record(AuditEventType::REFUND_FAILED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $payout->accountId, details: [
+        $context = ['refund' => $payout->refundId, 'gateway' => $payout->gateway->value, 'reason' => $reason];
+        if ($httpStatus !== null) {
+            $context['http_status'] = $httpStatus;
+        }
+        $this->logger->warning('refunds.payout_failed', $context);
+        $details = [
             'refund' => $payout->refundId,
             'payment' => $payout->attemptId,
             'gateway' => $payout->gateway->value,
             'amount_minor' => $payout->amount->minorUnits,
             'currency' => strtolower($payout->amount->currency->value),
             'reason' => $reason,
-        ]);
+        ];
+        if ($httpStatus !== null) {
+            $details['http_status'] = $httpStatus;
+        }
+        $this->audit->record(AuditEventType::REFUND_FAILED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $payout->accountId, details: $details);
         $this->notices->tell($outcome, $reason === 'unconfirmed' ? 'payout_unconfirmed' : 'payout_failed', null);
     }
 

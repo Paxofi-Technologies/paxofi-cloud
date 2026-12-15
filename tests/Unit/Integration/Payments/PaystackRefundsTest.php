@@ -76,7 +76,9 @@ final class PaystackRefundsTest extends TestCase
         try {
             $this->client()->refund(self::payout());
             self::fail('a 400 is a definite no');
-        } catch (GatewayRefundRefused) {
+        } catch (GatewayRefundRefused $e) {
+            self::assertSame(['refused_already_refunded', 400], [$e->reason, $e->httpStatus]);
+            self::assertStringNotContainsString('reversed', $e->getMessage(), 'PY-19: the gateway text is not carried');
         }
         foreach ([[500, 'provider_error'], [429, 'rate_limited'], [401, 'unauthorised']] as [$status, $reason]) {
             $this->transport->expect('POST', '/refund', $status, ['status' => false]);

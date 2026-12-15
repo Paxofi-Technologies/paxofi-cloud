@@ -31,13 +31,15 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 (SELECT COUNT(*) FROM payment_attempts pa WHERE pa.invoice_id = i.id) AS attempts,
                 (SELECT pa.state FROM payment_attempts pa WHERE pa.invoice_id = i.id ORDER BY pa.created_at DESC, pa.id DESC LIMIT 1) AS last_attempt_state,
                 EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id AND x.status <> 'failed' AND x.recorded_at IS NULL) AS outside_refund,
-                EXISTS (SELECT 1 FROM provisioning_jobs pj WHERE pj.order_id = o.id AND pj.state = 'needs_staff') AS needs_staff
+                EXISTS (SELECT 1 FROM provisioning_jobs pj WHERE pj.order_id = o.id AND pj.state = 'needs_staff') AS needs_staff,
+                EXISTS (SELECT 1 FROM refunds r WHERE r.invoice_id = i.id AND r.state = 'failed') AS refund_failed
          FROM orders o LEFT JOIN invoices i ON i.order_id = o.id
          WHERE (:any_status = 1 OR o.status = :status)
            AND (:any_attention = 1 OR o.flagged_for_review = 1
                 OR EXISTS (SELECT 1 FROM payment_attempts pa WHERE pa.invoice_id = i.id AND pa.state = 'amount_mismatch')
                 OR EXISTS (SELECT 1 FROM external_refunds x WHERE x.invoice_id = i.id AND x.recorded_at IS NULL)
-                OR EXISTS (SELECT 1 FROM provisioning_jobs pj WHERE pj.order_id = o.id AND pj.state = 'needs_staff'))
+                OR EXISTS (SELECT 1 FROM provisioning_jobs pj WHERE pj.order_id = o.id AND pj.state = 'needs_staff')
+                OR EXISTS (SELECT 1 FROM refunds r WHERE r.invoice_id = i.id AND r.state = 'failed'))
            AND (:search_kind = ''
                 OR (:k_order = 'order_number' AND o.number = :q_order)
                 OR (:k_invoice = 'invoice_number' AND i.number = :q_invoice)
@@ -96,6 +98,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'last_attempt_state' => self::nullableString($r, 'last_attempt_state'),
                 'outside_refund' => Row::int($r, 'outside_refund') === 1,
                 'needs_staff' => Row::int($r, 'needs_staff') === 1,
+                // A payout that failed: the invoice may say refunded (credit note) while no money went back.
+                'refund_failed' => Row::int($r, 'refund_failed') === 1,
                 'owner_name' => $owners[$account]['name'] ?? null,
                 'owner_email' => $owners[$account]['email'] ?? null,
                 'cursor' => AdminOrderQuery::cursor(self::micro($placedAt), Row::string($r, 'id')),

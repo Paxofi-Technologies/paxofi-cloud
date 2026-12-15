@@ -27,7 +27,14 @@ const REFUND_STATE_TONES: Record<string, Tone> = {
 };
 
 export const REFUND_FAILURE_LABELS: Record<string, string> = {
-  gateway_refused: 'The gateway refused the refund.',
+  gateway_refused: 'The gateway refused the refund for a reason we could not read. Check the payment in the gateway dashboard before retrying.',
+  refused_already_refunded: 'The gateway refused the refund: it says this payment was already refunded or reversed. Check the gateway dashboard; do not retry.',
+  refused_low_balance: 'The gateway refused the refund: the merchant balance is too low to pay it. Top up the gateway balance, then retry.',
+  refused_not_settled: 'The gateway refused the refund: the payment is not refundable yet (not settled). Retry later.',
+  refused_currency: 'The gateway refused the refund because of its currency. Check the payment in the gateway dashboard.',
+  refused_amount: 'The gateway refused the refund amount (for example, more than it will refund on this payment). Check the payment in the gateway dashboard.',
+  refused_unknown_payment: 'The gateway says it cannot find this payment. Check the payment and its mode (test or live) in the gateway dashboard.',
+  refused_not_allowed: 'The gateway refused the refund: refunds are not allowed on this account or mode. Check the gateway account settings.',
   gateway_failed: 'The gateway reported the refund as failed.',
   gateway_mismatch: 'The gateway’s answer did not match this refund (amount or payment), so it was not treated as paid.',
   unconfirmed: 'The gateway never confirmed the refund. Check the gateway dashboard before retrying: it may have been paid.',

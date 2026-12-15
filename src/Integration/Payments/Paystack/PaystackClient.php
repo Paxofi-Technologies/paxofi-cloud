@@ -7,7 +7,6 @@ namespace PaxofiCloud\Integration\Payments\Paystack;
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayRefund;
-use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
@@ -190,7 +189,7 @@ final readonly class PaystackClient implements PaymentGateway
         GatewayResponses::failIfUnusable($response->status);
         if ($response->status >= 400) {
             // A 4xx other than 401/403/429 (handled above) means Paystack created no refund.
-            throw new GatewayRefundRefused();
+            throw GatewayResponses::refundRefusal($response->status, $response->body);
         }
         $document = GatewayResponses::document($response->body);
         $data = $document['data'] ?? null;
