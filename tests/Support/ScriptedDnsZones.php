@@ -14,11 +14,13 @@ final class ScriptedDnsZones implements DnsZones
 {
     /** @var list<string> */
     public array $zonesCreated = [];
+    /** @var list<string> */
+    public array $zonesDeleted = [];
     /** @var list<array{string, string, string, list<string>}> zone, name, type, provider content of each record */
     public array $calls = [];
 
     /** @param list<JobOutcome|\Throwable> $script */
-    public function __construct(private bool $simulated, private array $script, private ?JobOutcome $createZone = null)
+    public function __construct(private bool $simulated, private array $script, private ?JobOutcome $createZone = null, private ?JobOutcome $deleteZone = null)
     {
     }
 
@@ -52,6 +54,8 @@ final class ScriptedDnsZones implements DnsZones
 
     public function deleteZone(string $zone): JobOutcome
     {
-        return JobOutcome::succeeded();
+        $this->zonesDeleted[] = $zone;
+
+        return $this->deleteZone ?? JobOutcome::succeeded();
     }
 }

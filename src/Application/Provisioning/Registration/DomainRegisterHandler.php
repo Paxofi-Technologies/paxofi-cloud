@@ -10,8 +10,10 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Application\Contracts\DomainCostStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\ProvisioningHandler;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
@@ -27,16 +29,25 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  * period, name servers, registrant and loss guard are checked, and the
  * registrar is asked about the name once more (§4.10, PV-71 to PV-75), before
  * the one register call. A success is recorded in `domains`.
+ *
+ * When the default name servers include ours, the zone is created on our DNS
+ * servers before the register call (ADR-003 rule 7, domain management DM-16),
+ * so the domain resolves from its first minute. Without the zone nothing is
+ * bought. When the registrar then refuses the name, its zone is removed,
+ * unless a domain of that name is held with us, whose zone it would be.
  */
 final readonly class DomainRegisterHandler implements ProvisioningHandler
 {
     /** @var array<string, DomainRegistrar> provider => adapter */
     private array $registrars;
+    /** @var array<'simulated'|'real', DnsZones> */
+    private array $zones;
 
     /**
      * @param list<DomainRegistrar> $registrars
      * @param array<string, string> $costEnvironments provider => cost snapshot environment
      * @param list<string>|null $nameServers from NameServers::fromSetting(); null = invalid setting
+     * @param list<DnsZones> $zones our DNS servers: the simulator for simulated registrars, PowerDNS for real ones
      */
     public function __construct(
         private RegistrationStore $store,
@@ -48,12 +59,18 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         private AuditTrail $audit,
         private Clock $clock,
         private ?AvailabilityChecker $availability,
+        array $zones = [],
     ) {
         $byProvider = [];
         foreach ($registrars as $registrar) {
             $byProvider[$registrar->provider()] = $registrar;
         }
         $this->registrars = $byProvider;
+        $byKind = [];
+        foreach ($zones as $zone) {
+            $byKind[$zone->simulated() ? 'simulated' : 'real'] = $zone;
+        }
+        $this->zones = $byKind;
     }
 
     public function kind(): JobKind
@@ -96,7 +113,61 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
             return $refusal;
         }
 
-        return $this->recorded($line, $registrar, $registrar->register(new RegistrationRequest($line->domain, $line->years, $registrant, $this->nameServers, $line->privacy)));
+        $zones = null;
+        if (OurNameServers::anyIn($this->nameServers)) {
+            $zones = $this->zones[$registrar->simulated() ? 'simulated' : 'real'] ?? null;
+            $notReady = $this->zoneReady($line, $zones);
+            if ($notReady !== null) {
+                return $notReady;
+            }
+        }
+        $outcome = $registrar->register(new RegistrationRequest($line->domain, $line->years, $registrant, $this->nameServers, $line->privacy));
+        if ($zones !== null && $outcome->result === JobOutcome::FAILED) {
+            $this->removeZone($line, $zones);
+        }
+
+        return $this->recorded($line, $registrar, $outcome);
+    }
+
+    /** DM-16: null once the zone is on our DNS servers; otherwise why nothing may be bought yet. */
+    private function zoneReady(RegistrationLine $line, ?DnsZones $zones): ?JobOutcome
+    {
+        if ($zones === null) {
+            return JobOutcome::needsStaff('dns_unavailable');
+        }
+        $zone = $zones->createZone($line->domain);
+        if ($zone->result === JobOutcome::SUCCEEDED) {
+            return null;
+        }
+        $this->audit->record(AuditEventType::DOMAIN_DNS_ZONE_NOT_CREATED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $line->accountId, details: [
+            'order_id' => $line->orderId,
+            'line_no' => $line->lineNo,
+            'provider' => $zones->provider(),
+            'code' => $zone->code ?? $zone->result,
+        ]);
+
+        // Nothing was sent to the registrar, so a short DNS problem is simply tried again.
+        return $zone->result === JobOutcome::RETRY || $zone->result === JobOutcome::DEFERRED
+            ? JobOutcome::retry('dns_zone_pending')
+            : JobOutcome::needsStaff('dns_zone_failed');
+    }
+
+    /** DM-16: a zone only for a domain we hold. The registrar refused the name, so its new zone goes. */
+    private function removeZone(RegistrationLine $line, DnsZones $zones): void
+    {
+        // createZone() succeeds when the zone exists, so it may belong to a domain already held with us: never remove that one.
+        if ($this->store->nameHeld($line->domain)) {
+            return;
+        }
+        $removed = $zones->deleteZone($line->domain);
+        if ($removed->result !== JobOutcome::SUCCEEDED) {
+            $this->audit->record(AuditEventType::DOMAIN_DNS_ZONE_LEFT, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $line->accountId, details: [
+                'order_id' => $line->orderId,
+                'line_no' => $line->lineNo,
+                'provider' => $zones->provider(),
+                'code' => $removed->code ?? $removed->result,
+            ]);
+        }
     }
 
     /** PV-23: a success is written to `domains` before the job is finished; a crash in between leaves an uncertain job that finds it. */

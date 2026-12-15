@@ -73,6 +73,11 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
         );
     }
 
+    public function nameHeld(string $name): bool
+    {
+        return $this->repository->fetchAll('SELECT 1 AS held FROM domains WHERE name = :name LIMIT 1', ['name' => $name]) !== [];
+    }
+
     public function record(RegisteredDomain $domain): void
     {
         // PV-23: the unique order line makes a second record a no-op. A plain INSERT: ON DUPLICATE KEY UPDATE needs the
