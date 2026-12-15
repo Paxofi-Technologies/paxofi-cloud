@@ -65,8 +65,12 @@ final class FlutterwaveRefundsTest extends TestCase
     public function testADefiniteNoIsRefused(): void
     {
         $this->transport->expect('POST', '/transactions/' . self::TX . '/refund', 400, ['status' => 'error', 'message' => 'Refund amount exceeds transaction amount']);
-        $this->expectException(GatewayRefundRefused::class);
-        $this->client()->refund(self::payout());
+        try {
+            $this->client()->refund(self::payout());
+            self::fail('a 400 is a definite no');
+        } catch (GatewayRefundRefused $e) {
+            self::assertSame(['refused_amount', 400], [$e->reason, $e->httpStatus]);
+        }
     }
 
     public function testStatusReadsBothFieldStylesAndMapsCompleted(): void

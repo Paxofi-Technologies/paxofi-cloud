@@ -1279,6 +1279,8 @@ export interface AdminOrderRow {
   outsideRefund: boolean;
   /** Provisioning PV-48: a job on this order waits for staff. */
   needsStaff: boolean;
+  /** A refund on this order failed, so the money may not have gone back even if the invoice says refunded. */
+  refundFailed: boolean;
 }
 
 export interface AdminOrderFilters {
@@ -1321,6 +1323,7 @@ function orderRow(raw: unknown): AdminOrderRow | null {
     ownerEmail: nullableString(o.owner_email),
     outsideRefund: o.outside_refund === true,
     needsStaff: o.needs_staff === true,
+    refundFailed: o.refund_failed === true,
   };
 }
 

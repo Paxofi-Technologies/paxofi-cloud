@@ -113,6 +113,23 @@ final class RefundPayoutsTest extends TestCase
         self::assertSame('payout_failed', $this->outbox->queued[0]['parameters']['event']);
     }
 
+    public function testARefusalKeepsItsFixedReasonAndStatus(): void
+    {
+        $this->store->approved = [self::REFUND];
+        $this->gateways->refundAnswer = static fn (): \Throwable => new GatewayRefundRefused('refused_low_balance', 400);
+
+        $this->payouts->runOnce();
+
+        self::assertSame(['failed', 'refused_low_balance'], [$this->store->state, $this->store->failureReason]);
+        $failed = $this->audit->events[1]->details;
+        self::assertSame(['refused_low_balance', 400], [$failed['reason'] ?? null, $failed['http_status'] ?? null]);
+    }
+
+    public function testAnUnlistedRefusalReasonBecomesTheGeneralOne(): void
+    {
+        self::assertSame('gateway_refused', (new GatewayRefundRefused('Transaction has been fully reversed'))->reason);
+    }
+
     public function testACredentialProblemMeansNothingWasSent(): void
     {
         $this->store->approved = [self::REFUND];

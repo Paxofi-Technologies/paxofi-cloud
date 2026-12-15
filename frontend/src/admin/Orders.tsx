@@ -308,6 +308,12 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
                               <Badge tone="warning">Needs staff</Badge>
                             </>
                           )}
+                          {order.refundFailed && (
+                            <>
+                              <br />
+                              <Badge tone="danger">Refund failed</Badge>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))}
