@@ -100,7 +100,6 @@ use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
-use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -794,21 +793,10 @@ final readonly class CliProvider implements Provider
         );
     }
 
-    /** Provisioning PV-41 to PV-47: staff hear about orders that need them. */
+    /** Provisioning PV-41 to PV-47: staff hear about orders that need them (bound in CommerceProvider). */
     private static function provisioningAlerts(Container $c): ProvisioningStaffAlerts
     {
-        $redis = Resolve::get($c, RedisClient::class);
-
-        return new ProvisioningStaffAlerts(
-            new MysqlProvisioningAlertStore(Resolve::get($c, Repository::class)),
-            Resolve::get($c, StaffDirectory::class),
-            Resolve::get($c, EmailOutbox::class),
-            $redis,
-            new RedisRateLimiter($redis),
-            Resolve::get($c, AuditTrail::class),
-            new SystemClock(),
-            Resolve::get($c, Logger::class),
-        );
+        return Resolve::get($c, ProvisioningStaffAlerts::class);
     }
 
     public function boot(Application $application): void

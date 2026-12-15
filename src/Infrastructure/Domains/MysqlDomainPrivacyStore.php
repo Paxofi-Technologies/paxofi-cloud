@@ -41,6 +41,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
     private const string SELECT = "SELECT d.id, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
             COALESCE((SELECT MAX(r.expires_at) FROM domain_renewals r WHERE r.domain_id = d.id), d.expires_at) AS expires_at,
             COALESCE(es.grace_days, 30) AS grace_days,
+            COALESCE(es.redemption_days, 30) AS redemption_days, rr.requested_at AS restore_requested_at,
             ro.id AS renewal_order_id, ro.number AS renewal_order_number, ri.number AS renewal_invoice_number,
             l.whois_privacy, p.order_id AS staff_private, COALESCE(es.privacy_offered, 1) AS privacy_offered,
             c.id AS change_id, c.privacy AS change_privacy, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
@@ -66,7 +67,9 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             WHERE rl.renews_domain_id = d.id AND o2.account_id = d.account_id
               AND o2.status IN ('pending_payment', 'paid', 'fraud_review', 'fulfilling')
             ORDER BY o2.placed_at DESC, o2.id DESC LIMIT 1)
-        LEFT JOIN invoices ri ON ri.order_id = ro.id AND ri.account_id = ro.account_id";
+        LEFT JOIN invoices ri ON ri.order_id = ro.id AND ri.account_id = ro.account_id
+        LEFT JOIN domain_restore_requests rr ON rr.domain_id = d.id
+            AND rr.expires_at = COALESCE((SELECT MAX(r3.expires_at) FROM domain_renewals r3 WHERE r3.domain_id = d.id), d.expires_at)";
 
     public function __construct(
         private Connection $connection,
@@ -316,6 +319,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         );
         $nsChangeId = self::optional($row, 'ns_change_id');
         $nsCurrent = self::optional($row, 'ns_current');
+        $restoreAt = self::optional($row, 'restore_requested_at');
 
         return new OwnedDomain(
             Row::string($row, 'id'),
@@ -343,6 +347,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 self::time(Row::string($row, 'ns_change_at')),
             ),
             NameServerHosts::unchangeableReason($registrar),
+            Row::int($row, 'redemption_days'),
+            $restoreAt === null ? null : self::time($restoreAt),
         );
     }
 

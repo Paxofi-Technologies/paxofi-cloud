@@ -157,7 +157,7 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
 
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
     const old = (await screen.findByText('old.com.ng')).closest('tr') as HTMLElement;
-    expect(within(old).getByText('Expired')).toBeInTheDocument();
+    expect(within(old).getByText('No longer registered')).toBeInTheDocument();
     expect(within(old).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
     const waiting = screen.getByText('waiting.com.ng').closest('tr') as HTMLElement;
     expect(within(waiting).getByText(/invoice PXC-2026-000011/)).toBeInTheDocument();

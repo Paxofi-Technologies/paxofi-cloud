@@ -69,6 +69,8 @@ final class CustomerRoutes
         'POST /api/v1/domains/privacy' => 'domains.manage',
         // Provisioning PV-166: plus a fresh step-up in the controller.
         'POST /api/v1/domains/nameservers' => 'domains.manage',
+        // PV-229: asking staff to restore an expired domain.
+        'POST /api/v1/domains/restore' => 'domains.manage',
         // Renewal (provisioning PV-140): the quote is read-only; placing it is an order.
         'GET /api/v1/domains/renewal' => 'domains.view',
         'POST /api/v1/domains/renewal' => 'orders.place',

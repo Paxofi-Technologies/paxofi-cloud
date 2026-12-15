@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuote, renewalMessage, renewalState } from './renewal';
+import { changesClosed, parseQuote, renewalMessage, renewalOffered, renewalState, restoreOffered } from './renewal';
 
 const NOW = new Date('2026-12-14T09:00:00Z');
 
@@ -41,5 +41,25 @@ describe('renewal (THREAT-MODEL-PROVISIONING.md PV-142, PV-148)', () => {
     expect(renewalMessage('renewal_pending')).toMatch(/already waiting/);
     expect(renewalMessage('something_new')).toBe('We could not renew this domain. Please try again.');
     expect(renewalMessage(null)).toBe('We could not renew this domain. Please try again.');
+  });
+
+  it('adds redemption between grace and expired (PV-227)', () => {
+    const at = (expiresAt: string, graceEndsAt: string, redemptionEndsAt: string) => renewalState({ expiresAt, graceEndsAt, redemptionEndsAt }, NOW);
+    expect(at('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z')).toBe('redemption');
+    expect(at('2026-10-01T00:00:00Z', '2026-10-31T00:00:00Z', '2026-11-30T00:00:00Z')).toBe('expired');
+    expect(at('2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z', '2027-01-30T00:00:00Z')).toBe('grace');
+  });
+
+  it('offers Renew or a restore request by state and registrar (PV-228)', () => {
+    const grace = { expiresAt: '2026-12-01T00:00:00Z', graceEndsAt: '2026-12-31T00:00:00Z', redemptionEndsAt: '2027-01-30T00:00:00Z' };
+    const redemption = { expiresAt: '2026-11-01T00:00:00Z', graceEndsAt: '2026-12-01T00:00:00Z', redemptionEndsAt: '2026-12-31T00:00:00Z' };
+    const late = { renewsAfterExpiry: true, requestedAt: null };
+    const early = { renewsAfterExpiry: false, requestedAt: null };
+
+    expect([renewalOffered({ ...grace, restore: late }, NOW), restoreOffered({ ...grace, restore: late }, NOW)]).toEqual([true, false]);
+    expect([renewalOffered({ ...grace, restore: early }, NOW), restoreOffered({ ...grace, restore: early }, NOW)]).toEqual([false, true]);
+    expect([renewalOffered({ ...redemption, restore: late }, NOW), restoreOffered({ ...redemption, restore: late }, NOW)]).toEqual([false, true]);
+    expect(changesClosed(grace, NOW)).toBe(false);
+    expect(changesClosed(redemption, NOW)).toBe(true);
   });
 });

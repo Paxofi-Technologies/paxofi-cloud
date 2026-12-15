@@ -14,6 +14,8 @@ use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyRefused;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewalRefused;
+use PaxofiCloud\Application\Domains\Restore\DomainRestoreRefused;
+use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
@@ -32,6 +34,7 @@ use PaxofiCloud\Http\RequestId;
  *   GET  /api/v1/domains/renewal?domain_id=           the renewal quote (PV-148)
  *   POST /api/v1/domains/renewal {domain_id, accept_terms} + Idempotency-Key   place a renewal order (PV-140)
  *   POST /api/v1/domains/nameservers {domain_id, nameservers, password, code|recovery_code}   change name servers (PV-166)
+ *   POST /api/v1/domains/restore {domain_id}           ask staff to restore an expired domain (PV-229)
  * Scoped by the session's account in SQL; another account's domain is 404,
  * the same as an unknown id. The POST needs the CSRF token.
  */
@@ -43,6 +46,7 @@ final readonly class DomainsController
         private ?DomainRenewal $renewal = null,
         private ?DomainNameServers $nameServers = null,
         private ?MfaSettings $stepUp = null,
+        private ?DomainRestoreRequests $restore = null,
     ) {
     }
 
@@ -203,6 +207,35 @@ final readonly class DomainsController
         }
 
         return self::json(202, ['domain' => $domain->toArray()]);
+    }
+
+    /** PV-229, PV-230: the body names the domain and nothing else; a repeat returns the first request. */
+    public function requestRestore(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        $data = JsonBody::object($request);
+        if ($data === null || $this->restore === null || array_keys($data) !== ['domain_id'] || !is_string($data['domain_id'])) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            $result = $this->restore->request($session->identityId, $session->accountId, $data['domain_id'], RequestClient::of($request));
+        } catch (DomainRestoreRefused $e) {
+            $status = match ($e->reason) {
+                DomainRestoreRefused::MALFORMED => 400,
+                DomainRestoreRefused::NOT_FOUND => 404,
+                DomainRestoreRefused::NOT_OFFERED => 409,
+                DomainRestoreRefused::TOO_MANY => 429,
+                default => 422,
+            };
+            $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];
+
+            return ProblemDetails::response($status, $e->reason, RequestId::of($request), headers: $headers);
+        }
+
+        return self::json($result['replayed'] ? 200 : 201, ['domain' => $result['domain']->toArray(), 'replayed' => $result['replayed']]);
     }
 
     /** @param array<string, mixed> $body */

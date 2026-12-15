@@ -28,6 +28,10 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $expiry = [];
     /** @var array<string, int> domain id => grace days */
     public array $graceDays = [];
+    /** @var array<string, int> domain id => redemption days */
+    public array $redemptionDays = [];
+    /** @var array<string, array{expires: \DateTimeImmutable, at: \DateTimeImmutable, actor: string, account: string}> PV-230: restore requests, domain id => the newest */
+    public array $restoreRequests = [];
     /** @var array<string, OpenRenewal> domain id => open renewal order */
     public array $openRenewals = [];
     /**
@@ -185,6 +189,17 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             $nsCurrent,
             $nsLatest,
             NameServerHosts::unchangeableReason($d['registrar']),
+            $this->redemptionDays[$id] ?? 30,
+            $this->restoreRequestedFor($id),
         );
+    }
+
+    /** PV-230: only a request for the domain's current expiry counts. */
+    private function restoreRequestedFor(string $id): ?\DateTimeImmutable
+    {
+        $request = $this->restoreRequests[$id] ?? null;
+        $expiry = $this->expiry[$id] ?? new \DateTimeImmutable('2027-12-01T00:00:00Z');
+
+        return $request !== null && $request['expires']->format('U.u') === $expiry->format('U.u') ? $request['at'] : null;
     }
 }

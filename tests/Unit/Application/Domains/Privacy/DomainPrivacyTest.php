@@ -220,6 +220,19 @@ final class DomainPrivacyTest extends TestCase
         self::assertSame([], $this->store->changes);
     }
 
+    public function testPrivacyCannotBeChangedAfterGrace(): void
+    {
+        $this->store->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-11-01T00:00:00Z');
+
+        self::assertSame('privacy_change_unavailable', $this->refusal(fn () => $this->ask(['domain_id' => self::DOMAIN, 'privacy' => 'public', 'consent' => true])), 'PV-228');
+        self::assertSame([], $this->store->changes);
+
+        // Still in grace: allowed.
+        $this->store->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-11-20T00:00:00Z');
+        $this->ask(['domain_id' => self::DOMAIN, 'privacy' => 'public', 'consent' => true]);
+        self::assertCount(1, $this->store->changes);
+    }
+
     public function testANgNameIsAlwaysPrivate(): void
     {
         $this->store->domain(self::DOMAIN, self::ACCOUNT, 'example.ng', registered: WhoisPrivacy::Public);

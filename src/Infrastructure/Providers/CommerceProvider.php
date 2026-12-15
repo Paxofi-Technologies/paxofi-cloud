@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainRestoreRequestStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
 use PaxofiCloud\Application\Domains\PrivateExtensions;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
@@ -189,6 +195,21 @@ final class CommerceProvider implements Provider
                 ),
             );
         });
+        // Provisioning PV-41 to PV-47, PV-231: staff hear about orders that need them (the workers and the restore request).
+        $container->singleton(ProvisioningStaffAlerts::class, static function (Container $c): ProvisioningStaffAlerts {
+            $redis = Resolve::get($c, RedisClient::class);
+
+            return new ProvisioningStaffAlerts(
+                new MysqlProvisioningAlertStore(Resolve::get($c, Repository::class)),
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                $redis,
+                new RedisRateLimiter($redis),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                Resolve::get($c, Logger::class),
+            );
+        });
         // The customer's domains and their WHOIS privacy (THREAT-MODEL-PROVISIONING.md PV-114 to PV-117): changes are queued, never sent from here.
         $container->singleton(DomainsController::class, static function (Container $c): DomainsController {
             $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
@@ -220,7 +241,15 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, SignInAlerts::class),
-            ), Resolve::get($c, MfaSettings::class));
+            ), Resolve::get($c, MfaSettings::class), new DomainRestoreRequests(
+                // Restore requests (THREAT-MODEL-PROVISIONING.md §4.28): a row and a staff alert, no money, no registrar call.
+                $domains,
+                new MysqlDomainRestoreRequestStore(Resolve::get($c, Connection::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, ProvisioningStaffAlerts::class),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+            ));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {

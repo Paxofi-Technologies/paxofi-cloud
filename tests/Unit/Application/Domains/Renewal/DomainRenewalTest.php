@@ -238,9 +238,15 @@ final class DomainRenewalTest extends TestCase
         $this->domains->graceDays[self::DOMAIN] = 30;
 
         $quote = $this->renewal()->quote(self::ALICE, self::DOMAIN);
-        self::assertSame('expired', $quote['state']);
+        self::assertSame('redemption', $quote['state'], 'PV-227: past grace, still restorable by staff');
+        self::assertSame('2026-12-31T00:00:00+00:00', $quote['redemption_ends_at']);
         self::assertSame(DomainRenewalRefused::WINDOW_CLOSED, $quote['reason']);
         $this->refusedWith(DomainRenewalRefused::WINDOW_CLOSED, fn () => $this->place());
+
+        $this->domains->redemptionDays[self::DOMAIN] = 5;
+        $quote = $this->renewal()->quote(self::ALICE, self::DOMAIN);
+        self::assertSame('expired', $quote['state'], 'PV-227: past redemption');
+        self::assertSame(DomainRenewalRefused::WINDOW_CLOSED, $quote['reason']);
     }
 
     public function testTheTenYearLimit(): void

@@ -1141,7 +1141,15 @@ function OrderDetailBody({
                         </>
                       )}
                     </td>
-                    <td>{d.registrar}</td>
+                    <td>
+                      {d.registrar}
+                      {/* PV-232: staff see when a customer asked for a restore; they quote and act at the registrar. */}
+                      {d.restore.requestedAt !== null && (
+                        <div className="pc-small">
+                          <Badge tone="warning">Restore requested</Badge> {formatWhen(d.restore.requestedAt)}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{d.privacy === 'private' ? 'Private' : 'Public'}</Badge>
                       {d.unchangeableReason !== null && <span className="pc-muted"> {UNCHANGEABLE_TEXT[d.unchangeableReason]}</span>}

@@ -9,6 +9,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Domain\Domains\RenewalWindow;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
@@ -63,6 +64,11 @@ final readonly class DomainPrivacy
             throw $this->refused($client, $accountId, $actor, DomainPrivacyRefused::CONSENT_REQUIRED);
         }
         $now = $this->clock->now();
+        // PV-228: after grace the domain may be leaving the registry; nothing is changed at the registrar.
+        $domain = $this->store->find($accountId, $domainId);
+        if ($domain !== null && $now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
+            throw $this->refused($client, $accountId, $actor, DomainPrivacyRefused::UNAVAILABLE);
+        }
         $consentAt = $privacy === WhoisPrivacy::Public ? $now : null;
         $result = $this->store->add(
             new NewPrivacyChange($domainId, $accountId, $privacy, NewPrivacyChange::CUSTOMER, $identityId, null, $consentAt, $now),

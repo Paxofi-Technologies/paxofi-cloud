@@ -7,6 +7,7 @@ namespace PaxofiCloud\Application\Domains\Privacy;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Domain\Domains\RenewalWindow;
+use PaxofiCloud\Domain\Domains\RestoreOffer;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
@@ -40,6 +41,10 @@ final readonly class OwnedDomain
         public ?NameServerChangeView $nameServerChange = null,
         /** PV-165: null when a name server change is offered for this domain's registrar. */
         public ?string $nameServersUnchangeable = NameServerHosts::UNAVAILABLE,
+        /** DX-9, PV-227: the extension's redemption days. */
+        public int $redemptionDays = RenewalWindow::DEFAULT_REDEMPTION_DAYS,
+        /** PV-230: when a restore was asked for the current expiry; null when not asked. */
+        public ?\DateTimeImmutable $restoreRequestedAt = null,
     ) {
     }
 
@@ -60,7 +65,7 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -69,6 +74,12 @@ final readonly class OwnedDomain
             'expires_at' => $this->expiresAt->format(\DATE_ATOM),
             // PV-148: the client works out the state from these two dates.
             'grace_ends_at' => RenewalWindow::graceEnds($this->expiresAt, $this->graceDays)->format(\DATE_ATOM),
+            // PV-227, PV-228: the redemption end, and what the page needs to offer a restore request.
+            'redemption_ends_at' => RenewalWindow::redemptionEnds($this->expiresAt, $this->graceDays, $this->redemptionDays)->format(\DATE_ATOM),
+            'restore' => [
+                'renews_after_expiry' => RestoreOffer::renewsAfterExpiry($this->registrar),
+                'requested_at' => $this->restoreRequestedAt?->format(\DATE_ATOM),
+            ],
             'renewal_order' => $this->openRenewal?->toArray(),
             'privacy' => $this->privacy->value,
             'change' => $this->latest === null ? null : [

@@ -326,4 +326,20 @@ final class ProvisioningStaffAlertsTest extends TestCase
             'time' => '2026-12-12T10:00:00Z',
         ], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
     }
+
+    public function testARestoreRequestTellsOperatorsAndManagersWithTheOrderAndCodeOnly(): void
+    {
+        $this->alerts()->restoreRequested(self::ORDER);
+        $this->alerts()->restoreRequested(self::ORDER);
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients(), 'PV-231: once a day per order, to those who can act on it');
+        self::assertSame([
+            'alert' => 'restore_request',
+            'order' => 'PXO-2026-000042',
+            'kind' => '',
+            'code' => 'restore_requested',
+            'uncertain' => '0',
+            'time' => '2026-12-12T10:00:00Z',
+        ], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+    }
 }
