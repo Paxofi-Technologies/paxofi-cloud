@@ -65,10 +65,10 @@ final class DomainDnsTest extends TestCase
     }
 
     /** @return array<string, mixed> */
+    /** @return array<string, string|int> */
     private static function only(DnsZoneView $zone): array
     {
         $records = $zone->toArray()['records'];
-        self::assertIsArray($records);
         self::assertCount(1, $records);
 
         return $records[0];
@@ -171,7 +171,7 @@ final class DomainDnsTest extends TestCase
         $this->add(['name' => 'www', 'type' => 'A', 'value' => '192.0.2.1', 'ttl' => 600]);
         $zone = $this->add(['name' => 'www', 'type' => 'A', 'value' => '192.0.2.2', 'ttl' => 900]);
 
-        $ttls = array_map(static fn (array $r): mixed => $r['ttl'], $zone->toArray()['records']);
+        $ttls = array_column($zone->toArray()['records'], 'ttl');
         self::assertSame([900, 900], $ttls);
     }
 
@@ -186,13 +186,13 @@ final class DomainDnsTest extends TestCase
     public function testAZoneHoldsAtMostFiveHundredRecords(): void
     {
         for ($i = 0; $i < DomainDns::MAX_RECORDS; $i++) {
-            $this->store->records[sprintf('%032x', $i + 1)] = ['domain' => self::DOMAIN, 'account' => self::ACCOUNT, 'record' => DnsRecord::stored('r' . $i, 'A', 3600, '192.0.2.1')];
+            $this->store->records['a' . sprintf('%031x', $i + 1)] = ['domain' => self::DOMAIN, 'account' => self::ACCOUNT, 'record' => DnsRecord::stored('r' . $i, 'A', 3600, '192.0.2.1')];
         }
 
         self::assertSame(DomainDnsRefused::ZONE_FULL, self::refusal(fn () => $this->add())->reason);
         // A full zone can still be changed in place and emptied.
-        $this->dns->update(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'record_id' => sprintf('%032x', 1), 'name' => 'r0', 'type' => 'A', 'value' => '192.0.2.7']);
-        $this->dns->delete(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'record_id' => sprintf('%032x', 2)]);
+        $this->dns->update(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'record_id' => 'a' . sprintf('%031x', 1), 'name' => 'r0', 'type' => 'A', 'value' => '192.0.2.7']);
+        $this->dns->delete(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'record_id' => 'a' . sprintf('%031x', 2)]);
         self::assertCount(DomainDns::MAX_RECORDS - 1, $this->store->records);
     }
 

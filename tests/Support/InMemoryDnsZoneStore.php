@@ -83,7 +83,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
             return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: max(1, $oldest + $windowSeconds - $edit->now->getTimestamp()));
         }
         $written = $plan->written;
-        $recordId = $plan->replaced?->id ?? bin2hex(random_bytes(16));
+        $recordId = $plan->replaced === null ? bin2hex(random_bytes(16)) : $plan->replaced->id;
         if ($written === null) {
             unset($this->records[$recordId]);
         } else {

@@ -104,7 +104,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             }
             $at = self::utc($edit->now);
             $written = $plan->written;
-            $recordId = $plan->replaced?->id ?? bin2hex(random_bytes(16));
+            $recordId = $plan->replaced === null ? bin2hex(random_bytes(16)) : $plan->replaced->id;
             if ($written === null) {
                 $this->connection->execute('DELETE FROM dns_records WHERE id = :id AND domain_id = :domain', ['id' => $recordId, 'domain' => $domain->id]);
             } elseif ($plan->replaced === null) {

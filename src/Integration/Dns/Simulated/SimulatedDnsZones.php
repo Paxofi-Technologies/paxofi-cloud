@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Dns\Simulated;
 
 use PaxofiCloud\Application\Contracts\DnsZones;
-use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 
@@ -52,7 +51,7 @@ final readonly class SimulatedDnsZones implements DnsZones
             return JobOutcome::retry('transport');
         }
         foreach ($records as $record) {
-            if (!$record instanceof DnsRecord || $record->name !== $name || $record->type !== $type) {
+            if ($record->name !== $name || $record->type !== $type) {
                 return JobOutcome::needsStaff('record_set_mismatch');
             }
         }

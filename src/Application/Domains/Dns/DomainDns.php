@@ -85,41 +85,39 @@ final readonly class DomainDns
     {
         $required = $kind === DnsEdit::ADD ? ['domain_id'] : ['domain_id', 'record_id'];
         $allowed = $kind === DnsEdit::DELETE ? $required : [...$required, ...DnsRecord::FIELDS];
-        $domainId = $input['domain_id'] ?? null;
-        $recordId = $input['record_id'] ?? null;
-        if (array_diff($required, array_keys($input)) !== [] || array_diff(array_keys($input), $allowed) !== []
-            || !is_string($domainId) || preg_match(self::ID, $domainId) !== 1
-            || ($kind !== DnsEdit::ADD && (!is_string($recordId) || preg_match(self::ID, $recordId) !== 1))) {
+        if (array_diff($required, array_keys($input)) !== [] || array_diff(array_keys($input), $allowed) !== []) {
             throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $domainId = self::id($input['domain_id'] ?? null);
+        if ($kind !== DnsEdit::ADD) {
+            self::id($input['record_id'] ?? null);
         }
         $actor = ['actor' => $identityId, 'domain' => $domainId];
         $domain = $this->domains->find($accountId, $domainId);
         if ($domain === null) {
             throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
         }
-        $record = null;
-        if ($kind !== DnsEdit::DELETE) {
+        $now = $this->clock->now();
+        if ($kind === DnsEdit::DELETE) {
+            $edit = DnsEdit::delete($domainId, $accountId, $identityId, self::id($input['record_id'] ?? null), $now);
+        } else {
             try {
                 $record = DnsRecord::parse(array_intersect_key($input, array_flip(DnsRecord::FIELDS)), $domain->name);
             } catch (DnsRecordInvalid $e) {
                 throw $this->refused($client, $accountId, $actor, DomainDnsRefused::INVALID, 0, $e->errors);
             }
+            $edit = $kind === DnsEdit::ADD
+                ? DnsEdit::add($domainId, $accountId, $identityId, $record, $now)
+                : DnsEdit::update($domainId, $accountId, $identityId, self::id($input['record_id'] ?? null), $record, $now);
         }
-        $now = $this->clock->now();
-        $edit = match (true) {
-            $record === null && is_string($recordId) => DnsEdit::delete($domainId, $accountId, $identityId, $recordId, $now),
-            $record !== null && is_string($recordId) => DnsEdit::update($domainId, $accountId, $identityId, $recordId, $record, $now),
-            $record !== null => DnsEdit::add($domainId, $accountId, $identityId, $record, $now),
-            default => throw new \LogicException('Unreachable DNS edit.'),
-        };
         $result = $this->store->apply($edit, self::MAX_RECORDS, self::LIMIT, self::WINDOW_SECONDS);
         if ($result->result !== DnsEditResult::APPLIED || $result->recordId === null) {
             throw $this->refused($client, $accountId, $actor, $result->result, $result->retryAfter);
         }
         // DM-4: ids, the type code and a count only; never the name or the value.
         $details = $actor + ['record' => $result->recordId, 'changes' => count($result->changeIds)];
-        if ($record !== null) {
-            $details['type'] = $record->type->code();
+        if ($edit->record !== null) {
+            $details['type'] = $edit->record->type->code();
         }
         $type = match ($kind) {
             DnsEdit::ADD => AuditEventType::DOMAIN_DNS_RECORD_ADDED,
@@ -152,5 +150,15 @@ final readonly class DomainDns
         $this->audit->record(AuditEventType::DOMAIN_DNS_CHANGE_REFUSED, AuditEvent::FAILURE, $client, $actor['actor'] ?? null, $accountId, $actor + ['reason' => $reason]);
 
         return new DomainDnsRefused($reason, $retryAfter, $errors);
+    }
+
+    /** @throws DomainDnsRefused when the value is not one of our 32-character hex ids */
+    private static function id(mixed $value): string
+    {
+        if (!is_string($value) || preg_match(self::ID, $value) !== 1) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+
+        return $value;
     }
 }

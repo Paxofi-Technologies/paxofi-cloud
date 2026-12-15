@@ -63,24 +63,42 @@ final class DnsControllerTest extends TestCase
         };
     }
 
-    private function get(?IssuedSession $session, mixed $domainId = self::DOMAIN): HttpResponse
+    private function get(?IssuedSession $session, string $domainId = self::DOMAIN): HttpResponse
     {
         $headers = $session === null ? [] : ['cookie' => SessionCookie::NAME . '=' . $session->sessionId];
 
         return $this->controller->zone(new Request('GET', '/api/v1/domains/dns', $headers, '', ['domain_id' => $domainId]));
     }
 
-    /** @return array<string, mixed> */
+    /** @return array<mixed> */
     private static function zone(HttpResponse $response): array
     {
         $body = json_decode($response->body(), true);
         self::assertIsArray($body);
-        self::assertIsArray($body['zone'] ?? null);
+        $zone = $body['zone'] ?? null;
+        self::assertIsArray($zone);
 
-        return $body['zone'];
+        return $zone;
     }
 
-    /** @return array<string, mixed> */
+    /** @return list<array<mixed>> */
+    private static function records(HttpResponse $response): array
+    {
+        $records = self::zone($response)['records'] ?? null;
+        self::assertIsArray($records);
+        $list = [];
+        foreach ($records as $record) {
+            self::assertIsArray($record);
+            $list[] = $record;
+        }
+
+        return $list;
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     */
     private static function record(array $fields = []): array
     {
         return ['domain_id' => self::DOMAIN] + $fields + ['name' => 'www', 'type' => 'A', 'value' => '192.0.2.1'];
@@ -102,21 +120,22 @@ final class DnsControllerTest extends TestCase
 
         $read = $this->get($session);
         self::assertSame(200, $read->status());
-        self::assertCount(1, self::zone($read)['records']);
+        self::assertCount(1, self::records($read));
     }
 
     public function testRecordsAreUpdatedAndDeletedById(): void
     {
         $session = $this->signIn();
-        $id = self::zone($this->post('add', $session, self::record()))['records'][0]['id'];
+        $id = self::records($this->post('add', $session, self::record()))[0]['id'] ?? null;
+        self::assertIsString($id);
 
         $updated = $this->post('update', $session, self::record(['record_id' => $id, 'value' => '192.0.2.2']));
         self::assertSame(202, $updated->status());
-        self::assertSame('192.0.2.2', self::zone($updated)['records'][0]['value']);
+        self::assertSame('192.0.2.2', self::records($updated)[0]['value'] ?? null);
 
         $deleted = $this->post('delete', $session, ['domain_id' => self::DOMAIN, 'record_id' => $id]);
         self::assertSame(202, $deleted->status());
-        self::assertSame([], self::zone($deleted)['records']);
+        self::assertSame([], self::records($deleted));
         self::assertSame(404, $this->post('delete', $session, ['domain_id' => self::DOMAIN, 'record_id' => $id])->status());
     }
 
