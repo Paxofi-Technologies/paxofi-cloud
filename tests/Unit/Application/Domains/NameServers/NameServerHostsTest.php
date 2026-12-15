@@ -74,10 +74,10 @@ final class NameServerHostsTest extends TestCase
 
     public function testOnlyRegistrarsWithABuiltCallAreOffered(): void
     {
-        foreach (['domainnameapi', 'dynadot', 'spaceship'] as $registrar) {
-            self::assertNull(NameServerHosts::unchangeableReason($registrar), 'PV-165, PV-203');
+        foreach (['domainnameapi', 'dynadot', 'spaceship', 'namecheap', 'go54'] as $registrar) {
+            self::assertNull(NameServerHosts::unchangeableReason($registrar), 'PV-165, PV-203, PV-211');
         }
-        foreach (['namecheap', 'go54', 'unknown'] as $registrar) {
+        foreach (['retired', 'unknown', ''] as $registrar) {
             self::assertSame(NameServerHosts::UNAVAILABLE, NameServerHosts::unchangeableReason($registrar));
         }
     }

@@ -67,13 +67,14 @@ needs the `domains:read` and `domains:billing` scopes (registration already
 needs both). Staff watch the first live renewal at each registrar except
 DomainNameAPI on the order page (R-35, R-38 to R-40).
 
-It also covers customer name server changes (PV-171, PV-203). Customers can
-change the name servers of domains held at DomainNameAPI, Dynadot and Spaceship
-from My domains; with the switch off, a change stops at "needs staff" with
-`writes_disabled` and nothing is sent. The Spaceship key already has the
-`domains:write` scope this needs (PV-121). Domains at Namecheap and go54 show
-"not available yet". Staff cannot change name servers for a customer (PV-176),
-and watch the first live change at Dynadot and Spaceship (R-41).
+It also covers customer name server changes (PV-171, PV-203, PV-211).
+Customers can change the name servers of domains held at any of the five
+registrars from My domains; with the switch off, a change stops at "needs
+staff" with `writes_disabled` and nothing is sent. The Spaceship key already
+has the `domains:write` scope this needs (PV-121). At Namecheap, custom name
+servers end Namecheap's own DNS for that domain (PV-217). Staff cannot change
+name servers for a customer (PV-176), and watch the first live change at
+Dynadot, Spaceship, Namecheap and go54 (R-41, R-42).
 
 Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
 the name servers new domains get. When it is empty, DomainNameAPI uses its own

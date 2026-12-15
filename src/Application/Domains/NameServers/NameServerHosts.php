@@ -15,8 +15,8 @@ final class NameServerHosts
 {
     public const int MIN = 2;
     public const int MAX = 4;
-    /** PV-165, PV-203: registrars whose name server call is built; their simulated domains go to the staging simulator. */
-    public const array REGISTRARS = ['domainnameapi', 'dynadot', 'spaceship'];
+    /** PV-165, PV-203, PV-211: registrars whose name server call is built (every production registrar); their simulated domains go to the staging simulator. */
+    public const array REGISTRARS = ['domainnameapi', 'dynadot', 'spaceship', 'namecheap', 'go54'];
     public const string UNAVAILABLE = 'nameservers_unavailable';
 
     /**

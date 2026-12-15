@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Namecheap;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -27,9 +28,10 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * and promotion parameters are never sent (PV-78). Privacy is changed with
  * the whoisguard commands (§4.17, PV-132 to PV-139). A domain is renewed
  * with `namecheap.domains.renew` and confirmed through getInfo (§4.20,
- * PV-158 to PV-164).
+ * PV-158 to PV-164). Name servers are set with `namecheap.domains.dns.setCustom`
+ * (§4.26, PV-212, PV-213).
  */
-final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
+final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
 {
     private const array CONTACT_BLOCKS = ['Registrant', 'Tech', 'Admin', 'AuxBilling'];
     /** PV-132: at most this many getList pages of 100 are read per change. */
@@ -52,6 +54,12 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
     private const string RENEW_NOT_OURS = '2016166';
     /** PV-162: getInfo's invalid domain, and its unavailable or access denied. */
     private const array INFO_NOT_OURS = ['2030166', '4011103'];
+    /** PV-213: setCustom's "domain not found" and "not associated with your account". */
+    private const array DNS_NOT_OURS = ['2019166', '2016166'];
+    /** PV-213: "edit permission for domain is not supported". */
+    private const string DNS_NOT_EDITABLE = '2030166';
+    /** PV-213: the registry, through Enom, refused the change (for example an unknown host). */
+    private const string DNS_REGISTRY_REFUSED = '3031510';
     private const string EXPIRED_DATE = '/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{2}):(\d{2}) (AM|PM))?$/';
 
     public function __construct(private NamecheapClient $client)
@@ -299,6 +307,48 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
         }
 
         return strtolower($result['IsSuccess'] ?? '') === 'true' ? JobOutcome::succeeded() : JobOutcome::needsStaff('privacy_refused');
+    }
+
+    /** PV-212, PV-213: a write, behind the DR-4 guard; only SLD, TLD and the hosts are sent. */
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        $dot = strpos($domain, '.');
+        if ($dot === false || $dot === 0) {
+            return JobOutcome::needsStaff('registrar_refused');
+        }
+        try {
+            $response = $this->client->post(NamecheapOperation::DnsSetCustom, [
+                'SLD' => substr($domain, 0, $dot),
+                'TLD' => substr($domain, $dot + 1),
+                'Nameservers' => implode(',', $hosts),
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retry('transport');
+        }
+        if ($outcome = self::httpRefusal($response->status)) {
+            return $outcome;
+        }
+        $reply = self::reply($response, 'DomainDNSSetCustomResult', ['Domain', 'Updated']);
+        if ($reply === null) {
+            return JobOutcome::retry('provider_error');
+        }
+        if (!$reply->ok) {
+            return match (true) {
+                self::unauthorised($reply->errors) => JobOutcome::needsStaff('registrar_unauthorised'),
+                array_intersect(self::DNS_NOT_OURS, $reply->errors) !== [] => JobOutcome::needsStaff('domain_not_at_registrar'),
+                in_array(self::DNS_NOT_EDITABLE, $reply->errors, true) => JobOutcome::needsStaff('registrar_refused'),
+                in_array(self::DNS_REGISTRY_REFUSED, $reply->errors, true) => JobOutcome::failed('nameservers_refused'),
+                default => JobOutcome::retry('provider_error'),
+            };
+        }
+        $result = $reply->result ?? [];
+        if (strtolower($result['Domain'] ?? '') !== $domain) {
+            return JobOutcome::retry('provider_error');
+        }
+
+        return strtolower($result['Updated'] ?? '') === 'true' ? JobOutcome::succeeded() : JobOutcome::needsStaff('registrar_refused');
     }
 
     /**
