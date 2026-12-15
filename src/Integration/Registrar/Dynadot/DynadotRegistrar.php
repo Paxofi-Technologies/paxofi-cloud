@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Dynadot;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -28,8 +29,9 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * coupon or reseller parameters are ever sent (PV-87). Privacy is changed
  * with `set_privacy` (§4.16, PV-128 to PV-131). A domain is renewed with
  * `renew` from the expiry year Dynadot holds (§4.23, PV-187 to PV-194).
+ * Name servers are set with `set_nameserver` (§4.25, PV-204, PV-205).
  */
-final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
+final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
 {
     private const array CONTACTS = ['registrant_contact', 'admin_contact', 'tech_contact', 'billing_contact'];
     /** PV-189: Unix milliseconds for 2000-01-01 and 2200-01-01 UTC. */
@@ -139,7 +141,7 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
             };
         }
         $document = self::document($read);
-        $code = self::renewalCode($read, $document);
+        $code = self::replyCode($read, $document);
         if (in_array($read->status, [301, 302], true) || in_array($code, [401, 403], true)) {
             return JobOutcome::needsStaff('registrar_unauthorised');
         }
@@ -183,7 +185,7 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
             return JobOutcome::needsStaff('registrar_unauthorised');
         }
         $document = self::document($response);
-        $code = self::renewalCode($response, $document);
+        $code = self::replyCode($response, $document);
 
         // PV-190: Dynadot's own codes; the message is never read.
         return match (true) {
@@ -208,7 +210,7 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
             return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
         }
         $document = self::document($response);
-        $code = self::renewalCode($response, $document);
+        $code = self::replyCode($response, $document);
         if (in_array($response->status, [301, 302], true) || in_array($code, [401, 403], true)) {
             return JobOutcome::needsStaff('registrar_unauthorised');
         }
@@ -263,6 +265,40 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
             $code === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
             $code === 429 => JobOutcome::retry('rate_limited'),
             // 409 includes "try again later"; 5xx and anything unreadable are retried (PV-118 ends them at staff).
+            default => JobOutcome::retry('provider_error'),
+        };
+    }
+
+    /** PV-204, PV-205: a write, behind the DR-4 guard; only the hosts are sent. */
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DynadotOperation::NameServers, $domain, ['nameserver_list' => $hosts]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return match ($e->reason) {
+                'credential_missing' => JobOutcome::needsStaff('credential_missing'),
+                'credential_invalid' => JobOutcome::needsStaff('registrar_unauthorised'),
+                default => JobOutcome::retry('transport'),
+            };
+        }
+        if (in_array($response->status, [301, 302], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        $document = self::document($response);
+        $code = self::replyCode($response, $document);
+
+        // PV-205: Dynadot's own codes; the message is never read.
+        return match (true) {
+            $code === 200 && self::success($response->status) && in_array($document['code'] ?? null, [200, '200'], true) => JobOutcome::succeeded(),
+            // Every listed 400 is about the hosts; the name and the body shape are ours.
+            $code === 400 => JobOutcome::failed('nameservers_refused'),
+            $code === 401 => JobOutcome::needsStaff('registrar_unauthorised'),
+            $code === 403 => JobOutcome::needsStaff('registrar_refused'),
+            $code === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $code === 429 => JobOutcome::retry('rate_limited'),
+            // 409 is "try again later"; 5xx and anything unreadable are retried (PV-170 ends them at staff).
             default => JobOutcome::retry('provider_error'),
         };
     }
@@ -342,14 +378,14 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
     }
 
     /**
-     * PV-190: an HTTP error status counts as it is. Inside a 2xx, the body's
+     * PV-190, PV-205: an HTTP error status counts as it is. Inside a 2xx, the body's
      * own `code`, which Dynadot's v2 documentation gives as a number, counts
      * when it is a status number, as an integer or as digits. The message is
      * never read.
      *
      * @param array<array-key, mixed>|null $document
      */
-    private static function renewalCode(ProviderResponse $response, ?array $document): int
+    private static function replyCode(ProviderResponse $response, ?array $document): int
     {
         if (!self::success($response->status)) {
             return $response->status;

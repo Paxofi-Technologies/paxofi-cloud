@@ -20,6 +20,7 @@ enum DynadotOperation: string
     case DomainInfo = 'domain_info';
     case Privacy = 'set_privacy';
     case Renew = 'renew';
+    case NameServers = 'set_nameserver';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -32,6 +33,8 @@ enum DynadotOperation: string
             self::Privacy => ['PUT', '/domains/{domain}/privacy', RegistrarAction::Privacy],
             // PV-187: a write, so the guard checks it first.
             self::Renew => ['POST', '/domains/{domain}/renew', RegistrarAction::Renew],
+            // PV-204: a write, so the guard checks it first.
+            self::NameServers => ['PUT', '/domains/{domain}/nameservers', RegistrarAction::NameServers],
         };
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -28,7 +29,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * It also changes a registered domain's privacy (PV-118 to PV-121), and
  * renews a domain from the expiry Spaceship holds (§4.22, PV-179 to PV-186).
  */
-final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
+final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
 {
     private const string CONTACT_ID = '/^[A-Za-z0-9]{27,32}$/';
     /** PV-180: the statuses Spaceship renews; later ones need a restore we have not built. */
@@ -254,6 +255,31 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivac
         }
 
         return PrivacyReply::ofStatus($response->status);
+    }
+
+    /** PV-206, PV-207: a write, behind the DR-4 guard; only `custom` and the hosts are sent. */
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        try {
+            $response = $this->client->call(SpaceshipOperation::DomainNameservers, $domain, ['provider' => 'custom', 'hosts' => $hosts]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return PrivacyReply::ofUnavailable($e);
+        }
+        $status = $response->status;
+
+        // PV-207: only the status counts; Spaceship's problem text is never read.
+        return match (true) {
+            self::success($status) => JobOutcome::succeeded(),
+            // Field validation: our name and body are checked, so it is one of the customer's hosts (R-41).
+            $status === 422 => JobOutcome::failed('nameservers_refused'),
+            $status === 400 => JobOutcome::needsStaff('registrar_refused'),
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            default => JobOutcome::retry('provider_error'),
+        };
     }
 
     /**
