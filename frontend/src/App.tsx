@@ -216,6 +216,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onFindDomains={canOrder ? () => go('domains') : undefined}
           canManage={can(session, 'domains.manage')}
           canRenew={canOrder}
+          canAutoRenew={can(session, 'payments.make')}
           onBilling={canSeeBilling ? () => go('billing') : undefined}
           mfaEnabled={mfaEnabled ?? false}
         />

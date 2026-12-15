@@ -104,6 +104,14 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
                 </p>
               </div>
             )}
+            {billing.credit !== null && (
+              <div>
+                <p className="pc-muted">Account credit</p>
+                <p>
+                  <strong>{formatMoney({ minor: billing.credit, currency: billing.currency })}</strong>
+                </p>
+              </div>
+            )}
           </div>
           <p className="pc-muted">
             {billing.currencyLocked

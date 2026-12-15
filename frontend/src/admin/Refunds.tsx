@@ -73,6 +73,8 @@ export function refundFailure(result: ApiResult): string {
       return 'This payment cannot be refunded: it did not succeed, or it has been refunded in full.';
     case 'exceeds_refundable':
       return 'The amount is more than is left to refund on this payment (failed payouts still count).';
+    case 'exceeds_credit':
+      return 'This payment went to account credit, and some of that credit has been spent, for example on an automatic renewal. Refund no more than the credit left.';
     case 'credit_not_allowed':
       return 'This payment went to account credit, not to its invoice, so it can only be refunded back to the card or bank.';
     case 'not_recordable':

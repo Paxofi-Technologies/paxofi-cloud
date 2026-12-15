@@ -10,6 +10,8 @@ export interface BillingState {
   currency: 'NGN' | 'USD' | null;
   currencyLocked: boolean;
   tax: { name: string; rateBp: number } | null;
+  /** Account credit that can be spent now, in minor units of the billing currency (PV-243); null until details are saved. */
+  credit: number | null;
   countries: { code: string; name: string }[];
 }
 
@@ -34,6 +36,7 @@ export function readBilling(data: unknown): BillingState {
     currency: body.currency === 'NGN' || body.currency === 'USD' ? body.currency : null,
     currencyLocked: body.currency_locked === true,
     tax: tax !== null && typeof tax.name === 'string' && typeof tax.rate_bp === 'number' ? { name: tax.name, rateBp: tax.rate_bp } : null,
+    credit: typeof body.credit === 'number' && Number.isSafeInteger(body.credit) && body.credit >= 0 ? body.credit : null,
     countries,
   };
 }

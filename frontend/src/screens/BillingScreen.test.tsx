@@ -70,6 +70,15 @@ describe('BillingScreen (ACC-004, PRC-003, CD-21)', () => {
     expect(await screen.findByText('Use the international format, e.g. +2348012345678.')).toBeInTheDocument();
   });
 
+  it('shows the account credit in the billing currency (PV-243)', async () => {
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: { name: 'VAT', rate_bp: 750 }, credit: 2_000_000, countries: COUNTRIES })),
+    ) as unknown as typeof fetch;
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+    expect(await screen.findByText('Account credit')).toBeInTheDocument();
+    expect(screen.getByText(/20,000\.00/)).toBeInTheDocument();
+  });
+
   it('renders hostile values as text', async () => {
     const fetchImpl = vi.fn(() =>
       Promise.resolve(json(200, { details: { ...SAVED, full_name: '<img src=x onerror=alert(1)>' }, currency: 'USD', currency_locked: false, tax: null, countries: COUNTRIES })),
