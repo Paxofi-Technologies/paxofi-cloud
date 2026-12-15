@@ -93,7 +93,8 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     expect(within(ng).getByText('Hidden by the .ng registry')).toBeInTheDocument();
     // R-29: the registry still publishes the organisation and country.
     expect(within(ng).getByText('Your organisation name and country stay public.')).toBeInTheDocument();
-    expect(within(ng).queryByRole('button')).not.toBeInTheDocument();
+    // The row still offers DNS records; only the privacy switch is withheld.
+    expect(within(ng).queryByRole('button', { name: /private|public/i })).not.toBeInTheDocument();
     const net = screen.getByText('example.net').closest('tr') as HTMLElement;
     expect(within(net).getByText('Not available for this domain yet')).toBeInTheDocument();
     expect(within(net).queryByText('Your organisation name and country stay public.')).toBeNull();

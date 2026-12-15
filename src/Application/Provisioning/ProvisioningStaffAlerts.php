@@ -41,6 +41,7 @@ final class ProvisioningStaffAlerts
     public const string PRIVACY_CHANGE = 'privacy_change';
     public const string NAMESERVER_CHANGE = 'nameserver_change';
     public const string RESTORE_REQUEST = 'restore_request';
+    public const string DNS_CHANGE = 'dns_change';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -85,6 +86,12 @@ final class ProvisioningStaffAlerts
     public function nameServerChangeNeedsStaff(string $orderId, string $code): void
     {
         $this->alert(self::NAMESERVER_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
+    }
+
+    /** DM-1: the provider worker has just recorded a DNS change as needs_staff. */
+    public function dnsChangeNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::DNS_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
     }
 
     /** PV-41 (b): the payments worker has just recorded a compensation that needs staff. */

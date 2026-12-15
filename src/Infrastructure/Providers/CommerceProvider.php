@@ -40,6 +40,9 @@ use PaxofiCloud\Application\Checkout\Checkout;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
+use PaxofiCloud\Http\Controllers\DnsController;
+use PaxofiCloud\Application\Domains\Dns\DomainDns;
+use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
@@ -250,6 +253,17 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
             ));
+        });
+        // DNS records (domain management DM-1, DM-2): edits are queued here and sent by the provider worker.
+        $container->singleton(DnsController::class, static function (Container $c): DnsController {
+            $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+
+            return new DnsController(new DomainDns(
+                new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
+                $domains,
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ), Resolve::get($c, Sessions::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.
         $container->singleton(InvoicePdfs::class, static function (Container $c): InvoicePdfs {

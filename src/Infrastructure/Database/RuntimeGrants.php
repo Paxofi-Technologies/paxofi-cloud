@@ -61,6 +61,10 @@ final readonly class RuntimeGrants
         'domain_privacy_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
         // Name server changes (PV-168): the host list and who asked are written once; only the job columns move.
         'domain_nameserver_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        // DNS records (domain management DM-14): the records we hold for each zone; the customer adds, changes and removes them.
+        'dns_records' => ['SELECT', 'INSERT', 'UPDATE (name, type, ttl, content, updated_at)', 'DELETE'],
+        // DNS changes (DM-1): which record set and who asked are written once; only the job columns move.
+        'dns_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
         // Domain expiry reminders (PV-221): one row per domain, expiry and stage, written once.
         'domain_expiry_reminders' => ['SELECT', 'INSERT'],
         // Restore requests (PV-230): one row per domain and expiry, written once.

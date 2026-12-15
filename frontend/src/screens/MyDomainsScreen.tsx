@@ -21,6 +21,7 @@ import {
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { NameServersDialog } from './NameServersDialog';
+import { DnsDialog } from './DnsDialog';
 import {
   changesClosed,
   fetchRenewalQuote,
@@ -40,7 +41,7 @@ export interface MyDomainsScreenProps {
   fetchImpl?: typeof fetch | undefined;
   /** Opens domain search; left out when the role cannot place orders (§6.33). */
   onFindDomains?: (() => void) | undefined;
-  /** Whether the role may change WHOIS privacy (§6.33); the server refuses otherwise. */
+  /** Whether the role may change WHOIS privacy and DNS records (§6.33); the server refuses otherwise. */
   canManage?: boolean;
   /** Whether the role may place orders, which a renewal is (§6.33, PV-147); the server refuses otherwise. */
   canRenew?: boolean;
@@ -84,6 +85,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
   const renewKey = useRef('');
   const [nsFor, setNsFor] = useState<OwnedDomain | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [dnsFor, setDnsFor] = useState<OwnedDomain | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -224,6 +226,13 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                   <tr key={d.id}>
                     <td>
                       <strong>{d.name}</strong>
+                      {renewalState(d) !== 'expired' && (
+                        <div>
+                          <button type="button" className="pc-link-button pc-small" aria-label={`DNS records for ${d.name}`} onClick={() => setDnsFor(d)}>
+                            DNS records
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td>{dateText(d.expiresAt)}</td>
                     <td>
@@ -362,6 +371,8 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
           setNsFor(null);
         }}
       />
+
+      <DnsDialog domain={dnsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setDnsFor(null)} />
 
       <Modal
         open={renewing !== null}

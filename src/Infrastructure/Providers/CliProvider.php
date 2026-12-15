@@ -7,9 +7,12 @@ namespace PaxofiCloud\Infrastructure\Providers;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
+use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
+use PaxofiCloud\Integration\Dns\Simulated\SimulatedDnsZones;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
@@ -581,7 +584,7 @@ final readonly class CliProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 self::provisioningAlerts($c),
-            ), static function () use ($c, $registrationHandler): ProvisioningWorker {
+            ), static function () use ($c, $registrationHandler, $appEnv): ProvisioningWorker {
                 $registrars = [];
                 $renewHandler = null;
                 $handler = $registrationHandler($registrars, $renewHandler);
@@ -618,6 +621,16 @@ final readonly class CliProvider implements Provider
                         new MysqlDomainExpiryReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                         Resolve::get($c, EmailOutbox::class),
                         new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
+                    // production has no DNS provider until the PowerDNS adapter, so its customers cannot edit zones yet.
+                    dns: new DnsChangeWorker(
+                        new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c)),
+                        new SystemClock(),
+                        $appEnv === 'production' ? [] : [new SimulatedDnsZones($appEnv)],
+                        Resolve::get($c, AuditTrail::class),
+                        $alerts,
                         Resolve::get($c, Logger::class),
                     ),
                 );
