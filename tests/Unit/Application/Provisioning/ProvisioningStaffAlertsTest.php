@@ -329,8 +329,9 @@ final class ProvisioningStaffAlertsTest extends TestCase
 
     public function testARestoreRequestTellsOperatorsAndManagersWithTheOrderAndCodeOnly(): void
     {
-        $this->alerts()->restoreRequested(self::ORDER);
-        $this->alerts()->restoreRequested(self::ORDER);
+        $alerts = $this->alerts();
+        $alerts->restoreRequested(self::ORDER);
+        $alerts->restoreRequested(self::ORDER);
 
         self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients(), 'PV-231: once a day per order, to those who can act on it');
         self::assertSame([
