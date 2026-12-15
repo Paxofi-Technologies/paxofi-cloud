@@ -7,6 +7,8 @@ namespace PaxofiCloud\Http\Controllers;
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewRefused;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServers;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServersRefused;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
@@ -35,6 +37,8 @@ use PaxofiCloud\Http\RequestId;
  *   POST /api/v1/domains/renewal {domain_id, accept_terms} + Idempotency-Key   place a renewal order (PV-140)
  *   POST /api/v1/domains/nameservers {domain_id, nameservers, password, code|recovery_code}   change name servers (PV-166)
  *   POST /api/v1/domains/restore {domain_id}           ask staff to restore an expired domain (PV-229)
+ *   GET  /api/v1/domains/auto-renew?page=              credit and auto-renew state for a page of domains (PV-243)
+ *   POST /api/v1/domains/auto-renew {domain_id, enabled, accept_terms}   turn auto-renew from credit on or off (PV-236)
  * Scoped by the session's account in SQL; another account's domain is 404,
  * the same as an unknown id. The POST needs the CSRF token.
  */
@@ -47,6 +51,7 @@ final readonly class DomainsController
         private ?DomainNameServers $nameServers = null,
         private ?MfaSettings $stepUp = null,
         private ?DomainRestoreRequests $restore = null,
+        private ?DomainAutoRenew $autoRenew = null,
     ) {
     }
 
@@ -236,6 +241,59 @@ final readonly class DomainsController
         }
 
         return self::json($result['replayed'] ? 200 : 201, ['domain' => $result['domain']->toArray(), 'replayed' => $result['replayed']]);
+    }
+
+    /** PV-243: the same page of domains as the list, with the credit balance and each domain's auto-renew state. */
+    public function autoRenewStatus(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: false);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        $page = $request->query()['page'] ?? '1';
+        if ($this->autoRenew === null || !is_string($page) || preg_match('/^[1-9][0-9]{0,3}$/', $page) !== 1) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+
+        return self::json(200, ['auto_renew' => $this->autoRenew->view($session->accountId, $this->privacy->list($session->accountId, (int) $page))]);
+    }
+
+    /** PV-236: the body names the domain, on or off and the terms, nothing else. */
+    public function changeAutoRenew(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        $data = JsonBody::object($request);
+        if ($data === null || $this->autoRenew === null || array_diff(array_keys($data), ['domain_id', 'enabled', 'accept_terms']) !== []
+            || !is_string($data['domain_id'] ?? null) || !is_bool($data['enabled'] ?? null) || !is_bool($data['accept_terms'] ?? false)) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            $result = $this->autoRenew->change(
+                $session->identityId,
+                $session->accountId,
+                $data['domain_id'],
+                $data['enabled'],
+                $data['accept_terms'] ?? false,
+                RequestClient::of($request),
+            );
+        } catch (DomainAutoRenewRefused $e) {
+            $status = match ($e->reason) {
+                DomainAutoRenewRefused::MALFORMED => 400,
+                DomainAutoRenewRefused::NOT_ALLOWED => 403,
+                DomainAutoRenewRefused::NOT_FOUND => 404,
+                DomainAutoRenewRefused::UNAVAILABLE => 409,
+                DomainAutoRenewRefused::TOO_MANY => 429,
+                default => 422,
+            };
+            $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];
+
+            return ProblemDetails::response($status, $e->reason, RequestId::of($request), headers: $headers);
+        }
+
+        return self::json(200, ['domain_id' => $result['domain_id'], 'enabled' => $result['enabled'], 'changed' => $result['changed']]);
     }
 
     /** @param array<string, mixed> $body */

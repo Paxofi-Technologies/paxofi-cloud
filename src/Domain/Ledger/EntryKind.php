@@ -18,4 +18,6 @@ enum EntryKind: string
     case Refund = 'refund';
     /** A credit note moves invoice revenue and tax back to the customer's credit (PY-24). */
     case CreditNote = 'credit_note';
+    /** An invoice paid from the customer's credit (payments AR-1): one per invoice. */
+    case CreditApplied = 'credit_applied';
 }

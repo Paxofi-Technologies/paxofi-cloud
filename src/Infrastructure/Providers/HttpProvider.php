@@ -150,6 +150,8 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/domains/restore', static fn (HttpRequest $r): HttpResponse => $domains()->requestRestore($r));
             $router->get('/api/v1/domains/renewal', static fn (HttpRequest $r): HttpResponse => $domains()->renewalQuote($r));
             $router->post('/api/v1/domains/renewal', static fn (HttpRequest $r): HttpResponse => $domains()->renew($r));
+            $router->get('/api/v1/domains/auto-renew', static fn (HttpRequest $r): HttpResponse => $domains()->autoRenewStatus($r));
+            $router->post('/api/v1/domains/auto-renew', static fn (HttpRequest $r): HttpResponse => $domains()->changeAutoRenew($r));
             $dns = static fn (): DnsController => Resolve::get($c, DnsController::class);
             $router->get('/api/v1/domains/dns', static fn (HttpRequest $r): HttpResponse => $dns()->zone($r));
             $router->post('/api/v1/domains/dns/records', static fn (HttpRequest $r): HttpResponse => $dns()->addRecord($r));

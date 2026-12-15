@@ -7,6 +7,7 @@ namespace PaxofiCloud\Application\Provisioning;
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
@@ -42,6 +43,7 @@ final readonly class ProvisioningWorker
      * @param DomainNameServerWorker|null $nameServers name server changes (PV-170)
      * @param DomainExpiryReminders|null $reminders expiry reminder emails, at most every 15 minutes (PV-224)
      * @param DnsChangeWorker|null $dns DNS record changes (domain management DM-1)
+     * @param DomainAutoRenewWorker|null $autoRenew auto-renew from account credit, at most every hour (PV-237)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -54,6 +56,7 @@ final readonly class ProvisioningWorker
         private ?DomainNameServerWorker $nameServers = null,
         private ?DomainExpiryReminders $reminders = null,
         private ?DnsChangeWorker $dns = null,
+        private ?DomainAutoRenewWorker $autoRenew = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -74,6 +77,7 @@ final readonly class ProvisioningWorker
         $this->alerts?->dailySummary();
         $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0);
         $this->remind();
+        $this->autoRenew();
         if ($this->handlers === []) {
             return $ran;
         }
@@ -98,6 +102,16 @@ final readonly class ProvisioningWorker
             $this->reminders?->runOnce();
         } catch (\Throwable $e) {
             $this->logger?->error('domains.expiry_reminders_failed', ['exception' => $e::class]);
+        }
+    }
+
+    /** PV-237: like reminders, the run never holds up jobs; a failure is logged by class only. The renewal orders it pays are claimed below in a later pass. */
+    private function autoRenew(): void
+    {
+        try {
+            $this->autoRenew?->runOnce();
+        } catch (\Throwable $e) {
+            $this->logger?->error('domains.auto_renew_run_failed', ['exception' => $e::class]);
         }
     }
 

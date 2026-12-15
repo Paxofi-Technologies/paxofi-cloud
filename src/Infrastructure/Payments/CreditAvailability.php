@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Infrastructure\Payments;
+
+use Paxofi\Core\Contracts\Repository;
+use PaxofiCloud\Domain\Ledger\EntryKind;
+use PaxofiCloud\Domain\Ledger\LedgerAccount;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Domain\Payments\RefundDestination;
+use PaxofiCloud\Domain\Payments\RefundState;
+use PaxofiCloud\Infrastructure\Persistence\Row;
+
+/**
+ * Available account credit (THREAT-MODEL-PAYMENTS.md AR-2, AR-3), shared by
+ * every path that spends credit or may pay it out. Callers run inside a
+ * transaction and call lock() first, so the answer holds until they commit.
+ */
+final readonly class CreditAvailability
+{
+    public function __construct(private Repository $repository)
+    {
+    }
+
+    /** AR-3: the one lock for an account's credit. */
+    public function lock(string $accountId): void
+    {
+        if ($this->repository->fetchAll('SELECT id FROM accounts WHERE id = :id FOR UPDATE', ['id' => $accountId]) === []) {
+            throw new \RuntimeException('Unknown account.');
+        }
+    }
+
+    /**
+     * AR-2: credit in the ledger (credit-normal) less gateway refunds that
+     * will take credit when they pay out; `$exceptRefundId` leaves one out.
+     */
+    public function available(string $accountId, Currency $currency, ?string $exceptRefundId = null): int
+    {
+        $credit = Row::int($this->repository->fetchAll(
+            'SELECT COALESCE(SUM(l.credit_minor), 0) - COALESCE(SUM(l.debit_minor), 0) AS credit
+             FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+             WHERE l.account_code = :code AND l.customer_account_id = :account AND e.currency = :currency',
+            ['code' => LedgerAccount::CustomerCredit->value, 'account' => $accountId, 'currency' => $currency->value],
+        )[0] ?? [], 'credit');
+        $held = Row::int($this->repository->fetchAll(
+            'SELECT COALESCE(SUM(r.amount_minor), 0) AS held FROM refunds r
+             WHERE r.account_id = :account AND r.currency = :currency AND r.destination = :gateway AND r.id <> :except
+               AND (r.state IN (:approved, :submitted)
+                    OR (r.state = :pending AND NOT EXISTS (
+                        SELECT 1 FROM journal_entries p WHERE p.source_key = CONCAT(:payment_prefix, r.attempt_id))))',
+            [
+                'account' => $accountId,
+                'currency' => $currency->value,
+                'gateway' => RefundDestination::Gateway->value,
+                'except' => $exceptRefundId ?? '',
+                'approved' => RefundState::Approved->value,
+                'submitted' => RefundState::Submitted->value,
+                'pending' => RefundState::PendingApproval->value,
+                'payment_prefix' => EntryKind::Payment->value . ':',
+            ],
+        )[0] ?? [], 'held');
+
+        return max(0, $credit - $held);
+    }
+}

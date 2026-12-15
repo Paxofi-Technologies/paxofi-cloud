@@ -13,7 +13,7 @@ use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PAYMENTS.md PY-8, PY-9, PY-12, PY-13; LED-001, LED-004. */
+/** THREAT-MODEL-PAYMENTS.md PY-8, PY-9, PY-12, PY-13, AR-1 (PT-85); LED-001, LED-004. */
 final class PaymentPostingsTest extends TestCase
 {
     private const string ENTRY = '0123456789abcdef0123456789abcdef';
@@ -102,5 +102,24 @@ final class PaymentPostingsTest extends TestCase
     {
         $this->expectException(LedgerRuleBroken::class);
         Postings::payment(self::ENTRY, self::ATTEMPT, self::CUSTOMER, Gateway::Paystack, Money::of(0, 'NGN'), self::at());
+    }
+
+    public function testAnInvoicePaidFromCreditMovesCreditToTheReceivableOncePerInvoice(): void
+    {
+        $invoice = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+        $entry = Postings::creditApplied(self::ENTRY, $invoice, self::CUSTOMER, Money::of(1_951_125, 'NGN'), self::at());
+
+        self::assertSame('credit_applied:' . $invoice, $entry->sourceKey, 'AR-1: one per invoice');
+        self::assertSame(EntryKind::CreditApplied, $entry->kind);
+        self::assertSame([
+            ['customer_credit', self::CUSTOMER, 1_951_125, 0],
+            ['receivable', self::CUSTOMER, 0, 1_951_125],
+        ], self::lines($entry));
+    }
+
+    public function testNothingIsPaidFromCreditForZero(): void
+    {
+        $this->expectException(LedgerRuleBroken::class);
+        Postings::creditApplied(self::ENTRY, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', self::CUSTOMER, Money::of(0, 'NGN'), self::at());
     }
 }

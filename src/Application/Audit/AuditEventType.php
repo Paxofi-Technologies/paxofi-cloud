@@ -195,6 +195,10 @@ final class AuditEventType
     public const string DOMAIN_DNS_CHANGE_SUCCEEDED = 'domain.dns_change_succeeded';
     public const string DOMAIN_DNS_CHANGE_FAILED = 'domain.dns_change_failed';
     public const string DOMAIN_DNS_CHANGE_NEEDS_STAFF = 'domain.dns_change_needs_staff';
+    // Auto-renew from account credit (THREAT-MODEL-PROVISIONING.md PV-244): ids, on/off, outcome codes and amounts only.
+    public const string DOMAIN_AUTO_RENEW_CHANGED = 'domain.auto_renew_changed';
+    public const string DOMAIN_AUTO_RENEW_RUN = 'domain.auto_renew_run';
+    public const string PAYMENT_CREDIT_APPLIED = 'payment.credit_applied';
 
     private function __construct()
     {
