@@ -556,6 +556,21 @@ Written before the code, 15 Dec 2026 (CEO decision: domains-first launch; remind
 | PV-225 | **No new personal data.** Rows hold the domain ID, the expiry, the stage, whether an email was queued and when. The outbox stores the email as it does today (E-5). |
 | PV-226 | **Dates.** All comparisons use UTC from the database and the worker's clock; the stage is chosen by the time already passed, so a late worker sends the right stage, not an earlier one. |
 
+### 4.28 Grace, redemption and restore requests (PV-227 to PV-234)
+
+Written before the code, 15 Dec 2026 (domains-first launch plan, item A2; register DOM-014). Renewal during grace already works with the grace fee (PV-142). Two gaps remain. After the grace period, My domains shows a domain as plain `expired` even while the registry can still restore it. And at Namecheap, Dynadot and go54, renewal online stops a day before expiry (PV-159, PV-192, PV-200), so a customer in grace sees a Renew price they cannot use. Restoring a domain costs a registrar fee that we do not yet sync (DOM-019), so restore is **not sold online** at launch: the customer asks, staff quote and act by hand.
+
+| ID | Decision |
+|---|---|
+| PV-227 | **States.** A domain's state comes from its current expiry (PV-146), the extension's grace days and its redemption days (DX-9; both default 30): `active`, `expiring`, `grace` (until expiry plus grace days), `redemption` (until grace end plus redemption days), and `expired` (after that: no longer registered to the customer as far as we know). The state is worked out from dates, the same way on the server and in the page; nothing is stored. Renewal stays possible only in `grace` (PV-142); in `redemption` and `expired` it is `renewal_window_closed`. |
+| PV-228 | **What the customer sees.** `grace`: unchanged when renewal is offered online. When the holding registrar does not renew after expiry, the Renew button is replaced by "Ask us to restore". `redemption`: "Expired. It can still be restored until {date}; a restore fee applies, and we confirm it before you pay", with "Ask us to restore". `expired`: "No longer registered to you", with no actions. Name server and privacy changes stay closed after grace (PV-165). No restore price is shown, because none is synced yet (DOM-019). |
+| PV-229 | **The request.** `POST /api/v1/domains/restore` with `{domain_id}` and nothing else (`domains.manage`, CSRF token, the R-28 role rules). The domain is found by id **and** the session's account in SQL; another account's domain, or an unknown id, is 404. It is accepted only when PV-228 offers it (`restore_not_offered` otherwise, 409). It takes no money and calls no registrar. |
+| PV-230 | **Once per term.** A new insert-only table `domain_restore_requests` holds one row per domain and current expiry (unique), with the account, the identity that asked, and the time. A second request for the same expiry returns the first one (200, `replayed`), so a double click or a retry sends nothing twice. The runtime user may only SELECT and INSERT. Requests are limited to 10 an hour per account. |
+| PV-231 | **Staff are told.** A new request sends the existing "order needs staff" alert (PV-41) with type `restore_request`, the domain's order number and code `restore_requested`, to active holders of `provisioning.job.manage` and staff managers. It carries the order number and code only (PV-47); staff open the order to see the domain. The PV-44 limits apply: at most one alert per order and type a day, 20 an hour. A lost alert does not lose the request: the row stays and the customer sees "Restore requested". |
+| PV-232 | **What staff do.** Staff check the restore cost at the holding registrar, reply to the customer by email with the price, and restore by hand once paid. This change adds no staff tooling: the request time is shown with the domain on the admin order page. |
+| PV-233 | **Audit.** A new request is audited as `domain.restore_requested` with the domain ID only. |
+| PV-234 | **No new personal data.** The row holds IDs, the expiry and the time. Nothing about the request is logged beyond the audit event and the alert's codes. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -675,6 +690,8 @@ Written before the code, 15 Dec 2026 (CEO decision: domains-first launch; remind
 | PV-T113 | T | An undocumented go54 reply is read as success when nothing changed, or a change that went through is reported as refused | 2 | 2 | PV-215 success needs a readable 2xx object with no `error`; only an explicit `error` or a 400 is the customer's to fix; anything unreadable is retried and then reaches staff | `Go54NameServerTest` |
 | PV-T114 | D | A customer receives the same reminder many times (several workers, a retry, a crash between steps) or a burst of old stages at once | 2 | 2 | PV-219 sends only the latest due stage; PV-221 one row per domain, expiry and stage, written with the outbox row in one transaction | `DomainExpiryRemindersTest`, `DomainExpiryRemindersIntegrationTest` |
 | PV-T115 | S | A reminder is copied for phishing, or carries a link or name an attacker chose | 2 | 3 | PV-223 fixed `/my-domains` link on our own site, no token or sign-in link, name re-checked, no price | `EmailTemplatesTest` |
+| PV-T116 | T | A customer asks to restore another account's domain, or a domain that is not expired, to get staff to act on it | 2 | 2 | PV-229 lookup by id and account in SQL, 404 for both; offered only in the PV-228 states | `DomainRestoreRequestsTest`, `DomainRestoreIntegrationTest` |
+| PV-T117 | D | Repeated restore requests flood staff with alerts | 2 | 2 | PV-230 one row per domain and expiry, 10 an hour per account; PV-231 one alert per order and type a day, 20 an hour | `DomainRestoreRequestsTest` |
 
 ## 6. Residual risks
 
@@ -723,6 +740,7 @@ Written before the code, 15 Dec 2026 (CEO decision: domains-first launch; remind
 | R-41 | Dynadot's and Spaceship's name server calls (section 4.25) come from their documents and were not tried. Reading Spaceship's 422 as a host refusal is an inference. A misread answer can only tell the customer to check their hosts, send the change to staff, or retry; it never marks a change done without a 2xx. | Staff watch the first live change at each; the customer can always ask again. |
 | R-42 | Namecheap's and go54's name server calls (section 4.26) were not tried. go54's replies are undocumented and its update call's form shape (`nameservers[0]` …) differs from registration's (`nameservers[ns1]` …); we follow its documented sample. If go54 answers success with an empty or non-JSON body, each change reaches staff after its retries even though it worked. Reading Namecheap's `3031510` as a registry refusal comes from its name and a reader's comment. | Staff watch the first live change at each; if go54's success body is empty, record its shape and adjust PV-215 in a follow-up. |
 | R-43 | Reminders trust our own expiry record. A domain renewed directly at the registrar, or a renewal we could not confirm, can still get a reminder; a reminder email that bounces is only seen in the delivery reports. Members other than the owner are not emailed. | Accepted for launch; nightly registrar reconciliation (Sprint 9) and member notification preferences come later. |
+| R-44 | Restore is a manual staff task with no online price (PV-232). A request can wait unseen if staff miss the email; the customer sees only "Restore requested". The redemption days are our settings, not the registry's live answer, so a domain shown in `redemption` may already be gone at the registry, or still restorable after we show `expired`. | Accepted for launch: staff confirm at the registrar before quoting. Synced restore prices (DOM-019) and a staff queue come later. |
 
 ## 7. Review log
 
@@ -768,3 +786,4 @@ Written before the code, 15 Dec 2026 (CEO decision: domains-first launch; remind
 | 15 Dec 2026 | Before code: section 4.25, PV-203 to PV-210, PV-T110, PV-T111, R-41 (name servers at Dynadot and Spaceship, from their API documents). R-36 narrowed to Namecheap and go54. |
 | 15 Dec 2026 | Before code: section 4.26, PV-211 to PV-218, PV-T112, PV-T113, R-42 (name servers at Namecheap, from the CEO screenshot of `setCustom`, and go54, from api-docs.go54.com). R-36 closed. |
 | 15 Dec 2026 | Before code: section 4.27, PV-219 to PV-226, PV-T114, PV-T115, R-43 (domain expiry reminders; first item of the domains-first launch). |
+| 15 Dec 2026 | Before code: section 4.28, PV-227 to PV-234, PV-T116, PV-T117, R-44 (grace, redemption and restore requests; launch plan item A2, DOM-014). |
