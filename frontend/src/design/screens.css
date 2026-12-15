@@ -198,3 +198,4 @@
   padding: 0;
   overflow-wrap: anywhere;
 }
+.pc-dns-value { max-width: 28rem; overflow-wrap: anywhere; font-family: var(--pc-font-family-mono); font-size: var(--pc-font-size-xs); }

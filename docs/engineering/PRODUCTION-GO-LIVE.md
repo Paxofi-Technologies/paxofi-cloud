@@ -27,6 +27,7 @@ they must be in the host's env files before the first release:
 | Payment gateways | Test mode; only test keys accepted | Live mode; only live keys accepted (PY-4) | Live keys are entered under Admin → API providers → Payment gateways, and the gateway dashboards point their webhooks at the production `/webhooks/paystack` and `/webhooks/flutterwave` URLs. |
 | Registrar sandboxes | Allowed | DomainNameAPI OTE, Namecheap and Dynadot sandboxes are refused | Registrar credentials are entered under Admin → API providers → Domain registrars. |
 | Domain registration | Always the simulated registrar; nothing is bought | Real registrars, but only with the switch in §3 | See §3. |
+| DNS records (ADR-003) | Records on domains held at the simulated registrar go to a simulated DNS provider | Customers can see records but not change them (`dns_not_live`); no DNS host is written to | Nothing to set yet. Edits stay off until the PowerDNS adapter and its write guard ship in a later change. |
 
 ## 3. Turning on real domain registrations (DR-4, PV-16)
 

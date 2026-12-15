@@ -343,4 +343,13 @@ final class ProvisioningStaffAlertsTest extends TestCase
             'time' => '2026-12-12T10:00:00Z',
         ], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
     }
+
+    public function testADnsChangeThatNeedsStaffEmailsOperatorsWithTheOrderNumberAndCodeOnly(): void
+    {
+        $this->alerts()->dnsChangeNeedsStaff(self::ORDER, 'dns_provider_unsupported');
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
+        self::assertSame('dns_change', $this->outbox->queued[0]['parameters']['alert'] ?? null);
+        self::assertSame('dns_provider_unsupported', $this->outbox->queued[0]['parameters']['code'] ?? null);
+    }
 }

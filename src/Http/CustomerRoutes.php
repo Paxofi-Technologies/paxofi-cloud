@@ -74,6 +74,11 @@ final class CustomerRoutes
         // Renewal (provisioning PV-140): the quote is read-only; placing it is an order.
         'GET /api/v1/domains/renewal' => 'domains.view',
         'POST /api/v1/domains/renewal' => 'orders.place',
+        // DNS records (domain management DM-2): every member reads, owners, admins and technical members change.
+        'GET /api/v1/domains/dns' => 'domains.view',
+        'POST /api/v1/domains/dns/records' => 'domains.manage',
+        'POST /api/v1/domains/dns/records/update' => 'domains.manage',
+        'POST /api/v1/domains/dns/records/delete' => 'domains.manage',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

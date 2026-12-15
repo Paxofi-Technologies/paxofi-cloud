@@ -24,6 +24,10 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Application\Domains\NameServers\NameServerRequestResult;
 use PaxofiCloud\Application\Domains\NameServers\NewNameServerChange;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
+use PaxofiCloud\Application\Domains\Dns\DnsEdit;
+use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
+use PaxofiCloud\Domain\Dns\DnsRecord;
+use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PDO;
 use PDOException;
 
@@ -270,6 +274,41 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
             self::assertDenied($app, 'UPDATE domain_nameserver_changes SET ' . $set);
         }
         self::assertDenied($app, 'DELETE FROM domain_nameserver_changes');
+    }
+
+    public function testTheRuntimeUserEditsDnsRecordsButNeverRewritesWhichSetAChangeIsFor(): void
+    {
+        // Domain management DM-1, DM-2: the store's own statements, including the order-row lock, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'domainnameapi', NULL, 1, NOW(6), NOW(6) + INTERVAL 1 YEAR)");
+        $app = self::runtime();
+        $connection = new PdoConnection($app);
+        $repository = new PdoRepository($app);
+        $transactions = new TransactionManager($connection);
+        $store = new MysqlDnsZoneStore($connection, $repository, $transactions, new MysqlDomainPrivacyStore($connection, $repository, $transactions));
+        $domainId = str_repeat('a', 32);
+        $at = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+
+        $record = DnsRecord::parse(['name' => 'www', 'type' => 'A', 'value' => '192.0.2.1'], 'grants-test.com');
+        $added = $store->apply(DnsEdit::add($domainId, str_repeat('d', 32), str_repeat('e', 32), $record, $at), 500, 120, 3600);
+        self::assertSame(DnsEditResult::APPLIED, $added->result);
+        $updated = $store->apply(DnsEdit::update($domainId, str_repeat('d', 32), str_repeat('e', 32), (string) $added->recordId, $record->withTtl(600), $at), 500, 120, 3600);
+        self::assertSame(DnsEditResult::APPLIED, $updated->result);
+        $claimed = $store->claim($at, 600);
+        self::assertNotNull($claimed);
+        self::assertTrue($store->finish($claimed, JobState::Succeeded, null, null, $at));
+        self::assertSame(DnsEditResult::APPLIED, $store->apply(DnsEdit::delete($domainId, str_repeat('d', 32), str_repeat('e', 32), (string) $added->recordId, $at), 500, 120, 3600)->result);
+
+        foreach (["domain_id = REPEAT('b', 32)", "account_id = REPEAT('b', 32)", 'created_at = NOW(6)'] as $set) {
+            self::assertDenied($app, 'UPDATE dns_records SET ' . $set);
+        }
+        foreach (["name = 'mail'", "type = 'MX'", "actor_id = REPEAT('x', 32)", "domain_id = REPEAT('b', 32)", 'requested_at = NOW(6)'] as $set) {
+            self::assertDenied($app, 'UPDATE dns_changes SET ' . $set);
+        }
+        self::assertDenied($app, 'DELETE FROM dns_changes');
     }
 
     public function testATableWithoutAPolicyStopsTheRelease(): void

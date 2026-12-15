@@ -187,6 +187,14 @@ final class AuditEventType
     public const string DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF = 'domain.nameservers_change_needs_staff';
     // Restore requests (THREAT-MODEL-PROVISIONING.md PV-233): the domain id only.
     public const string DOMAIN_RESTORE_REQUESTED = 'domain.restore_requested';
+    // DNS records (domain management threat model DM-4): ids, type codes, counts and codes only, never names or values.
+    public const string DOMAIN_DNS_RECORD_ADDED = 'domain.dns_record_added';
+    public const string DOMAIN_DNS_RECORD_UPDATED = 'domain.dns_record_updated';
+    public const string DOMAIN_DNS_RECORD_DELETED = 'domain.dns_record_deleted';
+    public const string DOMAIN_DNS_CHANGE_REFUSED = 'domain.dns_change_refused';
+    public const string DOMAIN_DNS_CHANGE_SUCCEEDED = 'domain.dns_change_succeeded';
+    public const string DOMAIN_DNS_CHANGE_FAILED = 'domain.dns_change_failed';
+    public const string DOMAIN_DNS_CHANGE_NEEDS_STAFF = 'domain.dns_change_needs_staff';
 
     private function __construct()
     {

@@ -1,0 +1,306 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Infrastructure\Domains;
+
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Domains\Dns\ClaimedDnsChange;
+use PaxofiCloud\Application\Domains\Dns\DnsChangeStatus;
+use PaxofiCloud\Application\Domains\Dns\DnsEdit;
+use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
+use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
+use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
+use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
+use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
+use PaxofiCloud\Domain\Dns\DnsRecord;
+use PaxofiCloud\Domain\Dns\RecordType;
+use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Infrastructure\Persistence\Row;
+
+/**
+ * Customer DNS records and their change requests in MySQL (domain
+ * management threat model DM-1, DM-2, DM-14 to DM-16). An edit is checked
+ * and written under the lock of the domain's order row, as name server
+ * changes are (the runtime user cannot lock `domains`), so two edits to one
+ * zone never pass the rules side by side. Every job state change is a
+ * conditional update on the expected state and, for the worker, its lease.
+ */
+final readonly class MysqlDnsZoneStore implements DnsZoneStore
+{
+    private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
+
+    private const string LOCK_OWN_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id'
+        . ' WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o';
+
+    public function __construct(
+        private Connection $connection,
+        private Repository $repository,
+        private TransactionManager $transactions,
+        private DomainPrivacyStore $domains,
+    ) {
+    }
+
+    public function records(string $domainId): array
+    {
+        $records = [];
+        foreach ($this->repository->fetchAll(
+            'SELECT id, name, type, ttl, content FROM dns_records WHERE domain_id = :id ORDER BY created_at, id',
+            ['id' => $domainId],
+        ) as $row) {
+            $records[] = new ZoneRecord(Row::string($row, 'id'), self::record($row));
+        }
+
+        return $records;
+    }
+
+    public function status(string $domainId): DnsChangeStatus
+    {
+        $pending = Row::int($this->repository->fetchAll(
+            "SELECT COUNT(*) AS n FROM dns_changes WHERE domain_id = :id AND state IN ('queued', 'running', 'retry_wait')",
+            ['id' => $domainId],
+        )[0] ?? [], 'n');
+        // A record set whose newest finished change did not go through, and no later one did.
+        $problem = $this->repository->fetchAll(
+            "SELECT c.state FROM dns_changes c
+             WHERE c.domain_id = :id AND c.state IN ('failed', 'needs_staff')
+               AND NOT EXISTS (SELECT 1 FROM dns_changes s WHERE s.domain_id = c.domain_id AND s.name = c.name AND s.type = c.type
+                   AND s.state = 'succeeded' AND (s.requested_at > c.requested_at OR (s.requested_at = c.requested_at AND s.id > c.id)))
+             ORDER BY c.requested_at DESC, c.id DESC LIMIT 1",
+            ['id' => $domainId],
+        )[0] ?? null;
+        $state = $problem === null ? null : Row::string($problem, 'state');
+
+        return new DnsChangeStatus($pending > 0, $state === DnsChangeStatus::FAILED || $state === DnsChangeStatus::NEEDS_STAFF ? $state : null);
+    }
+
+    public function apply(DnsEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult
+    {
+        /** @var DnsEditResult */
+        return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
+            // DM-2: the account's own domain only, read after its order row is locked.
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $edit->domainId, 'account' => $edit->accountId]);
+            $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
+            if ($domain === null) {
+                return new DnsEditResult(DnsEditResult::NOT_FOUND);
+            }
+            $plan = DnsEditPlan::decide($domain, $this->records($domain->id), $edit, $maxRecords);
+            if ($plan->refusal !== null) {
+                return new DnsEditResult($plan->refusal);
+            }
+            // DM-15: record set changes per account in the window, counted before anything is queued.
+            $recent = $this->repository->fetchAll(
+                'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM dns_changes WHERE account_id = :account AND requested_at > :since',
+                ['account' => $domain->accountId, 'since' => self::utc($edit->now->modify('-' . $windowSeconds . ' seconds'))],
+            )[0] ?? [];
+            $count = Row::int($recent, 'n');
+            if ($count + count($plan->sets) > $limit) {
+                $wait = $count === 0 ? $windowSeconds : self::time(Row::string($recent, 'oldest'))->getTimestamp() + $windowSeconds - $edit->now->getTimestamp();
+
+                return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: max(1, $wait));
+            }
+            $at = self::utc($edit->now);
+            $written = $plan->written;
+            $recordId = $plan->replaced?->id ?? bin2hex(random_bytes(16));
+            if ($written === null) {
+                $this->connection->execute('DELETE FROM dns_records WHERE id = :id AND domain_id = :domain', ['id' => $recordId, 'domain' => $domain->id]);
+            } elseif ($plan->replaced === null) {
+                $this->connection->execute(
+                    'INSERT INTO dns_records (id, account_id, domain_id, name, type, ttl, content, created_at, updated_at)
+                     VALUES (:id, :account, :domain, :name, :type, :ttl, :content, :at, :at2)',
+                    [
+                        'id' => $recordId,
+                        'account' => $domain->accountId,
+                        'domain' => $domain->id,
+                        'name' => $written->name,
+                        'type' => $written->type->value,
+                        'ttl' => $written->ttl,
+                        'content' => $written->content,
+                        'at' => $at,
+                        'at2' => $at,
+                    ],
+                );
+            } else {
+                $this->connection->execute(
+                    'UPDATE dns_records SET name = :name, type = :type, ttl = :ttl, content = :content, updated_at = :at
+                     WHERE id = :id AND domain_id = :domain',
+                    [
+                        'name' => $written->name,
+                        'type' => $written->type->value,
+                        'ttl' => $written->ttl,
+                        'content' => $written->content,
+                        'at' => $at,
+                        'id' => $recordId,
+                        'domain' => $domain->id,
+                    ],
+                );
+            }
+            if ($written !== null) {
+                // A record set has one TTL: the newest one typed applies to all its records.
+                $this->connection->execute(
+                    'UPDATE dns_records SET ttl = :ttl, updated_at = :at WHERE domain_id = :domain AND name = :name AND type = :type AND ttl <> :ttl2',
+                    ['ttl' => $written->ttl, 'at' => $at, 'domain' => $domain->id, 'name' => $written->name, 'type' => $written->type->value, 'ttl2' => $written->ttl],
+                );
+            }
+            $changeIds = [];
+            foreach ($plan->sets as [$name, $type]) {
+                $changeId = bin2hex(random_bytes(16));
+                $this->connection->execute(
+                    'INSERT INTO dns_changes (id, account_id, domain_id, name, type, actor_id, requested_at, state, attempts, next_attempt_at, state_changed_at)
+                     VALUES (:id, :account, :domain, :name, :type, :actor, :at, :state, 0, :next, :changed)',
+                    [
+                        'id' => $changeId,
+                        'account' => $domain->accountId,
+                        'domain' => $domain->id,
+                        'name' => $name,
+                        'type' => $type->value,
+                        'actor' => $edit->actorId,
+                        'at' => $at,
+                        'state' => JobState::Queued->value,
+                        'next' => $at,
+                        'changed' => $at,
+                    ],
+                );
+                $changeIds[] = $changeId;
+            }
+
+            return new DnsEditResult(DnsEditResult::APPLIED, $recordId, $changeIds);
+        });
+    }
+
+    public function reclaimExpired(\DateTimeImmutable $now, int $maxAttempts): array
+    {
+        /** @var list<ReclaimedDnsChange> */
+        return $this->transactions->transaction(function () use ($now, $maxAttempts): array {
+            $at = self::utc($now);
+            $reclaimed = [];
+            foreach ($this->repository->fetchAll(
+                "SELECT c.id, c.domain_id, c.attempts, d.account_id, d.order_id FROM dns_changes c JOIN domains d ON d.id = c.domain_id
+                 WHERE c.state = 'running' AND c.lease_expires_at < :now
+                 ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
+                ['now' => $at],
+            ) as $row) {
+                // A lost lease is retried; with no attempt left a person decides.
+                $state = Row::int($row, 'attempts') >= $maxAttempts ? JobState::NeedsStaff : JobState::RetryWait;
+                JobState::Running->to($state);
+                $this->connection->execute(
+                    "UPDATE dns_changes SET state = :state, last_code = 'worker_lost', next_attempt_at = :next,
+                        lease_token = NULL, lease_expires_at = NULL, state_changed_at = :at
+                     WHERE id = :id AND state = 'running'",
+                    ['state' => $state->value, 'next' => $state === JobState::RetryWait ? $at : null, 'at' => $at, 'id' => Row::string($row, 'id')],
+                );
+                $reclaimed[] = new ReclaimedDnsChange(
+                    Row::string($row, 'id'),
+                    Row::string($row, 'domain_id'),
+                    Row::string($row, 'account_id'),
+                    Row::string($row, 'order_id'),
+                    $state === JobState::NeedsStaff,
+                );
+            }
+
+            return $reclaimed;
+        });
+    }
+
+    public function claim(\DateTimeImmutable $now, int $leaseSeconds): ?ClaimedDnsChange
+    {
+        /** @var ?ClaimedDnsChange */
+        return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedDnsChange {
+            $at = self::utc($now);
+            // One change per record set at a time, so an older run can never overwrite a newer one.
+            $row = $this->repository->fetchAll(
+                "SELECT c.id, c.domain_id, c.name, c.type, c.state, c.attempts, d.account_id, d.order_id, d.name AS zone, d.simulated
+                 FROM dns_changes c JOIN domains d ON d.id = c.domain_id
+                 WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
+                   AND NOT EXISTS (SELECT 1 FROM dns_changes r WHERE r.domain_id = c.domain_id AND r.name = c.name AND r.type = c.type AND r.state = 'running')
+                 ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
+                ['now' => $at],
+            )[0] ?? null;
+            if ($row === null) {
+                return null;
+            }
+            JobState::from(Row::string($row, 'state'))->to(JobState::Running);
+            $token = bin2hex(random_bytes(16));
+            $attempt = Row::int($row, 'attempts') + 1;
+            $this->connection->execute(
+                "UPDATE dns_changes SET state = 'running', attempts = :attempts, lease_token = :token, lease_expires_at = :until,
+                    next_attempt_at = NULL, state_changed_at = :at
+                 WHERE id = :id AND state IN ('queued', 'retry_wait')",
+                [
+                    'attempts' => $attempt,
+                    'token' => $token,
+                    'until' => self::utc($now->modify('+' . max(1, $leaseSeconds) . ' seconds')),
+                    'at' => $at,
+                    'id' => Row::string($row, 'id'),
+                ],
+            );
+
+            return new ClaimedDnsChange(
+                Row::string($row, 'id'),
+                Row::string($row, 'domain_id'),
+                Row::string($row, 'account_id'),
+                Row::string($row, 'order_id'),
+                Row::string($row, 'zone'),
+                Row::int($row, 'simulated') === 1,
+                Row::string($row, 'name'),
+                RecordType::from(Row::string($row, 'type')),
+                $attempt,
+                $token,
+            );
+        });
+    }
+
+    public function recordSet(string $domainId, string $name, RecordType $type): array
+    {
+        $records = [];
+        foreach ($this->repository->fetchAll(
+            'SELECT name, type, ttl, content FROM dns_records WHERE domain_id = :id AND name = :name AND type = :type ORDER BY content',
+            ['id' => $domainId, 'name' => $name, 'type' => $type->value],
+        ) as $row) {
+            $records[] = self::record($row);
+        }
+
+        return $records;
+    }
+
+    public function finish(ClaimedDnsChange $change, JobState $state, ?string $code, ?\DateTimeImmutable $nextAttemptAt, \DateTimeImmutable $now): bool
+    {
+        JobState::Running->to($state);
+        if (($state === JobState::RetryWait) !== ($nextAttemptAt !== null)) {
+            throw new \InvalidArgumentException('A retry needs its next attempt time, and only a retry has one.');
+        }
+
+        return $this->connection->execute(
+            "UPDATE dns_changes SET state = :state, last_code = :code, next_attempt_at = :next,
+                lease_token = NULL, lease_expires_at = NULL, state_changed_at = :at
+             WHERE id = :id AND state = 'running' AND lease_token = :token",
+            [
+                'state' => $state->value,
+                'code' => $code,
+                'next' => $nextAttemptAt === null ? null : self::utc($nextAttemptAt),
+                'at' => self::utc($now),
+                'id' => $change->id,
+                'token' => $change->leaseToken,
+            ],
+        ) === 1;
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function record(array $row): DnsRecord
+    {
+        return DnsRecord::stored(Row::string($row, 'name'), Row::string($row, 'type'), Row::int($row, 'ttl'), Row::string($row, 'content'));
+    }
+
+    private static function time(string $value): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable($value, new \DateTimeZone('UTC'));
+    }
+
+    private static function utc(\DateTimeImmutable $time): string
+    {
+        return $time->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT);
+    }
+}

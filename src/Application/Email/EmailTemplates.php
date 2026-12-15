@@ -419,6 +419,8 @@ final readonly class EmailTemplates
             'nameserver_change' => sprintf('A name server change for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar.', $order, $code),
             // PV-231, PV-232: the order and the code only.
             'restore_request' => sprintf('A customer asked us to restore an expired domain on order %s (code %s). Open the order to see the domain, check the restore cost at the registrar and reply to the customer with the price.', $order, $code),
+            // Domain management DM-4: the order and the code only.
+            'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). Open the order to see the domain and check its zone on the DNS servers.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
         if ($uncertain) {

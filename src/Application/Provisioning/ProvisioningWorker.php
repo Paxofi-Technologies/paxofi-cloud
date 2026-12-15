@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Provisioning;
 
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
@@ -40,6 +41,7 @@ final readonly class ProvisioningWorker
      * @param DomainPrivacyWorker|null $privacy WHOIS privacy changes after registration (PV-118)
      * @param DomainNameServerWorker|null $nameServers name server changes (PV-170)
      * @param DomainExpiryReminders|null $reminders expiry reminder emails, at most every 15 minutes (PV-224)
+     * @param DnsChangeWorker|null $dns DNS record changes (domain management DM-1)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -51,6 +53,7 @@ final readonly class ProvisioningWorker
         private ?DomainPrivacyWorker $privacy = null,
         private ?DomainNameServerWorker $nameServers = null,
         private ?DomainExpiryReminders $reminders = null,
+        private ?DnsChangeWorker $dns = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -69,7 +72,7 @@ final readonly class ProvisioningWorker
             }
         }
         $this->alerts?->dailySummary();
-        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0);
+        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0);
         $this->remind();
         if ($this->handlers === []) {
             return $ran;

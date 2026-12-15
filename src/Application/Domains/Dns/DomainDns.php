@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Domains\Dns;
+
+use PaxofiCloud\Application\Audit\AuditEvent;
+use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
+use PaxofiCloud\Domain\Dns\DnsRecord;
+use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
+
+/**
+ * A customer's DNS records (domain management threat model DM-1, DM-2,
+ * DM-4, DM-14 to DM-16). The caller has checked the session and the route's
+ * permission: `domains.view` to read, `domains.manage` to change. The
+ * domain is loaded by its id and the session's account together, so another
+ * account's domain is the same 404 as an unknown one. Nothing here calls
+ * the DNS servers: each change is queued for the provider worker.
+ */
+final readonly class DomainDns
+{
+    /** D-4: records per zone. */
+    public const int MAX_RECORDS = 500;
+    /** D-4: record set changes per account in WINDOW_SECONDS. */
+    public const int LIMIT = 120;
+    public const int WINDOW_SECONDS = 3600;
+    private const string ID = '/^[a-f0-9]{32}$/D';
+
+    public function __construct(
+        private DnsZoneStore $store,
+        private DomainPrivacyStore $domains,
+        private Clock $clock,
+        private AuditTrail $audit,
+    ) {
+    }
+
+    /** @throws DomainDnsRefused */
+    public function view(string $accountId, mixed $domainId): DnsZoneView
+    {
+        if (!is_string($domainId) || preg_match(self::ID, $domainId) !== 1) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $domain = $this->domains->find($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+
+        return $this->zone($domain);
+    }
+
+    /**
+     * @param array<array-key, mixed> $input domain_id and the record's fields
+     * @throws DomainDnsRefused
+     */
+    public function add(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        return $this->edit(DnsEdit::ADD, $identityId, $accountId, $client, $input);
+    }
+
+    /**
+     * @param array<array-key, mixed> $input domain_id, record_id and the record's new fields
+     * @throws DomainDnsRefused
+     */
+    public function update(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        return $this->edit(DnsEdit::UPDATE, $identityId, $accountId, $client, $input);
+    }
+
+    /**
+     * @param array<array-key, mixed> $input domain_id, record_id
+     * @throws DomainDnsRefused
+     */
+    public function delete(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        return $this->edit(DnsEdit::DELETE, $identityId, $accountId, $client, $input);
+    }
+
+    /**
+     * @param DnsEdit::ADD|DnsEdit::UPDATE|DnsEdit::DELETE $kind
+     * @param array<array-key, mixed> $input
+     */
+    private function edit(string $kind, string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        $required = $kind === DnsEdit::ADD ? ['domain_id'] : ['domain_id', 'record_id'];
+        $allowed = $kind === DnsEdit::DELETE ? $required : [...$required, ...DnsRecord::FIELDS];
+        $domainId = $input['domain_id'] ?? null;
+        $recordId = $input['record_id'] ?? null;
+        if (array_diff($required, array_keys($input)) !== [] || array_diff(array_keys($input), $allowed) !== []
+            || !is_string($domainId) || preg_match(self::ID, $domainId) !== 1
+            || ($kind !== DnsEdit::ADD && (!is_string($recordId) || preg_match(self::ID, $recordId) !== 1))) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $actor = ['actor' => $identityId, 'domain' => $domainId];
+        $domain = $this->domains->find($accountId, $domainId);
+        if ($domain === null) {
+            throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
+        }
+        $record = null;
+        if ($kind !== DnsEdit::DELETE) {
+            try {
+                $record = DnsRecord::parse(array_intersect_key($input, array_flip(DnsRecord::FIELDS)), $domain->name);
+            } catch (DnsRecordInvalid $e) {
+                throw $this->refused($client, $accountId, $actor, DomainDnsRefused::INVALID, 0, $e->errors);
+            }
+        }
+        $now = $this->clock->now();
+        $edit = match (true) {
+            $record === null && is_string($recordId) => DnsEdit::delete($domainId, $accountId, $identityId, $recordId, $now),
+            $record !== null && is_string($recordId) => DnsEdit::update($domainId, $accountId, $identityId, $recordId, $record, $now),
+            $record !== null => DnsEdit::add($domainId, $accountId, $identityId, $record, $now),
+            default => throw new \LogicException('Unreachable DNS edit.'),
+        };
+        $result = $this->store->apply($edit, self::MAX_RECORDS, self::LIMIT, self::WINDOW_SECONDS);
+        if ($result->result !== DnsEditResult::APPLIED || $result->recordId === null) {
+            throw $this->refused($client, $accountId, $actor, $result->result, $result->retryAfter);
+        }
+        // DM-4: ids, the type code and a count only; never the name or the value.
+        $details = $actor + ['record' => $result->recordId, 'changes' => count($result->changeIds)];
+        if ($record !== null) {
+            $details['type'] = $record->type->code();
+        }
+        $type = match ($kind) {
+            DnsEdit::ADD => AuditEventType::DOMAIN_DNS_RECORD_ADDED,
+            DnsEdit::UPDATE => AuditEventType::DOMAIN_DNS_RECORD_UPDATED,
+            DnsEdit::DELETE => AuditEventType::DOMAIN_DNS_RECORD_DELETED,
+        };
+        $this->audit->record($type, AuditEvent::SUCCESS, $client, $identityId, $accountId, $details);
+
+        return $this->zone($domain);
+    }
+
+    private function zone(OwnedDomain $domain): DnsZoneView
+    {
+        return new DnsZoneView(
+            $domain->id,
+            $domain->name,
+            $this->store->records($domain->id),
+            $this->store->status($domain->id),
+            DnsEditPlan::unavailable($domain, $this->clock->now()),
+            self::MAX_RECORDS,
+        );
+    }
+
+    /**
+     * @param array<string, string> $actor
+     * @param array<string, string> $errors
+     */
+    private function refused(ClientContext $client, string $accountId, array $actor, string $reason, int $retryAfter = 0, array $errors = []): DomainDnsRefused
+    {
+        $this->audit->record(AuditEventType::DOMAIN_DNS_CHANGE_REFUSED, AuditEvent::FAILURE, $client, $actor['actor'] ?? null, $accountId, $actor + ['reason' => $reason]);
+
+        return new DomainDnsRefused($reason, $retryAfter, $errors);
+    }
+}
