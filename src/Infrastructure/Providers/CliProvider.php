@@ -13,6 +13,9 @@ use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedDnsZones;
+use PaxofiCloud\Integration\Dns\PowerDns\PowerDnsZones;
+use PaxofiCloud\Application\Domains\Dns\DnsWriteGuard;
+use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
@@ -624,11 +627,11 @@ final readonly class CliProvider implements Provider
                         Resolve::get($c, Logger::class),
                     ),
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
-                    // production has no DNS provider until the PowerDNS adapter, so its customers cannot edit zones yet.
+                    // production sends them to our PowerDNS primary once its private API address is set (ADR-003).
                     dns: new DnsChangeWorker(
                         new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c)),
                         new SystemClock(),
-                        $appEnv === 'production' ? [] : [new SimulatedDnsZones($appEnv)],
+                        $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
                         Resolve::get($c, AuditTrail::class),
                         $alerts,
                         Resolve::get($c, Logger::class),
@@ -823,6 +826,32 @@ final readonly class CliProvider implements Provider
      *
      * @return array<string, string> host by MonitoredService value
      */
+    /**
+     * Our PowerDNS primary (ADR-003 rules 5, 6 and 10; domain management DM-17):
+     * none until POWERDNS_API_URL names its private API address, so a
+     * production without DNS servers keeps every real-domain change with
+     * staff. Writes still need DNS_WRITES=enabled.
+     *
+     * @return list<DnsZones>
+     */
+    private static function powerDns(Container $c, string $appEnv): array
+    {
+        $url = (string) getenv('POWERDNS_API_URL');
+        if ($url === '') {
+            return [];
+        }
+        $caFile = (string) getenv('POWERDNS_API_CA_FILE');
+        $endpoint = PowerDnsZones::endpoint($url, $caFile === '' ? null : $caFile);
+
+        return [new PowerDnsZones(
+            new ProviderHttpClient([$endpoint], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576),
+            $endpoint,
+            new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment())),
+            ProviderConnection::PowerDns->credentialId(ProviderConnection::environmentFor($appEnv)),
+            new DnsWriteGuard(DnsWriteGuard::writesEnabled((string) getenv('DNS_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class)),
+        )];
+    }
+
     private static function serviceHosts(string $appEnv): array
     {
         $endpoints = [

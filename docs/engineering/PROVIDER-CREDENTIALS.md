@@ -108,6 +108,13 @@ with the code `registrar_unauthorised` until the key is replaced.
 Never enter a full-access key. The secret is shown once, when the key is created. Both values travel only in
 request headers (`X-API-Secret`, `X-API-Key`).
 
+PowerDNS, our own DNS servers (ADR-003 rule 6, domain management DM-17), takes one value: the
+**API key** set as `api-key` on the hidden primary, at least 32 printable characters with no
+spaces. It is listed under Server providers. Only the provider worker opens it, and it is sent
+only to the primary's private API address (`POWERDNS_API_URL`), in PowerDNS's own `X-API-Key`
+header. Staging never uses it: staging DNS changes go to the simulated DNS provider. Every write
+also needs `DNS_WRITES=enabled`, which is off outside production (PRODUCTION-GO-LIVE.md §3a).
+
 Credential IDs are fixed per environment, for example `domainnameapi-staging` and
 `hetzner-prod`. A credential stored this way gets a review date one year ahead.
 

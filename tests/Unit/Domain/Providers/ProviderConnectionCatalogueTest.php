@@ -124,6 +124,7 @@ final class ProviderConnectionCatalogueTest extends TestCase
         self::assertSame('domains', ProviderConnection::DomainNameApi->category());
         self::assertSame('servers', ProviderConnection::Hetzner->category());
         self::assertSame('servers', ProviderConnection::Vultr->category());
+        self::assertSame('servers', ProviderConnection::PowerDns->category());
         self::assertSame('payments', ProviderConnection::Paystack->category());
         self::assertSame('payments', ProviderConnection::Flutterwave->category());
     }
@@ -132,7 +133,7 @@ final class ProviderConnectionCatalogueTest extends TestCase
     {
         $lane = array_map(static fn (ProviderConnection $p): bool => $p->isPaymentGateway(), ProviderConnection::cases());
         self::assertSame(['paystack', 'flutterwave'], array_values(array_map(static fn (ProviderConnection $p): string => $p->value, array_filter(ProviderConnection::cases(), static fn (ProviderConnection $p): bool => $p->isPaymentGateway()))));
-        self::assertCount(9, $lane);
+        self::assertCount(10, $lane);
     }
 
     public function testGatewaySecretsAreAlwaysJsonAndOnlySecretKeysAreAccepted(): void
@@ -152,6 +153,21 @@ final class ProviderConnectionCatalogueTest extends TestCase
             self::fail('short hash accepted');
         } catch (InvalidConnectionFields $e) {
             self::assertSame('webhook_secret_hash', $e->getMessage());
+        }
+    }
+
+    public function testThePowerDnsKeyIsOneLongPrintableValue(): void
+    {
+        $key = str_repeat('aB3$', 8);
+        self::assertSame($key, ProviderConnection::PowerDns->secretFrom(['api_key' => $key]));
+        self::assertSame('powerdns-prod', ProviderConnection::PowerDns->credentialId('prod'));
+        foreach ([substr($key, 0, 31), $key . ' x', $key . "\n", "\u{00e9}" . $key] as $bad) {
+            try {
+                ProviderConnection::PowerDns->secretFrom(['api_key' => $bad]);
+                self::fail('accepted ' . strlen($bad) . ' bytes');
+            } catch (InvalidConnectionFields $e) {
+                self::assertSame('api_key', $e->getMessage());
+            }
         }
     }
 }

@@ -14,6 +14,12 @@ namespace PaxofiCloud\Integration\Provider\Http;
  * take `Authorization: Bearer <token>`; some (Postmark) use their own header
  * with the raw token, i.e. authHeader "X-Postmark-Server-Token", scheme "".
  * The accepted media type defaults to JSON; Namecheap answers in XML.
+ *
+ * One kind of endpoint lives on our own private network: the PowerDNS API
+ * (ADR-003 rule 5, domain management DM-17). It is marked privateNetwork, so
+ * the client accepts only private addresses for it (and never public ones),
+ * and it may name the CA file that signed its certificate. Every other rule
+ * holds for it too: https, a DNS name, the default port.
  */
 final class ProviderEndpoint
 {
@@ -25,7 +31,12 @@ final class ProviderEndpoint
         public readonly string $authHeader = 'Authorization',
         public readonly string $authScheme = 'Bearer',
         public readonly string $accept = 'application/json',
+        public readonly bool $privateNetwork = false,
+        public readonly ?string $caFile = null,
     ) {
+        if ($caFile !== null && (!$privateNetwork || preg_match('#^(/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)+\.(pem|crt)$#D', $caFile) !== 1)) {
+            throw new \InvalidArgumentException('A CA file is only for a private-network endpoint and must be an absolute .pem or .crt path.');
+        }
         if (preg_match('/^[A-Za-z][A-Za-z0-9-]{0,63}$/', $authHeader) !== 1 || preg_match('/^[A-Za-z]{0,16}$/', $authScheme) !== 1) {
             throw new \InvalidArgumentException('Provider auth header must be a plain header name and the scheme a plain word.');
         }

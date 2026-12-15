@@ -27,7 +27,7 @@ they must be in the host's env files before the first release:
 | Payment gateways | Test mode; only test keys accepted | Live mode; only live keys accepted (PY-4) | Live keys are entered under Admin → API providers → Payment gateways, and the gateway dashboards point their webhooks at the production `/webhooks/paystack` and `/webhooks/flutterwave` URLs. |
 | Registrar sandboxes | Allowed | DomainNameAPI OTE, Namecheap and Dynadot sandboxes are refused | Registrar credentials are entered under Admin → API providers → Domain registrars. |
 | Domain registration | Always the simulated registrar; nothing is bought | Real registrars, but only with the switch in §3 | See §3. |
-| DNS records (ADR-003) | Records on domains held at the simulated registrar go to a simulated DNS provider | Customers can see records but not change them (`dns_not_live`); no DNS host is written to | Nothing to set yet. Edits stay off until the PowerDNS adapter and its write guard ship in a later change. |
+| DNS records (ADR-003) | Records on domains held at the simulated registrar go to a simulated DNS provider | Customers can see records but not change them (`dns_not_live`). The provider worker can write to our PowerDNS primary only with the settings in §3a | Nothing to set for launch. Customer edits on real domains come with zone creation at registration, in a later change. |
 
 ## 3. Turning on real domain registrations (DR-4, PV-16)
 
@@ -87,6 +87,37 @@ Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
 the name servers new domains get. When it is empty, DomainNameAPI uses its own
 parking name servers and go54 uses its default.
 
+## 3a. Connecting our DNS servers (ADR-003, DM-17)
+
+The provider worker writes DNS zones and records to the hidden PowerDNS primary
+only when all of these are in place. Until then, a DNS change on a real domain
+stops at "needs staff" and nothing is sent.
+
+1. **Private API address.** The PowerDNS API listens only on the private
+   network, behind a TLS proxy on a private host name (for example
+   `pdns-api.internal.paxoficloud.com`) on port 443, with a certificate for
+   that name. The name must resolve to a private address (10/8, 172.16/12,
+   192.168/16 or fc00::/7) from the provider worker; the worker refuses any
+   public address. The proxy and the API accept only the provider worker's
+   private address.
+2. **Settings, provider worker only:** `POWERDNS_API_URL`, the API base, for
+   example `https://pdns-api.internal.paxoficloud.com/api/v1`, and, if the
+   proxy's certificate comes from our own CA, `POWERDNS_API_CA_FILE` (an
+   absolute `.pem` or `.crt` path inside the container). Certificate checks
+   stay on either way.
+3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
+   Server providers → PowerDNS. It is at least 32 printable characters and is
+   generated on the primary, never kept in the repository or deploy files.
+4. **Write switch.** Create `/etc/paxoficloud/dns-writes.env` (root only, mode
+   0600) with the single line `DNS_WRITES=enabled`, add it to the
+   `provider-worker` service's `env_file` list only, and restart the provider
+   worker. Writes are refused in every other environment, and each refusal is
+   audited as `dns.write_refused`. Remove the file and restart to switch writes
+   off again.
+
+With the switch off, a DNS change stops at "needs staff" with
+`writes_disabled`; with no key stored, with `credential_missing`.
+
 ## 4. After the first release
 
 - Create the first staff Security Admin as on staging (`staff-bootstrap`), then
@@ -102,3 +133,4 @@ parking name servers and go54 uses its default.
 | Date | Change |
 |---|---|
 | 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
+| 15 Dec 2026 | §3a: connecting the PowerDNS primary (private API address, key, `DNS_WRITES` switch). |

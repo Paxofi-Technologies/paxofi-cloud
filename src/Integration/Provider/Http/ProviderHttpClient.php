@@ -62,7 +62,7 @@ final class ProviderHttpClient implements ProviderTransport
     public function send(string $baseUrl, ProviderRequest $request, ProviderCredential $credential): ProviderResponse
     {
         $endpoint = $this->endpoints[$baseUrl] ?? throw new TransportFailure('Provider base URL is not allow-listed.');
-        $addresses = $this->vettedAddresses($endpoint->host);
+        $addresses = $this->vettedAddresses($endpoint->host, $endpoint->privateNetwork);
 
         $handle = curl_init();
         if ($handle === false) {
@@ -159,6 +159,10 @@ final class ProviderHttpClient implements ProviderTransport
             CURLOPT_ENCODING => '',
         ];
 
+        if ($endpoint->caFile !== null) {
+            // A private-network endpoint signed by our own CA (ADR-003 rule 5); verification stays on.
+            $options[CURLOPT_CAINFO] = $endpoint->caFile;
+        }
         if ($request->method === 'HEAD') {
             // Without NOBODY curl would wait for a body a HEAD response never sends.
             $options[CURLOPT_NOBODY] = true;
@@ -183,21 +187,44 @@ final class ProviderHttpClient implements ProviderTransport
      * Resolves the host and refuses private, loopback, link-local, reserved
      * and otherwise non-public addresses (SSRF, threat model V-15).
      *
+     * A private-network endpoint (only the PowerDNS API, ADR-003) is the
+     * mirror image: every address must be in a private range, so a DNS answer
+     * can never send that call, or its key, to the internet (DM-17). Loopback,
+     * link-local and every other special range stay refused for both.
+     *
      * @return non-empty-list<string>
      */
-    public function vettedAddresses(string $host): array
+    public function vettedAddresses(string $host, bool $privateNetwork = false): array
     {
         $addresses = $this->resolver->resolve($host);
         if ($addresses === []) {
             throw new TransportFailure('Provider host did not resolve.');
         }
         foreach ($addresses as $ip) {
-            if (!self::isPublicAddress($ip)) {
+            if ($privateNetwork && !self::isPrivateNetworkAddress($ip)) {
+                throw new TransportFailure('Private provider host resolved to an address outside the private network; call refused.');
+            }
+            if (!$privateNetwork && !self::isPublicAddress($ip)) {
                 throw new TransportFailure('Provider host resolved to a non-public address; call refused.');
             }
         }
 
         return $addresses;
+    }
+
+    /** RFC 1918 IPv4 and RFC 4193 unique local IPv6 only; never loopback, link-local or anything public. */
+    public static function isPrivateNetworkAddress(string $ip): bool
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return false;
+        }
+        foreach (['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'] as $cidr) {
+            if (self::inCidr($ip, $cidr)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function isPublicAddress(string $ip): bool
