@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
+use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
@@ -610,6 +612,13 @@ final readonly class CliProvider implements Provider
                         $nameServerChangers,
                         Resolve::get($c, AuditTrail::class),
                         $alerts,
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-224: expiry reminder emails, at most every 15 minutes per worker.
+                    reminders: new DomainExpiryReminders(
+                        new MysqlDomainExpiryReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        Resolve::get($c, EmailOutbox::class),
+                        new SystemClock(),
                         Resolve::get($c, Logger::class),
                     ),
                 );

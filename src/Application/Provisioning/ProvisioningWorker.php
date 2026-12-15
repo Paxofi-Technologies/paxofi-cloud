@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Provisioning;
 
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
@@ -38,6 +39,7 @@ final readonly class ProvisioningWorker
      * @param Logger|null $logger told of every handler exception, by class, code and place only (PV-8)
      * @param DomainPrivacyWorker|null $privacy WHOIS privacy changes after registration (PV-118)
      * @param DomainNameServerWorker|null $nameServers name server changes (PV-170)
+     * @param DomainExpiryReminders|null $reminders expiry reminder emails, at most every 15 minutes (PV-224)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -48,6 +50,7 @@ final readonly class ProvisioningWorker
         private ?Logger $logger = null,
         private ?DomainPrivacyWorker $privacy = null,
         private ?DomainNameServerWorker $nameServers = null,
+        private ?DomainExpiryReminders $reminders = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -67,6 +70,7 @@ final readonly class ProvisioningWorker
         }
         $this->alerts?->dailySummary();
         $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0);
+        $this->remind();
         if ($this->handlers === []) {
             return $ran;
         }
@@ -82,6 +86,16 @@ final readonly class ProvisioningWorker
         }
 
         return $ran + $jobs;
+    }
+
+    /** PV-224: reminders never hold up jobs; a failure is logged by class only and tried again next interval. They are not counted as work, so the idle sleep is unchanged. */
+    private function remind(): void
+    {
+        try {
+            $this->reminders?->runOnce();
+        } catch (\Throwable $e) {
+            $this->logger?->error('domains.expiry_reminders_failed', ['exception' => $e::class]);
+        }
     }
 
     private function run(ClaimedJob $job): void

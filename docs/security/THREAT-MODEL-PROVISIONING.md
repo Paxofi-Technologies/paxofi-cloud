@@ -541,6 +541,21 @@ The facts:
 | PV-217 | **Namecheap DNS features end.** Custom name servers turn off Namecheap's URL and email forwarding and Dynamic DNS for that domain. We sell none of these, and the customer is pointing the domain away from the registrar's name servers by their own act, so nothing more is shown. |
 | PV-218 | **No new data.** Only the domain name (or its SLD and TLD) and the host names are sent, with the existing credentials. Replies are not stored or logged. No change costs money (PV-177). |
 
+### 4.27 Domain expiry reminders (PV-219 to PV-226)
+
+Written before the code, 15 Dec 2026 (CEO decision: domains-first launch; reminders are its first item). Today nothing tells a customer that a domain is about to expire, so a domain can lapse without warning. Reminders are email only, read our own records and never call a registrar.
+
+| ID | Control |
+|---|---|
+| PV-219 | **When.** A domain's current expiry is the latest of its registration expiry and its confirmed renewals (PV-146). Reminders are due at 60, 30, 7 and 1 days before it (`d60`, `d30`, `d7`, `d1`) and at the expiry itself (`expired`, the grace period has started). Only the latest stage whose time has passed is sent; earlier stages that were missed (for example a domain registered with 20 days left) are skipped, never sent late in a burst. Nothing is sent once the grace period has ended (PV-148). |
+| PV-220 | **Not while a renewal is under way.** No reminder is sent while a renewal order for the domain is paid, held for fraud review or being fulfilled. An unpaid renewal order does not stop reminders: the domain still lapses if it stays unpaid. |
+| PV-221 | **Once per stage.** A new insert-only table `domain_expiry_reminders` holds one row per domain, expiry and stage (unique). The row and the email's outbox row are written in one transaction (email E-2: the outbox shares the connection), so a stage is emailed at most once even with several workers, and a crash leaves neither. A renewal moves the expiry, so the next term starts a fresh set. The runtime user may only SELECT and INSERT. |
+| PV-222 | **Who.** The account owner, if that identity is active. With no such owner the row is still written (marked `no_recipient`, so it is not retried every pass) and a log line names the domain ID only. Members are not emailed in this version. |
+| PV-223 | **What the email says.** The domain name (checked again against the domain-name rule), the expiry date in Nigerian time, and what happens next. The only link is the fixed `/my-domains` page of our own site. No price, no token, no sign-in link, so the email cannot be used to take over an account and a copied look-alike gains nothing. An unreadable stage, name or date makes rendering fail rather than send something wrong. |
+| PV-224 | **Where it runs.** In the provisioning worker, at most once every 15 minutes per process, up to 100 domains per run, oldest expiry first. Simulated domains are included (staging has only those; production refuses the simulator, PV-16). |
+| PV-225 | **No new personal data.** Rows hold the domain ID, the expiry, the stage, whether an email was queued and when. The outbox stores the email as it does today (E-5). |
+| PV-226 | **Dates.** All comparisons use UTC from the database and the worker's clock; the stage is chosen by the time already passed, so a late worker sends the right stage, not an earlier one. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -658,6 +673,8 @@ The facts:
 | PV-T111 | T | Spaceship's own name servers are set instead of the customer's, or extra fields reach the registrar | 1 | 2 | PV-206 `provider: "custom"` only, with exactly the checked hosts; PV-204 the same for Dynadot | `DynadotNameServerTest`, `SpaceshipNameServerTest` |
 | PV-T112 | T | A Namecheap domain on a multi-label extension (for example `.com.ng`) is sent with the wrong SLD and TLD, changing another name or failing for ever | 1 | 2 | PV-212 SLD is the first label of our checked domain, TLD the rest; tested with a two-label extension | `NamecheapNameServerTest` |
 | PV-T113 | T | An undocumented go54 reply is read as success when nothing changed, or a change that went through is reported as refused | 2 | 2 | PV-215 success needs a readable 2xx object with no `error`; only an explicit `error` or a 400 is the customer's to fix; anything unreadable is retried and then reaches staff | `Go54NameServerTest` |
+| PV-T114 | D | A customer receives the same reminder many times (several workers, a retry, a crash between steps) or a burst of old stages at once | 2 | 2 | PV-219 sends only the latest due stage; PV-221 one row per domain, expiry and stage, written with the outbox row in one transaction | `DomainExpiryRemindersTest`, `DomainExpiryRemindersIntegrationTest` |
+| PV-T115 | S | A reminder is copied for phishing, or carries a link or name an attacker chose | 2 | 3 | PV-223 fixed `/my-domains` link on our own site, no token or sign-in link, name re-checked, no price | `EmailTemplatesTest` |
 
 ## 6. Residual risks
 
@@ -705,6 +722,7 @@ The facts:
 | R-40 | go54's renew reply is undocumented and go54 has no sandbox (R-3), so the renew call (section 4.24) has not been tried. A reply we misread can only make the job uncertain (then `confirm` and staff) or refund on an explicit `error`; success needs the sync to show an expiry that passes PV-145. go54's sync time zone is not stated (PV-197). | Staff watch the first live go54 renewal on the order page (a cheap `.name.ng` first, as R-3). |
 | R-41 | Dynadot's and Spaceship's name server calls (section 4.25) come from their documents and were not tried. Reading Spaceship's 422 as a host refusal is an inference. A misread answer can only tell the customer to check their hosts, send the change to staff, or retry; it never marks a change done without a 2xx. | Staff watch the first live change at each; the customer can always ask again. |
 | R-42 | Namecheap's and go54's name server calls (section 4.26) were not tried. go54's replies are undocumented and its update call's form shape (`nameservers[0]` …) differs from registration's (`nameservers[ns1]` …); we follow its documented sample. If go54 answers success with an empty or non-JSON body, each change reaches staff after its retries even though it worked. Reading Namecheap's `3031510` as a registry refusal comes from its name and a reader's comment. | Staff watch the first live change at each; if go54's success body is empty, record its shape and adjust PV-215 in a follow-up. |
+| R-43 | Reminders trust our own expiry record. A domain renewed directly at the registrar, or a renewal we could not confirm, can still get a reminder; a reminder email that bounces is only seen in the delivery reports. Members other than the owner are not emailed. | Accepted for launch; nightly registrar reconciliation (Sprint 9) and member notification preferences come later. |
 
 ## 7. Review log
 
@@ -749,3 +767,4 @@ The facts:
 | 15 Dec 2026 | Before code: section 4.24, PV-195 to PV-202, PV-T107 to PV-T109, R-40 (go54 renewal, from its approved actions and the sync reply already on record). R-33 closed. |
 | 15 Dec 2026 | Before code: section 4.25, PV-203 to PV-210, PV-T110, PV-T111, R-41 (name servers at Dynadot and Spaceship, from their API documents). R-36 narrowed to Namecheap and go54. |
 | 15 Dec 2026 | Before code: section 4.26, PV-211 to PV-218, PV-T112, PV-T113, R-42 (name servers at Namecheap, from the CEO screenshot of `setCustom`, and go54, from api-docs.go54.com). R-36 closed. |
+| 15 Dec 2026 | Before code: section 4.27, PV-219 to PV-226, PV-T114, PV-T115, R-43 (domain expiry reminders; first item of the domains-first launch). |
