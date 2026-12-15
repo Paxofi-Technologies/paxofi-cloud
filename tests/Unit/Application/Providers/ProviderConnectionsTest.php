@@ -89,8 +89,8 @@ final class ProviderConnectionsTest extends TestCase
         $overview = $this->connections->overview($this->staffId, AuditFixtures::client());
         $byProvider = array_column($overview, null, 'provider');
 
-        self::assertSame(['domainnameapi', 'namecheap', 'dynadot', 'spaceship', 'go54', 'hetzner', 'vultr', 'paystack', 'flutterwave'], array_keys($byProvider));
-        self::assertSame(['domains', 'domains', 'domains', 'domains', 'domains', 'servers', 'servers', 'payments', 'payments'], array_column($overview, 'category'));
+        self::assertSame(['domainnameapi', 'namecheap', 'dynadot', 'spaceship', 'go54', 'hetzner', 'vultr', 'powerdns', 'paystack', 'flutterwave'], array_keys($byProvider));
+        self::assertSame(['domains', 'domains', 'domains', 'domains', 'domains', 'servers', 'servers', 'servers', 'payments', 'payments'], array_column($overview, 'category'));
         self::assertSame(['username', 'api_key'], array_column($byProvider['go54']['fields'], 'name'));
         self::assertSame([false, true], array_column($byProvider['go54']['fields'], 'secret'), 'GO-2: the email is not secret, the key is');
         self::assertSame(['secret_key', 'webhook_secret_hash'], array_column($byProvider['flutterwave']['fields'], 'name'));

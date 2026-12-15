@@ -205,6 +205,77 @@ final class ProviderHttpClientTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string, bool}> */
+    public static function privateNetworkAddresses(): iterable
+    {
+        yield '10/8' => ['10.0.0.1', true];
+        yield '172.16/12' => ['172.31.255.1', true];
+        yield '192.168/16' => ['192.168.10.2', true];
+        yield 'IPv6 ULA' => ['fd12:3456::1', true];
+        yield 'public IPv4' => ['8.8.8.8', false];
+        yield 'public IPv6' => ['2606:4700::1111', false];
+        yield 'just outside 172.16/12' => ['172.32.0.1', false];
+        yield 'loopback' => ['127.0.0.1', false];
+        yield 'IPv6 loopback' => ['::1', false];
+        yield 'cloud metadata' => ['169.254.169.254', false];
+        yield 'CGNAT' => ['100.64.1.1', false];
+        yield 'IPv4-mapped private' => ['::ffff:10.0.0.1', false];
+        yield 'not an address' => ['pdns.internal', false];
+    }
+
+    #[DataProvider('privateNetworkAddresses')]
+    public function testAPrivateNetworkEndpointAcceptsOnlyPrivateRanges(string $ip, bool $private): void
+    {
+        self::assertSame($private, ProviderHttpClient::isPrivateNetworkAddress($ip));
+    }
+
+    public function testAPrivateNetworkEndpointRefusesAHostThatResolvesToAnyPublicAddress(): void
+    {
+        // DM-17: a DNS answer can never send the PowerDNS key to the internet.
+        $client = $this->client(['10.0.0.7', '8.8.8.8']);
+
+        $this->expectException(TransportFailure::class);
+        $this->expectExceptionMessage('outside the private network');
+        $client->vettedAddresses('pdns-api.internal.example.com', true);
+    }
+
+    public function testAPrivateNetworkEndpointResolvesPrivateAddressesAndAPublicOneStillRefusesThem(): void
+    {
+        self::assertSame(['10.0.0.7'], $this->client(['10.0.0.7'])->vettedAddresses('pdns-api.internal.example.com', true));
+
+        $this->expectException(TransportFailure::class);
+        $this->client(['10.0.0.7'])->vettedAddresses('api.example.com');
+    }
+
+    public function testOnlyAPrivateNetworkEndpointMayNameACaFileAndItKeepsVerificationOn(): void
+    {
+        $endpoint = new ProviderEndpoint('https://pdns-api.internal.example.com/api/v1', 'X-API-Key', '', 'application/json', true, '/etc/paxoficloud/dns-ca.pem');
+        $options = $this->client(['10.0.0.7'])->curlOptions($endpoint, ProviderRequest::get('/servers'), $this->credential(), ['10.0.0.7']);
+
+        self::assertSame('/etc/paxoficloud/dns-ca.pem', $options[CURLOPT_CAINFO]);
+        self::assertTrue($options[CURLOPT_SSL_VERIFYPEER]);
+        self::assertSame(2, $options[CURLOPT_SSL_VERIFYHOST]);
+        self::assertSame(['pdns-api.internal.example.com:443:10.0.0.7'], $options[CURLOPT_RESOLVE]);
+        self::assertArrayNotHasKey(CURLOPT_CAINFO, $this->client(['8.8.8.8'])->curlOptions(new ProviderEndpoint(self::BASE), ProviderRequest::get('/x'), $this->credential(), ['8.8.8.8']));
+
+        foreach ([[false, '/etc/paxoficloud/dns-ca.pem'], [true, 'dns-ca.pem'], [true, '/etc/../dns-ca.pem'], [true, '/etc/paxoficloud/dns-ca.key']] as [$private, $file]) {
+            try {
+                new ProviderEndpoint('https://pdns-api.internal.example.com/api/v1', 'X-API-Key', '', 'application/json', $private, $file);
+                self::fail('CA file accepted: ' . $file);
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testAPatchCarriesItsJsonBody(): void
+    {
+        $options = $this->client(['8.8.8.8'])->curlOptions(new ProviderEndpoint(self::BASE), ProviderRequest::patch('/zones/example.com', ['rrsets' => []]), $this->credential(), ['8.8.8.8']);
+
+        self::assertSame('PATCH', $options[CURLOPT_CUSTOMREQUEST]);
+        self::assertSame('{"rrsets":[]}', $options[CURLOPT_POSTFIELDS]);
+    }
+
     public function testRejectsUnsafeLimits(): void
     {
         $this->expectException(\InvalidArgumentException::class);
