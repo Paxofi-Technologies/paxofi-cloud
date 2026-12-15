@@ -80,8 +80,9 @@ final class PowerDnsZonesTest extends TestCase
     {
         $this->transport->expect('POST', self::ZONES, 201, ['id' => 'example.com.'])->expect('POST', self::ZONES, 409, ['error' => 'Conflict']);
 
-        self::assertSame(JobOutcome::SUCCEEDED, $this->zones()->createZone('example.com')->result);
-        self::assertSame(JobOutcome::SUCCEEDED, $this->zones()->createZone('example.com')->result);
+        $first = $this->zones()->createZone('example.com');
+        $second = $this->zones()->createZone('example.com');
+        self::assertSame([JobOutcome::SUCCEEDED, JobOutcome::SUCCEEDED], [$first->result, $second->result]);
 
         $this->transport->assertScriptConsumed();
         self::assertSame([
@@ -145,8 +146,9 @@ final class PowerDnsZonesTest extends TestCase
     {
         $this->transport->expect('DELETE', self::ZONES . '/example.com', 204)->expect('DELETE', self::ZONES . '/example.com', 404);
 
-        self::assertSame(JobOutcome::SUCCEEDED, $this->zones()->deleteZone('example.com')->result);
-        self::assertSame(JobOutcome::SUCCEEDED, $this->zones()->deleteZone('example.com')->result);
+        $first = $this->zones()->deleteZone('example.com');
+        $second = $this->zones()->deleteZone('example.com');
+        self::assertSame([JobOutcome::SUCCEEDED, JobOutcome::SUCCEEDED], [$first->result, $second->result]);
         $this->transport->assertScriptConsumed();
     }
 

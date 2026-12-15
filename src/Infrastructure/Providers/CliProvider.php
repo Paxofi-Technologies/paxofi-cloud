@@ -823,13 +823,6 @@ final readonly class CliProvider implements Provider
     }
 
     /**
-     * Check now (THREAT-MODEL-SERVICE-STATUS.md SS-1, SS-7): each service's fixed host, from the
-     * adapter's own endpoint and this deployment's environment setting. A service whose setting
-     * cannot be read is left out, and its check answers "not set up".
-     *
-     * @return array<string, string> host by MonitoredService value
-     */
-    /**
      * Our PowerDNS primary (ADR-003 rules 5, 6 and 10; domain management DM-17):
      * none until POWERDNS_API_URL names its private API address, so a
      * production without DNS servers keeps every real-domain change with
@@ -855,6 +848,13 @@ final readonly class CliProvider implements Provider
         )];
     }
 
+    /**
+     * Check now (THREAT-MODEL-SERVICE-STATUS.md SS-1, SS-7): each service's fixed host, from the
+     * adapter's own endpoint and this deployment's environment setting. A service whose setting
+     * cannot be read is left out, and its check answers "not set up".
+     *
+     * @return array<string, string> host by MonitoredService value
+     */
     private static function serviceHosts(string $appEnv): array
     {
         $endpoints = [
