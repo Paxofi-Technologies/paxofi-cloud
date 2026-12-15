@@ -8,6 +8,8 @@ use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
+use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
+use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -24,11 +26,15 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * codes, so a 400 is a clean refusal; a 409 can mean the domain is already
  * ours, so it is uncertain and only the lookup decides (PV-90). No premium,
  * coupon or reseller parameters are ever sent (PV-87). Privacy is changed
- * with `set_privacy` (§4.16, PV-128 to PV-131).
+ * with `set_privacy` (§4.16, PV-128 to PV-131). A domain is renewed with
+ * `renew` from the expiry year Dynadot holds (§4.23, PV-187 to PV-194).
  */
-final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger
+final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer
 {
     private const array CONTACTS = ['registrant_contact', 'admin_contact', 'tech_contact', 'billing_contact'];
+    /** PV-189: Unix milliseconds for 2000-01-01 and 2200-01-01 UTC. */
+    private const int EXPIRY_MIN_MS = 946_684_800_000;
+    private const int EXPIRY_MAX_MS = 7_258_118_400_000;
 
     public function __construct(private DynadotClient $client)
     {
@@ -117,6 +123,121 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
         return JobOutcome::retryUncertain('registration_unconfirmed');
     }
 
+    /**
+     * PV-187, PV-188, PV-190: read the domain first (a read buys nothing),
+     * then one renew call from the expiry year Dynadot holds.
+     */
+    public function renew(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $read = $this->client->call(DynadotOperation::DomainInfo, $request->domain);
+        } catch (RegistrarUnavailable $e) {
+            return match ($e->reason) {
+                'credential_missing' => JobOutcome::needsStaff('credential_missing'),
+                'credential_invalid' => JobOutcome::needsStaff('registrar_unauthorised'),
+                default => JobOutcome::retry('transport'),
+            };
+        }
+        $document = self::document($read);
+        $code = self::renewalCode($read, $document);
+        if (in_array($read->status, [301, 302], true) || in_array($code, [401, 403], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        if ($code === 404) {
+            return JobOutcome::needsStaff('domain_not_at_registrar');
+        }
+        if ($code === 429) {
+            return JobOutcome::retry('rate_limited');
+        }
+        $info = $code === 200 && self::success($read->status) ? self::domainInfo($document, $request->domain) : null;
+        $expiry = $info === null ? null : self::expirationDate($info['expiration_date'] ?? null);
+        if ($info === null || $expiry === null) {
+            return JobOutcome::retry('registrar_error');
+        }
+        if (($info['status'] ?? null) !== 'active') {
+            // Nothing was sent, so the line is refunded.
+            return JobOutcome::failed('registrar_refused');
+        }
+        if ($request->confirmedBy($expiry)) {
+            // PV-188: renewed outside this job; never charged again or claimed as ours.
+            return JobOutcome::needsStaff('renewed_elsewhere');
+        }
+
+        try {
+            $response = $this->client->call(DynadotOperation::Renew, $request->domain, [
+                'duration' => $request->years,
+                'year' => (int) $expiry->format('Y'),
+                'currency' => 'usd',
+                'no_renew_if_late_renew_fee_needed' => true,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return match ($e->reason) {
+                'credential_missing' => JobOutcome::needsStaff('credential_missing'),
+                'credential_invalid' => JobOutcome::needsStaff('registrar_unauthorised'),
+                default => JobOutcome::retryUncertain('transport'),
+            };
+        }
+        if (in_array($response->status, [301, 302], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        $document = self::document($response);
+        $code = self::renewalCode($response, $document);
+
+        // PV-190: Dynadot's own codes; the message is never read.
+        return match (true) {
+            $code === 200 && self::success($response->status) => self::renewed($document, $request),
+            $code === 400 => JobOutcome::failed('registrar_refused'),
+            $code === 401 => JobOutcome::needsStaff('registrar_unauthorised'),
+            $code === 402 => JobOutcome::needsStaff('registrar_balance_low'),
+            $code === 403 => JobOutcome::needsStaff('registrar_refused'),
+            $code === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $code === 429 => JobOutcome::retry('rate_limited'),
+            // 409 ("Order exists already"), 5xx and anything else may follow an order.
+            default => JobOutcome::retryUncertain('registrar_error'),
+        };
+    }
+
+    /** PV-145, PV-191: reads the expiry Dynadot holds; never sends a renewal. */
+    public function confirm(RenewalRequest $request): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DynadotOperation::DomainInfo, $request->domain);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+        }
+        $document = self::document($response);
+        $code = self::renewalCode($response, $document);
+        if (in_array($response->status, [301, 302], true) || in_array($code, [401, 403], true)) {
+            return JobOutcome::needsStaff('registrar_unauthorised');
+        }
+        if ($code === 404) {
+            return JobOutcome::needsStaff('domain_not_at_registrar');
+        }
+        if ($code === 429) {
+            return JobOutcome::retry('rate_limited');
+        }
+        $info = $code === 200 && self::success($response->status) ? self::domainInfo($document, $request->domain) : null;
+        $expiry = $info === null ? null : self::expirationDate($info['expiration_date'] ?? null);
+
+        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-189: Unix milliseconds as an integer or a string of digits, within 2000 to 2200; anything else is no date. */
+    public static function expirationDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (is_string($value) && preg_match('/^[1-9][0-9]{11,12}$/D', $value) === 1) {
+            $value = (int) $value;
+        }
+        if (!is_int($value) || $value < self::EXPIRY_MIN_MS || $value >= self::EXPIRY_MAX_MS) {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat('U', (string) intdiv($value, 1000), new \DateTimeZone('UTC'));
+
+        return $date === false ? null : $date;
+    }
+
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
     {
         try {
@@ -162,6 +283,36 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
         return JobOutcome::retryUncertain('registration_unconfirmed');
     }
 
+    /**
+     * PV-190: a 200 is a success only with an expiry that shows this renewal.
+     *
+     * @param array<array-key, mixed>|null $document
+     */
+    private static function renewed(?array $document, RenewalRequest $request): JobOutcome
+    {
+        $data = $document === null ? null : ($document['data'] ?? null);
+        $expiry = is_array($data) ? self::expirationDate($data['expiration_date'] ?? null) : null;
+
+        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /**
+     * `data.domain_info` when it names our domain, otherwise null.
+     *
+     * @param array<array-key, mixed>|null $document
+     * @return array<array-key, mixed>|null
+     */
+    private static function domainInfo(?array $document, string $domain): ?array
+    {
+        $data = $document === null ? null : ($document['data'] ?? null);
+        $info = is_array($data) ? ($data['domain_info'] ?? null) : null;
+        if (!is_array($info) || !is_string($info['domain_name'] ?? null) || strtolower($info['domain_name']) !== $domain) {
+            return null;
+        }
+
+        return $info;
+    }
+
     private static function success(int $status): bool
     {
         return $status >= 200 && $status <= 299;
@@ -188,6 +339,27 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
         $code = $document['code'] ?? null;
 
         return is_string($code) && preg_match('/^[1-5][0-9]{2}$/', $code) === 1 ? (int) $code : $response->status;
+    }
+
+    /**
+     * PV-190: an HTTP error status counts as it is. Inside a 2xx, the body's
+     * own `code`, which Dynadot's v2 documentation gives as a number, counts
+     * when it is a status number, as an integer or as digits. The message is
+     * never read.
+     *
+     * @param array<array-key, mixed>|null $document
+     */
+    private static function renewalCode(ProviderResponse $response, ?array $document): int
+    {
+        if (!self::success($response->status)) {
+            return $response->status;
+        }
+        $code = $document['code'] ?? null;
+        if (is_int($code) && $code >= 100 && $code <= 599) {
+            return $code;
+        }
+
+        return self::code($response, $document);
     }
 
     /** @return array<string, string> one inline contact (PV-87) */

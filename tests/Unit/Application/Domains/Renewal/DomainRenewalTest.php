@@ -89,7 +89,7 @@ final class DomainRenewalTest extends TestCase
     {
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-14T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live', 'namecheap' => 'live'], $this->costs, $this->settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live', 'namecheap' => 'live', 'dynadot' => 'live'], $this->costs, $this->settings, $rates, $this->clock);
 
         return new DomainRenewal($this->domains, $quotes, $this->billing, new InMemoryTaxRateStore(), $this->orders, $this->lock, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, '2026-10-01', $renewable ?? ['domainnameapi', 'go54']);
     }
@@ -272,7 +272,7 @@ final class DomainRenewalTest extends TestCase
 
     public function testProductionRenewsNowhereUntilAnAdapterShips(): void
     {
-        self::assertSame(['domainnameapi', 'namecheap', 'spaceship'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163, PV-185');
+        self::assertSame(['domainnameapi', 'namecheap', 'spaceship', 'dynadot'], DomainRenewal::renewableIn('production'), 'PV-156, PV-163, PV-185, PV-193');
         self::assertContains('domainnameapi', DomainRenewal::renewableIn('staging'));
     }
 
@@ -309,5 +309,22 @@ final class DomainRenewalTest extends TestCase
 
         $this->domains->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-12-10T00:00:00Z');
         self::assertNull($renewal()->quote(self::ALICE, self::DOMAIN)['reason'], 'DomainNameAPI still renews in grace');
+    }
+
+    public function testADynadotDomainIsRenewableOnlyUntilADayBeforeExpiry(): void
+    {
+        $this->costs->saveSnapshot('dynadot', ScriptedPriceFeed::list(['com' => 1000]), null, new \DateTimeImmutable('2026-12-14T02:30:00Z'));
+        $this->domains->domain(self::BOBS_DOMAIN, self::ALICE, 'alice-two.com', 'dynadot');
+        $renewal = fn (): DomainRenewal => $this->renewal(['domainnameapi', 'dynadot']);
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-15T12:00:01Z');
+        self::assertTrue($renewal()->quote(self::ALICE, self::BOBS_DOMAIN)['renewable'], 'a day and a second before expiry');
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-15T12:00:00Z');
+        $quote = $renewal()->quote(self::ALICE, self::BOBS_DOMAIN);
+        self::assertSame([false, DomainRenewalRefused::UNAVAILABLE, 'expiring'], [$quote['renewable'], $quote['reason'], $quote['state']], 'PV-192');
+
+        $this->domains->expiry[self::BOBS_DOMAIN] = new \DateTimeImmutable('2026-12-10T00:00:00Z');
+        self::assertSame(DomainRenewalRefused::UNAVAILABLE, $renewal()->quote(self::ALICE, self::BOBS_DOMAIN)['reason'], 'no Dynadot renewal in grace');
     }
 }

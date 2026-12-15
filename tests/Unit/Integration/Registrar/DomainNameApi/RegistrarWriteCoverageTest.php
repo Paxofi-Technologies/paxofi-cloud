@@ -109,11 +109,12 @@ final class RegistrarWriteCoverageTest extends TestCase
 
     public function testDynadotWritesAreRefusedBeforeTheCredentialAndReadsPass(): void
     {
-        // PV-85, PV-T61, PV-128: register and set_privacy are the only Dynadot writes, and the only non-GET calls.
+        // PV-85, PV-T61, PV-128, PV-187: register, set_privacy and renew are the only Dynadot writes, and the only non-GET calls.
         $writes = array_values(array_filter(DynadotOperation::cases(), static fn (DynadotOperation $o): bool => $o->spec()[2]->isWrite()));
-        self::assertSame([DynadotOperation::Register, DynadotOperation::Privacy], $writes);
+        self::assertSame([DynadotOperation::Register, DynadotOperation::Privacy, DynadotOperation::Renew], $writes);
         self::assertSame(['POST', RegistrarAction::Register], [DynadotOperation::Register->spec()[0], DynadotOperation::Register->spec()[2]]);
         self::assertSame(['PUT', RegistrarAction::Privacy], [DynadotOperation::Privacy->spec()[0], DynadotOperation::Privacy->spec()[2]]);
+        self::assertSame(['POST', RegistrarAction::Renew], [DynadotOperation::Renew->spec()[0], DynadotOperation::Renew->spec()[2]]);
         foreach (DynadotOperation::cases() as $operation) {
             if (!in_array($operation, $writes, true)) {
                 self::assertSame('GET', $operation->spec()[0], $operation->value);
@@ -136,9 +137,14 @@ final class RegistrarWriteCoverageTest extends TestCase
             self::fail('a Dynadot privacy change went out with writes disabled');
         } catch (RegistrarWritesDisabled) {
         }
+        try {
+            $client->call(DynadotOperation::Renew, 'example.com', ['duration' => 1, 'year' => 2027, 'currency' => 'usd', 'no_renew_if_late_renew_fee_needed' => true]);
+            self::fail('a Dynadot renewal went out with writes disabled');
+        } catch (RegistrarWritesDisabled) {
+        }
         self::assertSame(0, $credentials->loads, 'the credential was never even loaded');
         self::assertSame([], $transport->sent);
-        self::assertCount(2, $audit->events);
+        self::assertCount(3, $audit->events);
 
         // Reads pass the guard even with writes disabled, and only then is the credential loaded.
         $transport->expect('GET', '/domains/get_tld_price', 200, ['code' => 200, 'data' => ['currency' => 'USD', 'tld_price_list' => []]])
