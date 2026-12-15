@@ -43,12 +43,13 @@ final readonly class CreditAvailability
              WHERE l.account_code = :code AND l.customer_account_id = :account AND e.currency = :currency',
             ['code' => LedgerAccount::CustomerCredit->value, 'account' => $accountId, 'currency' => $currency->value],
         )[0] ?? [], 'credit');
+        // The prefix is a SQL literal, not a bound value: a bound utf8mb4 string cannot be joined to the ascii attempt id (MySQL error 1267).
         $held = Row::int($this->repository->fetchAll(
             'SELECT COALESCE(SUM(r.amount_minor), 0) AS held FROM refunds r
              WHERE r.account_id = :account AND r.currency = :currency AND r.destination = :gateway AND r.id <> :except
                AND (r.state IN (:approved, :submitted)
                     OR (r.state = :pending AND NOT EXISTS (
-                        SELECT 1 FROM journal_entries p WHERE p.source_key = CONCAT(:payment_prefix, r.attempt_id))))',
+                        SELECT 1 FROM journal_entries p WHERE p.source_key = CONCAT(\'' . EntryKind::Payment->value . ':\', r.attempt_id))))',
             [
                 'account' => $accountId,
                 'currency' => $currency->value,
@@ -57,7 +58,6 @@ final readonly class CreditAvailability
                 'approved' => RefundState::Approved->value,
                 'submitted' => RefundState::Submitted->value,
                 'pending' => RefundState::PendingApproval->value,
-                'payment_prefix' => EntryKind::Payment->value . ':',
             ],
         )[0] ?? [], 'held');
 
