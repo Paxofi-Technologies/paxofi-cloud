@@ -110,7 +110,7 @@ final readonly class MysqlDomainAutoRenewStore implements DomainAutoRenewStore
             $order = $row['order_number'] ?? null;
             $outcome = $row['outcome'] ?? null;
             $statuses[Row::string($row, 'id')] = new AutoRenewStatus(
-                (int) ($row['enabled'] ?? 0) === 1,
+                ($row['enabled'] ?? null) !== null && Row::int($row, 'enabled') === 1,
                 is_string($outcome) ? $outcome : null,
                 is_string($order) ? $order : null,
                 is_string($finished) ? self::time($finished) : null,

@@ -59,7 +59,7 @@ final readonly class DomainAutoRenew
         }
         // The account's own domain only; another account's is the same as an unknown id.
         $domain = $this->domains->find($accountId, $domainId) ?? throw new DomainAutoRenewRefused(DomainAutoRenewRefused::NOT_FOUND);
-        if (($this->store->current($domain->id)?->enabled ?? false) === $enabled) {
+        if (($this->store->current($domain->id)->enabled ?? false) === $enabled) {
             return ['domain_id' => $domain->id, 'enabled' => $enabled, 'changed' => false];
         }
         if ($enabled) {
@@ -107,7 +107,7 @@ final readonly class DomainAutoRenew
             $status = $statuses[$domain->id] ?? null;
             $rows[] = [
                 'domain_id' => $domain->id,
-                'enabled' => $status?->enabled ?? false,
+                'enabled' => $status->enabled ?? false,
                 'offered' => $this->renewal->autoRenewOffered($domain),
                 'last_outcome' => $status?->lastOutcome,
                 'last_order_number' => $status?->lastOrderNumber,

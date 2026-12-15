@@ -56,7 +56,7 @@ final class InMemoryDomainAutoRenewStore implements DomainAutoRenewStore
                 }
             }
             $statuses[$id] = new AutoRenewStatus(
-                $this->current($id)?->enabled ?? false,
+                $this->current($id)->enabled ?? false,
                 $last['outcome'] ?? null,
                 $last === null || $last['order'] === null ? null : ($this->orderNumbers[$last['order']] ?? null),
                 $last['finished'] ?? null,

@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewRefused;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\Privacy\OpenRenewal;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
@@ -159,7 +160,7 @@ final class DomainAutoRenewTest extends TestCase
     public function testEveryDomainStartsWithAutoRenewOff(): void
     {
         self::assertNull($this->store->current(self::DOMAIN));
-        $view = $this->service()->view(self::ALICE, [$this->domains->find(self::ALICE, self::DOMAIN)]);
+        $view = $this->service()->view(self::ALICE, [$this->owned(self::ALICE, self::DOMAIN)]);
         self::assertFalse($view['domains'][0]['enabled']);
     }
 
@@ -248,7 +249,7 @@ final class DomainAutoRenewTest extends TestCase
             $this->change($i % 2 === 0);
         }
         try {
-            $this->change(DomainAutoRenew::PER_HOUR % 2 === 0);
+            $this->change($i % 2 === 0);
             self::fail('expected too_many_requests');
         } catch (DomainAutoRenewRefused $e) {
             self::assertSame(DomainAutoRenewRefused::TOO_MANY, $e->reason);
@@ -265,7 +266,7 @@ final class DomainAutoRenewTest extends TestCase
         $this->store->candidates = [$this->candidate()];
         $this->worker()->runOnce();
 
-        $view = $this->service()->view(self::ALICE, [$this->domains->find(self::ALICE, self::DOMAIN), $this->domains->find(self::BOB, self::BOBS_DOMAIN)]);
+        $view = $this->service()->view(self::ALICE, [$this->owned(self::ALICE, self::DOMAIN), $this->owned(self::BOB, self::BOBS_DOMAIN)]);
 
         self::assertSame(['amount' => 5_000_000 - self::TOTAL, 'currency' => 'NGN'], $view['credit']);
         self::assertSame('2026-12-15', $view['terms_version']);
@@ -470,6 +471,14 @@ final class DomainAutoRenewTest extends TestCase
         self::assertTrue($again['replayed']);
         self::assertSame($first['order_id'], $again['order_id']);
         self::assertCount(1, $this->orders->orders);
+    }
+
+    private function owned(string $accountId, string $domainId): OwnedDomain
+    {
+        $domain = $this->domains->find($accountId, $domainId);
+        self::assertNotNull($domain);
+
+        return $domain;
     }
 
     private function refusedWithRenewal(\Closure $call): void

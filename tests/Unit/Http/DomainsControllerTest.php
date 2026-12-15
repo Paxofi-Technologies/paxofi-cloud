@@ -251,7 +251,12 @@ final class DomainsControllerTest extends TestCase
         $rows = $autoRenew['domains'];
         self::assertIsArray($rows);
         self::assertCount(2, $rows);
-        $byId = array_column($rows, null, 'domain_id');
+        $byId = [];
+        foreach ($rows as $row) {
+            self::assertIsArray($row);
+            self::assertIsString($row['domain_id'] ?? null);
+            $byId[$row['domain_id']] = $row;
+        }
         self::assertFalse($byId[$domain]['enabled']);
         self::assertTrue($byId[$domain]['offered']);
         self::assertFalse($byId[self::DOMAIN]['offered']);
