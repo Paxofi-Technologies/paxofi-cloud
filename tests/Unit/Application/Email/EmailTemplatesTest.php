@@ -627,7 +627,7 @@ final class EmailTemplatesTest extends TestCase
         $week = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::DOMAIN_EXPIRY_REMINDER, $params, 'k1');
         // 23:30 UTC is the next day in Lagos.
         self::assertSame('example.com.ng expires on 2 Mar 2027', $week->subject);
-        self::assertStringContainsString('Hi Ada,', $week->textBody);
+        self::assertStringContainsString('Hi Ada Obi,', $week->textBody);
         self::assertStringContainsString('in about 7 days', $week->textBody);
         self::assertStringContainsString('https://cloud.paxofi.com/my-domains', $week->textBody);
         self::assertStringContainsString('href="https://cloud.paxofi.com/my-domains"', $week->htmlBody);
