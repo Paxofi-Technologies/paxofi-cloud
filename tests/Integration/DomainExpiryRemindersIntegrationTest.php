@@ -141,12 +141,9 @@ final class DomainExpiryRemindersIntegrationTest extends IntegrationTestCase
         self::assertArrayHasKey(self::SOON, $this->due());
         self::assertTrue($this->store->record($soon, ExpiryReminder::D1, $this->now, null));
 
-        $row = self::pdo()->query("SELECT stage, emailed FROM domain_expiry_reminders WHERE domain_id = '" . self::SOON . "' ORDER BY sent_at");
-        self::assertNotFalse($row);
-        self::assertSame([['stage' => 'd7', 'emailed' => 1], ['stage' => 'd1', 'emailed' => 0]], array_map(
-            static fn (array $r): array => ['stage' => $r['stage'], 'emailed' => (int) $r['emailed']],
-            $row->fetchAll(\PDO::FETCH_ASSOC),
-        ));
+        $rows = self::pdo()->query("SELECT CONCAT(stage, ':', emailed) FROM domain_expiry_reminders WHERE domain_id = '" . self::SOON . "' ORDER BY sent_at");
+        self::assertNotFalse($rows);
+        self::assertSame(['d7:1', 'd1:0'], $rows->fetchAll(\PDO::FETCH_COLUMN), 'PV-222: emailed only when there was someone to email');
     }
 
     public function testAFailedEmailLeavesNoReminderRow(): void
@@ -166,6 +163,6 @@ final class DomainExpiryRemindersIntegrationTest extends IntegrationTestCase
 
     public function testTheRuntimeUserCannotChangeOrDeleteAReminder(): void
     {
-        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['domain_expiry_reminders'] ?? null);
+        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['domain_expiry_reminders']);
     }
 }
