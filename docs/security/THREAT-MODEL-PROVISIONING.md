@@ -571,18 +571,18 @@ Written before the code, 15 Dec 2026 (domains-first launch plan, item A2; regist
 | PV-233 | **Audit.** A new request is audited as `domain.restore_requested` with the domain ID only. |
 | PV-234 | **No new personal data.** The row holds IDs, the expiry and the time. Nothing about the request is logged beyond the audit event and the alert's codes. |
 
-### 4.29 DNS zone at registration (PV-235 to PV-240)
+### 4.30 DNS zone at registration (PV-247 to PV-252)
 
 Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management). When the default name servers include our own (`ns1` to `ns3.paxoficloud.com`), a domain bought before its zone exists on our DNS servers would not resolve. The registration job therefore makes the zone first.
 
 | ID | Decision |
 |---|---|
-| PV-235 | **When.** Only when `DOMAIN_DEFAULT_NAMESERVERS` lists at least one of our name servers. With other name servers, or none, registration is unchanged (PV-18). |
-| PV-236 | **Which DNS servers.** A simulated registrar uses the DNS simulator; a real registrar uses our PowerDNS primary. Production has none until `POWERDNS_API_URL` is set, and writes still need `DNS_WRITES=enabled`. With none, the job goes to `needs_staff` with `dns_unavailable` and nothing is bought. |
-| PV-237 | **Zone first, then buy.** The zone is made before the register call. A zone that already exists counts as made. If the DNS servers do not answer, the job is retried (`dns_zone_pending`) and nothing is bought; any other refusal goes to `needs_staff` with `dns_zone_failed`. Both are audited as `domain.dns_zone_not_created` with the order, line, DNS provider and code. |
-| PV-238 | **After a refused registration.** When the registrar refuses the name (`failed`), the zone is removed again, but only when no domain of that name is held with us, because an existing zone may belong to it. A zone that cannot be removed is audited as `domain.dns_zone_left` and stays empty. |
-| PV-239 | **Uncertain results keep the zone.** A retry, an uncertain attempt or a registration still processing keeps the zone, because the domain may yet be ours. |
-| PV-240 | **No new data.** The zone holds no records until the customer adds them (DNS changes go through the DNS worker as before). The audit events carry IDs, the provider and the code only. |
+| PV-247 | **When.** Only when `DOMAIN_DEFAULT_NAMESERVERS` lists at least one of our name servers. With other name servers, or none, registration is unchanged (PV-18). |
+| PV-248 | **Which DNS servers.** A simulated registrar uses the DNS simulator; a real registrar uses our PowerDNS primary. Production has none until `POWERDNS_API_URL` is set, and writes still need `DNS_WRITES=enabled`. With none, the job goes to `needs_staff` with `dns_unavailable` and nothing is bought. |
+| PV-249 | **Zone first, then buy.** The zone is made before the register call. A zone that already exists counts as made. If the DNS servers do not answer, the job is retried (`dns_zone_pending`) and nothing is bought; any other refusal goes to `needs_staff` with `dns_zone_failed`. Both are audited as `domain.dns_zone_not_created` with the order, line, DNS provider and code. |
+| PV-250 | **After a refused registration.** When the registrar refuses the name (`failed`), the zone is removed again, but only when no domain of that name is held with us, because an existing zone may belong to it. A zone that cannot be removed is audited as `domain.dns_zone_left` and stays empty. |
+| PV-251 | **Uncertain results keep the zone.** A retry, an uncertain attempt or a registration still processing keeps the zone, because the domain may yet be ours. |
+| PV-252 | **No new data.** The zone holds no records until the customer adds them (DNS changes go through the DNS worker as before). The audit events carry IDs, the provider and the code only. |
 
 ## 5. Threats (STRIDE)
 
@@ -705,8 +705,8 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | PV-T115 | S | A reminder is copied for phishing, or carries a link or name an attacker chose | 2 | 3 | PV-223 fixed `/my-domains` link on our own site, no token or sign-in link, name re-checked, no price | `EmailTemplatesTest` |
 | PV-T116 | T | A customer asks to restore another account's domain, or a domain that is not expired, to get staff to act on it | 2 | 2 | PV-229 lookup by id and account in SQL, 404 for both; offered only in the PV-228 states | `DomainRestoreRequestsTest`, `DomainRestoreIntegrationTest` |
 | PV-T117 | D | Repeated restore requests flood staff with alerts | 2 | 2 | PV-230 one row per domain and expiry, 10 an hour per account; PV-231 one alert per order and type a day, 20 an hour | `DomainRestoreRequestsTest` |
-| PV-T118 | T | Clean-up after a refused registration removes the zone of a domain another customer already holds with us | 2 | 3 | PV-238 removes only when no domain of that name is held; PV-239 keeps the zone on any uncertain result | `DomainRegisterHandlerTest` |
-| PV-T119 | D | A domain that uses our name servers is bought while it cannot resolve | 2 | 2 | PV-236 no DNS servers means `needs_staff` before buying; PV-237 zone first, retried while the DNS servers are unreachable | `DomainRegisterHandlerTest` |
+| PV-T123 | T | Clean-up after a refused registration removes the zone of a domain another customer already holds with us | 2 | 3 | PV-250 removes only when no domain of that name is held; PV-251 keeps the zone on any uncertain result | `DomainRegisterHandlerTest` |
+| PV-T124 | D | A domain that uses our name servers is bought while it cannot resolve | 2 | 2 | PV-248 no DNS servers means `needs_staff` before buying; PV-249 zone first, retried while the DNS servers are unreachable | `DomainRegisterHandlerTest` |
 
 ## 6. Residual risks
 
@@ -802,4 +802,4 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | 15 Dec 2026 | Before code: section 4.26, PV-211 to PV-218, PV-T112, PV-T113, R-42 (name servers at Namecheap, from the CEO screenshot of `setCustom`, and go54, from api-docs.go54.com). R-36 closed. |
 | 15 Dec 2026 | Before code: section 4.27, PV-219 to PV-226, PV-T114, PV-T115, R-43 (domain expiry reminders; first item of the domains-first launch). |
 | 15 Dec 2026 | Before code: section 4.28, PV-227 to PV-234, PV-T116, PV-T117, R-44 (grace, redemption and restore requests; launch plan item A2, DOM-014). |
-| 15 Dec 2026 | With the code: section 4.29, PV-235 to PV-240, PV-T118, PV-T119 (DNS zone made on our DNS servers before a domain that uses them is bought; ADR-003 rule 7). |
+| 15 Dec 2026 | With the code: section 4.30, PV-247 to PV-252, PV-T123, PV-T124 (DNS zone made on our DNS servers before a domain that uses them is bought; ADR-003 rule 7). |

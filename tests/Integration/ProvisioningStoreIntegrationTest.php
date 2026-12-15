@@ -466,7 +466,7 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertSame('100001', $line->billToPostcode);
         self::assertNull($this->registrations->line($this->orderId, 9));
 
-        // PV-238: a name is held once a domain of that name is recorded, whoever's it is.
+        // PV-250: a name is held once a domain of that name is recorded, whoever's it is.
         self::assertFalse($this->registrations->nameHeld('paxofi-test.com.ng'));
 
         // PV-23: recording the same line twice keeps the first row.
