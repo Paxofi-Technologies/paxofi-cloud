@@ -14,7 +14,8 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
  * the provisioning engine (PV-24, PV-57): register (a write) and the
  * approved domain sync read, whose `{domain}` is filled only with a checked
  * domain name, and the availability lookup (GO-14), which the API check also makes
- * with a fixed made-up name (GO-15), and the renew call (PV-195, a write).
+ * with a fixed made-up name (GO-15), the renew call (PV-195, a write) and
+ * the name server update (PV-214, a write).
  * `/version` is not here: go54 refuses it for reseller connections
  * ("Action is not allowed").
  */
@@ -27,6 +28,7 @@ enum Go54Operation: string
     case DomainSync = 'domain_sync';
     case Lookup = 'lookup';
     case Renew = 'renew';
+    case NameServers = 'nameservers';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -45,6 +47,8 @@ enum Go54Operation: string
             self::Lookup => ['POST', '/domains/lookup', RegistrarAction::Availability],
             // PV-195: the renew call of go54's approved actions; a write.
             self::Renew => ['POST', '/order/domains/renew', RegistrarAction::Renew],
+            // PV-214: go54's approved "Update the Nameservers of a Domain"; a write.
+            self::NameServers => ['POST', '/domains/{domain}/nameservers', RegistrarAction::NameServers],
         };
     }
 

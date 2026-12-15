@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Go54;
 
+use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
@@ -24,9 +25,10 @@ use PaxofiCloud\Integration\Provider\Http\TransportFailure;
  * domain sync before the job succeeds. Only the status and the `error`,
  * `active` and `expirydate` fields are read. A domain is renewed with the
  * approved renew action, checked by the same sync before and after
- * (§4.24, PV-195 to PV-202).
+ * (§4.24, PV-195 to PV-202). Name servers are set with the approved update
+ * call (§4.26, PV-214, PV-215).
  */
-final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer
+final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer, DomainNameServerChanger
 {
     /** serialize([]) base64-encoded: "no extra registry fields", as the module sends them. */
     private const string NO_DOMAIN_FIELDS = 'YTowOnt9';
@@ -192,6 +194,40 @@ final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer
         $expiry = $body === null || array_is_list($body) || array_key_exists('error', $body) ? null : self::expiryDate($body['expirydate'] ?? null);
 
         return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-214, PV-215: a write, behind the DR-4 guard; only the name and the hosts are sent. */
+    public function changeNameServers(string $domain, array $hosts): JobOutcome
+    {
+        $form = ['domain' => $domain];
+        foreach ($hosts as $i => $host) {
+            $form['nameservers[' . $i . ']'] = $host;
+        }
+        try {
+            $response = $this->client->call(Go54Operation::NameServers, $domain, $form);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable) {
+            return JobOutcome::needsStaff('credential_missing');
+        } catch (TransportFailure) {
+            return JobOutcome::retry('transport');
+        }
+        $status = $response->status;
+        $decoded = self::json($response);
+        // A JSON object, `{}` included: the decoder cannot tell `{}` from `[]`, so the text's first character does.
+        $body = $decoded !== null && str_starts_with(ltrim($response->body), '{') ? $decoded : null;
+        $ok = $status >= 200 && $status <= 299;
+
+        // PV-215: only the status, the shape and a string `error` count; the text is never read.
+        return match (true) {
+            in_array($status, [301, 302, 401, 403], true) => JobOutcome::needsStaff('registrar_unauthorised'),
+            $status === 429 => JobOutcome::retry('rate_limited'),
+            $ok && is_string($body['error'] ?? null), $status === 400 => JobOutcome::failed('nameservers_refused'),
+            $ok => $body !== null && !array_key_exists('error', $body) ? JobOutcome::succeeded() : JobOutcome::retry('provider_error'),
+            $status === 404 => JobOutcome::needsStaff('domain_not_at_registrar'),
+            $status >= 400 && $status <= 499 => JobOutcome::needsStaff('registrar_refused'),
+            default => JobOutcome::retry('provider_error'),
+        };
     }
 
     /** PV-197: the date of a PV-58 `expirydate`, as UTC midnight (go54 states no zone); anything else is null. */

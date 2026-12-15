@@ -124,7 +124,7 @@ final class DomainNameServersTest extends TestCase
 
     public function testOnlyRegistrarsWithABuiltCallAndNotPastGrace(): void
     {
-        $this->domains->domain('f2000000000000000000000000000002', self::ACCOUNT, 'example.net', 'namecheap');
+        $this->domains->domain('f2000000000000000000000000000002', self::ACCOUNT, 'example.net', 'retired');
         self::assertSame(DomainNameServersRefused::UNAVAILABLE, $this->refusal(['domain_id' => 'f2000000000000000000000000000002', 'nameservers' => ['a.b.co', 'c.d.co']])->reason);
 
         // Within grace a change is still allowed; once grace has ended it is not.

@@ -60,7 +60,7 @@ final class DomainNameServersIntegrationTest extends IntegrationTestCase
                 billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
             VALUES (?, 'PXO-2026-000001', ?, ?, 'fulfilled', 'NGN', 200, 0, 200, 'NG', 'VAT', 750, 'NG', NULL, 0, 'v1', 'key-0000000000000001', REPEAT('h', 64), NOW(6), NOW(6), NOW(6))")
             ->execute([self::ORDER, self::ALICE, self::IDENTITY]);
-        foreach ([[1, 'ns-test.com', 'domainnameapi', self::DNA], [2, 'ns-test.net', 'namecheap', self::NC]] as [$no, $name, $registrar, $id]) {
+        foreach ([[1, 'ns-test.com', 'domainnameapi', self::DNA], [2, 'ns-test.net', 'retired', self::NC]] as [$no, $name, $registrar, $id]) {
             $pdo->prepare("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id)
                 VALUES (?, ?, 'domain_register', ?, 1, 100, 0, 100, 100, ?, 50, 'USD', REPEAT('f', 32))")
                 ->execute([self::ORDER, $no, $name, $registrar]);

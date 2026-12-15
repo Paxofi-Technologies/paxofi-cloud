@@ -63,13 +63,13 @@ final class Go54ClientTest extends TestCase
         $this->client()->probe('register');
     }
 
-    public function testOnlyRegisterAndRenewAreWritesAndAreRefusedWithWritesOff(): void
+    public function testOnlyRegisterRenewAndNameServersAreWritesAndAreRefusedWithWritesOff(): void
     {
         foreach (Go54Operation::cases() as $op) {
             [$method, , $action] = $op->spec();
-            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Renew], true), $action->isWrite(), $op->value);
+            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Renew, Go54Operation::NameServers], true), $action->isWrite(), $op->value);
             // The lookup (GO-14) and the domain sync (PV-57) are POSTs (they send a form) but only read.
-            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Renew, Go54Operation::Lookup, Go54Operation::DomainSync], true) ? 'POST' : 'GET', $method, $op->value);
+            self::assertSame(in_array($op, [Go54Operation::Register, Go54Operation::Renew, Go54Operation::NameServers, Go54Operation::Lookup, Go54Operation::DomainSync], true) ? 'POST' : 'GET', $method, $op->value);
         }
         try {
             $this->client()->call(Go54Operation::Register, null, ['domain' => 'example.com.ng']);
@@ -79,6 +79,11 @@ final class Go54ClientTest extends TestCase
         try {
             $this->client()->call(Go54Operation::Renew, null, ['domain' => 'example.com.ng', 'regperiod' => '1']);
             self::fail('a renewal went out with writes disabled (PV-195)');
+        } catch (RegistrarWritesDisabled) {
+        }
+        try {
+            $this->client()->call(Go54Operation::NameServers, 'example.com.ng', ['domain' => 'example.com.ng', 'nameservers[0]' => 'ns1.example.net']);
+            self::fail('a name server change went out with writes disabled (PV-214)');
         } catch (RegistrarWritesDisabled) {
         }
         self::assertSame([], $this->transport->sent);

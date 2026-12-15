@@ -22,6 +22,7 @@ enum NamecheapOperation: string
     case WhoisguardGetList = 'namecheap.whoisguard.getList';
     case WhoisguardEnable = 'namecheap.whoisguard.enable';
     case WhoisguardDisable = 'namecheap.whoisguard.disable';
+    case DnsSetCustom = 'namecheap.domains.dns.setCustom';
 
     public function action(): RegistrarAction
     {
@@ -34,6 +35,8 @@ enum NamecheapOperation: string
             // PV-132, PV-133: the list is a read; enable and disable are privacy writes.
             self::WhoisguardGetList => RegistrarAction::DomainDetails,
             self::WhoisguardEnable, self::WhoisguardDisable => RegistrarAction::Privacy,
+            // PV-212: setting name servers is a write.
+            self::DnsSetCustom => RegistrarAction::NameServers,
         };
     }
 }
