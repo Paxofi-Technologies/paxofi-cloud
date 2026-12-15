@@ -13,13 +13,27 @@ import {
   publicConsentText,
   requestPrivacyChange,
   NG_STILL_PUBLIC,
+  requestRestore,
+  RESTORE_ERRORS,
   UNCHANGEABLE_TEXT,
   type OwnedDomain,
   type Privacy,
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { NameServersDialog } from './NameServersDialog';
-import { fetchRenewalQuote, placeRenewal, RENEWAL_STATE_LABELS, renewalMessage, renewalProminent, renewalState, type RenewalQuote, type RenewalState } from '../lib/renewal';
+import {
+  changesClosed,
+  fetchRenewalQuote,
+  placeRenewal,
+  RENEWAL_STATE_LABELS,
+  renewalMessage,
+  renewalOffered,
+  renewalProminent,
+  renewalState,
+  restoreOffered,
+  type RenewalQuote,
+  type RenewalState,
+} from '../lib/renewal';
 
 export interface MyDomainsScreenProps {
   csrfToken: string;
@@ -40,7 +54,13 @@ const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
 
 const dateText = (iso: string): string => new Date(iso).toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
 
-const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger'>> = { active: 'success', expiring: 'warning', grace: 'danger', expired: 'danger' };
+const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger'>> = {
+  active: 'success',
+  expiring: 'warning',
+  grace: 'danger',
+  redemption: 'danger',
+  expired: 'danger',
+};
 
 /**
  * The customer's registered domains with a WHOIS privacy switch
@@ -63,6 +83,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
   const [placing, setPlacing] = useState(false);
   const renewKey = useRef('');
   const [nsFor, setNsFor] = useState<OwnedDomain | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -132,6 +153,24 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
     setRenewing(null);
   }
 
+  /** PV-229: one click asks staff; nothing is charged and the button becomes "Restore requested". */
+  async function askRestore(domain: OwnedDomain) {
+    setNotice(null);
+    setError(null);
+    setRestoring(domain.id);
+    const result = await requestRestore(domain.id, csrfToken, fetchImpl);
+    setRestoring(null);
+    if (result.kind === 'ok') {
+      const updated = parseDomain((result.data as { domain?: unknown } | null)?.domain);
+      if (updated) setDomains((list) => list?.map((d) => (d.id === updated.id ? updated : d)) ?? list);
+      setNotice(`We have asked our team to restore ${domain.name}. We will email you the restore price before anything is charged.`);
+      return;
+    }
+    if (result.kind === 'throttled') setError(`Too many requests. Try again in ${describeWait(result.retryAfterSeconds)}.`);
+    else if (result.kind === 'rejected') setError(RESTORE_ERRORS[result.code] ?? 'We could not send your request. Please try again.');
+    else setError('We could not reach PaxofiCloud. Check your connection and try again.');
+  }
+
   const toPublic = asking?.to === 'public';
   const price = quote?.price ?? null;
 
@@ -189,7 +228,26 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                     <td>{dateText(d.expiresAt)}</td>
                     <td>
                       <Badge tone={STATE_TONES[renewalState(d)]}>{RENEWAL_STATE_LABELS[renewalState(d)]}</Badge>
-                      {renewalState(d) === 'grace' && <p className="pc-small pc-muted">Renew by {dateText(d.graceEndsAt)} to keep it.</p>}
+                      {renewalState(d) === 'grace' && d.restore.renewsAfterExpiry && <p className="pc-small pc-muted">Renew by {dateText(d.graceEndsAt)} to keep it.</p>}
+                      {renewalState(d) === 'grace' && !d.restore.renewsAfterExpiry && (
+                        <p className="pc-small pc-muted">This domain can no longer be renewed online. Ask us to restore it by {dateText(d.graceEndsAt)}.</p>
+                      )}
+                      {renewalState(d) === 'redemption' && (
+                        <p className="pc-small pc-muted">
+                          It can still be restored until {dateText(d.redemptionEndsAt)}. A restore fee applies; we confirm it before you pay.
+                        </p>
+                      )}
+                      {renewalState(d) === 'expired' && <p className="pc-small pc-muted">This domain is no longer registered to you.</p>}
+                      {restoreOffered(d) && d.restore.requestedAt !== null && (
+                        <p className="pc-small pc-muted">Restore requested on {dateText(d.restore.requestedAt)}. We will email you the price.</p>
+                      )}
+                      {canManage && restoreOffered(d) && d.restore.requestedAt === null && (
+                        <div>
+                          <Button variant="secondary" size="sm" disabled={restoring === d.id} onClick={() => void askRestore(d)} aria-label={`Ask us to restore ${d.name}`}>
+                            Ask us to restore
+                          </Button>
+                        </div>
+                      )}
                       {d.renewalOrder && (
                         <p className="pc-small pc-muted">
                           Renewal awaiting payment (invoice {d.renewalOrder.invoiceNumber}).{' '}
@@ -200,7 +258,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                           )}
                         </p>
                       )}
-                      {canRenew && !d.renewalOrder && renewalState(d) !== 'expired' && (
+                      {canRenew && !d.renewalOrder && renewalOffered(d) && (
                         <div>
                           {renewalProminent(d) ? (
                             <Button variant="secondary" size="sm" onClick={() => openRenewal(d)}>
@@ -227,7 +285,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                       {nameServerChangeOpen(d.nameServers) && <p className="pc-small pc-muted">Changing…</p>}
                       {nameServerProblem(d.nameServers) && <p className="pc-small pc-muted">{nameServerProblem(d.nameServers)}</p>}
                       {!d.nameServers.changeable && <p className="pc-small pc-muted">Name server changes are not available for this domain yet</p>}
-                      {canManage && d.nameServers.changeable && renewalState(d) !== 'expired' && (
+                      {canManage && d.nameServers.changeable && !changesClosed(d) && (
                         <div>
                           <Button
                             variant="secondary"
@@ -252,7 +310,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                       {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
                     <td>
-                      {canManage && d.changeable && (
+                      {canManage && d.changeable && !changesClosed(d) && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
                           {d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>

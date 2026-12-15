@@ -63,6 +63,8 @@ final readonly class RuntimeGrants
         'domain_nameserver_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
         // Domain expiry reminders (PV-221): one row per domain, expiry and stage, written once.
         'domain_expiry_reminders' => ['SELECT', 'INSERT'],
+        // Restore requests (PV-230): one row per domain and expiry, written once.
+        'domain_restore_requests' => ['SELECT', 'INSERT'],
         // Automatic refunds of undelivered lines (PV-38): one row per order, written once.
         'order_compensations' => ['SELECT', 'INSERT'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.

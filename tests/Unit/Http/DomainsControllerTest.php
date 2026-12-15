@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Http;
 
 use Paxofi\Core\Http\Request;
+use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
+use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
+use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Identity\Session\IssuedSession;
 use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -13,9 +16,16 @@ use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\FixedProvisioningAlertStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
+use PaxofiCloud\Tests\Support\InMemoryDomainRestoreRequestStore;
+use PaxofiCloud\Tests\Support\InMemoryRedis;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\InMemorySessionStore;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
 
 /** The customer's Domains API (THREAT-MODEL-PROVISIONING.md PV-114; PV-T73, PV-T75). */
@@ -115,5 +125,40 @@ final class DomainsControllerTest extends TestCase
         }
         $other = $this->post($this->signIn(self::OTHER), ['domain_id' => self::DOMAIN, 'privacy' => 'public', 'consent' => true]);
         self::assertSame(404, $other->status(), 'PV-T73: another account\'s domain is not found');
+    }
+
+    /** PV-229, PV-230: the body names the domain only; another account's domain is 404; a repeat is 200. */
+    public function testARestoreRequest(): void
+    {
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-14T09:00:00Z'));
+        $this->store->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-11-01T00:00:00Z');
+        $trail = new AuditTrail(new InMemoryAuditLog(), $clock, new RecordingLogger());
+        $alerts = new ProvisioningStaffAlerts(new FixedProvisioningAlertStore(), new InMemoryStaffDirectory(), new RecordingOutbox(), new InMemoryRedis(), new ScriptedRateLimiter(), $trail, $clock, new RecordingLogger());
+        $controller = new DomainsController(
+            new DomainPrivacy($this->store, $clock, $trail),
+            $this->sessions,
+            restore: new DomainRestoreRequests($this->store, new InMemoryDomainRestoreRequestStore($this->store), new ScriptedRateLimiter(), $alerts, $trail, $clock),
+        );
+        $send = static function (IssuedSession $session, string $body) use ($controller): \Paxofi\Core\Contracts\HttpResponse {
+            return $controller->requestRestore(new Request('POST', '/api/v1/domains/restore', [
+                'content-type' => 'application/json',
+                'cookie' => SessionCookie::NAME . '=' . $session->sessionId,
+                'x-csrf-token' => $session->csrfToken,
+            ], $body));
+        };
+        $mine = $this->signIn();
+
+        self::assertSame(400, $send($mine, (string) json_encode(['domain_id' => self::DOMAIN, 'fee' => 0]))->status(), 'nothing but the domain');
+        self::assertSame(404, $send($this->signIn(self::OTHER), (string) json_encode(['domain_id' => self::DOMAIN]))->status(), 'PV-T116');
+        self::assertSame([], $this->store->restoreRequests);
+
+        $first = $send($mine, (string) json_encode(['domain_id' => self::DOMAIN]));
+        self::assertSame(201, $first->status());
+        $domain = self::json($first)['domain'] ?? null;
+        self::assertIsArray($domain);
+        $restore = $domain['restore'] ?? null;
+        self::assertIsArray($restore);
+        self::assertSame('2026-12-14T09:00:00+00:00', $restore['requested_at'] ?? null);
+        self::assertSame(200, $send($mine, (string) json_encode(['domain_id' => self::DOMAIN]))->status(), 'PV-230: the first request');
     }
 }

@@ -26,10 +26,19 @@ export interface OwnedDomain {
   unchangeableReason: UnchangeableReason | null;
   /** PV-142: the end of the registry's grace period; equal to expiresAt when the server sent none. */
   graceEndsAt: string;
+  /** PV-227: the end of redemption; equal to graceEndsAt when the server sent none. */
+  redemptionEndsAt: string;
+  /** PV-228, PV-230: whether the registrar renews online after expiry, and when a restore was asked for. */
+  restore: RestoreInfo;
   /** PV-143: the renewal order waiting for payment or being fulfilled. */
   renewalOrder: OpenRenewal | null;
   /** PV-173: the domain's name servers and any change waiting. */
   nameServers: NameServerInfo;
+}
+
+export interface RestoreInfo {
+  renewsAfterExpiry: boolean;
+  requestedAt: string | null;
 }
 
 export interface OpenRenewal {
@@ -62,6 +71,8 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     o && typeof o.order_id === 'string' && typeof o.order_number === 'string' && typeof o.invoice_number === 'string'
       ? { orderId: o.order_id, orderNumber: o.order_number, invoiceNumber: o.invoice_number }
       : null;
+  const graceEndsAt = typeof r.grace_ends_at === 'string' ? r.grace_ends_at : r.expires_at;
+  const restore = obj(r.restore);
   return {
     id: r.id,
     name: r.name,
@@ -70,7 +81,13 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     change,
     changeable: r.changeable === true && reason === null,
     unchangeableReason: reason,
-    graceEndsAt: typeof r.grace_ends_at === 'string' ? r.grace_ends_at : r.expires_at,
+    graceEndsAt,
+    redemptionEndsAt: typeof r.redemption_ends_at === 'string' ? r.redemption_ends_at : graceEndsAt,
+    restore: {
+      // An older server sends nothing: assume online renewal in grace, so no restore is offered by mistake.
+      renewsAfterExpiry: restore?.renews_after_expiry !== false,
+      requestedAt: typeof restore?.requested_at === 'string' ? restore.requested_at : null,
+    },
     renewalOrder,
     nameServers: parseNameServers(r.nameservers),
   };
@@ -124,5 +141,14 @@ export const PRIVACY_ERRORS: Readonly<Record<string, string>> = {
   privacy_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',
   privacy_unchanged: 'This domain already has that setting.',
   privacy_change_unavailable: 'Privacy cannot be changed for this domain.',
+  domain_not_found: 'We could not find that domain in your account.',
+};
+
+/** PV-229: ask staff to restore an expired domain. Nothing is charged; staff reply with the price. */
+export const requestRestore = (domainId: string, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<ApiResult> =>
+  postJson('/api/v1/domains/restore', { domain_id: domainId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const RESTORE_ERRORS: Readonly<Record<string, string>> = {
+  restore_not_offered: 'This domain cannot be restored from here. Contact support.',
   domain_not_found: 'We could not find that domain in your account.',
 };

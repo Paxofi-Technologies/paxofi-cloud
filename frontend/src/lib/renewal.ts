@@ -7,30 +7,56 @@ import type { OwnedDomain } from './myDomains';
  * PV-140 to PV-151). The server prices and checks everything; the page shows
  * the state from the two dates, the quote it is given and the server's refusals.
  */
-export type RenewalState = 'active' | 'expiring' | 'grace' | 'expired';
+export type RenewalState = 'active' | 'expiring' | 'grace' | 'redemption' | 'expired';
 
 /** PV-148: the same 30 days the server uses for "expiring". */
 export const EXPIRING_DAYS = 30;
 
 const DAY_MS = 86_400_000;
 
-export function renewalState(d: Pick<OwnedDomain, 'expiresAt' | 'graceEndsAt'>, now: Date = new Date()): RenewalState {
+type Dates = Pick<OwnedDomain, 'expiresAt' | 'graceEndsAt'> & { redemptionEndsAt?: string };
+
+/** PV-227: the same states as the server's RenewalWindow, from the dates it sends. */
+export function renewalState(d: Dates, now: Date = new Date()): RenewalState {
   const expires = Date.parse(d.expiresAt);
   const graceEnds = Date.parse(d.graceEndsAt);
+  const redemptionEnds = Date.parse(d.redemptionEndsAt ?? d.graceEndsAt);
   const at = now.getTime();
   if (Number.isNaN(expires)) return 'active';
-  if (at >= expires) return !Number.isNaN(graceEnds) && at < graceEnds ? 'grace' : 'expired';
+  if (at >= expires) {
+    if (!Number.isNaN(graceEnds) && at < graceEnds) return 'grace';
+    return !Number.isNaN(redemptionEnds) && at < redemptionEnds ? 'redemption' : 'expired';
+  }
   return expires - at <= EXPIRING_DAYS * DAY_MS ? 'expiring' : 'active';
 }
+
+/** PV-228: Renew is offered until the end of grace, unless the registrar does not renew online after expiry. */
+export function renewalOffered(d: Dates & Pick<OwnedDomain, 'restore'>, now: Date = new Date()): boolean {
+  const state = renewalState(d, now);
+  if (state === 'redemption' || state === 'expired') return false;
+  return state !== 'grace' || d.restore.renewsAfterExpiry;
+}
+
+/** PV-228: a restore can be asked for in redemption, and in grace where online renewal has stopped. */
+export function restoreOffered(d: Dates & Pick<OwnedDomain, 'restore'>, now: Date = new Date()): boolean {
+  const state = renewalState(d, now);
+  return state === 'redemption' || (state === 'grace' && !d.restore.renewsAfterExpiry);
+}
+
+/** PV-165, PV-228: name server and privacy changes stop when grace ends. */
+export const changesClosed = (d: Dates, now: Date = new Date()): boolean => {
+  const state = renewalState(d, now);
+  return state === 'redemption' || state === 'expired';
+};
 
 /** From this many days before expiry (and in grace) Renew is a button; earlier it is a quiet "Renew early" link. */
 export const RENEW_PROMINENT_DAYS = 60;
 
 /** Renewal is pushed only near expiry or in grace; an early renewal stays possible as a link. */
-export function renewalProminent(d: Pick<OwnedDomain, 'expiresAt' | 'graceEndsAt'>, now: Date = new Date()): boolean {
+export function renewalProminent(d: Dates, now: Date = new Date()): boolean {
   const state = renewalState(d, now);
   if (state === 'grace' || state === 'expiring') return true;
-  if (state === 'expired') return false;
+  if (state === 'redemption' || state === 'expired') return false;
   const expires = Date.parse(d.expiresAt);
   return !Number.isNaN(expires) && expires - now.getTime() <= RENEW_PROMINENT_DAYS * DAY_MS;
 }
@@ -39,7 +65,8 @@ export const RENEWAL_STATE_LABELS: Readonly<Record<RenewalState, string>> = {
   active: 'Active',
   expiring: 'Expires soon',
   grace: 'Expired: in grace period',
-  expired: 'Expired',
+  redemption: 'Expired: can be restored',
+  expired: 'No longer registered',
 };
 
 export interface RenewalQuote {

@@ -25,6 +25,7 @@ use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Extensions\RenewalQuote;
 use PaxofiCloud\Domain\Billing\TaxRate;
 use PaxofiCloud\Domain\Domains\RenewalWindow;
+use PaxofiCloud\Domain\Domains\RestoreOffer;
 use PaxofiCloud\Domain\Identity\CustomerPermission;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -43,7 +44,7 @@ final readonly class DomainRenewal
     /** PV-149, R-33: production registrars whose real renew call has shipped. A code list, not a setting. */
     public const array PRODUCTION_RENEWS = ['domainnameapi', 'namecheap', 'spaceship', 'dynadot', 'go54'];
     /** PV-159, PV-192, PV-200: registrars that renew only before expiry (reactivation or a late fee after it), with a day's margin for R-34. */
-    public const array RENEWS_BEFORE_EXPIRY_ONLY = ['namecheap', 'dynadot', 'go54'];
+    public const array RENEWS_BEFORE_EXPIRY_ONLY = RestoreOffer::RENEWS_BEFORE_EXPIRY_ONLY;
     private const string BEFORE_EXPIRY_MARGIN = '-1 day';
     private const string ID = '/^[a-f0-9]{32}$/';
     private const string KEY = '/^[A-Za-z0-9_-]{16,64}$/';
@@ -87,13 +88,14 @@ final readonly class DomainRenewal
         $billing = $this->billing->find($accountId) ?? throw new DomainRenewalRefused(DomainRenewalRefused::BILLING_REQUIRED);
         $now = $this->clock->now();
         [$reason, $priced] = $this->assess($domain, $billing->currency, $now, $this->taxes->inForce($billing->details->country, $now));
-        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now);
+        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
         $answer = [
             'domain_id' => $domain->id,
             'domain' => $domain->name,
             'state' => $state,
             'expires_at' => $domain->expiresAt->format(\DATE_ATOM),
             'grace_ends_at' => RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)->format(\DATE_ATOM),
+            'redemption_ends_at' => RenewalWindow::redemptionEnds($domain->expiresAt, $domain->graceDays, $domain->redemptionDays)->format(\DATE_ATOM),
             'renewable' => $reason === null,
             'reason' => $reason,
             'renewal_order' => $domain->openRenewal?->toArray(),
@@ -226,7 +228,7 @@ final readonly class DomainRenewal
      */
     private function assess(OwnedDomain $domain, Currency $currency, \DateTimeImmutable $now, TaxRate $tax): array
     {
-        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now);
+        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
         $quote = in_array($domain->registrar, $this->renewable, true) ? $this->quotes->renewalQuote($domain->tld(), $domain->registrar) : null;
         $priced = null;
         if ($quote !== null) {
@@ -246,7 +248,8 @@ final readonly class DomainRenewal
         }
         $reason = match (true) {
             $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
-            $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,
+            // PV-227: renewal ends with grace; redemption is a staff restore (PV-232).
+            $state === RenewalWindow::REDEMPTION, $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,
             $quote === null => DomainRenewalRefused::UNAVAILABLE,
             in_array($domain->registrar, self::RENEWS_BEFORE_EXPIRY_ONLY, true) && $now >= $domain->expiresAt->modify(self::BEFORE_EXPIRY_MARGIN) => DomainRenewalRefused::UNAVAILABLE,
             !RenewalWindow::withinTermLimit(RenewalWindow::renewedUntil($domain->expiresAt, self::YEARS), $now) => DomainRenewalRefused::TERM_LIMIT,

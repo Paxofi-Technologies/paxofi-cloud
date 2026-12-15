@@ -185,6 +185,8 @@ final class AuditEventType
     public const string DOMAIN_NAMESERVERS_CHANGE_SUCCEEDED = 'domain.nameservers_change_succeeded';
     public const string DOMAIN_NAMESERVERS_CHANGE_FAILED = 'domain.nameservers_change_failed';
     public const string DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF = 'domain.nameservers_change_needs_staff';
+    // Restore requests (THREAT-MODEL-PROVISIONING.md PV-233): the domain id only.
+    public const string DOMAIN_RESTORE_REQUESTED = 'domain.restore_requested';
 
     private function __construct()
     {

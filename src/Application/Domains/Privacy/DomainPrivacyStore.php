@@ -16,7 +16,12 @@ interface DomainPrivacyStore
      */
     public function forAccount(string $accountId, int $limit, int $offset): array;
 
-    /** One domain; `accountId` null only for staff. Another account's domain is null, like an unknown id. */
+    /**
+     * One domain; `accountId` null only for staff. Another account's domain is null, like an unknown id.
+     * Reads the database, so a second call after a write can differ.
+     *
+     * @phpstan-impure
+     */
     public function find(?string $accountId, string $domainId): ?OwnedDomain;
 
     /** @return list<OwnedDomain> the domains registered from one order (staff order page, PV-123) */

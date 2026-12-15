@@ -408,6 +408,11 @@ final class EmailTemplatesTest extends TestCase
         ], 'k3c');
         self::assertStringContainsString('A WHOIS privacy change for a domain on order PXO-2026-000042 needs staff (code privacy_refused).', $privacy->textBody);
 
+        $restore = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_NEEDS_STAFF, $base + [
+            'alert' => 'restore_request', 'kind' => '', 'code' => 'restore_requested', 'uncertain' => '0',
+        ], 'k3d');
+        self::assertStringContainsString('A customer asked us to restore an expired domain on order PXO-2026-000042 (code restore_requested).', $restore->textBody, 'PV-231: the order and the code only');
+
         foreach ([
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'loss_hold', 'order' => 'example.ng'],
             ['alert' => 'job', 'kind' => 'domain_register', 'code' => 'Provider said <b>no</b>'],
