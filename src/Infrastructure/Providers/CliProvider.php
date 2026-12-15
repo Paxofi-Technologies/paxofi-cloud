@@ -528,13 +528,8 @@ final readonly class CliProvider implements Provider
 
                 // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
                 $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
-                // PV-144, PV-149: renewal at the registrars with a renew call (on staging, the simulator), behind the same breaker.
-                $renewers = [];
-                foreach ($registrars as $registrar) {
-                    if ($registrar instanceof DomainRenewer) {
-                        $renewers[] = new CircuitBreakingRenewer($registrar, $circuit);
-                    }
-                }
+                // PV-144, PV-149, R-33: every registrar has a renew call (on staging, the simulator), behind the same breaker.
+                $renewers = array_map(static fn (DomainRenewer $registrar): CircuitBreakingRenewer => new CircuitBreakingRenewer($registrar, $circuit), $registrars);
                 $renewHandler = new DomainRenewHandler(
                     new MysqlRenewalStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                     $renewers,
