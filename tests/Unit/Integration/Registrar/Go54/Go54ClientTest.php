@@ -75,14 +75,13 @@ final class Go54ClientTest extends TestCase
             $this->client()->call(Go54Operation::Register, null, ['domain' => 'example.com.ng']);
             self::fail('a write went out with writes disabled');
         } catch (RegistrarWritesDisabled) {
-            self::assertSame([], $this->transport->sent);
         }
         try {
             $this->client()->call(Go54Operation::Renew, null, ['domain' => 'example.com.ng', 'regperiod' => '1']);
             self::fail('a renewal went out with writes disabled (PV-195)');
         } catch (RegistrarWritesDisabled) {
-            self::assertSame([], $this->transport->sent);
         }
+        self::assertSame([], $this->transport->sent);
     }
 
     public function testADomainReachesThePathOnlyWhenItIsAValidName(): void
