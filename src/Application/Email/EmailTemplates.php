@@ -6,6 +6,8 @@ namespace PaxofiCloud\Application\Email;
 
 use PaxofiCloud\Application\Monitoring\CallOutcome;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
+use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
+use PaxofiCloud\Domain\Domains\ExpiryReminder;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundReason;
@@ -61,6 +63,8 @@ final readonly class EmailTemplates
     /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
     public const string SERVICE_DOWN = 'service-down';
     public const string SERVICE_RECOVERED = 'service-recovered';
+    /** Domain expiry reminders to the account owner (THREAT-MODEL-PROVISIONING.md PV-223). */
+    public const string DOMAIN_EXPIRY_REMINDER = 'domain-expiry-reminder';
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -152,7 +156,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -177,6 +181,7 @@ final readonly class EmailTemplates
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -1327,6 +1332,61 @@ final readonly class EmailTemplates
         return preg_match("/^[\\p{L}\\p{M}\\p{N} ,.'()-]{1,200}\$/u", $value) === 1 && preg_match('/\\.\\p{L}/u', $value) !== 1
             ? $value . ' (approximate)'
             : 'Unknown';
+    }
+
+    /**
+     * PV-223: the owner hears before and at a domain's expiry. The name is
+     * checked again, the only link is our fixed My domains page, and nothing
+     * here can sign anyone in. An unreadable stage, name or date fails.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainExpiryReminder(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $stage = $parameters['stage'] ?? '';
+        $expires = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $parameters['expires_at'] ?? '', new \DateTimeZone('UTC'));
+        $grace = $parameters['grace_days'] ?? '';
+        if (!DomainNames::isValid($domain) || !ExpiryReminder::isStage($stage) || $expires === false || preg_match('/^[0-9]{1,3}$/', $grace) !== 1) {
+            throw new \InvalidArgumentException('Unreadable domain expiry reminder.');
+        }
+        $date = $expires->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->format('j M Y');
+        [$subject, $lead] = match ($stage) {
+            ExpiryReminder::EXPIRED => [
+                "{$domain} has expired",
+                "Your domain {$domain} expired on {$date}. It may stop working, and after the grace period of up to {$grace} days it can no longer be renewed in the usual way. Renew it now to keep it.",
+            ],
+            ExpiryReminder::D1 => ["{$domain} expires tomorrow", "Your domain {$domain} expires on {$date}. Renew it today so your website and email keep working."],
+            default => [
+                "{$domain} expires on {$date}",
+                "Your domain {$domain} expires on {$date}, in about " . ExpiryReminder::STAGES[$stage] . ' days. Renew it before then so your website and email keep working.',
+            ],
+        };
+        $link = $this->appUrl . '/my-domains';
+        $footer = "Already renewed? You can ignore this email. We never ask for your password or card details by email; sign in to {$this->productName} yourself to renew.";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            Renew from My domains:
+
+            {$link}
+
+            {$footer}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to My domains',
+            $link,
+            $footer,
+            ['Domain' => $domain, 'Expiry date' => $date],
+        ), self::DOMAIN_EXPIRY_REMINDER, $key);
     }
 
     private static function ip(string $value): string

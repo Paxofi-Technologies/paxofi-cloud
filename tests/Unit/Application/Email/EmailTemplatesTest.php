@@ -617,4 +617,37 @@ final class EmailTemplatesTest extends TestCase
         yield 'unknown kind' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'kind', 'refund'];
         yield 'unknown gateway' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'gateway', 'stripe'];
     }
+
+    /** Provisioning PV-223, PV-T115: fixed My domains link, no token or price, name and stage checked. */
+    public function testDomainExpiryReminder(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $params = ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'stage' => 'd7', 'expires_at' => '2027-03-01T23:30:00Z', 'grace_days' => '30'];
+
+        $week = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::DOMAIN_EXPIRY_REMINDER, $params, 'k1');
+        // 23:30 UTC is the next day in Lagos.
+        self::assertSame('example.com.ng expires on 2 Mar 2027', $week->subject);
+        self::assertStringContainsString('Hi Ada,', $week->textBody);
+        self::assertStringContainsString('in about 7 days', $week->textBody);
+        self::assertStringContainsString('https://cloud.paxofi.com/my-domains', $week->textBody);
+        self::assertStringContainsString('href="https://cloud.paxofi.com/my-domains"', $week->htmlBody);
+        self::assertSame(1, preg_match_all('/https?:\/\//', $week->textBody), 'one link only');
+        self::assertStringNotContainsString('token', $week->textBody);
+        self::assertSame(EmailTemplates::DOMAIN_EXPIRY_REMINDER, $week->tag);
+
+        $tomorrow = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::DOMAIN_EXPIRY_REMINDER, ['stage' => 'd1'] + $params, 'k2');
+        self::assertSame('example.com.ng expires tomorrow', $tomorrow->subject);
+
+        $expired = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::DOMAIN_EXPIRY_REMINDER, ['stage' => 'expired'] + $params, 'k3');
+        self::assertSame('example.com.ng has expired', $expired->subject);
+        self::assertStringContainsString('grace period of up to 30 days', $expired->textBody);
+
+        foreach ([['domain' => 'evil.com/login'], ['domain' => '<b>x</b>.com'], ['stage' => 'd2'], ['expires_at' => '2027-03-01'], ['grace_days' => '-1']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::DOMAIN_EXPIRY_REMINDER, $bad + $params, 'kb' . $i);
+                self::fail('rendered a reminder it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

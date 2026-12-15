@@ -76,6 +76,12 @@ servers end Namecheap's own DNS for that domain (PV-217). Staff cannot change
 name servers for a customer (PV-176), and watch the first live change at
 Dynadot, Spaceship, Namecheap and go54 (R-41, R-42).
 
+Domain expiry reminders (PV-219 to PV-226) need no setting: the provider
+worker emails the account owner 60, 30, 7 and 1 days before a domain expires
+and at expiry, once per stage, so outgoing email must work before launch.
+Reminders trust our own expiry record (R-43): a domain renewed directly at the
+registrar can still get one until nightly reconciliation exists.
+
 Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
 the name servers new domains get. When it is empty, DomainNameAPI uses its own
 parking name servers and go54 uses its default.
