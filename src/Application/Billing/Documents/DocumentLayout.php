@@ -122,12 +122,16 @@ final class DocumentLayout
     /** @return array{string, string} the status in large type and the line under it */
     private static function invoiceStatus(InvoiceDocument $invoice): array
     {
-        $paid = $invoice->payment === null ? '' : sprintf(
-            'Paid on %s via %s, payment reference %s.',
-            self::date($invoice->payment->paidAt),
-            self::GATEWAYS[$invoice->payment->gateway] ?? $invoice->payment->gateway,
-            $invoice->payment->reference,
-        );
+        $paid = match (true) {
+            $invoice->payment === null => '',
+            $invoice->payment->gateway === InvoicePayment::ACCOUNT_CREDIT => sprintf('Paid on %s from account credit.', self::date($invoice->payment->paidAt)),
+            default => sprintf(
+                'Paid on %s via %s, payment reference %s.',
+                self::date($invoice->payment->paidAt),
+                self::GATEWAYS[$invoice->payment->gateway] ?? $invoice->payment->gateway,
+                $invoice->payment->reference,
+            ),
+        };
 
         return match ($invoice->status) {
             'paid' => [$invoice->creditNoteNumbers === [] ? 'PAID' : 'PAID, PART CREDITED', $paid],

@@ -55,6 +55,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS order_line_privacy_changes');
         $pdo->exec('DROP TABLE IF EXISTS order_compensations');
         $pdo->exec('DROP TABLE IF EXISTS domain_privacy_changes');
+        $pdo->exec('DROP TABLE IF EXISTS domain_auto_renew_runs');
+        $pdo->exec('DROP TABLE IF EXISTS domain_auto_renew');
         $pdo->exec('DROP TABLE IF EXISTS domain_restore_requests');
         $pdo->exec('DROP TABLE IF EXISTS domain_expiry_reminders');
         $pdo->exec('DROP TABLE IF EXISTS domain_nameserver_changes');

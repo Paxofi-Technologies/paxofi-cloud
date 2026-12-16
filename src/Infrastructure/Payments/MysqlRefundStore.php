@@ -83,6 +83,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             }
             $live = $this->liveRefunds($attemptId, null);
             $this->checkRefundable(Row::int($attempt, 'paid_minor'), $live, $refund->amountMinor);
+            $this->checkCredit($attempt, $refund->amountMinor, $currency, null);
             $needsApproval = RefundPolicy::needsApproval($currency, $live, $refund->amountMinor);
 
             $at = self::utc($refund->at);
@@ -249,9 +250,13 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             if (self::nullableString($row, 'requested_by') === $staffId) {
                 throw new RefundRefused(RefundRefused::OWN_REFUND);
             }
-            $this->refundableCurrency($attempt);
+            $currency = $this->refundableCurrency($attempt);
             $this->checkRefundable(Row::int($attempt, 'paid_minor'), $this->liveRefunds(Row::string($attempt, 'id'), $refundId), Row::int($row, 'amount_minor'));
             $recorded = $this->claimsOutside($refundId);
+            if (!$recorded) {
+                // AR-4; an outside refund has already left the gateway, so there is nothing to hold back.
+                $this->checkCredit($attempt, Row::int($row, 'amount_minor'), $currency, $refundId);
+            }
             $approved = $this->settleApproval($row, $attempt, $staffId, $now);
 
             return $recorded ? $this->bookRecorded($approved, $attempt, $now) : $approved;
@@ -501,13 +506,15 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
     {
         /** @var RefundOutcome */
         return $this->transactions->transaction(function () use ($refundId, $now): RefundOutcome {
-            [$row] = $this->lockWithAttempt($refundId);
+            [$row, $attempt] = $this->lockWithAttempt($refundId);
             if (Row::string($row, 'state') !== RefundState::Failed->value || Row::string($row, 'destination') !== RefundDestination::Gateway->value) {
                 throw new RefundRefused(RefundRefused::NOT_RETRYABLE);
             }
             if (Row::int($row, 'payout_tries') >= self::MAX_PAYOUT_TRIES) {
                 throw new RefundRefused(RefundRefused::TRIES_EXHAUSTED);
             }
+            // AR-4: a failed payout left its money as credit (R-10), which may since have been spent.
+            $this->spendableCredit($attempt, Row::int($row, 'amount_minor'), Currency::fromCode(Row::string($row, 'currency')), $refundId);
             RefundState::Failed->to(RefundState::Approved);
             $at = self::utc($now);
             $updated = $this->connection->execute(
@@ -807,6 +814,37 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         );
 
         return Row::int($rows[0] ?? ['total' => 0], 'total') + Row::int($outside[0] ?? ['total' => 0], 'total');
+    }
+
+    /**
+     * Payments AR-4: a gateway refund of a payment that went to credit
+     * (PY-12) pays out of that credit, so it may not take more than the
+     * available credit. Refunds of applied payments bring their own credit
+     * with the credit note and are unchanged.
+     *
+     * @param array<string, mixed> $attempt the payment attempt, locked
+     */
+    private function checkCredit(array $attempt, int $amountMinor, Currency $currency, ?string $exceptRefundId): void
+    {
+        if (!$this->appliedToInvoice(Row::string($attempt, 'id'))) {
+            $this->spendableCredit($attempt, $amountMinor, $currency, $exceptRefundId);
+        }
+    }
+
+    /**
+     * AR-3: the account row is locked after the attempt (the one lock order),
+     * then available credit is worked out again under it (AR-2).
+     *
+     * @param array<string, mixed> $attempt the payment attempt, locked
+     */
+    private function spendableCredit(array $attempt, int $amountMinor, Currency $currency, ?string $exceptRefundId): void
+    {
+        $account = Row::string($attempt, 'account_id');
+        $credit = new CreditAvailability($this->repository);
+        $credit->lock($account);
+        if ($amountMinor > $credit->available($account, $currency, $exceptRefundId)) {
+            throw new RefundRefused(RefundRefused::EXCEEDS_CREDIT);
+        }
     }
 
     /** Whether the attempt paid its invoice (PY-9) rather than going to account credit (PY-12). */

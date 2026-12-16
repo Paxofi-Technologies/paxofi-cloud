@@ -6,6 +6,11 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
+use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewStore;
+use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
@@ -626,6 +631,18 @@ final readonly class CliProvider implements Provider
                     reminders: new DomainExpiryReminders(
                         new MysqlDomainExpiryReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                         Resolve::get($c, EmailOutbox::class),
+                        new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-237: auto-renew from account credit, at most once an hour per worker. It places and pays
+                    // renewal orders only; the renew handler above renews them at the registrar like any paid order.
+                    autoRenew: new DomainAutoRenewWorker(
+                        Resolve::get($c, DomainAutoRenewStore::class),
+                        Resolve::get($c, DomainRenewal::class),
+                        Resolve::get($c, AccountCredit::class),
+                        new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                        Resolve::get($c, EmailOutbox::class),
+                        Resolve::get($c, AuditTrail::class),
                         new SystemClock(),
                         Resolve::get($c, Logger::class),
                     ),

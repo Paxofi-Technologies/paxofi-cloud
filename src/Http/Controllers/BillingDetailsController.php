@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Billing\BillingAccount;
 use PaxofiCloud\Application\Billing\BillingDetailsService;
 use PaxofiCloud\Application\Billing\BillingRefused;
 use PaxofiCloud\Application\Billing\InvalidBillingDetails;
+use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Http\Authenticated;
 use PaxofiCloud\Http\JsonBody;
@@ -23,10 +24,12 @@ use PaxofiCloud\Http\RequestId;
  * The session account's billing details (THREAT-MODEL-COMMERCE.md CD-21):
  * GET /api/v1/account/billing and POST /api/v1/account/billing.
  * There is no account parameter; the session decides whose details these are.
+ * The response also carries the credit that can be spent now, in the billing
+ * currency (THREAT-MODEL-PROVISIONING.md PV-243; THREAT-MODEL-PAYMENTS.md AR-2).
  */
 final readonly class BillingDetailsController
 {
-    public function __construct(private BillingDetailsService $billing, private Sessions $sessions)
+    public function __construct(private BillingDetailsService $billing, private Sessions $sessions, private ?AccountCredit $credit = null)
     {
     }
 
@@ -37,7 +40,7 @@ final readonly class BillingDetailsController
             return $session;
         }
 
-        return $this->json($this->billing->find($session->accountId));
+        return $this->json($session->accountId, $this->billing->find($session->accountId));
     }
 
     public function save(HttpRequest $request): HttpResponse
@@ -60,10 +63,10 @@ final readonly class BillingDetailsController
                 : ProblemDetails::response(403, $e->reason, RequestId::of($request));
         }
 
-        return $this->json($saved);
+        return $this->json($session->accountId, $saved);
     }
 
-    private function json(?BillingAccount $billing): HttpResponse
+    private function json(string $accountId, ?BillingAccount $billing): HttpResponse
     {
         $tax = $billing === null ? null : $this->billing->taxFor($billing);
         $countries = [];
@@ -75,6 +78,7 @@ final readonly class BillingDetailsController
             'currency' => $billing?->currency->value,
             'currency_locked' => $billing?->currencyLocked() ?? false,
             'tax' => $tax === null ? null : ['name' => $tax->name, 'rate_bp' => $tax->rate->value],
+            'credit' => $billing === null || $this->credit === null ? null : $this->credit->available($accountId, $billing->currency),
             'countries' => $countries,
         ];
 

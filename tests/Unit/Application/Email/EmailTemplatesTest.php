@@ -655,4 +655,40 @@ final class EmailTemplatesTest extends TestCase
             }
         }
     }
+
+    /** THREAT-MODEL-PROVISIONING.md PV-241, PV-242, PV-238: one link, fixed wording, the order and amount only when renewed. */
+    public function testDomainAutoRenewEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $to = new EmailAddress('ada@example.ng');
+
+        $renewed = $templates->render($to, EmailTemplates::DOMAIN_AUTO_RENEW, [
+            'name' => 'Ada Obi', 'domain' => 'example.com.ng', 'outcome' => 'renewed', 'order' => 'PXO-2026-000042', 'amount_minor' => '1951125', 'currency' => 'NGN',
+        ], 'k1');
+        self::assertSame('We are renewing example.com.ng from your account credit', $renewed->subject);
+        self::assertStringContainsString('Hi Ada Obi,', $renewed->textBody);
+        self::assertStringContainsString('PXO-2026-000042', $renewed->textBody);
+        self::assertStringContainsString('NGN 19,511.25', $renewed->textBody);
+        self::assertStringContainsString('NGN 19,511.25', $renewed->htmlBody);
+        self::assertSame(1, preg_match_all('/https?:\/\//', $renewed->textBody), 'one link only');
+        self::assertStringContainsString('https://cloud.paxofi.com/my-domains', $renewed->textBody);
+        self::assertSame(EmailTemplates::DOMAIN_AUTO_RENEW, $renewed->tag);
+
+        $short = $templates->render($to, EmailTemplates::DOMAIN_AUTO_RENEW, ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'outcome' => 'insufficient_credit'], 'k2');
+        self::assertSame('We could not auto-renew example.com.ng', $short->subject);
+        self::assertStringContainsString('nothing was charged', $short->textBody);
+        self::assertStringNotContainsString('PXO-', $short->textBody);
+
+        $lapsed = $templates->render($to, EmailTemplates::DOMAIN_AUTO_RENEW, ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'outcome' => 'consent_lapsed'], 'k3');
+        self::assertSame('Auto-renew for example.com.ng needs to be turned on again', $lapsed->subject);
+
+        $base = ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'outcome' => 'renewed', 'order' => 'PXO-2026-000042', 'amount_minor' => '1951125', 'currency' => 'NGN'];
+        foreach ([['domain' => 'evil.com/login'], ['outcome' => 'failed'], ['order' => 'https://evil.example'], ['amount_minor' => '-5'], ['currency' => 'EUR']] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::DOMAIN_AUTO_RENEW, $bad + $base, 'kb' . $i);
+                self::fail('rendered an auto-renew email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

@@ -151,17 +151,66 @@ final readonly class DomainRenewal
             throw new DomainRenewalRefused(DomainRenewalRefused::BUSY, 2);
         }
         try {
-            return $this->placeLocked($identityId, $accountId, $domainId, $idempotencyKey, $requestHash, $client);
+            return $this->placeLocked($identityId, $accountId, $domainId, $idempotencyKey, $requestHash, $client, $this->termsVersion, null);
         } finally {
             $this->lock->release($lockName);
         }
     }
 
     /**
+     * PV-236: whether auto-renew can be offered for the domain now: the
+     * holding registrar has a renew call here, and online renewal is still
+     * offered for the current term. An open renewal order or the term limit
+     * do not stop it being turned on; the run checks everything again.
+     */
+    public function autoRenewOffered(OwnedDomain $domain): bool
+    {
+        $now = $this->clock->now();
+        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
+
+        return $this->reason($domain, $this->renewalQuote($domain), $now, $state, true) === null;
+    }
+
+    /**
+     * An automatic renewal order (THREAT-MODEL-PROVISIONING.md PV-238, PV-239),
+     * placed for the identity that turned auto-renew on, with the terms
+     * version they accepted. The price comes from the same assessment as a
+     * manual renewal at this moment, under the same per-domain lock;
+     * `$affordable` is asked with the whole total before anything is placed,
+     * so a short balance uses no order or invoice number. One order at most
+     * per domain, term and UTC day: the idempotency key is derived from them.
+     *
+     * @param \Closure(Money): bool $affordable
      * @return array{order_id: string, order_number: string, invoice_number: string, replayed: bool}
      * @throws DomainRenewalRefused
      */
-    private function placeLocked(string $identityId, string $accountId, string $domainId, string $idempotencyKey, string $requestHash, ClientContext $client): array
+    public function placeAutomatic(string $identityId, string $accountId, string $domainId, string $termsVersion, \Closure $affordable): array
+    {
+        $domain = $this->domain($accountId, $domainId);
+        $day = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d');
+        $key = 'auto-renew-' . substr(hash('sha256', $domain->id . '|' . $domain->expiresAt->format('U') . '|' . $day), 0, 40);
+        $requestHash = hash('sha256', 'renew|' . $domainId);
+        $previous = $this->orders->findByIdempotencyKey($accountId, $key);
+        if ($previous !== null) {
+            return $this->replay($accountId, $previous, $requestHash);
+        }
+        $lockName = 'renew:' . $domainId;
+        if (!$this->lock->acquire($lockName)) {
+            throw new DomainRenewalRefused(DomainRenewalRefused::BUSY, 2);
+        }
+        try {
+            return $this->placeLocked($identityId, $accountId, $domainId, $key, $requestHash, ClientContext::ip('0.0.0.0'), $termsVersion, $affordable);
+        } finally {
+            $this->lock->release($lockName);
+        }
+    }
+
+    /**
+     * @param (\Closure(Money): bool)|null $affordable set for an automatic renewal (PV-239)
+     * @return array{order_id: string, order_number: string, invoice_number: string, replayed: bool}
+     * @throws DomainRenewalRefused
+     */
+    private function placeLocked(string $identityId, string $accountId, string $domainId, string $idempotencyKey, string $requestHash, ClientContext $client, string $termsVersion, ?\Closure $affordable): array
     {
         $domain = $this->domain($accountId, $domainId);
         $billing = $this->billing->find($accountId) ?? throw new DomainRenewalRefused(DomainRenewalRefused::BILLING_REQUIRED);
@@ -170,6 +219,9 @@ final readonly class DomainRenewal
         [$reason, $priced] = $this->assess($domain, $billing->currency, $now, $tax);
         if ($reason !== null || $priced === null) {
             throw new DomainRenewalRefused($reason ?? DomainRenewalRefused::UNAVAILABLE);
+        }
+        if ($affordable !== null && !$affordable(new Money($priced['price'] + $priced['tax'], $billing->currency))) {
+            throw new DomainRenewalRefused(DomainRenewalRefused::INSUFFICIENT_CREDIT);
         }
         $quote = $priced['quote'];
         $line = new NewOrderLine(
@@ -193,7 +245,7 @@ final readonly class DomainRenewal
             $billing->details,
             null,
             false,
-            $this->termsVersion,
+            $termsVersion,
             $idempotencyKey,
             $requestHash,
             $now,
@@ -207,12 +259,13 @@ final readonly class DomainRenewal
 
             return $this->replay($accountId, $previous, $requestHash);
         }
+        // PV-244: an automatic renewal says so in place of `flagged`, which is always false for a renewal (audit details hold 8 fields).
         $this->audit->record(AuditEventType::ORDER_PLACED, AuditEvent::SUCCESS, $client, $identityId, $accountId, [
             'order' => $order->orderId,
             'lines' => 1,
             'total_minor' => $line->totalMinor(),
             'currency' => strtolower($billing->currency->value),
-            'flagged' => false,
+        ] + ($affordable === null ? ['flagged' => false] : ['via' => 'auto_renew']) + [
             'kind' => 'domain_renew',
             'domain_id' => $domain->id,
             'grace_fee_minor' => $priced['fee'],
@@ -229,7 +282,7 @@ final readonly class DomainRenewal
     private function assess(OwnedDomain $domain, Currency $currency, \DateTimeImmutable $now, TaxRate $tax): array
     {
         $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
-        $quote = in_array($domain->registrar, $this->renewable, true) ? $this->quotes->renewalQuote($domain->tld(), $domain->registrar) : null;
+        $quote = $this->renewalQuote($domain);
         $priced = null;
         if ($quote !== null) {
             $renew = $quote->price($currency);
@@ -246,17 +299,27 @@ final readonly class DomainRenewal
                 'tax_bp' => $tax->rate->value,
             ];
         }
-        $reason = match (true) {
-            $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
+        return [$this->reason($domain, $quote, $now, $state, false), $priced];
+    }
+
+    /** The first reason renewal is not possible, or null; `$offerOnly` asks only whether auto-renew can be offered (PV-236). */
+    private function reason(OwnedDomain $domain, ?RenewalQuote $quote, \DateTimeImmutable $now, string $state, bool $offerOnly): ?string
+    {
+        return match (true) {
+            !$offerOnly && $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
             // PV-227: renewal ends with grace; redemption is a staff restore (PV-232).
             $state === RenewalWindow::REDEMPTION, $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,
             $quote === null => DomainRenewalRefused::UNAVAILABLE,
             in_array($domain->registrar, self::RENEWS_BEFORE_EXPIRY_ONLY, true) && $now >= $domain->expiresAt->modify(self::BEFORE_EXPIRY_MARGIN) => DomainRenewalRefused::UNAVAILABLE,
-            !RenewalWindow::withinTermLimit(RenewalWindow::renewedUntil($domain->expiresAt, self::YEARS), $now) => DomainRenewalRefused::TERM_LIMIT,
+            !$offerOnly && !RenewalWindow::withinTermLimit(RenewalWindow::renewedUntil($domain->expiresAt, self::YEARS), $now) => DomainRenewalRefused::TERM_LIMIT,
             default => null,
         };
+    }
 
-        return [$reason, $priced];
+    /** PV-149: the holding registrar's renew price, only where it has a renew call here. */
+    private function renewalQuote(OwnedDomain $domain): ?RenewalQuote
+    {
+        return in_array($domain->registrar, $this->renewable, true) ? $this->quotes->renewalQuote($domain->tld(), $domain->registrar) : null;
     }
 
     /** @throws DomainRenewalRefused */

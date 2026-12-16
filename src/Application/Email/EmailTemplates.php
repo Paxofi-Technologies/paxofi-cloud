@@ -65,6 +65,10 @@ final readonly class EmailTemplates
     public const string SERVICE_RECOVERED = 'service-recovered';
     /** Domain expiry reminders to the account owner (THREAT-MODEL-PROVISIONING.md PV-223). */
     public const string DOMAIN_EXPIRY_REMINDER = 'domain-expiry-reminder';
+    /** Auto-renew from account credit, to the account owner (THREAT-MODEL-PROVISIONING.md PV-238, PV-241, PV-242). */
+    public const string DOMAIN_AUTO_RENEW = 'domain-auto-renew';
+    /** What the auto-renew email reports. */
+    public const array AUTO_RENEW_OUTCOMES = ['renewed', 'insufficient_credit', 'consent_lapsed'];
 
     /** What the staff refund email reports (PY-26), with how it reads. */
     public const array REFUND_EVENTS = [
@@ -156,7 +160,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW];
     }
 
     /** @param array<string, string> $parameters */
@@ -182,6 +186,7 @@ final readonly class EmailTemplates
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -1391,6 +1396,67 @@ final readonly class EmailTemplates
             $footer,
             ['Domain' => $domain, 'Expiry date' => $date],
         ), self::DOMAIN_EXPIRY_REMINDER, $key);
+    }
+
+    /**
+     * PV-241, PV-242, PV-238: what an automatic renewal from account credit
+     * did. The domain, order number and amount are checked again; the only
+     * link is our fixed My domains page, and nothing here can sign anyone in
+     * or take a payment.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainAutoRenew(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $outcome = $parameters['outcome'] ?? '';
+        if (!DomainNames::isValid($domain) || !in_array($outcome, self::AUTO_RENEW_OUTCOMES, true)) {
+            throw new \InvalidArgumentException('Unreadable auto-renew email.');
+        }
+        $details = ['Domain' => $domain];
+        if ($outcome === 'renewed') {
+            $order = $parameters['order'] ?? '';
+            if (preg_match('/^PXO-[0-9]{4}-[0-9]{6,12}$/D', $order) !== 1) {
+                throw new \InvalidArgumentException('Template parameter "order" is missing or malformed.');
+            }
+            $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+            $details += ['Order' => $order, 'Paid from credit' => $amount];
+            $subject = "We are renewing {$domain} from your account credit";
+            $lead = "Auto-renew is on for {$domain}, so we placed renewal order {$order} for one year and paid {$amount} from your {$this->productName} account credit. My domains shows when the renewal is complete.";
+            $footer = "You can turn auto-renew off for this domain on My domains at any time. We never ask for your password or card details by email.";
+        } elseif ($outcome === 'insufficient_credit') {
+            $subject = "We could not auto-renew {$domain}";
+            $lead = "Auto-renew is on for {$domain}, but your {$this->productName} account credit is too low to pay for the renewal, so nothing was charged. Renew it yourself from My domains so your website and email keep working.";
+            $footer = "We try again each day while the domain can still be renewed, but we will not email you about this again for this term. We never ask for your password or card details by email; sign in to {$this->productName} yourself to renew.";
+        } else {
+            $subject = "Auto-renew for {$domain} needs to be turned on again";
+            $lead = "The person who turned on auto-renew for {$domain} can no longer make payments for your account, so we did not renew it. An owner, admin or billing member can turn auto-renew on again from My domains, or renew it by hand.";
+            $footer = "Nothing was charged. We never ask for your password or card details by email; sign in to {$this->productName} yourself.";
+        }
+        $link = $this->appUrl . '/my-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            My domains:
+
+            {$link}
+
+            {$footer}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to My domains',
+            $link,
+            $footer,
+            $details,
+        ), self::DOMAIN_AUTO_RENEW, $key);
     }
 
     private static function ip(string $value): string

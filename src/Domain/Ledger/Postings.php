@@ -139,6 +139,19 @@ final class Postings
         ]);
     }
 
+    /**
+     * An invoice paid from the customer's credit (payments AR-1, PV-240):
+     * DR the customer's credit / CR their receivable, for the invoice total.
+     * The source key names the invoice, so it is paid from credit at most once.
+     */
+    public static function creditApplied(string $entryId, string $invoiceId, string $customerAccountId, Money $total, \DateTimeImmutable $at): JournalEntry
+    {
+        return new JournalEntry($entryId, EntryKind::CreditApplied->value . ':' . $invoiceId, EntryKind::CreditApplied, $total->currency, $at, [
+            JournalLine::debit(LedgerAccount::CustomerCredit, self::positive($total), $customerAccountId),
+            JournalLine::credit(LedgerAccount::Receivable, $total->minorUnits, $customerAccountId),
+        ]);
+    }
+
     public static function clearing(Gateway $gateway): LedgerAccount
     {
         return match ($gateway) {

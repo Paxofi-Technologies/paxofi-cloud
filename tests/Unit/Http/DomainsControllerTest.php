@@ -6,7 +6,28 @@ namespace PaxofiCloud\Tests\Unit\Http;
 
 use Paxofi\Core\Http\Request;
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Billing\BillingDetails;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
+use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
+use PaxofiCloud\Application\Extensions\ExtensionQuotes;
+use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Pricing\DecimalRate;
+use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
+use PaxofiCloud\Domain\Pricing\ExchangeRates;
+use PaxofiCloud\Domain\Pricing\FxRateVerdict;
+use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\RoundingStep;
+use PaxofiCloud\Tests\Support\InMemoryBillingStore;
+use PaxofiCloud\Tests\Support\InMemoryDomainAutoRenewStore;
+use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
+use PaxofiCloud\Tests\Support\InMemoryExtensionSettingsStore;
+use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
+use PaxofiCloud\Tests\Support\InMemoryOrderStore;
+use PaxofiCloud\Tests\Support\InMemoryTaxRateStore;
+use PaxofiCloud\Tests\Support\RecordingLock;
+use PaxofiCloud\Tests\Support\ScriptedAccountCredit;
+use PaxofiCloud\Tests\Support\ScriptedPriceFeed;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Identity\Session\IssuedSession;
@@ -160,5 +181,85 @@ final class DomainsControllerTest extends TestCase
         self::assertIsArray($restore);
         self::assertSame('2026-12-14T09:00:00+00:00', $restore['requested_at'] ?? null);
         self::assertSame(200, $send($mine, (string) json_encode(['domain_id' => self::DOMAIN]))->status(), 'PV-230: the first request');
+    }
+
+    /** PV-236, PV-243: on and off with payments.make and the terms; credit and state for a page of domains. */
+    public function testAutoRenew(): void
+    {
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-14T09:00:00Z'));
+        $domain = 'f1000000000000000000000000000002';
+        $this->store->domain($domain, self::ACCOUNT, 'shop.com', 'domainnameapi');
+        $this->store->expiry[$domain] = new \DateTimeImmutable('2027-06-01T00:00:00Z');
+        $trail = new AuditTrail(new InMemoryAuditLog(), $clock, new RecordingLogger());
+        $billing = new InMemoryBillingStore();
+        $billing->owners = [self::ACCOUNT => 'd1000000000000000000000000000001', self::OTHER => 'd1000000000000000000000000000001'];
+        $details = BillingDetails::fromInput([
+            'full_name' => 'Test Person', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001',
+            'country' => 'NG', 'phone' => '+2348000000000',
+        ]);
+        $billing->save(self::ACCOUNT, $details, $details->defaultCurrency(), $clock->now());
+        $settings = new InMemoryExtensionSettingsStore();
+        $settings->pricing = new DomainPricingSettings(new Markup(1000), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
+        $costs = new InMemoryDomainCostStore();
+        ScriptedPriceFeed::saveSplit($costs, ['com' => 1000], new \DateTimeImmutable('2026-12-14T02:30:00Z'));
+        $rates = new InMemoryFxRateStore();
+        $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-14T01:00:00Z'));
+        $orders = new InMemoryOrderStore();
+        $renewal = new DomainRenewal($this->store, new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock), $billing, new InMemoryTaxRateStore(), $orders, new RecordingLock(), new ScriptedRateLimiter(), $trail, $clock, '2026-12-15', ['domainnameapi']);
+        $credit = new ScriptedAccountCredit($orders);
+        $credit->balances[self::ACCOUNT . '|NGN'] = 2_500_000;
+        $choices = new InMemoryDomainAutoRenewStore();
+        $controller = new DomainsController(
+            new DomainPrivacy($this->store, $clock, $trail),
+            $this->sessions,
+            $renewal,
+            autoRenew: new DomainAutoRenew($this->store, $choices, $renewal, $billing, $credit, new ScriptedRateLimiter(), $trail, $clock, '2026-12-15'),
+        );
+        $send = static function (?IssuedSession $session, string $body) use ($controller): \Paxofi\Core\Contracts\HttpResponse {
+            $headers = ['content-type' => 'application/json'];
+            if ($session !== null) {
+                $headers += ['cookie' => SessionCookie::NAME . '=' . $session->sessionId, 'x-csrf-token' => $session->csrfToken];
+            }
+
+            return $controller->changeAutoRenew(new Request('POST', '/api/v1/domains/auto-renew', $headers, $body));
+        };
+        $mine = $this->signIn();
+
+        self::assertSame(401, $send(null, (string) json_encode(['domain_id' => $domain, 'enabled' => true, 'accept_terms' => true]))->status());
+        self::assertSame(400, $send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => true, 'accept_terms' => true, 'price' => 1]))->status(), 'nothing but the domain, on or off and the terms');
+        self::assertSame(400, $send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => 'yes']))->status());
+        self::assertSame(404, $send($this->signIn(self::OTHER), (string) json_encode(['domain_id' => $domain, 'enabled' => true, 'accept_terms' => true]))->status(), 'another account\'s domain');
+        $noTerms = $send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => true]));
+        self::assertSame(422, $noTerms->status());
+        self::assertStringContainsString('terms_not_accepted', $noTerms->body());
+        $unavailable = $send($mine, (string) json_encode(['domain_id' => self::DOMAIN, 'enabled' => true, 'accept_terms' => true]));
+        self::assertSame(409, $unavailable->status(), 'spaceship has no renew call in this test');
+        self::assertStringContainsString('auto_renew_unavailable', $unavailable->body());
+        self::assertSame([], $choices->choices);
+
+        $on = $send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => true, 'accept_terms' => true]));
+        self::assertSame(200, $on->status());
+        self::assertSame(['domain_id' => $domain, 'enabled' => true, 'changed' => true], self::json($on));
+        self::assertSame(['domain_id' => $domain, 'enabled' => true, 'changed' => false], self::json($send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => true, 'accept_terms' => true]))));
+        self::assertTrue(self::json($send($mine, (string) json_encode(['domain_id' => $domain, 'enabled' => false])))['changed'], 'turning it off needs no terms');
+
+        $view = $controller->autoRenewStatus(new Request('GET', '/api/v1/domains/auto-renew', ['cookie' => SessionCookie::NAME . '=' . $mine->sessionId], '', ['page' => '1']));
+        self::assertSame(200, $view->status());
+        $autoRenew = self::json($view)['auto_renew'] ?? null;
+        self::assertIsArray($autoRenew);
+        self::assertSame(['amount' => 2_500_000, 'currency' => 'NGN'], $autoRenew['credit']);
+        $rows = $autoRenew['domains'];
+        self::assertIsArray($rows);
+        self::assertCount(2, $rows);
+        $byId = [];
+        foreach ($rows as $row) {
+            self::assertIsArray($row);
+            self::assertIsString($row['domain_id'] ?? null);
+            $byId[$row['domain_id']] = $row;
+        }
+        self::assertFalse($byId[$domain]['enabled']);
+        self::assertTrue($byId[$domain]['offered']);
+        self::assertFalse($byId[self::DOMAIN]['offered']);
+        self::assertSame(400, $controller->autoRenewStatus(new Request('GET', '/api/v1/domains/auto-renew', ['cookie' => SessionCookie::NAME . '=' . $mine->sessionId], '', ['page' => '0']))->status());
     }
 }
