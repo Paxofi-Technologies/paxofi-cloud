@@ -201,6 +201,10 @@ final class AuditEventType
     public const string DOMAIN_AUTO_RENEW_CHANGED = 'domain.auto_renew_changed';
     public const string DOMAIN_AUTO_RENEW_RUN = 'domain.auto_renew_run';
     public const string PAYMENT_CREDIT_APPLIED = 'payment.credit_applied';
+    /** DM-16: registration stopped because our DNS servers did not create the zone; details carry the DNS code. */
+    public const string DOMAIN_DNS_ZONE_NOT_CREATED = 'domain.dns_zone_not_created';
+    /** DM-16: the registrar refused the name after its zone was created, and the zone could not be removed. */
+    public const string DOMAIN_DNS_ZONE_LEFT = 'domain.dns_zone_left';
 
     private function __construct()
     {

@@ -31,6 +31,7 @@ use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
 use PaxofiCloud\Tests\Support\PricingFixtures;
 use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\ScriptedDnsZones;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50. */
@@ -51,6 +52,8 @@ final class DomainRegisterHandlerTest extends TestCase
     private bool $checkConnected = true;
     /** @var list<list<string>> */
     private array $checked = [];
+    /** Whether a domain of the line's name is already held with us (DM-16). */
+    private bool $held = false;
 
     protected function setUp(): void
     {
@@ -80,7 +83,7 @@ final class DomainRegisterHandlerTest extends TestCase
      * @param list<JobOutcome> $findReplies
      * @param list<string>|null $nameServers
      */
-    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = []): DomainRegisterHandler
+    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = [], ?ScriptedDnsZones $zones = null): DomainRegisterHandler
     {
         $test = $this;
         $store = new class ($test) implements RegistrationStore {
@@ -96,6 +99,11 @@ final class DomainRegisterHandlerTest extends TestCase
             public function record(RegisteredDomain $domain): void
             {
                 $this->test->recordDomain($domain);
+            }
+
+            public function nameHeld(string $name): bool
+            {
+                return $this->test->held();
             }
         };
         $registrar = new class ($test, $registerReplies, $findReplies) implements DomainRegistrar {
@@ -143,12 +151,17 @@ final class DomainRegisterHandlerTest extends TestCase
         };
         $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
 
-        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null);
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, $zones === null ? [] : [$zones]);
     }
 
     public function currentLine(): ?RegistrationLine
     {
         return $this->line;
+    }
+
+    public function held(): bool
+    {
+        return $this->held;
     }
 
     public function recordDomain(RegisteredDomain $domain): void
@@ -383,5 +396,88 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame('availability_unchecked', $this->handler()->run(self::job())->code);
         self::assertSame([], $this->registered);
         self::assertSame([], $this->audit->types());
+    }
+
+    private const array OURS = ['ns1.paxoficloud.com', 'ns2.paxoficloud.com', 'ns3.paxoficloud.com'];
+
+    public function testWithOurNameServersTheZoneIsCreatedBeforeTheDomainIsBought(): void
+    {
+        // ADR-003 rule 7, DM-16: the domain resolves from its first minute.
+        $zones = new ScriptedDnsZones(false, []);
+        $outcome = $this->handler([JobOutcome::succeeded('12345')], [], self::OURS, $zones)->run(self::job());
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
+        self::assertSame(['example.com.ng'], $zones->zonesCreated);
+        self::assertSame(self::OURS, $this->registered[0]->nameServers);
+        self::assertSame([], $zones->zonesDeleted);
+        self::assertCount(1, $this->recorded);
+    }
+
+    public function testOtherNameServersNeedNoZone(): void
+    {
+        $zones = new ScriptedDnsZones(false, []);
+        $outcome = $this->handler([JobOutcome::succeeded('12345')], [], ['ns1.example.net', 'ns2.example.net'], $zones)->run(self::job());
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
+        self::assertSame([], $zones->zonesCreated);
+    }
+
+    public function testWithoutOurDnsServersNothingIsBought(): void
+    {
+        $outcome = $this->handler([], [], self::OURS)->run(self::job());
+
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'dns_unavailable'], [$outcome->result, $outcome->code]);
+        self::assertSame([], $this->registered);
+
+        // The simulator serves simulated registrars only; a real registrar never gets it.
+        $outcome = $this->handler([], [], self::OURS, new ScriptedDnsZones(true, []))->run(self::job());
+        self::assertSame('dns_unavailable', $outcome->code);
+        self::assertSame([], $this->registered);
+    }
+
+    public function testAZoneThatIsNotCreatedStopsTheRegistration(): void
+    {
+        $pending = $this->handler([], [], self::OURS, new ScriptedDnsZones(false, [], JobOutcome::retry('provider_unavailable')))->run(self::job());
+        self::assertSame([JobOutcome::RETRY, 'dns_zone_pending'], [$pending->result, $pending->code]);
+        self::assertFalse($pending->uncertain, 'nothing reached the registrar');
+
+        $failed = $this->handler([], [], self::OURS, new ScriptedDnsZones(false, [], JobOutcome::needsStaff('zone_invalid')))->run(self::job());
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'dns_zone_failed'], [$failed->result, $failed->code]);
+
+        self::assertSame([], $this->registered);
+        self::assertSame([AuditEventType::DOMAIN_DNS_ZONE_NOT_CREATED, AuditEventType::DOMAIN_DNS_ZONE_NOT_CREATED], $this->audit->types());
+    }
+
+    public function testARefusedNameHasItsNewZoneRemoved(): void
+    {
+        $zones = new ScriptedDnsZones(false, []);
+        $outcome = $this->handler([JobOutcome::failed('registrar_refused')], [], self::OURS, $zones)->run(self::job());
+
+        self::assertSame(JobOutcome::FAILED, $outcome->result);
+        self::assertSame(['example.com.ng'], $zones->zonesDeleted);
+        self::assertSame([], $this->audit->types());
+
+        $stuck = new ScriptedDnsZones(false, [], null, JobOutcome::retry('provider_unavailable'));
+        $this->handler([JobOutcome::failed('registrar_refused')], [], self::OURS, $stuck)->run(self::job());
+        self::assertSame([AuditEventType::DOMAIN_DNS_ZONE_LEFT], $this->audit->types(), 'a zone that could not be removed is recorded for staff');
+    }
+
+    public function testAZoneOfADomainHeldWithUsIsNeverRemoved(): void
+    {
+        $this->held = true;
+        $zones = new ScriptedDnsZones(false, []);
+        $this->handler([JobOutcome::failed('registrar_refused')], [], self::OURS, $zones)->run(self::job());
+
+        self::assertSame([], $zones->zonesDeleted);
+    }
+
+    public function testARetryOrAnUncertainJobKeepsTheZone(): void
+    {
+        $zones = new ScriptedDnsZones(false, []);
+        self::assertSame(JobOutcome::RETRY, $this->handler([JobOutcome::retryUncertain('transport')], [], self::OURS, $zones)->run(self::job())->result);
+        self::assertSame(JobOutcome::SUCCEEDED, $this->handler([], [JobOutcome::succeeded()], self::OURS, $zones)->run(self::job(uncertain: true))->result);
+
+        self::assertSame(['example.com.ng'], $zones->zonesCreated, 'an uncertain job only looks up');
+        self::assertSame([], $zones->zonesDeleted);
     }
 }

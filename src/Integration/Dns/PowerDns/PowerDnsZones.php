@@ -7,6 +7,7 @@ namespace PaxofiCloud\Integration\Dns\PowerDns;
 use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Application\Domains\Dns\DnsWriteAction;
 use PaxofiCloud\Application\Domains\Dns\DnsWriteGuard;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -32,8 +33,6 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
 final readonly class PowerDnsZones implements DnsZones
 {
     public const string PROVIDER = 'powerdns';
-    /** ADR-003 rule 2: the same branded name servers for every zone. */
-    public const array NAME_SERVERS = ['ns1.paxoficloud.com.', 'ns2.paxoficloud.com.', 'ns3.paxoficloud.com.'];
     /** The primary's one PowerDNS server, as the API names it. */
     private const string ZONES = '/servers/localhost/zones';
     private const string ZONE_FORMAT = '/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D';
@@ -81,7 +80,8 @@ final readonly class PowerDnsZones implements DnsZones
             'name' => $zone . '.',
             // A primary zone: PowerDNS notifies the public secondaries, which pick it up as autosecondaries (ADR-003 rule 2).
             'kind' => 'Master',
-            'nameservers' => self::NAME_SERVERS,
+            // ADR-003 rule 2: the same branded name servers for every zone.
+            'nameservers' => array_map(static fn (string $host): string => $host . '.', OurNameServers::HOSTS),
             'soa_edit_api' => 'DEFAULT',
         ]), static fn (int $status): ?JobOutcome => match ($status) {
             201 => JobOutcome::succeeded(),

@@ -466,6 +466,9 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertSame('100001', $line->billToPostcode);
         self::assertNull($this->registrations->line($this->orderId, 9));
 
+        // PV-250: a name is held once a domain of that name is recorded, whoever's it is.
+        self::assertFalse($this->registrations->nameHeld('paxofi-test.com.ng'));
+
         // PV-23: recording the same line twice keeps the first row.
         $at = new \DateTimeImmutable('2026-12-11 09:00:00 UTC');
         $order = $this->orderId;
@@ -473,6 +476,8 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         $this->registrations->record($domain(str_repeat('a', 32), 'SIM-1'));
         $this->registrations->record($domain(str_repeat('b', 32), 'SIM-2'));
         self::assertEquals(1, self::column("SELECT COUNT(*) FROM domains WHERE order_id = '{$this->orderId}'"));
+        self::assertTrue($this->registrations->nameHeld('paxofi-test.com.ng'));
+        self::assertFalse($this->registrations->nameHeld('another-name.com.ng'));
         self::assertSame('SIM-1', self::column("SELECT provider_ref FROM domains WHERE order_id = '{$this->orderId}'"));
         self::assertEquals(1, self::column("SELECT simulated FROM domains WHERE order_id = '{$this->orderId}'"));
         // PV-66: the customer's order shows the simulated line, and only that line.
