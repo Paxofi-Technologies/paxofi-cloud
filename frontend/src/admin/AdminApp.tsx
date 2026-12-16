@@ -1665,7 +1665,7 @@ type ProviderCategory = 'domains' | 'servers' | 'payments';
 /** The two pages under "API providers" (CEO decision 24 Oct 2026). */
 const PROVIDER_PAGES: Record<ProviderCategory, { title: string; intro: string }> = {
   domains: { title: 'Domain registrars', intro: 'API credentials PaxofiCloud uses to read prices from, and later register domains with, each registrar.' },
-  servers: { title: 'Server providers', intro: 'API credentials PaxofiCloud uses to create and manage servers.' },
+  servers: { title: 'Server providers', intro: 'API credentials PaxofiCloud uses to create and manage servers, including the key for our own DNS servers.' },
   payments: {
     title: 'Payment gateways',
     intro: 'Secret keys PaxofiCloud uses to take card and transfer payments. They are locked away for the payments service only; staging accepts test keys only, production live keys only.',

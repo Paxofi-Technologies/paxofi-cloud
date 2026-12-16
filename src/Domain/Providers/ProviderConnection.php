@@ -20,10 +20,13 @@ enum ProviderConnection: string
     case Go54 = 'go54';
     case Hetzner = 'hetzner';
     case Vultr = 'vultr';
+    case PowerDns = 'powerdns';
     case Paystack = 'paystack';
     case Flutterwave = 'flutterwave';
 
     public const int SECRET_MAX_BYTES = 2048;
+    /** ADR-003 rule 6: the PowerDNS API key we set on the hidden primary (printable characters, no spaces). */
+    public const string POWERDNS_KEY_FORMAT = '/^[\x21-\x7E]{32,256}$/D';
     /** GO-2: the go54 reseller account email (sent as the `username` header, so no control characters or spaces). */
     public const string GO54_USERNAME_FORMAT = '/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/D';
     public const string GO54_KEY_FORMAT = '/^[\x21-\x7E]{8,256}$/D';
@@ -40,6 +43,7 @@ enum ProviderConnection: string
             self::Go54 => 'go54, formerly Whogohost (domain registrar)',
             self::Hetzner => 'Hetzner Cloud (servers)',
             self::Vultr => 'Vultr (servers)',
+            self::PowerDns => 'PowerDNS (our DNS servers)',
             self::Paystack => 'Paystack (payments)',
             self::Flutterwave => 'Flutterwave (payments)',
         };
@@ -50,7 +54,8 @@ enum ProviderConnection: string
     {
         return match ($this) {
             self::DomainNameApi, self::Namecheap, self::Dynadot, self::Spaceship, self::Go54 => 'domains',
-            self::Hetzner, self::Vultr => 'servers',
+            // Our own DNS servers are servers we run, so they sit with the server providers (ADR-003).
+            self::Hetzner, self::Vultr, self::PowerDns => 'servers',
             self::Paystack, self::Flutterwave => 'payments',
         };
     }
@@ -87,6 +92,8 @@ enum ProviderConnection: string
             ],
             self::Hetzner => [new ConnectionField('api_token', 'API token (read & write)', true, 256, null, 'Hetzner Cloud Console: your project → Security → API tokens → Generate (Read & Write).')],
             self::Vultr => [new ConnectionField('api_key', 'API key', true, 256, null, 'Vultr: Account → API. Use a sub-user key with only the access PaxofiCloud needs.')],
+            // ADR-003 rule 6, domain management DM-17: the key set as api-key on the hidden primary; only the provider worker opens it.
+            self::PowerDns => [new ConnectionField('api_key', 'API key', true, 256, self::POWERDNS_KEY_FORMAT, 'The api-key value in the PowerDNS configuration on the hidden primary DNS server (at least 32 characters). Generate it there; it never goes in the repository or deploy files.')],
             // THREAT-MODEL-PAYMENTS.md PY-2, PY-4: secret keys only (never public keys); the key's test/live mode is checked at intake.
             self::Paystack => [
                 new ConnectionField('secret_key', 'Secret key', true, 160, '/^sk_(test|live)_[A-Za-z0-9]{16,128}$/D', 'Paystack dashboard: Settings → API Keys & Webhooks. Staging takes the TEST secret key (sk_test_…); production takes the live one.'),

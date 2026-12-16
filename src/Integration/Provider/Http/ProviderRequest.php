@@ -17,7 +17,7 @@ use PaxofiCloud\Domain\Providers\ProviderConnection;
  */
 final class ProviderRequest
 {
-    private const array METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'];
+    private const array METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
     /**
      * Extra request headers an adapter may set, each with the exact format
      * its value must have; anything else is refused. `__reseller` carries the
@@ -133,6 +133,16 @@ final class ProviderRequest
     public static function post(string $path, array $json, #[\SensitiveParameter] array $headers = []): self
     {
         return new self('POST', $path, [], $json, $headers);
+    }
+
+    /**
+     * A partial update with a JSON body (the PowerDNS record set API, ADR-003).
+     *
+     * @param array<string, mixed> $json
+     */
+    public static function patch(string $path, array $json): self
+    {
+        return new self('PATCH', $path, [], $json);
     }
 
     public static function delete(string $path): self
