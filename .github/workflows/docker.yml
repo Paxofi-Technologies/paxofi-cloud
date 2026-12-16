@@ -147,7 +147,11 @@ jobs:
           docker build -f docker/production/nginx.Dockerfile --build-arg APP_REVISION="${GITHUB_SHA}" -t "paxoficloud-nginx:${GITHUB_SHA}" .
           docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep paxoficloud-
 
-      - name: Run the staging runtime and verify hardening
+      # Also runs the OWASP ZAP baseline (SEC-010) against the running stack;
+      # a High risk alert fails the job.
+      - name: Run the staging runtime, verify hardening and run the ZAP baseline
+        env:
+          ZAP_SCAN: "1"
         run: APP_VERSION="${GITHUB_SHA}" deploy/staging/smoke-test.sh
 
       # Runs last: the agent prunes image tags it does not keep.

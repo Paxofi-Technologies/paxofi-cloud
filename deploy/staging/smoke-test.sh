@@ -226,4 +226,10 @@ done
 published="$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Ports}}' | grep -o '[0-9.:]*->' || true)"
 test "$published" = "127.0.0.1:8080->" || fail "unexpected published ports: $published"
 
+# SEC-010 (Domains-first Launch Plan A9): with ZAP_SCAN=1, as in CI, run the
+# OWASP ZAP baseline against the running stack before it is torn down.
+if [ "${ZAP_SCAN:-0}" = 1 ]; then
+  "$here/zap-scan.sh" "$base/" "${ZAP_REPORT_DIR:-$env_dir/zap-report}" || fail "ZAP baseline found High risk alerts"
+fi
+
 echo "OK: staging runtime $APP_VERSION serves and is hardened"

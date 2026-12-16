@@ -275,6 +275,35 @@ jobs:
           done
           echo "::warning::https://cloud-staging-admin.paxofi.com is not serving yet. Run Infra Staging plan + apply (adds the admin hostname) and deploy again."
 
+      # SEC-010 (Domains-first Launch Plan A9): OWASP ZAP baseline (passive rules
+      # only) against both staging hosts after each release. Access admits CI
+      # with its service token and answers with a short-lived CF_Authorization
+      # token, which ZAP sends as cf-access-token to that host only. A High risk
+      # alert fails the run; only alert names and counts reach the public log.
+      - name: OWASP ZAP baseline against staging
+        if: inputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan() {
+            local host="$1" jar token
+            jar="$(mktemp)"
+            curl -s -o /dev/null --max-time 15 -c "$jar" \
+              -H "CF-Access-Client-Id: $TUNNEL_SERVICE_TOKEN_ID" -H "CF-Access-Client-Secret: $TUNNEL_SERVICE_TOKEN_SECRET" \
+              "https://$host/health/live"
+            token="$(awk '$6 == "CF_Authorization" { print $7 }' "$jar")"
+            rm -f "$jar"
+            if [ -z "$token" ]; then
+              echo "::error::Cloudflare Access gave CI no token for $host, so ZAP cannot scan it"
+              return 1
+            fi
+            echo "::add-mask::$token"
+            ZAP_AUTH_HEADER=cf-access-token ZAP_AUTH_HEADER_VALUE="$token" ZAP_AUTH_HEADER_SITE="$host" \
+              deploy/staging/zap-scan.sh "https://$host/" "$RUNNER_TEMP/zap-$host"
+          }
+          scan cloud-staging.paxofi.com
+          scan cloud-staging-admin.paxofi.com
+
       # First staff Security Admin (identity threat model §6.19). The address is
       # a secret, so it is masked and never printed; the agent logs neither value.
       # The invitation link goes only to that address, by email, so it must also
