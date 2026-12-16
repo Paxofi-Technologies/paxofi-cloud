@@ -38,6 +38,7 @@ use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlAccountCredit;
 use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
@@ -250,6 +251,77 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame(RefundState::Approved, $outcome->state);
         self::assertNull($outcome->creditNoteNumber);
         self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM credit_notes'));
+    }
+
+    public function testCreditSpentOnAnotherInvoiceCannotAlsoBeRefunded(): void
+    {
+        // AR-4: the second payment went to credit, and the credit then paid a renewal.
+        $this->paid('pay-key-00000000001', '4099260516');
+        $second = $this->paid('pay-key-00000000002', '4099260517');
+        $credit = $this->accountCredit();
+        $renewal = $this->placeAnother('order-key-000000002');
+        self::assertNotNull($credit->payOrder(self::ALICE, $renewal, $this->now));
+
+        self::assertSame(RefundRefused::EXCEEDS_CREDIT, $this->refusal(fn () => $this->request($second, 1_000)));
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM refunds'));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    public function testARefundWaitingToBePaidOutHoldsItsCreditBack(): void
+    {
+        // AR-2: a gateway refund of credit takes that credit when it pays out, so it is not spendable meanwhile.
+        $this->paid('pay-key-00000000001', '4099260516');
+        $second = $this->paid('pay-key-00000000002', '4099260517');
+        self::assertSame(RefundState::Approved, $this->request($second, 1_000)->state);
+        $credit = $this->accountCredit();
+
+        self::assertSame(self::TOTAL - 1_000, $credit->available(self::ALICE, Currency::NGN));
+        $renewal = $this->placeAnother('order-key-000000002');
+        self::assertNull($credit->payOrder(self::ALICE, $renewal, $this->now));
+        self::assertSame('pending_payment', self::column("SELECT status FROM orders WHERE id = '{$renewal}'"));
+    }
+
+    private function accountCredit(): MysqlAccountCredit
+    {
+        $container = AppFactory::create(self::basePath())->container();
+
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+
+        // The ledger shares this container's connection, so its posting runs inside the same transaction as the account lock.
+        return new MysqlAccountCredit($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
+    }
+
+    /** A second ₦1,075,000 order for Alice, unpaid. */
+    private function placeAnother(string $key): string
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $orderId = bin2hex(random_bytes(16));
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+        (new MysqlOrderStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)))->place(new NewOrder(
+            $orderId,
+            bin2hex(random_bytes(16)),
+            self::ALICE,
+            self::ALICE_ID,
+            Currency::NGN,
+            new TaxRate('NG', 'VAT', new BasisPoints(750)),
+            BillingDetails::fromInput([
+                'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
+            ]),
+            'NG',
+            false,
+            '2026-10-01',
+            $key,
+            hash('sha256', $key),
+            $this->now,
+            $this->now->modify('+72 hours'),
+            [new NewOrderLine('paxofi-second.com', 100_000_000, 7_500_000, self::TOTAL, 'domainnameapi', 1000, 'USD', str_repeat('f', 32))],
+        ));
+
+        return $orderId;
     }
 
     public function testOnlySettledPaymentsCanBeRefunded(): void

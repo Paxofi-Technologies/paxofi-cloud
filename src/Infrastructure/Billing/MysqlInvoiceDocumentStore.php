@@ -58,6 +58,14 @@ final readonly class MysqlInvoiceDocumentStore implements InvoiceDocumentStore
             ['id' => $invoiceId],
         )[0] ?? null;
         $payment = $paid === null ? null : new InvoicePayment(self::time(Row::string($paid, 'paid_at')), Row::string($paid, 'gateway'), Row::string($paid, 'reference'));
+        if ($payment === null) {
+            // Payments AR-1: an invoice paid from account credit has one `credit_applied` entry and no payment.
+            $fromCredit = $this->repository->fetchAll(
+                'SELECT posted_at FROM journal_entries WHERE source_key = :key',
+                ['key' => 'credit_applied:' . $invoiceId],
+            )[0] ?? null;
+            $payment = $fromCredit === null ? null : new InvoicePayment(self::time(Row::string($fromCredit, 'posted_at')), InvoicePayment::ACCOUNT_CREDIT, '');
+        }
 
         $credits = array_map(static fn (array $c): string => Row::string($c, 'number'), $this->repository->fetchAll(
             'SELECT number FROM credit_notes WHERE invoice_id = :id ORDER BY issued_at, number LIMIT 100',

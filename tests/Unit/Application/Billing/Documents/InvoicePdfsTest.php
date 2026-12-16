@@ -78,6 +78,18 @@ final class InvoicePdfsTest extends TestCase
         self::assertStringNotContainsString('Paid on', $text);
     }
 
+    public function testAnInvoicePaidFromAccountCreditSaysSoWithNoGatewayOrReference(): void
+    {
+        $this->store->invoice = self::invoice(payment: new InvoicePayment(new \DateTimeImmutable('2026-03-02 10:00:00 UTC'), InvoicePayment::ACCOUNT_CREDIT, ''), creditNotes: []);
+
+        $text = (string) preg_replace('/\s+/', ' ', PdfInspector::text($this->pdfs()->customerInvoice(self::ACCOUNT, self::ORDER)->bytes));
+
+        self::assertStringContainsString('PAID', $text);
+        self::assertStringContainsString('from account credit.', $text);
+        self::assertStringNotContainsString('via', $text);
+        self::assertStringNotContainsString('payment reference', $text);
+    }
+
     public function testARefundedInvoiceSaysSoInFullWithoutCuttingTheLineShort(): void
     {
         $this->store->invoice = self::invoice(status: 'refunded');

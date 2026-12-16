@@ -101,6 +101,11 @@ use PaxofiCloud\Infrastructure\Catalogue\MysqlCatalogueStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\RateLimit\RedisRateLimiter;
 use PaxofiCloud\Infrastructure\Time\SystemClock;
+use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
+use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAutoRenewStore;
+use PaxofiCloud\Infrastructure\Payments\MysqlAccountCredit;
 
 /** Catalogue, pricing, cart and checkout wiring (Sprint 2; commerce threat model). */
 final class CommerceProvider implements Provider
@@ -147,6 +152,7 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
             ),
             Resolve::get($c, Sessions::class),
+            Resolve::get($c, AccountCredit::class),
         ));
         // Ledger (PY-13): append-only journal; invoices post their issue entry in the placing transaction.
         $container->singleton(MysqlLedger::class, static fn (Container $c): MysqlLedger => new MysqlLedger(
@@ -213,20 +219,15 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, Logger::class),
             );
         });
-        // The customer's domains and their WHOIS privacy (THREAT-MODEL-PROVISIONING.md PV-114 to PV-117): changes are queued, never sent from here.
-        $container->singleton(DomainsController::class, static function (Container $c): DomainsController {
-            $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+        // Renewal (THREAT-MODEL-PROVISIONING.md §4.18): an ordinary order at the holding registrar. Shared by the
+        // customer's own renewals and the auto-renew run (PV-238), so both use the same price, lock and checks.
+        $container->singleton(DomainRenewal::class, static function (Container $c): DomainRenewal {
             $config = Resolve::get($c, Configuration::class);
             $terms = $config->get('identity.terms_version');
             $env = $config->get('app.env');
 
-            return new DomainsController(new DomainPrivacy(
-                $domains,
-                new SystemClock(),
-                Resolve::get($c, AuditTrail::class),
-            ), Resolve::get($c, Sessions::class), new DomainRenewal(
-                // Renewal (THREAT-MODEL-PROVISIONING.md §4.18): an ordinary order at the holding registrar.
-                $domains,
+            return new DomainRenewal(
+                new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 Resolve::get($c, ExtensionQuotes::class),
                 new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new MysqlTaxRateStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
@@ -237,7 +238,32 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
                 DomainRenewal::renewableIn(is_string($env) ? $env : ''),
-            ), new DomainNameServers(
+            );
+        });
+        // Account credit (THREAT-MODEL-PAYMENTS.md §16): read from the ledger, spent only by the auto-renew run.
+        $container->singleton(AccountCredit::class, static fn (Container $c): AccountCredit => new MysqlAccountCredit(
+            Resolve::get($c, Connection::class),
+            Resolve::get($c, Repository::class),
+            Resolve::get($c, TransactionManager::class),
+            Resolve::get($c, MysqlLedger::class),
+        ));
+        // Auto-renew choices and runs (THREAT-MODEL-PROVISIONING.md §4.29).
+        $container->singleton(DomainAutoRenewStore::class, static fn (Container $c): DomainAutoRenewStore => new MysqlDomainAutoRenewStore(
+            Resolve::get($c, Connection::class),
+            Resolve::get($c, Repository::class),
+            Resolve::get($c, TransactionManager::class),
+        ));
+        // The customer's domains and their WHOIS privacy (THREAT-MODEL-PROVISIONING.md PV-114 to PV-117): changes are queued, never sent from here.
+        $container->singleton(DomainsController::class, static function (Container $c): DomainsController {
+            $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+            $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
+            $renewal = Resolve::get($c, DomainRenewal::class);
+
+            return new DomainsController(new DomainPrivacy(
+                $domains,
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ), Resolve::get($c, Sessions::class), $renewal, new DomainNameServers(
                 // Name server changes (THREAT-MODEL-PROVISIONING.md §4.21): queued for the provider worker.
                 new MysqlDomainNameServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
                 $domains,
@@ -252,6 +278,17 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, ProvisioningStaffAlerts::class),
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
+            ), new DomainAutoRenew(
+                // Auto-renew from credit (THREAT-MODEL-PROVISIONING.md PV-236, PV-243): the choice only; the run pays.
+                $domains,
+                Resolve::get($c, DomainAutoRenewStore::class),
+                $renewal,
+                new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, AccountCredit::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                is_string($terms) ? $terms : '',
             ));
         });
         // DNS records (domain management DM-1, DM-2): edits are queued here and sent by the provider worker.

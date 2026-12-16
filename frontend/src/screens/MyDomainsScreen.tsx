@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal } from '../components';
 import { describeWait } from '../lib/api';
+import { AUTO_RENEW_TEXT, changeAutoRenew, fetchAutoRenew, lastRunText, type AutoRenewView } from '../lib/autoRenew';
 import { formatRate } from '../lib/billing';
 import { newIdempotencyKey } from '../lib/checkout';
 import { formatMoney, money } from '../lib/money';
@@ -49,6 +50,8 @@ export interface MyDomainsScreenProps {
   onBilling?: (() => void) | undefined;
   /** Whether two-step verification is on, so the name server step-up asks for a code up front (PV-166). */
   mfaEnabled?: boolean;
+  /** Whether the role may spend account credit, which auto-renew does (PV-236, PV-238); the server refuses otherwise. */
+  canAutoRenew?: boolean;
 }
 
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
@@ -69,7 +72,16 @@ const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger
  * needs the consent statement ticked again (PV-115); a change waits for the
  * registrar and is shown as "Changing to …" until it is done.
  */
-export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage = true, canRenew = false, onBilling, mfaEnabled = false }: MyDomainsScreenProps) {
+export function MyDomainsScreen({
+  csrfToken,
+  fetchImpl,
+  onFindDomains,
+  canManage = true,
+  canRenew = false,
+  onBilling,
+  mfaEnabled = false,
+  canAutoRenew = false,
+}: MyDomainsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [asking, setAsking] = useState<{ domain: OwnedDomain; to: Privacy } | null>(null);
@@ -86,6 +98,11 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
   const [nsFor, setNsFor] = useState<OwnedDomain | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [dnsFor, setDnsFor] = useState<OwnedDomain | null>(null);
+  const [autoRenew, setAutoRenew] = useState<AutoRenewView | null>(null);
+  const [autoOn, setAutoOn] = useState<OwnedDomain | null>(null);
+  const [autoTerms, setAutoTerms] = useState(false);
+  const [autoBusy, setAutoBusy] = useState<string | null>(null);
+  const [autoError, setAutoError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -93,6 +110,10 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
       if (!active) return;
       setDomains(list);
       setLoadFailed(list === null);
+    });
+    // PV-243: shown only when the server answers; the domains list does not wait for it.
+    void fetchAutoRenew(fetchImpl).then((view) => {
+      if (active) setAutoRenew(view);
     });
     return () => {
       active = false;
@@ -155,6 +176,29 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
     setRenewing(null);
   }
 
+  /** PV-236: off is one click; on opens a dialog with the PV-243 line and the terms. */
+  async function setAuto(domain: OwnedDomain, enabled: boolean) {
+    setNotice(null);
+    setAutoError(null);
+    setAutoBusy(domain.id);
+    const result = await changeAutoRenew(domain.id, enabled, enabled && autoTerms, csrfToken, fetchImpl);
+    setAutoBusy(null);
+    if (result.kind === 'error') {
+      setAutoError(result.message);
+      return;
+    }
+    setAutoRenew((view) => {
+      const row = view?.domains[domain.id];
+      return view && row ? { ...view, domains: { ...view.domains, [domain.id]: { ...row, enabled: result.enabled } } } : view;
+    });
+    setNotice(
+      result.enabled
+        ? `Auto-renew is on for ${domain.name}. We will renew it from your account credit 30 days before it expires.`
+        : `Auto-renew is off for ${domain.name}. Renew it yourself before it expires.`,
+    );
+    setAutoOn(null);
+  }
+
   /** PV-229: one click asks staff; nothing is charged and the button becomes "Restore requested". */
   async function askRestore(domain: OwnedDomain) {
     setNotice(null);
@@ -186,6 +230,7 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
       </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
+      {autoError && autoOn === null && <Alert tone="danger">{autoError}</Alert>}
       {loadFailed && <Alert tone="danger">We could not load your domains. Please refresh the page.</Alert>}
 
       <Card title="Domains">
@@ -205,6 +250,11 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
               </div>
             )}
           </div>
+        )}
+        {domains && domains.length > 0 && autoRenew?.credit && (
+          <p className="pc-small pc-muted">
+            Account credit: <strong>{formatMoney(money(autoRenew.credit.amount, autoRenew.credit.currency))}</strong>
+          </p>
         )}
         {domains && domains.length > 0 && (
           <div className="pc-table-scroll">
@@ -280,6 +330,45 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
                           )}
                         </div>
                       )}
+                      {(() => {
+                        const auto = autoRenew?.domains[d.id];
+                        if (!auto || (!auto.enabled && !auto.offered)) return null;
+                        const last = lastRunText(auto);
+                        return (
+                          <div className="pc-small">
+                            <p className="pc-muted">
+                              Auto-renew: <strong>{auto.enabled ? 'On' : 'Off'}</strong>
+                            </p>
+                            {last && <p className="pc-muted">{last}</p>}
+                            {canAutoRenew && auto.enabled && (
+                              <button
+                                type="button"
+                                className="pc-link-button pc-small"
+                                disabled={autoBusy === d.id}
+                                aria-label={`Turn off auto-renew for ${d.name}`}
+                                onClick={() => void setAuto(d, false)}
+                              >
+                                Turn off auto-renew
+                              </button>
+                            )}
+                            {canAutoRenew && !auto.enabled && auto.offered && (
+                              <button
+                                type="button"
+                                className="pc-link-button pc-small"
+                                aria-label={`Turn on auto-renew for ${d.name}`}
+                                onClick={() => {
+                                  setNotice(null);
+                                  setAutoError(null);
+                                  setAutoTerms(false);
+                                  setAutoOn(d);
+                                }}
+                              >
+                                Turn on auto-renew
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>
                       {d.nameServers.current ? (
@@ -373,6 +462,41 @@ export function MyDomainsScreen({ csrfToken, fetchImpl, onFindDomains, canManage
       />
 
       <DnsDialog domain={dnsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setDnsFor(null)} />
+
+      <Modal
+        open={autoOn !== null}
+        title={`Turn on auto-renew for ${autoOn?.name ?? ''}?`}
+        description={AUTO_RENEW_TEXT}
+        onClose={() => {
+          if (autoBusy === null) setAutoOn(null);
+        }}
+        footer={
+          <div className="pc-row pc-form-actions">
+            <Button variant="secondary" onClick={() => setAutoOn(null)} disabled={autoBusy !== null}>
+              Cancel
+            </Button>
+            <Button onClick={() => autoOn && void setAuto(autoOn, true)} disabled={autoBusy !== null || !autoTerms}>
+              Turn on auto-renew
+            </Button>
+          </div>
+        }
+      >
+        {autoError && <Alert tone="danger">{autoError}</Alert>}
+        <div className="pc-stack">
+          {autoRenew?.credit && (
+            <p className="pc-muted">
+              Your account credit now: <strong>{formatMoney(money(autoRenew.credit.amount, autoRenew.credit.currency))}</strong>. The renewal is paid only if the credit
+              covers the whole invoice.
+            </p>
+          )}
+          <p className="pc-small pc-muted">You can turn it off at any time. Only the account owner, admins and billing members can turn it on.</p>
+          <Checkbox
+            label={`I agree to the PaxofiCloud Terms of Service (version ${autoRenew?.termsVersion ?? ''}).`}
+            checked={autoTerms}
+            onChange={(e) => setAutoTerms(e.target.checked)}
+          />
+        </div>
+      </Modal>
 
       <Modal
         open={renewing !== null}

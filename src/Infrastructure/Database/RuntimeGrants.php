@@ -69,6 +69,9 @@ final readonly class RuntimeGrants
         'domain_expiry_reminders' => ['SELECT', 'INSERT'],
         // Restore requests (PV-230): one row per domain and expiry, written once.
         'domain_restore_requests' => ['SELECT', 'INSERT'],
+        // Auto-renew (PV-235, PV-237): choices are insert-only; a run is claimed, then finished once.
+        'domain_auto_renew' => ['SELECT', 'INSERT'],
+        'domain_auto_renew_runs' => ['SELECT', 'INSERT', 'UPDATE'],
         // Automatic refunds of undelivered lines (PV-38): one row per order, written once.
         'order_compensations' => ['SELECT', 'INSERT'],
         // Ledger (payments PY-13, LED-002): append-only journal; the chart of accounts is fixed by migration.

@@ -18,6 +18,8 @@ final class RefundRefused extends \RuntimeException
     public const string EXCEEDS_REFUNDABLE = 'exceeds_refundable';
     /** The payment went to account credit, so a credit refund would change nothing. */
     public const string CREDIT_NOT_ALLOWED = 'credit_not_allowed';
+    /** Payments AR-4: a refund of credited money may not take more than the account's available credit. */
+    public const string EXCEEDS_CREDIT = 'exceeds_credit';
     /** The refund is no longer waiting for a decision. */
     public const string NOT_PENDING = 'not_pending';
     /** The requester may not approve their own refund (PT-41). */
