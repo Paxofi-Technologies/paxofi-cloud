@@ -285,12 +285,12 @@ final class RefundsIntegrationTest extends IntegrationTestCase
     {
         $container = AppFactory::create(self::basePath())->container();
 
-        return new MysqlAccountCredit(
-            Resolve::get($container, Connection::class),
-            Resolve::get($container, Repository::class),
-            Resolve::get($container, TransactionManager::class),
-            $this->ledger,
-        );
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+
+        // The ledger shares this container's connection, so its posting runs inside the same transaction as the account lock.
+        return new MysqlAccountCredit($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
     }
 
     /** A second ₦1,075,000 order for Alice, unpaid. */
@@ -298,12 +298,10 @@ final class RefundsIntegrationTest extends IntegrationTestCase
     {
         $container = AppFactory::create(self::basePath())->container();
         $orderId = bin2hex(random_bytes(16));
-        (new MysqlOrderStore(
-            Resolve::get($container, Connection::class),
-            Resolve::get($container, Repository::class),
-            Resolve::get($container, TransactionManager::class),
-            $this->ledger,
-        ))->place(new NewOrder(
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+        (new MysqlOrderStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)))->place(new NewOrder(
             $orderId,
             bin2hex(random_bytes(16)),
             self::ALICE,
