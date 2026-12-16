@@ -588,7 +588,7 @@ Written before the code, 15 Dec 2026 (domains-first launch plan, item A3; regist
 | PV-243 | **What the customer sees.** My domains shows the auto-renew switch for each domain where PV-236 offers it, with the line "We renew this domain 30 days before it expires, using your account credit. If your credit is too low we email you and you renew it yourself." The account's credit balance is shown on My domains and the billing page, from the ledger (LED-003), in the billing currency. The result of the last run for the current term is shown: renewed (with the order) or not enough credit. |
 | PV-244 | **Audit.** A change is audited `domain.auto_renew_changed`. The order is audited `order.placed` with `kind: domain_renew` and `via: auto_renew`. The payment is audited `payment.credit_applied` with the invoice and amount. Each event carries IDs and amounts only. |
 | PV-245 | **Refunds cannot spend the same credit twice.** See AR-2 and AR-4: a gateway refund of money that sits in credit is limited to the available credit, under the same account lock. |
-| PV-246 | **A renewal paid from credit that fails at the registrar.** Automatic compensation (PV-33 to PV-38) needs a gateway payment. For a credit payment it finds none (`no_payment`), so the order goes to staff with the existing alert. Returning the amount to credit automatically is follow-up work before launch (R-45). |
+| PV-246 | **A renewal paid from credit that fails at the registrar.** Automatic compensation (PV-33 to PV-38) needs a gateway payment, and a credit payment has none. Since 16 Dec 2026 it returns the amount to account credit instead (section 4.31, PV-253 to PV-257; R-45 closed). |
 
 ### 4.30 DNS zone at registration (PV-247 to PV-252)
 
@@ -602,6 +602,18 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | PV-250 | **After a refused registration.** When the registrar refuses the name (`failed`), the zone is removed again, but only when no domain of that name is held with us, because an existing zone may belong to it. A zone that cannot be removed is audited as `domain.dns_zone_left` and stays empty. |
 | PV-251 | **Uncertain results keep the zone.** A retry, an uncertain attempt or a registration still processing keeps the zone, because the domain may yet be ours. |
 | PV-252 | **No new data.** The zone holds no records until the customer adds them (DNS changes go through the DNS worker as before). The audit events carry IDs, the provider and the code only. |
+
+### 4.31 Returning credit when a renewal paid from credit fails (PV-253 to PV-257)
+
+Written with the code, 16 Dec 2026 (closes R-45; launch plan item A3, DOM-008). Auto-renew pays from account credit (PV-240). Until now a renewal that then failed at the registrar reached staff as `no_payment` (PV-246), and staff had no way to give the credit back. The payments side is in THREAT-MODEL-PAYMENTS.md section 17 (RC-1 to RC-5).
+
+| ID | Decision |
+|---|---|
+| PV-253 | **When.** Compensation (PV-33) looks for the gateway payment that paid the invoice. When it finds none, and the invoice has a `credit_applied` ledger entry (AR-1), the undelivered amount goes back to account credit as a credit return (RC-1). An invoice with neither still goes to staff as `no_payment`. |
+| PV-254 | **How much.** The whole invoice for an order where nothing was delivered; the failed lines with their VAT for a part-delivered order, as PV-36. It is never more than the invoice still has after earlier credit notes and other pending credit returns (RC-3). If anything was already returned, the order goes to staff as `refund_exists` (PV-35), and if everything was, `nothing_left`. |
+| PV-255 | **Who approves.** As PV-37: a line a member gave up, or an amount above the PY-23 threshold, waits for an approver who is not the requester (there is none: AC-2). Anything else is approved at once. A rejected or cancelled credit return is not created again (PV-40). |
+| PV-256 | **Once only.** The `order_compensations` row (PV-38) is checked again with a locking read under the invoice lock, so two workers on the same order write one credit return. |
+| PV-257 | **What people see.** The order page and the Refunds screen show the refund as "Paid from account credit" with no payment reference. The customer gets the refund email, which already says the money was added to their account credit. Audit and staff alerts are as for any compensation (PV-39). |
 
 ## 5. Threats (STRIDE)
 
@@ -731,6 +743,9 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | PV-T122 | D | A customer gets the "not enough credit" email every day | 2 | 1 | PV-241 once per term; PV-237 at most one run a day | `DomainAutoRenewTest` |
 | PV-T123 | T | Clean-up after a refused registration removes the zone of a domain another customer already holds with us | 2 | 3 | PV-250 removes only when no domain of that name is held; PV-251 keeps the zone on any uncertain result | `DomainRegisterHandlerTest` |
 | PV-T124 | D | A domain that uses our name servers is bought while it cannot resolve | 2 | 2 | PV-248 no DNS servers means `needs_staff` before buying; PV-249 zone first, retried while the DNS servers are unreachable | `DomainRegisterHandlerTest` |
+| PV-T125 | T | A customer's credit pays for a renewal that fails, and the money is never returned | 2 | 3 | PV-253, PV-254: compensation returns it to credit with a credit note | `CreditReturnIntegrationTest` |
+| PV-T126 | E | An automatic credit return of a given-up line, or of a large amount, skips four-eyes | 2 | 2 | PV-255; AC-2: only an approver may approve or cancel it | `CreditReturnIntegrationTest` |
+| PV-T127 | T | Two workers return the same credit twice | 2 | 3 | PV-256; RC-3 under the invoice lock | `CreditReturnIntegrationTest` |
 
 ## 6. Residual risks
 
@@ -780,7 +795,8 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | R-42 | Namecheap's and go54's name server calls (section 4.26) were not tried. go54's replies are undocumented and its update call's form shape (`nameservers[0]` …) differs from registration's (`nameservers[ns1]` …); we follow its documented sample. If go54 answers success with an empty or non-JSON body, each change reaches staff after its retries even though it worked. Reading Namecheap's `3031510` as a registry refusal comes from its name and a reader's comment. | Staff watch the first live change at each; if go54's success body is empty, record its shape and adjust PV-215 in a follow-up. |
 | R-43 | Reminders trust our own expiry record. A domain renewed directly at the registrar, or a renewal we could not confirm, can still get a reminder; a reminder email that bounces is only seen in the delivery reports. Members other than the owner are not emailed. | Accepted for launch; nightly registrar reconciliation (Sprint 9) and member notification preferences come later. |
 | R-44 | Restore is a manual staff task with no online price (PV-232). A request can wait unseen if staff miss the email; the customer sees only "Restore requested". The redemption days are our settings, not the registry's live answer, so a domain shown in `redemption` may already be gone at the registry, or still restorable after we show `expired`. | Accepted for launch: staff confirm at the registrar before quoting. Synced restore prices (DOM-019) and a staff queue come later. |
-| R-45 | A renewal paid from credit that fails at the registrar is not returned to credit automatically (PV-246). It reaches staff as `no_payment`, and today staff have no button to return credit. Credit-paid renewals are also never sent to the gateway, so a customer with no credit still renews by hand. | **Must close before launch:** compensation for credit payments (a credit note back to credit) as a follow-up PR. Saved cards (Sprint 8) come later. |
+| R-45 | ~~A renewal paid from credit that fails at the registrar is not returned to credit automatically (PV-246).~~ | **Closed 16 Dec 2026:** section 4.31 returns it to credit automatically (PV-253 to PV-257). What is left is R-46. |
+| R-46 | Credit-paid renewals are never sent to the gateway, so a customer with too little credit still renews by hand. Staff still have no button to return credit for any other reason (for example a goodwill credit on an order that was delivered); a staff refund needs a gateway payment. | Accepted for launch: PV-241 emails the customer to renew by hand. Saved cards (Sprint 8) and a staff credit button come later. |
 
 ## 7. Review log
 
@@ -829,3 +845,4 @@ Written with the code, 15 Dec 2026 (ADR-003 rule 7; Sprint 5 domain management).
 | 15 Dec 2026 | Before code: section 4.28, PV-227 to PV-234, PV-T116, PV-T117, R-44 (grace, redemption and restore requests; launch plan item A2, DOM-014). |
 | 15 Dec 2026 | Before code: section 4.29, PV-235 to PV-246, PV-T118 to PV-T122, R-45 (auto-renew from account credit; launch plan item A3, DOM-008; CEO decision 15 Dec: credit only at launch). Payments side in THREAT-MODEL-PAYMENTS.md section 16. |
 | 15 Dec 2026 | With the code: section 4.30, PV-247 to PV-252, PV-T123, PV-T124 (DNS zone made on our DNS servers before a domain that uses them is bought; ADR-003 rule 7). |
+| 16 Dec 2026 | With the code: section 4.31, PV-253 to PV-257, PV-T125 to PV-T127 (a renewal paid from credit that fails goes back to credit). PV-246 updated; R-45 closed; R-46 added for what is left. Payments side in THREAT-MODEL-PAYMENTS.md section 17. |

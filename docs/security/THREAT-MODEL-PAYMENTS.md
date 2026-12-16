@@ -269,6 +269,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-12 | PY-24 and PT-46 extended for the fraud-review release (provisioning §4.7): a full refund also cancels an order held in `fraud_review`, and refunds gain the reason `suspected_fraud`. | Claude (security engineering) |
 | 2026-12-15 | PY-27 refinement after the Gate G3 demo, where a refund was refused and nobody could tell why. A refused refund (4xx) now fails with one **fixed** reason code instead of only `gateway_refused`: `refused_already_refunded`, `refused_low_balance`, `refused_not_settled`, `refused_currency`, `refused_amount`, `refused_unknown_payment` or `refused_not_allowed`; `gateway_refused` stays for anything unrecognised. The gateway's `message`, `code` and `type` are read only to pick the code (`GatewayResponses::refundRefusal`) and are never stored, logged or audited (PY-19, PT-54 unchanged). The log line and `REFUND_FAILED` audit event add the HTTP status. The admin Orders list marks orders with a failed refund ("Refund failed") and counts them under "Needs attention", because the invoice can read "Refunded" (credit note) while no money went back. | Claude (security engineering) |
 | 2026-12-15 | Section 16 (paying a renewal from account credit, AR-1 to AR-5, PT-84, PT-85), written before the code. The first path that spends credit; gateway refunds of credited money are limited to the available credit under the account row lock. | Claude (security engineering) |
+| 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -433,3 +434,25 @@ The product decisions are in THREAT-MODEL-PROVISIONING.md section 4.29 (PV-235 t
 | PT-84 | T | Customer credit is spent twice: two renewals, or a renewal and a gateway refund of the same credit, at once | 2 | 3 | AR-2, AR-3, AR-4 | `AutoRenewIntegrationTest`, `RefundsIntegrationTest` |
 | PT-85 | T | An invoice is marked paid from credit with no matching ledger entry, or twice | 2 | 3 | AR-1 one source key per invoice in the same transaction as the conditional UPDATEs; the ledger check (`verify`) still balances | `AutoRenewIntegrationTest`, `PaymentPostingsTest` |
 
+
+## 17. Returning credit when a renewal paid from credit fails (16 Dec 2026)
+
+Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31, PV-253 to PV-257). An invoice paid from credit (AR-1) has no payment attempt, so the automatic refund of undelivered lines (section 15) could not refund it. A credit return is that refund, sent back to account credit.
+
+### 17.1 Design decisions
+
+| ID | Decision |
+|---|---|
+| RC-1 | **What a credit return is.** A refund with no payment attempt (`attempt_id` NULL), destination `credit`, reason `provisioning_failed`, requested by compensation (`requested_via = 'compensation'`, no staff requester, AC-1). It is made only for an invoice that has a `credit_applied` ledger entry and no gateway payment. Staff screens show it as "Paid from account credit". |
+| RC-2 | **Never paid out.** Migration 0059 makes `refunds.attempt_id` nullable only under a table CHECK: a refund without an attempt must be a credit, compensation, `provisioning_failed` refund. The payout, retry, claim and record steps all need an attempt and destination `gateway`, so a credit return can never reach a gateway. |
+| RC-3 | **Never more than was paid.** When it is requested and again when it is approved, the invoice row is locked and the amount must be in the invoice currency and no more than the invoice total less its credit notes and other pending credit returns (`exceeds_refundable`, `not_refundable`). Lock order is the refund, then the invoice; credit returns take no attempt or account lock. |
+| RC-4 | **The posting.** Approval issues a credit note in the same transaction, which books DR revenue and tax / CR `customer_credit` (the same postings as any credit note). Nothing else is posted: the `credit_applied` entry stays, and the credit note puts the money back where it came from. The refund settles at once as `completed`; the invoice becomes `refunded` when fully credited. The ledger check (`verify`) still balances. |
+| RC-5 | **Available credit.** A pending credit return adds nothing to available credit until it is approved, and it never holds credit back (AR-2 counts gateway refunds only). Rejecting or cancelling it changes no money. |
+
+### 17.2 Threats
+
+| ID | STRIDE | Threat | L | I | Mitigation | Test |
+|---|---|---|---|---|---|---|
+| PT-86 | T | Credit is returned for an invoice that credit never paid, or a refund without a payment is sent to a gateway | 2 | 3 | RC-1, RC-2 (table CHECK) | `CreditReturnIntegrationTest` |
+| PT-87 | E | A credit return of a given-up line, or of a large amount, is approved without a second person | 2 | 2 | PV-255; AC-2: only an approver may approve or cancel; the PY-23 threshold | `CreditReturnIntegrationTest` |
+| PT-88 | T | More credit comes back than was paid, or the same credit comes back twice | 2 | 3 | RC-3 under the invoice lock; PV-256 once per order | `CreditReturnIntegrationTest` |

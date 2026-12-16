@@ -270,7 +270,7 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
         <span className="pc-table__primary">{refund.orderNumber}</span>
         <br />
         <span className="pc-muted">
-          {refund.invoiceNumber} · <code>{refund.paymentReference}</code>
+          {refund.invoiceNumber} · {refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}
         </span>
       </td>
       <td>

@@ -1469,7 +1469,8 @@ export async function fetchWebhookStatus(fetchImpl: typeof fetch = fetch): Promi
 /** One refund as the order detail shows it (PY-26): never the internal note. */
 export interface AdminOrderRefund {
   id: string;
-  paymentReference: string;
+  /** Null for a credit return: an invoice paid from account credit has no payment (payments RC-1). */
+  paymentReference: string | null;
   state: string;
   destination: string;
   reason: string;
@@ -1668,14 +1669,19 @@ function outsideRefundRow(raw: unknown): AdminOutsideRefund | null {
   return { paymentReference: r.payment_reference, gateway: r.gateway, gatewayRefundId: r.gateway_refund_id, amountMinor, currency: cur, status, firstSeenAt: r.first_seen_at, recordedCreditNote: nullableString(r.recorded_credit_note), awaitingApproval: r.awaiting_approval === true };
 }
 
+/** Every refund names its payment, except a credit return, which only ever goes back to account credit (payments RC-1). */
+function paymentReferenceOk(reference: unknown, destination: unknown): boolean {
+  return typeof reference === 'string' || (reference === null && destination === 'credit');
+}
+
 function orderRefundRow(raw: unknown): AdminOrderRefund | null {
   const r = obj(raw);
   const amountMinor = minor(r?.amount_minor);
   const cur = currency(r?.currency);
-  if (!r || typeof r.id !== 'string' || typeof r.payment_reference !== 'string' || typeof r.state !== 'string' || typeof r.destination !== 'string' || typeof r.reason !== 'string' || typeof r.requested_at !== 'string' || amountMinor === null || cur === null) return null;
+  if (!r || typeof r.id !== 'string' || !paymentReferenceOk(r.payment_reference, r.destination) || typeof r.state !== 'string' || typeof r.destination !== 'string' || typeof r.reason !== 'string' || typeof r.requested_at !== 'string' || amountMinor === null || cur === null) return null;
   return {
     id: r.id,
-    paymentReference: r.payment_reference,
+    paymentReference: typeof r.payment_reference === 'string' ? r.payment_reference : null,
     state: r.state,
     destination: r.destination,
     reason: r.reason,
@@ -1798,7 +1804,8 @@ export interface AdminRefund {
   amountMinor: number;
   currency: 'NGN' | 'USD';
   needsApproval: boolean;
-  paymentReference: string;
+  /** Null for a credit return: an invoice paid from account credit has no payment (payments RC-1). */
+  paymentReference: string | null;
   gateway: string;
   invoiceNumber: string;
   orderId: string;
@@ -1837,7 +1844,7 @@ function refundRow(raw: unknown): AdminRefund | null {
     typeof r.state !== 'string' ||
     typeof r.destination !== 'string' ||
     typeof r.reason !== 'string' ||
-    typeof r.payment_reference !== 'string' ||
+    !paymentReferenceOk(r.payment_reference, r.destination) ||
     typeof r.order_id !== 'string' ||
     typeof r.order_number !== 'string' ||
     typeof r.requested_at !== 'string' ||
@@ -1854,7 +1861,7 @@ function refundRow(raw: unknown): AdminRefund | null {
     amountMinor,
     currency: cur,
     needsApproval: r.needs_approval === true,
-    paymentReference: r.payment_reference,
+    paymentReference: typeof r.payment_reference === 'string' ? r.payment_reference : null,
     gateway: typeof r.gateway === 'string' ? r.gateway : '',
     invoiceNumber: typeof r.invoice_number === 'string' ? r.invoice_number : '',
     orderId: r.order_id,

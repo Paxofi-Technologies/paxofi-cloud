@@ -78,6 +78,17 @@ describe('RefundsPage (PY-22 to PY-31)', () => {
     expect(screen.getByText(/needs a second staff member to approve it/)).toHaveTextContent(/₦500,000\.00 or (US)?\$500\.00 on one payment/);
   });
 
+  it('shows a credit return, which has no payment, as paid from account credit (Payments RC-1)', async () => {
+    const creditReturn = refund({ destination: 'credit', reason: 'provisioning_failed', note: null, payment_reference: null, gateway: null, requested_by_name: 'PaxofiCloud (automatic)', automatic: true });
+    render(<RefundsPage session={session} fetchImpl={api({ [LIST]: { status: 200, body: listing([creditReturn]) } })} />);
+
+    const row = (await screen.findByText('PXO-2026-000002')).closest('tr');
+    expect(row).not.toBeNull();
+    const cells = within(row as HTMLElement);
+    expect(cells.getByText(/Paid from account credit/)).toBeInTheDocument();
+    expect(cells.getByText('Account credit')).toBeInTheDocument();
+  });
+
   it('never offers approval of your own request, only cancelling it', async () => {
     render(<RefundsPage session={session} fetchImpl={api({ [LIST]: { status: 200, body: listing([refund({ mine: true })]) } })} />);
 

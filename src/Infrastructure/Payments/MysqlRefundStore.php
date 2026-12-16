@@ -44,6 +44,12 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * credited, cancels an order that is still only paid or held for fraud
  * review (PT-46, provisioning PV-63).
  *
+ * A credit return (RC-1 to RC-5, provisioning PV-253 to PV-257) gives back
+ * an invoice that was paid from account credit and could not be delivered.
+ * It has no payment attempt, so its lock order is the refund, then the
+ * invoice; it only ever goes back to credit, so it never reaches the
+ * payout steps.
+ *
  * The payments worker's payout steps (PY-27 to PY-29) follow the same lock
  * order and change a refund only from the state they expect, so a second
  * worker or a late answer changes nothing (PT-51).
@@ -250,6 +256,12 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             if (self::nullableString($row, 'requested_by') === $staffId) {
                 throw new RefundRefused(RefundRefused::OWN_REFUND);
             }
+            if ($attempt === null) {
+                // RC-3: a credit return takes nothing out of credit; it may not give back more than the invoice has left.
+                $this->checkReturnable($row);
+
+                return $this->settleApproval($row, null, $staffId, $now);
+            }
             $currency = $this->refundableCurrency($attempt);
             $this->checkRefundable(Row::int($attempt, 'paid_minor'), $this->liveRefunds(Row::string($attempt, 'id'), $refundId), Row::int($row, 'amount_minor'));
             $recorded = $this->claimsOutside($refundId);
@@ -298,7 +310,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                     rq.full_name AS requested_by_name, ap.full_name AS approved_by_name, cl.full_name AS closed_by_name, cn.number AS credit_note_number,
                     EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id) AS outside
              FROM refunds r
-             JOIN payment_attempts a ON a.id = r.attempt_id
+             LEFT JOIN payment_attempts a ON a.id = r.attempt_id
              JOIN invoices i ON i.id = r.invoice_id
              JOIN orders o ON o.id = i.order_id
              LEFT JOIN staff_members rq ON rq.id = r.requested_by
@@ -320,8 +332,9 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             'amount_minor' => Row::int($r, 'amount_minor'),
             'currency' => Row::string($r, 'currency'),
             'needs_approval' => Row::int($r, 'needs_approval') === 1,
-            'payment_reference' => Row::string($r, 'reference'),
-            'gateway' => Row::string($r, 'gateway'),
+            // RC-1: a credit return has no payment attempt.
+            'payment_reference' => self::nullableString($r, 'reference'),
+            'gateway' => self::nullableString($r, 'gateway'),
             'invoice_number' => Row::string($r, 'invoice_number'),
             'order_id' => Row::string($r, 'order_id'),
             'order_number' => Row::string($r, 'order_number'),
@@ -402,6 +415,10 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                 return null;
             }
 
+            // PV-253, RC-1: no gateway payment paid the invoice, but account credit did (AR-1).
+            if ($paying === [] && $this->paidFromCredit(Row::string($invoice, 'id'))) {
+                return $this->returnCredit($orderId, $accountId, Row::string($invoice, 'id'), $status, $lines, $refundId, $now);
+            }
             if ($attempt === null) {
                 return $this->compensation($orderId, $accountId, $now, CompensationOutcome::NeedsStaff, $paying === [] ? Compensation::NO_PAYMENT : Compensation::SEVERAL_PAYMENTS);
             }
@@ -465,6 +482,137 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
 
             return new Compensation($orderId, $accountId, CompensationOutcome::Requested, null, $refund);
         });
+    }
+
+    /**
+     * PV-253 to PV-256, RC-1 to RC-4: give back an undelivered invoice that
+     * was paid from account credit. The invoice row is locked first and
+     * what it has left is worked out again under that lock, in the same
+     * transaction as the refund and the compensation row. The refund goes
+     * to credit only, with the same approval rule as a gateway refund
+     * (PV-37): at or below the PY-23 threshold it completes at once with
+     * its credit note; above it, or for a line a member gave up, it waits
+     * for an approver.
+     *
+     * @param list<array<string, mixed>> $lines the failed lines: total_minor, last_code
+     */
+    private function returnCredit(string $orderId, string $accountId, string $invoiceId, OrderStatus $status, array $lines, string $refundId, \DateTimeImmutable $now): Compensation
+    {
+        $invoice = $this->repository->fetchAll(
+            'SELECT id, account_id, currency, total_minor FROM invoices WHERE id = :id FOR UPDATE',
+            ['id' => $invoiceId],
+        )[0] ?? throw new \RuntimeException('Compensation without its invoice.');
+        // PV-256: checked again under the invoice lock, with a locking read, so a second worker that waited writes nothing.
+        $existing = $this->repository->fetchAll('SELECT outcome, code FROM order_compensations WHERE order_id = :id FOR SHARE', ['id' => $orderId])[0] ?? null;
+        if ($existing !== null) {
+            return new Compensation($orderId, $accountId, CompensationOutcome::from(Row::string($existing, 'outcome')), self::nullableString($existing, 'code'), created: false);
+        }
+        $currency = Currency::fromCode(Row::string($invoice, 'currency'));
+        $total = Row::int($invoice, 'total_minor');
+        [$credited, $pending] = $this->returnedSoFar($invoiceId, null);
+        if ($credited + $pending >= $total) {
+            return $this->compensation($orderId, $accountId, $now, CompensationOutcome::NothingLeft, null);
+        }
+        // PV-35 applies unchanged: anything already given back means a person decides.
+        if ($credited + $pending > 0) {
+            return $this->compensation($orderId, $accountId, $now, CompensationOutcome::NeedsStaff, Compensation::REFUND_EXISTS);
+        }
+        // PV-36: nothing delivered gives the whole invoice back; otherwise the failed lines with their VAT.
+        $amount = $status === OrderStatus::Failed
+            ? $total
+            : array_sum(array_map(static fn (array $l): int => Row::int($l, 'total_minor'), $lines));
+        if ($amount <= 0 || $amount > $total) {
+            return $this->compensation($orderId, $accountId, $now, CompensationOutcome::NeedsStaff, Compensation::NOT_REFUNDABLE);
+        }
+        // PV-37, PV-255: a line a member gave up always waits for an approver.
+        $gaveUp = array_filter($lines, static fn (array $l): bool => ($l['last_code'] ?? null) === 'staff_gave_up') !== [];
+        $needsApproval = $gaveUp || RefundPolicy::needsApproval($currency, 0, $amount);
+
+        $at = self::utc($now);
+        $this->connection->execute(
+            "INSERT INTO refunds (id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, note, needs_approval,
+                 requested_by, requested_via, requested_at, state_changed_at)
+             VALUES (:id, :account, NULL, :invoice, 'credit', 'pending_approval', :amount, :currency, :reason, NULL, :needs,
+                 NULL, 'compensation', :at, :changed)",
+            [
+                'id' => $refundId,
+                'account' => Row::string($invoice, 'account_id'),
+                'invoice' => $invoiceId,
+                'amount' => $amount,
+                'currency' => $currency->value,
+                'reason' => RefundReason::ProvisioningFailed->value,
+                'needs' => $needsApproval ? 1 : 0,
+                'at' => $at,
+                'changed' => $at,
+            ],
+        );
+        $row = $this->refundRow($refundId, false);
+        $refund = $needsApproval ? self::outcome($row, RefundState::PendingApproval) : $this->settleApproval($row, null, null, $now);
+        $this->connection->execute(
+            "INSERT INTO order_compensations (order_id, outcome, code, refund_id, amount_minor, currency, created_at)
+             VALUES (:order, 'requested', NULL, :refund, :amount, :currency, :at)",
+            ['order' => $orderId, 'refund' => $refundId, 'amount' => $amount, 'currency' => $currency->value, 'at' => $at],
+        );
+
+        return new Compensation($orderId, $accountId, CompensationOutcome::Requested, null, $refund);
+    }
+
+    /** AR-1: the invoice was paid from account credit (its one `credit_applied` entry). */
+    private function paidFromCredit(string $invoiceId): bool
+    {
+        return $this->repository->fetchAll(
+            'SELECT 1 AS found FROM journal_entries WHERE source_key = :key',
+            ['key' => EntryKind::CreditApplied->value . ':' . $invoiceId],
+        ) !== [];
+    }
+
+    /**
+     * RC-3: what an invoice paid from credit has already had back: the
+     * credit notes issued on it, and credit returns still waiting for an
+     * approver, leaving out the one being decided. Locking reads, so they
+     * see what another writer committed while this one waited for the
+     * invoice lock.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function returnedSoFar(string $invoiceId, ?string $exceptRefundId): array
+    {
+        $credited = Row::int($this->repository->fetchAll(
+            'SELECT COALESCE(SUM(total_minor), 0) AS total FROM credit_notes WHERE invoice_id = :invoice FOR SHARE',
+            ['invoice' => $invoiceId],
+        )[0] ?? [], 'total');
+        $pending = Row::int($this->repository->fetchAll(
+            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM refunds
+             WHERE invoice_id = :invoice AND attempt_id IS NULL AND state = 'pending_approval' AND id <> :except FOR SHARE",
+            ['invoice' => $invoiceId, 'except' => $exceptRefundId ?? ''],
+        )[0] ?? [], 'total');
+
+        return [$credited, $pending];
+    }
+
+    /**
+     * RC-3 at approval: the invoice is locked (after the refund, the credit
+     * return's lock order) and the amount must still fit what it has left.
+     *
+     * @param array<string, mixed> $row the credit return, locked and pending
+     */
+    private function checkReturnable(array $row): void
+    {
+        $invoice = $this->repository->fetchAll(
+            'SELECT total_minor, currency FROM invoices WHERE id = :id FOR UPDATE',
+            ['id' => Row::string($row, 'invoice_id')],
+        )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+        if (Row::string($invoice, 'currency') !== Row::string($row, 'currency')) {
+            throw new RefundRefused(RefundRefused::NOT_REFUNDABLE);
+        }
+        [$credited, $pending] = $this->returnedSoFar(Row::string($row, 'invoice_id'), Row::string($row, 'id'));
+        $left = Row::int($invoice, 'total_minor') - $credited - $pending;
+        if ($left <= 0) {
+            throw new RefundRefused(RefundRefused::NOT_REFUNDABLE);
+        }
+        if (Row::int($row, 'amount_minor') > $left) {
+            throw new RefundRefused(RefundRefused::EXCEEDS_REFUNDABLE);
+        }
     }
 
     private function compensation(string $orderId, string $accountId, \DateTimeImmutable $now, CompensationOutcome $outcome, ?string $code): Compensation
@@ -730,13 +878,29 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
 
     /**
      * Locks the refund's payment attempt, then the refund, and returns both
-     * while the refund is still waiting for a decision.
+     * while the refund is still waiting for a decision. A credit return
+     * (RC-1) has no attempt: only the refund is locked and the attempt is null.
      *
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>|null}
      */
     private function lockPending(string $refundId): array
     {
-        $attemptId = $this->repository->fetchAll('SELECT attempt_id FROM refunds WHERE id = :id', ['id' => $refundId])[0]['attempt_id'] ?? null;
+        $found = $this->repository->fetchAll('SELECT attempt_id FROM refunds WHERE id = :id', ['id' => $refundId])[0] ?? null;
+        if ($found === null) {
+            throw new RefundRefused(RefundRefused::NOT_FOUND);
+        }
+        $attemptId = $found['attempt_id'] ?? null;
+        if ($attemptId === null) {
+            $row = $this->refundRow($refundId, true);
+            if ($row['attempt_id'] !== null || Row::string($row, 'destination') !== RefundDestination::Credit->value) {
+                throw new RefundRefused(RefundRefused::NOT_FOUND);
+            }
+            if (Row::string($row, 'state') !== RefundState::PendingApproval->value) {
+                throw new RefundRefused(RefundRefused::NOT_PENDING);
+            }
+
+            return [$row, null];
+        }
         if (!is_string($attemptId)) {
             throw new RefundRefused(RefundRefused::NOT_FOUND);
         }
@@ -861,23 +1025,30 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
      * entry when the payment paid its invoice; then `completed` for a credit
      * refund or `approved` for a gateway one.
      *
+     * A credit return (RC-1) has no attempt: its invoice was paid from
+     * credit (AR-1), so it always gets a credit note, with no surcharge.
+     *
      * @param array<string, mixed> $row the refund, locked
-     * @param array<string, mixed> $attempt the payment attempt, locked
+     * @param array<string, mixed>|null $attempt the payment attempt, locked; null for a credit return
      */
-    private function settleApproval(array $row, array $attempt, ?string $approvedBy, \DateTimeImmutable $now): RefundOutcome
+    private function settleApproval(array $row, ?array $attempt, ?string $approvedBy, \DateTimeImmutable $now): RefundOutcome
     {
         $refundId = Row::string($row, 'id');
-        $attemptId = Row::string($attempt, 'id');
+        $attemptId = $attempt === null ? null : Row::string($attempt, 'id');
         $account = Row::string($row, 'account_id');
         $amount = Row::int($row, 'amount_minor');
         $currency = Currency::fromCode(Row::string($row, 'currency'));
         $destination = RefundDestination::from(Row::string($row, 'destination'));
+        if ($attemptId === null && $destination !== RefundDestination::Credit) {
+            // RC-2: the table CHECK says the same; nothing without an attempt is ever paid out.
+            throw new \RuntimeException('A refund without a payment attempt goes to credit only.');
+        }
 
         $creditNoteId = null;
         $creditNoteNumber = null;
         $fullyCredited = false;
         $orderCancelled = false;
-        if ($this->appliedToInvoice($attemptId)) {
+        if ($attemptId === null || $this->appliedToInvoice($attemptId)) {
             $invoice = $this->repository->fetchAll(
                 'SELECT id, order_id, status, total_minor, tax_minor FROM invoices WHERE id = :id FOR UPDATE',
                 ['id' => Row::string($row, 'invoice_id')],
@@ -892,7 +1063,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             $split = CreditNoteSplit::of(
                 Row::int($invoice, 'total_minor'),
                 Row::int($invoice, 'tax_minor'),
-                Row::int($attempt, 'surcharge_minor'),
+                $attempt === null ? 0 : Row::int($attempt, 'surcharge_minor'),
                 $creditedTotal,
                 Row::int($credited, 'tax'),
                 $creditedSurcharge,
@@ -963,7 +1134,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         if ($updated !== 1) {
             throw new RefundRefused(RefundRefused::NOT_PENDING);
         }
-        if ($state === RefundState::Completed) {
+        if ($state === RefundState::Completed && $attempt !== null && $attemptId !== null) {
             $this->markAttemptRefunded($attemptId, Row::int($attempt, 'paid_minor'), $now);
         }
 
