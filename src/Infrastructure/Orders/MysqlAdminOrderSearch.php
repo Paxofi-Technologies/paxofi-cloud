@@ -207,7 +207,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             // PY-26: the invoice's refunds and credit notes. Never the internal note, which stays on the Refunds screen.
             $refunds = array_map(static fn (array $r): array => [
                 'id' => Row::string($r, 'id'),
-                'payment_reference' => Row::string($r, 'reference'),
+                // Payments RC-1: a credit return has no payment attempt.
+                'payment_reference' => ($r['reference'] ?? null) === null ? null : Row::string($r, 'reference'),
                 'state' => Row::string($r, 'state'),
                 'destination' => Row::string($r, 'destination'),
                 'reason' => Row::string($r, 'reason'),
@@ -223,7 +224,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             ], $this->repository->fetchAll(
                 'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.id AS credit_note_id, cn.number AS credit_note_number,
                         r.failure_reason, r.requested_at, r.completed_at, r.requested_via
-                 FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
+                 FROM refunds r LEFT JOIN payment_attempts a ON a.id = r.attempt_id LEFT JOIN credit_notes cn ON cn.refund_id = r.id
                  WHERE r.invoice_id = :invoice ORDER BY r.requested_at DESC, r.id DESC LIMIT 100',
                 ['invoice' => Row::string($invoiceRow, 'id')],
             ));

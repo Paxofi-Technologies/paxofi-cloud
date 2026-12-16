@@ -223,6 +223,37 @@ describe('OrdersPage (PY-21)', () => {
     expect(refunds).not.toHaveTextContent('Internal note');
   });
 
+  it('shows a credit return as paid from account credit (Payments RC-1)', async () => {
+    const withReturn = {
+      ...detail,
+      refunds: [
+        {
+          id: 'a0000000000000000000000000000002',
+          payment_reference: null,
+          state: 'completed',
+          destination: 'credit',
+          reason: 'provisioning_failed',
+          amount_minor: 1_075_000,
+          currency: 'NGN',
+          credit_note_id: 'c4000000000000000000000000000002',
+          credit_note_number: 'CN-2026-000002',
+          failure_reason: null,
+          requested_at: '2026-12-09T10:00:00+00:00',
+          completed_at: '2026-12-09T10:00:00+00:00',
+          automatic: true,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    render(<OrdersPage fetchImpl={api({ 'GET /admin-api/v1/orders': { status: 200, body: list() }, 'GET /admin-api/v1/orders/detail': { status: 200, body: withReturn } })} />);
+    await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+
+    const refunds = await screen.findByRole('table', { name: 'Refunds on this order, newest first' });
+    expect(refunds).toHaveTextContent('Paid from account credit');
+    expect(refunds).toHaveTextContent('₦10,750.00');
+    expect(refunds).toHaveTextContent('CN-2026-000002');
+  });
+
   it('downloads the invoice and credit note PDFs (INV-005)', async () => {
     const withNote = {
       ...detail,

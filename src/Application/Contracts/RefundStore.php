@@ -18,10 +18,11 @@ use PaxofiCloud\Domain\Payments\RefundState;
  * works out again what is refundable under that lock (PT-40). Approval
  * issues the credit note and posts the ledger in the same transaction
  * (PY-24); a credit refund completes there, a gateway refund waits in
- * `approved` for the payments worker.
+ * `approved` for the payments worker. A credit return (payments RC-1)
+ * has no payment attempt: its payment reference and gateway are null.
  *
  * @phpstan-type RefundRow array{id: string, state: string, destination: string, reason: string, note: ?string, amount_minor: int, currency: string,
- *     needs_approval: bool, payment_reference: string, gateway: string, invoice_number: string, order_id: string, order_number: string,
+ *     needs_approval: bool, payment_reference: ?string, gateway: ?string, invoice_number: string, order_id: string, order_number: string,
  *     requested_by: ?string, requested_by_name: string, automatic: bool, requested_at: string, approved_by_name: ?string, approved_at: ?string,
  *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool}
  */

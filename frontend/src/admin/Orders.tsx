@@ -1295,9 +1295,7 @@ function OrderDetailBody({
 function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetchImpl?: typeof fetch | undefined }) {
   return (
     <tr>
-      <td>
-        <code>{refund.paymentReference}</code>
-      </td>
+      <td>{refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}</td>
       <td>
         {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
         <br />
