@@ -233,6 +233,8 @@ staging_root="$root"
 root="$(mktemp -d)"; export PAXOFICLOUD_ROOT="$root"
 install -d "$root/etc/paxoficloud-deploy"
 printf 'staging\n' | run "switch registrar-writes on" 2>/dev/null && fail "switch accepted on a staging host"
+printf 'BACKUP_S3_BUCKET=x\n' | run backup-config 2>/dev/null && fail "backup-config accepted on a staging host"
+run backup-now 2>/dev/null && fail "backup-now accepted on a staging host"
 printf 'prod\n' > "$root/etc/paxoficloud-deploy/environment"
 run status 2>/dev/null && fail "an unknown environment value was accepted"
 printf 'production\n' > "$root/etc/paxoficloud-deploy/environment"
@@ -264,6 +266,22 @@ run "switch registrar-writes off" 2>/dev/null || fail "switch registrar-writes o
 worker="$(docker ps --filter name=paxoficloud-provider-worker --format '{{.Names}}' | head -n1)"
 docker exec "$worker" printenv REGISTRAR_WRITES >/dev/null 2>&1 && fail "the provider worker kept the registrar switch"
 grep -q 'switch: registrar-writes off' "$root/var/log/paxoficloud/deploy.log" || fail "the switch was not logged"
+echo "== production backup settings (PR-10)"
+age_pub="age1$(printf 'q%.0s' {1..58})"
+r2_secret="$(openssl rand -hex 32)"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\n' | run backup-config 2>/dev/null && fail "backup-config accepted incomplete settings"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=b;rm\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=%s\n' "$(openssl rand -hex 16)" "$r2_secret" "$age_pub" \
+  | run backup-config 2>/dev/null && fail "backup-config accepted a malformed bucket"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=paxoficloud-backups\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=AGE-SECRET-KEY-1NOTAPUBLICKEY\n' "$(openssl rand -hex 16)" "$r2_secret" \
+  | run backup-config 2>/dev/null && fail "backup-config accepted an age secret key"
+[ -e "$root/etc/paxoficloud/backup.env" ] && fail "a refused backup update was written"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=paxoficloud-backups\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=%s\nBACKUP_HEARTBEAT_URL=https://hc-ping.invalid/abcd-1234\n' "$(openssl rand -hex 16)" "$r2_secret" "$age_pub" \
+  | run backup-config 2>/dev/null || fail "backup-config refused valid settings"
+[ "$(stat -c %a "$root/etc/paxoficloud/backup.env")" = 600 ] || fail "backup.env is not 0600"
+grep -qF -- "$r2_secret" "$root/var/log/paxoficloud/deploy.log" && fail "the bucket secret reached the deploy log"
+run backup-now 2>/dev/null && fail "backup-now ran without the backup job installed"
+run status 2>/dev/null | has '^last backup: none$' || fail "status does not report the last backup"
+
 APP_VERSION="$P" PAXOFICLOUD_ENV_DIR="$root/etc/paxoficloud" COMPOSE_PROFILES=mail \
   docker compose -p paxoficloud -f "$here/../../production/compose.yaml" down -v >/dev/null 2>&1 || true
 rm -rf "$root"; root="$staging_root"; export PAXOFICLOUD_ROOT="$root"

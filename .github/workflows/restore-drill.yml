@@ -1,0 +1,119 @@
+name: PaxofiCloud Restore Drill
+
+# Proves that a production backup restores (PRODUCTION-GO-LIVE §5, deploy
+# threat model PR-10): downloads one encrypted backup, decrypts it with the age
+# identity, checks it, imports it into a throwaway MySQL on this runner and
+# runs migrate:status, audit:verify and ledger:verify with the release image.
+# It never connects to the production host or its database.
+#
+# The age PRIVATE key is not normally in GitHub. For a drill the CEO adds it
+# as the production secret BACKUP_AGE_IDENTITY, runs this workflow, and deletes
+# the secret again straight after.
+
+on:
+  workflow_dispatch:
+    inputs:
+      object:
+        description: "Backup object to restore, e.g. daily/20270106.pxbk; empty = the newest daily backup"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+env:
+  COMPOSER_IMAGE: "composer:2@sha256:af98f42dfff7c68ba8d53c2164fd9fde1087b7d449514baa38c418b1f6bc4bac"
+
+jobs:
+  drill:
+    name: Restore drill
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check required configuration is present
+        shell: bash
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          PCF_READ_TOKEN: ${{ secrets.PCF_READ_TOKEN }}
+          OBJECT: ${{ inputs.object }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in BACKUP_AGE_IDENTITY BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY PCF_READ_TOKEN; do
+            if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the production environment"; missing=1; fi
+          done
+          if [ -n "$OBJECT" ] && ! [[ "$OBJECT" =~ ^(hourly/[0-9]{8}T[0-9]{6}Z|daily/[0-9]{8})\.pxbk$ ]]; then
+            echo "::error::object must look like daily/20270106.pxbk or hourly/20270106T010203Z.pxbk"; missing=1
+          fi
+          exit "$missing"
+
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+
+      - name: Download the backup (signed S3 request)
+        shell: bash
+        env:
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          OBJECT: ${{ inputs.object }}
+        run: |
+          set -euo pipefail
+          umask 077
+          s3() { printf 'user = "%s:%s"\n' "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" \
+            | curl -fsS -m 600 --retry 3 -K - --aws-sigv4 "aws:amz:auto:s3" -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" "$@"; }
+          object="$OBJECT"
+          if [ -z "$object" ]; then
+            object="$(s3 "$BACKUP_S3_ENDPOINT/$BACKUP_S3_BUCKET?list-type=2&prefix=daily/" | grep -oE '<Key>daily/[0-9]{8}\.pxbk</Key>' | sed -E 's#</?Key>##g' | sort | tail -n 1)"
+            [ -n "$object" ] || { echo "::error::no daily backup found"; exit 1; }
+          fi
+          s3 -o "$RUNNER_TEMP/backup.pxbk" "$BACKUP_S3_ENDPOINT/$BACKUP_S3_BUCKET/$object"
+          echo "Downloaded $object ($(stat -c %s "$RUNNER_TEMP/backup.pxbk") bytes)"
+
+      - name: Install runtime dependencies only (requires PCF)
+        shell: bash
+        env:
+          PCF_READ_TOKEN: ${{ secrets.PCF_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          export COMPOSER_AUTH="{\"github-oauth\":{\"github.com\":\"${PCF_READ_TOKEN}\"}}"
+          docker run --rm -e COMPOSER_AUTH -e COMPOSER_IGNORE_PLATFORM_REQ=ext-bcmath -v "$PWD:/app" -w /app --user "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer \
+            "$COMPOSER_IMAGE" install --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
+
+      - name: Build the release image
+        run: docker build -q -f docker/production/php.Dockerfile --build-arg APP_REVISION="$GITHUB_SHA" -t "paxoficloud-php:$GITHUB_SHA" .
+
+      - name: Restore and verify
+        shell: bash
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$RUNNER_TEMP/identity.txt"
+          deploy/production/restore-test.sh "$RUNNER_TEMP/backup.pxbk" "$RUNNER_TEMP/identity.txt" "paxoficloud-php:$GITHUB_SHA"
+
+      - name: Remove the identity and the backup from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/identity.txt" "$RUNNER_TEMP/backup.pxbk"
+
+      - name: Reminder
+        if: always()
+        run: echo "::notice::Delete the BACKUP_AGE_IDENTITY secret from the production environment now."

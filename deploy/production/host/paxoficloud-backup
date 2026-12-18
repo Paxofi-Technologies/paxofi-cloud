@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# PaxofiCloud production backup (PRODUCTION-GO-LIVE §5, deploy threat model
+# §10 PR-10). Run hourly by the paxoficloud-backup systemd timer as the
+# `deploy` user, and on demand by the deploy agent's `backup-now` verb.
+#
+# One backup is one age-encrypted file holding:
+#   - database.sql.gz  a consistent mysqldump of the paxoficloud schema
+#                      (--single-transaction; no table locks)
+#   - secrets.tar.gz   /etc/paxoficloud: the MFA keys, the provider-credential
+#                      and payments key rings, the outbox keys and the database
+#                      passwords. Without them a restored database is useless
+#                      (customers locked out of two-step sign-in, provider and
+#                      gateway credentials unreadable).
+#   - manifest.txt     time, release, sizes and SHA-256 of both parts
+# It is encrypted on the host to the age PUBLIC key in backup.env. The private
+# key never touches the host or CI except for a restore drill, so a stolen
+# backup or bucket token reveals nothing.
+#
+# Uploaded to an S3-compatible bucket (Cloudflare R2) with curl's built-in
+# SigV4 signing; the credentials go to curl on stdin, never on its command line.
+# Objects: hourly/<UTC stamp>.pxbk and, for the run in the 00:xx hour, also
+# daily/<UTC date>.pxbk. The bucket's lifecycle rules expire them (README).
+#
+# backup.env (0600, written by the deploy agent's `backup-config` verb from
+# the production environment's secrets):
+#   BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID,
+#   BACKUP_S3_SECRET_ACCESS_KEY, BACKUP_AGE_RECIPIENT and, optionally,
+#   BACKUP_HEARTBEAT_URL (pinged on success, <url>/fail on failure).
+#
+# Output and logs carry object names, sizes and counts only (P-11).
+set -euo pipefail
+umask 077
+
+ROOT="${PAXOFICLOUD_ROOT:-}"
+ENV_DIR="$ROOT/etc/paxoficloud"
+STATE_DIR="$ROOT/var/lib/paxoficloud"
+LOG_FILE="$ROOT/var/log/paxoficloud/backup.log"
+CONF="$ENV_DIR/backup.env"
+PROJECT=paxoficloud
+LAST="$STATE_DIR/backup-last"
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG_FILE" >&2; }
+
+HEARTBEAT=""
+heartbeat() {
+  # Optional dead-man's switch: a missed or failed ping raises the alert.
+  [ -n "$HEARTBEAT" ] || return 0
+  curl -fsS -m 10 --retry 3 -o /dev/null "$HEARTBEAT$1" || log "heartbeat ping failed (backup result unchanged)"
+}
+
+fail() {
+  log "ERROR $*"
+  printf 'failed %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" > "$LAST" 2>/dev/null || true
+  heartbeat /fail
+  exit 1
+}
+
+install -d -m 0700 "$STATE_DIR" "$(dirname "$LOG_FILE")"
+[ -s "$CONF" ] || fail "no backup settings yet (run the production deploy, which delivers backup.env)"
+
+# Parse, never source: every value is format-checked.
+endpoint="" bucket="" key_id="" secret="" recipient=""
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  name="${line%%=*}"; value="${line#*=}"
+  case "$name" in
+    BACKUP_S3_ENDPOINT)          [[ "$value" =~ ^https://[a-z0-9.-]{3,253}$ ]] || fail "backup.env: $name malformed"; endpoint="$value" ;;
+    BACKUP_S3_BUCKET)            [[ "$value" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || fail "backup.env: $name malformed"; bucket="$value" ;;
+    BACKUP_S3_ACCESS_KEY_ID)     [[ "$value" =~ ^[A-Za-z0-9]{16,128}$ ]] || fail "backup.env: $name malformed"; key_id="$value" ;;
+    BACKUP_S3_SECRET_ACCESS_KEY) [[ "$value" =~ ^[A-Za-z0-9/+]{16,128}$ ]] || fail "backup.env: $name malformed"; secret="$value" ;;
+    BACKUP_AGE_RECIPIENT)        [[ "$value" =~ ^age1[a-z0-9]{58}$ ]] || fail "backup.env: $name malformed"; recipient="$value" ;;
+    BACKUP_HEARTBEAT_URL)        [[ "$value" =~ ^(https://[A-Za-z0-9./_-]{8,200})?$ ]] || fail "backup.env: $name malformed"; HEARTBEAT="$value" ;;
+    *) fail "backup.env: unknown setting" ;;
+  esac
+done < "$CONF"
+[ -n "$endpoint" ] && [ -n "$bucket" ] && [ -n "$key_id" ] && [ -n "$secret" ] && [ -n "$recipient" ] \
+  || fail "backup.env is incomplete"
+
+mysql_id="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=mysql" 2>>"$LOG_FILE" | head -n 1)" \
+  || fail "Docker is not reachable"
+[ -n "$mysql_id" ] || fail "the mysql container is not running"
+release="$(cat "$STATE_DIR/current" 2>/dev/null || echo none)"
+[[ "$release" =~ ^([0-9a-f]{40}|none)$ ]] || release=unknown
+
+work="$(mktemp -d "$STATE_DIR/.backup.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+
+# 1. Consistent dump as the schema owner. The owner's credentials stay inside
+#    the mysql container (its own environment, a 0600 option file in its /tmp),
+#    never on a command line.
+docker exec "$mysql_id" sh -c '
+  set -e
+  umask 077
+  cnf="$(mktemp)"
+  trap "rm -f \"$cnf\"" EXIT
+  printf "[client]\nuser=%s\npassword=%s\n" "$MYSQL_USER" "$MYSQL_PASSWORD" > "$cnf"
+  mysqldump --defaults-extra-file="$cnf" --single-transaction --quick --hex-blob \
+    --no-tablespaces --skip-routines --skip-events --default-character-set=utf8mb4 "$MYSQL_DATABASE"
+' 2>>"$LOG_FILE" | gzip -6 > "$work/database.sql.gz" || fail "mysqldump failed"
+# A dump that did not finish has no completion marker.
+gzip -dc "$work/database.sql.gz" | tail -n 1 | grep -q '^-- Dump completed' || fail "the database dump is incomplete"
+
+# 2. The host secrets (everything in /etc/paxoficloud).
+tar -C "$ENV_DIR" -czf "$work/secrets.tar.gz" . 2>>"$LOG_FILE" || fail "could not archive the host secrets"
+
+# 3. Manifest and one encrypted bundle.
+{
+  printf 'paxoficloud-backup v1\ncreated=%s\nrelease=%s\n' "$stamp" "$release"
+  (cd "$work" && sha256sum database.sql.gz secrets.tar.gz)
+} > "$work/manifest.txt"
+tar -C "$work" -cf - manifest.txt database.sql.gz secrets.tar.gz | age -r "$recipient" -o "$work/bundle.pxbk" \
+  || fail "encryption failed"
+size="$(stat -c %s "$work/bundle.pxbk")"
+
+# 4. Upload. -K - reads the credentials from stdin (not visible in ps).
+upload() {
+  local object="$1"
+  printf 'user = "%s:%s"\n' "$key_id" "$secret" | curl -fsS -m 600 --retry 3 -K - \
+    --aws-sigv4 "aws:amz:auto:s3" -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+    -T "$work/bundle.pxbk" "$endpoint/$bucket/$object" -o /dev/null 2>>"$LOG_FILE"
+}
+upload "hourly/$stamp.pxbk" || fail "upload of hourly/$stamp.pxbk failed"
+objects="hourly/$stamp.pxbk"
+if [ "$(date -u +%H)" = 00 ] || [ "${BACKUP_FORCE_DAILY:-0}" = 1 ]; then
+  upload "daily/${stamp%%T*}.pxbk" || fail "upload of daily/${stamp%%T*}.pxbk failed"
+  objects="$objects daily/${stamp%%T*}.pxbk"
+fi
+
+printf 'ok %s %s bytes=%s release=%s\n' "$stamp" "$objects" "$size" "$release" > "$LAST"
+log "backup OK: $objects ($size bytes, release $release)"
+heartbeat ""

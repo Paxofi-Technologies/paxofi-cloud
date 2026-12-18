@@ -13,6 +13,8 @@ packages:
   - docker-compose-v2
   - unattended-upgrades
   - curl
+  # Encrypts each backup to the off-site public key (PR-10).
+  - age
 
 # P-13: the host key CI pins. Only the ed25519 key is generated or kept.
 ssh_deletekeys: true
@@ -57,6 +59,43 @@ write_files:
     owner: root:root
     encoding: gz+b64
     content: ${deploy_agent_gz_b64}
+  # PR-10: hourly encrypted off-site backup, run as the deploy user (Docker
+  # group, owner of /etc/paxoficloud); settings come from the agent's
+  # backup-config verb. No root needed.
+  - path: /usr/local/sbin/paxoficloud-backup
+    permissions: "0755"
+    owner: root:root
+    encoding: gz+b64
+    content: ${backup_script_gz_b64}
+  - path: /etc/systemd/system/paxoficloud-backup.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PaxofiCloud encrypted off-site backup
+      After=docker.service network-online.target
+      Requires=docker.service
+      [Service]
+      Type=oneshot
+      User=deploy
+      Group=deploy
+      ExecStart=/usr/local/sbin/paxoficloud-backup
+      NoNewPrivileges=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/paxoficloud /var/log/paxoficloud
+      PrivateTmp=yes
+      TimeoutStartSec=1800
+      Environment=DOCKER_CONFIG=/tmp/docker
+  - path: /etc/systemd/system/paxoficloud-backup.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Hourly PaxofiCloud backup
+      [Timer]
+      OnCalendar=hourly
+      RandomizedDelaySec=300
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
   # PR-1: the deploy agent's environment. Root-owned; the deploy user cannot change it.
   - path: /etc/paxoficloud-deploy/environment
     permissions: "0644"
@@ -128,4 +167,4 @@ runcmd:
   - sysctl --system
   - systemctl restart ssh
   - systemctl daemon-reload
-  - systemctl enable --now docker unattended-upgrades paxoficloud-metadata-block cloudflared
+  - systemctl enable --now docker unattended-upgrades paxoficloud-metadata-block cloudflared paxoficloud-backup.timer

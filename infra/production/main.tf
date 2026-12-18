@@ -193,6 +193,7 @@ locals {
     cloudflared_image     = local.cloudflared_image
     deploy_ssh_public_key = trimspace(var.deploy_ssh_public_key)
     deploy_agent_gz_b64   = base64gzip(file("${path.module}/../../deploy/staging/host/paxoficloud-deploy"))
+    backup_script_gz_b64  = base64gzip(file("${path.module}/../../deploy/production/host/paxoficloud-backup"))
     host_key_private      = tls_private_key.host.private_key_openssh
     host_key_public       = trimspace(tls_private_key.host.public_key_openssh)
   })

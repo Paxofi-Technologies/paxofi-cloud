@@ -5,12 +5,14 @@ on:
     paths:
       - "infra/production/**"
       - "deploy/staging/host/paxoficloud-deploy"
+      - "deploy/production/host/**"
       - ".github/workflows/infra-production.yml"
   push:
     branches: [main]
     paths:
       - "infra/production/**"
       - "deploy/staging/host/paxoficloud-deploy"
+      - "deploy/production/host/**"
       - ".github/workflows/infra-production.yml"
   workflow_dispatch:
     inputs:

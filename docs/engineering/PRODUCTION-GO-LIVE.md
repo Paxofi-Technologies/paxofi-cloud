@@ -171,11 +171,59 @@ With the switch off, a DNS change stops at "needs staff" with
 - Place one real order for a cheap domain with registrations switched on (§3)
   and watch its job on the order page until it succeeds.
 
+## 5. Backups and monitoring
+
+Production does not take its first real order before a backup has been
+restored successfully.
+
+- **What is backed up:** every hour (systemd timer on the host, as the deploy
+  user) a consistent `mysqldump` of the database and an archive of
+  `/etc/paxoficloud` (MFA keys, provider and payments key rings, outbox keys,
+  database passwords), in one file encrypted on the host with `age` to the
+  backup **public** key, uploaded to the backup bucket as
+  `hourly/<UTC stamp>.pxbk`, and the midnight run also as
+  `daily/<UTC date>.pxbk`. Hetzner's daily server backups are a second layer.
+- **Recovery point:** up to one hour of data (hourly dumps). The SRS target is
+  15 minutes (binary-log shipping); the CEO accepts one hour for the domains
+  launch or asks for binary-log shipping before launch.
+- **Settings:** the production deploy delivers them on every release
+  (`backup-config` verb) from the `production` environment: secrets
+  `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`,
+  `BACKUP_S3_SECRET_ACCESS_KEY`, optional `BACKUP_HEARTBEAT_URL`; variables
+  `BACKUP_S3_BUCKET`, `BACKUP_AGE_RECIPIENT`. A deploy without them fails.
+- **One-time setup (CEO):**
+  1. Cloudflare R2: a private bucket for backups only (not the state bucket),
+     with lifecycle rules: delete `hourly/` after 7 days and `daily/` after
+     35 days. An R2 API token with **Object Read & Write** on that bucket only.
+  2. On your own computer: `age-keygen -o paxoficloud-backup.key`. The public
+     key (`age1…`) goes into `BACKUP_AGE_RECIPIENT`. The private key file goes
+     into the company password manager and a second offline copy; it is never
+     stored in GitHub except during a drill. Losing it makes every backup
+     unreadable.
+  3. Optional, recommended: a free dead-man's-switch check (for example
+     healthchecks.io) with a 1-hour period and 30-minute grace; its ping URL
+     goes into `BACKUP_HEARTBEAT_URL`, so a missed or failed backup emails you.
+- **First backup:** after the first release run the deploy workflow with
+  `backup-now`. It prints the object names and size.
+- **Restore drill (before launch, then monthly):** add the private key as the
+  production secret `BACKUP_AGE_IDENTITY`, run **PaxofiCloud Restore Drill**
+  (newest daily backup by default), then delete the secret. The drill
+  decrypts, checks checksums and the key files, imports into a throwaway
+  MySQL and runs `migrate:status`, `audit:verify` and `ledger:verify`. It
+  never touches the production host.
+- **Uptime:** **PaxofiCloud Production Uptime** checks every 5 minutes that
+  `https://cloud.paxofi.com/health/ready` is healthy, the portal serves and the
+  certificate has more than 14 days left. Set the repository variable
+  `PRODUCTION_MONITOR` to `on` after the first release. GitHub emails a failed
+  scheduled run to whoever last changed the schedule. The app's own alerts
+  (email delivery problems, provider failures) keep going to staff managers.
+
 ## Review log
 
 | Date | Change |
 |---|---|
 | 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
 | 15 Dec 2026 | §3a: connecting the PowerDNS primary (private API address, key, `DNS_WRITES` switch). |
+| 19 Dec 2026 | §5: hourly encrypted off-site backups, restore drill, uptime check. |
 | 19 Dec 2026 | §0: production infrastructure and the production deploy workflow (promotion from staging, pinned host key); §3 via the workflow's `registrar-writes-on/off`; §4 the egress IP for allow-lists. |
 | 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |
