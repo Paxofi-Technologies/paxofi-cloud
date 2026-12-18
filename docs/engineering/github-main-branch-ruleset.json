@@ -4,7 +4,9 @@
   "enforcement": "active",
   "conditions": {
     "ref_name": {
-      "include": ["~DEFAULT_BRANCH"],
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
       "exclude": []
     }
   },
@@ -18,14 +20,49 @@
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": true,
+        "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          {"context": "Repository governance checks"},
-          {"context": "Engineering baseline validation"},
-          {"context": "Quality baseline"},
-          {"context": "Analyze (actions)"},
-          {"context": "Dependency Review"}
+          {
+            "context": "Repository governance checks",
+            "integration_id": 15368
+          },
+          {
+            "context": "Engineering baseline validation",
+            "integration_id": 15368
+          },
+          {
+            "context": "Quality baseline",
+            "integration_id": 15368
+          },
+          {
+            "context": "PHP 8.5 compatibility",
+            "integration_id": 15368
+          },
+          {
+            "context": "Integration (MySQL 8.4, Redis 7)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Analyze (actions)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Analyze (javascript-typescript)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Dependency Review",
+            "integration_id": 15368
+          },
+          {
+            "context": "Secret scanning (gitleaks)",
+            "integration_id": 15368
+          },
+          {
+            "context": "SAST (Semgrep)",
+            "integration_id": 15368
+          }
         ]
       }
     },
@@ -38,7 +75,9 @@
         "require_last_push_approval": true,
         "required_review_thread_resolution": true,
         "require_extra_approval_for_unattributed_changes": true,
-        "allowed_merge_methods": ["squash"]
+        "allowed_merge_methods": [
+          "squash"
+        ]
       }
     }
   ],
