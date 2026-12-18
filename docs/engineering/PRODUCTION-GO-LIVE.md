@@ -8,6 +8,30 @@ its step here in the same pull request, so nothing depends on anyone's memory.
 Production is selected by `APP_ENV=production`. That alone changes behaviour
 the staging stack never shows; the sections below say what each change needs.
 
+## 0. The production runtime
+
+- **Container set:** `deploy/production/compose.yaml`. It is the staging set
+  with `APP_ENV=production`, the production host names (`cloud.paxofi.com`
+  for customers, `cloud-admin.paxofi.com` for staff), a private tmpfs for the
+  configuration cache (DP-4, below) and the two optional write switches on the
+  provider worker. CI starts it from the release images on every pull request
+  (`SMOKE_ENV=production deploy/staging/smoke-test.sh`).
+- **Deploy agent:** the same `paxoficloud-deploy` as staging. On the
+  production host cloud-init writes `/etc/paxoficloud-deploy/environment`
+  (root-owned, one line: `production`). With it the agent takes
+  `/app/deploy/production/compose.yaml` out of each release image instead of
+  the staging file, and allows the `switch` verb. Any other value stops every
+  verb, so a typo can never make a production host behave like staging.
+- **DP-4 (configuration cache):** with `APP_ENV=production` PCF writes the
+  resolved configuration, including the database password, to
+  `/app/storage/cache`. Every container built from the php image mounts that
+  directory as a 4 MiB tmpfs owned by `www-data` (mode 0700). The cache lives
+  in memory, is rebuilt when the container is recreated (every release), and
+  never reaches the image or the host disk. No PCF change was needed.
+- **Before the first production deploy:** the deploy threat model is
+  re-reviewed for production (§10), and the open items there (P-13 host key
+  pinning, O-3 second break-glass path) are closed or accepted by the CEO.
+
 ## 1. Settings production refuses to start without
 
 The app throws at start-up rather than run in production without these, so
@@ -36,24 +60,30 @@ with the code `writes_disabled`, and no money is spent at a registrar. Turn it
 on only when someone is ready to watch the first real registration (start with
 a cheap `.name.ng`).
 
-1. On the production server, create `/etc/paxoficloud/registrar-writes.env`,
-   owned by root and readable by root only (mode 0600), containing exactly one
-   line:
+1. Run the deploy agent's `switch registrar-writes on` on the production host
+   (through the production deploy workflow, so the run needs the CEO's
+   environment approval and is recorded). The agent writes
+   `/etc/paxoficloud/registrar-writes.env` (mode 0600, in the deploy-owned
+   secrets directory) containing exactly one line:
 
    ```
    REGISTRAR_WRITES=enabled
    ```
 
-2. Add that file to the **`provider-worker` service only**, under its
-   `env_file` list in the production compose file. No other container gets it:
-   the web tier, the payments containers and the mail worker never call a
-   registrar.
-3. Restart the provider worker. On every start it checks that `APP_ENV` is
-   `production` and that `REGISTRAR_WRITES` is `enabled` before allowing any
-   registration. Staging ignores the setting, even if it is present.
+   Do not create the file by hand as root: the deploy user runs Docker
+   Compose, and Compose must be able to read every env file it lists.
+2. The file is listed under the **`provider-worker` service only** in
+   `deploy/production/compose.yaml` (optional, so absent means off). No other
+   container gets it: the web tier, the payments containers and the mail
+   worker never call a registrar.
+3. The agent then recreates only the provider worker of the running release.
+   On every start the worker checks that `APP_ENV` is `production` and that
+   `REGISTRAR_WRITES` is `enabled` before allowing any registration. Staging
+   ignores the setting, and the agent refuses `switch` on a staging host.
 
-To switch registrations off again, remove the file (or the line) and restart
-the provider worker. Jobs waiting on it then stop at "needs staff" again.
+To switch registrations off again, run `switch registrar-writes off`: the agent
+removes the file and recreates the provider worker. Jobs waiting on it then
+stop at "needs staff" again. `status` prints both switches.
 
 The same switch covers renewals (PV-156, PV-163, PV-185, PV-193, PV-201).
 Customers can renew domains held at every production registrar (DomainNameAPI,
@@ -108,12 +138,12 @@ stops at "needs staff" and nothing is sent.
 3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
    Server providers → PowerDNS. It is at least 32 printable characters and is
    generated on the primary, never kept in the repository or deploy files.
-4. **Write switch.** Create `/etc/paxoficloud/dns-writes.env` (root only, mode
-   0600) with the single line `DNS_WRITES=enabled`, add it to the
-   `provider-worker` service's `env_file` list only, and restart the provider
-   worker. Writes are refused in every other environment, and each refusal is
-   audited as `dns.write_refused`. Remove the file and restart to switch writes
-   off again.
+4. **Write switch.** Run the deploy agent's `switch dns-writes on`: it writes
+   `/etc/paxoficloud/dns-writes.env` (mode 0600) with the single line
+   `DNS_WRITES=enabled`, which only the `provider-worker` service lists, and
+   recreates the provider worker. Writes are refused in every other
+   environment, and each refusal is audited as `dns.write_refused`. Run
+   `switch dns-writes off` to switch writes off again.
 
 With the switch off, a DNS change stops at "needs staff" with
 `writes_disabled`; with no key stored, with `credential_missing`.
@@ -134,3 +164,4 @@ With the switch off, a DNS change stops at "needs staff" with
 |---|---|
 | 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
 | 15 Dec 2026 | §3a: connecting the PowerDNS primary (private API address, key, `DNS_WRITES` switch). |
+| 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |

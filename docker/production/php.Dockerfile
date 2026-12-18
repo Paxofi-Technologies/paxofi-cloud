@@ -24,9 +24,11 @@ COPY --chown=root:root public/ public/
 COPY --chown=root:root src/ src/
 COPY --chown=root:root vendor/ vendor/
 COPY --chown=root:root composer.json composer.lock ./
-# The staging container set travels with the release (deploy threat model
-# P-14): the deploy agent copies it out of this image and checks it.
+# The container sets travel with the release (deploy threat model P-14): the
+# deploy agent copies the one for its host's environment out of this image
+# and checks it. Staging keeps its original path so older agents still work.
 COPY --chown=root:root deploy/staging/compose.yaml deploy/compose.yaml
+COPY --chown=root:root deploy/production/compose.yaml deploy/production/compose.yaml
 
 ARG APP_REVISION=unknown
 LABEL org.opencontainers.image.title="paxoficloud-php" \

@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           unpinned=$(grep -hE '^FROM ' docker/production/*.Dockerfile | grep -v '@sha256:' || true)
-          unpinned+=$(grep -hE '^\s+image: (mysql|redis)' deploy/staging/compose.yaml | grep -v '@sha256:' || true)
+          unpinned+=$(grep -hE '^\s+image: (mysql|redis)' deploy/staging/compose.yaml deploy/production/compose.yaml | grep -v '@sha256:' || true)
           if [ -n "$unpinned" ]; then echo "::error::Unpinned base images:"; echo "$unpinned"; exit 1; fi
 
       - name: Install runtime dependencies only (requires PCF)
@@ -152,6 +152,13 @@ jobs:
       - name: Run the staging runtime, verify hardening and run the ZAP baseline
         env:
           ZAP_SCAN: "1"
+        run: APP_VERSION="${GITHUB_SHA}" deploy/staging/smoke-test.sh
+
+      # The production container set (APP_ENV=production, DP-4 tmpfs, write
+      # switches) from the same images. ZAP already ran on the staging set.
+      - name: Run the production runtime and verify its production-only behaviour
+        env:
+          SMOKE_ENV: production
         run: APP_VERSION="${GITHUB_SHA}" deploy/staging/smoke-test.sh
 
       # Runs last: the agent prunes image tags it does not keep.
