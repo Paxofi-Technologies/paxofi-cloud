@@ -28,9 +28,17 @@ the staging stack never shows; the sections below say what each change needs.
   directory as a 4 MiB tmpfs owned by `www-data` (mode 0700). The cache lives
   in memory, is rebuilt when the container is recreated (every release), and
   never reaches the image or the host disk. No PCF change was needed.
+- **Infrastructure:** `infra/production` (OpenTofu): Hetzner Cloud server
+  with daily backups and delete protection, a fixed outbound IPv4 for
+  registrar and gateway allow-lists, no inbound firewall rule, a Cloudflare
+  Tunnel with a public customer host and an Access-protected staff console,
+  and a host SSH key that CI pins (P-13). One-time setup and the break-glass
+  path (O-3) are in `infra/production/README.md`.
+- **Release:** **PaxofiCloud Production Deploy** builds the head of `main` and
+  releases it only if the same commit already passed a full staging deploy
+  (release and ZAP baseline). It needs the CEO's environment approval.
 - **Before the first production deploy:** the deploy threat model is
-  re-reviewed for production (§10), and the open items there (P-13 host key
-  pinning, O-3 second break-glass path) are closed or accepted by the CEO.
+  re-reviewed for production (§10), and the CEO accepts the break-glass path.
 
 ## 1. Settings production refuses to start without
 
@@ -60,9 +68,9 @@ with the code `writes_disabled`, and no money is spent at a registrar. Turn it
 on only when someone is ready to watch the first real registration (start with
 a cheap `.name.ng`).
 
-1. Run the deploy agent's `switch registrar-writes on` on the production host
-   (through the production deploy workflow, so the run needs the CEO's
-   environment approval and is recorded). The agent writes
+1. Run **PaxofiCloud Production Deploy** with `registrar-writes-on`. It runs
+   the deploy agent's `switch registrar-writes on`, so the change needs the
+   CEO's environment approval and is recorded. The agent writes
    `/etc/paxoficloud/registrar-writes.env` (mode 0600, in the deploy-owned
    secrets directory) containing exactly one line:
 
@@ -81,7 +89,7 @@ a cheap `.name.ng`).
    `REGISTRAR_WRITES` is `enabled` before allowing any registration. Staging
    ignores the setting, and the agent refuses `switch` on a staging host.
 
-To switch registrations off again, run `switch registrar-writes off`: the agent
+To switch registrations off again, run the workflow with `registrar-writes-off`: the agent
 removes the file and recreates the provider worker. Jobs waiting on it then
 stop at "needs staff" again. `status` prints both switches.
 
@@ -150,8 +158,13 @@ With the switch off, a DNS change stops at "needs staff" with
 
 ## 4. After the first release
 
-- Create the first staff Security Admin as on staging (`staff-bootstrap`), then
-  invite the rest of the team from the console.
+- Give the fixed outbound IPv4 (`tofu output -raw egress_ipv4`, read locally)
+  to every registrar and gateway that allow-lists API callers, before entering
+  their live credentials.
+- Create the first staff Security Admin with the production workflow's
+  `staff-bootstrap` action (`PRODUCTION_FIRST_ADMIN_EMAIL`, which must also be
+  in `PRODUCTION_STAFF_EMAILS`), then invite the rest of the team from the
+  console.
 - Run the go54 API check from the console, and confirm that domain costs and
   exchange rates are current, before taking the first order (the loss guard
   holds every registration whose cost or rate is missing).
@@ -164,4 +177,5 @@ With the switch off, a DNS change stops at "needs staff" with
 |---|---|
 | 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
 | 15 Dec 2026 | §3a: connecting the PowerDNS primary (private API address, key, `DNS_WRITES` switch). |
+| 19 Dec 2026 | §0: production infrastructure and the production deploy workflow (promotion from staging, pinned host key); §3 via the workflow's `registrar-writes-on/off`; §4 the egress IP for allow-lists. |
 | 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |
