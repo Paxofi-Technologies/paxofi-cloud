@@ -605,6 +605,8 @@ final readonly class CliProvider implements Provider
                     // Domain management DM-1, ADR-003 rule 7: the zone is made on our DNS servers before a domain that uses them is bought.
                     // Production uses our PowerDNS primary (none until POWERDNS_API_URL is set, so such registrations wait for staff); staging the simulator.
                     $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
+                    // PV-287, R-15: the check before registration waits behind the same registrar breakers.
+                    $circuit,
                 );
             };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.

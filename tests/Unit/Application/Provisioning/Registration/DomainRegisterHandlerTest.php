@@ -7,7 +7,9 @@ namespace PaxofiCloud\Tests\Unit\Application\Provisioning\Registration;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
+use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
@@ -34,7 +36,7 @@ use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedDnsZones;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50. */
+/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75, PV-287 to PV-289; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50, PV-T140. */
 final class DomainRegisterHandlerTest extends TestCase
 {
     private InMemoryDomainCostStore $costs;
@@ -83,7 +85,7 @@ final class DomainRegisterHandlerTest extends TestCase
      * @param list<JobOutcome> $findReplies
      * @param list<string>|null $nameServers
      */
-    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = [], ?ScriptedDnsZones $zones = null): DomainRegisterHandler
+    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = [], ?ScriptedDnsZones $zones = null, ?ProviderCircuit $circuit = null): DomainRegisterHandler
     {
         $test = $this;
         $store = new class ($test) implements RegistrationStore {
@@ -151,7 +153,7 @@ final class DomainRegisterHandlerTest extends TestCase
         };
         $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
 
-        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, $zones === null ? [] : [$zones]);
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, $zones === null ? [] : [$zones], $circuit, static fn (int $min, int $max): int => $max);
     }
 
     public function currentLine(): ?RegistrationLine
@@ -479,5 +481,79 @@ final class DomainRegisterHandlerTest extends TestCase
 
         self::assertSame(['example.com.ng'], $zones->zonesCreated, 'an uncertain job only looks up');
         self::assertSame([], $zones->zonesDeleted);
+    }
+
+    /** A breaker that is open for some providers and records what each call reported. */
+    private static function circuit(array $open = []): ProviderCircuit
+    {
+        return new class ($open) implements ProviderCircuit {
+            /** @var list<array{string, ?string, ?string}> provider, result, code */
+            public array $records = [];
+
+            /** @param array<string, int> $open */
+            public function __construct(private array $open)
+            {
+            }
+
+            public function wait(string $provider): int
+            {
+                return $this->open[$provider] ?? 0;
+            }
+
+            public function record(string $provider, ?JobOutcome $outcome): void
+            {
+                $this->records[] = [$provider, $outcome?->result, $outcome?->code];
+            }
+        };
+    }
+
+    public function testTheCheckWaitsBehindTheBreakerOfTheRegistrarThatAnswersIt(): void
+    {
+        // PV-287, PV-288, PV-T140: go54 holds the line, but DomainNameAPI answers the check, so its breaker decides.
+        $circuit = self::circuit(['domainnameapi' => 300]);
+        $outcome = $this->handler(circuit: $circuit)->run(self::job());
+
+        self::assertSame([JobOutcome::DEFERRED, 'circuit_open', false], [$outcome->result, $outcome->code, $outcome->uncertain]);
+        self::assertSame(300 + CircuitBreakingRegistrar::MAX_SPREAD_SECONDS, $outcome->deferSeconds);
+        self::assertSame([], $this->checked, 'nothing is asked while the breaker is open');
+        self::assertSame([], $this->registered);
+        self::assertSame([], $circuit->records, 'a deferral is not a result');
+
+        // Another registrar's open breaker does not hold the check back.
+        $other = self::circuit(['go54' => 300]);
+        $this->handler([JobOutcome::succeeded('ref-1')], circuit: $other)->run(self::job());
+        self::assertSame([['example.com.ng']], $this->checked);
+        self::assertSame(['domainnameapi', JobOutcome::SUCCEEDED, null], $other->records[0]);
+    }
+
+    public function testOutagesCountAgainstTheBreakerButCredentialProblemsDoNot(): void
+    {
+        // PV-289: the job's own outcome is unchanged; only what the breaker hears is new.
+        $cases = [
+            [new RegistrarUnavailable('transport'), 'transport'],
+            [new RegistrarUnavailable('provider_error'), 'registrar_error'],
+            [new RegistrarUnavailable('rate_limited'), 'rate_limited'],
+            [new RegistrarUnavailable('malformed'), 'reply_unreadable'],
+            [new RegistrarUnavailable('credential_missing'), null],
+            [new RegistrarUnavailable('credential_invalid'), null],
+            [new RegistrarUnavailable('unauthorised'), null],
+            [new \InvalidArgumentException('bad list'), null],
+        ];
+        foreach ($cases as $i => [$failure, $code]) {
+            $this->answer = $failure;
+            $circuit = self::circuit();
+            $this->handler(circuit: $circuit)->run(self::job());
+            $expected = $code === null ? [] : [['domainnameapi', JobOutcome::RETRY, $code]];
+            self::assertSame($expected, $circuit->records, (string) $i);
+        }
+
+        // Any answer counts as answered: unknown, taken, or none for the name.
+        foreach ([AvailabilityAnswer::failed('transport'), new AvailabilityAnswer('taken'), null] as $i => $answer) {
+            $this->answer = $answer;
+            $circuit = self::circuit();
+            $this->handler(circuit: $circuit)->run(self::job());
+            self::assertSame([['domainnameapi', JobOutcome::SUCCEEDED, null]], $circuit->records, 'answer ' . $i);
+        }
+        self::assertSame([], $this->registered);
     }
 }

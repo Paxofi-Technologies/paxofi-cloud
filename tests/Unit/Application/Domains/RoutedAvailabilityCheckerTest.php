@@ -121,4 +121,13 @@ final class RoutedAvailabilityCheckerTest extends TestCase
         $this->expectException(RegistrarUnavailable::class);
         (new RoutedAvailabilityChecker(self::checker(), ['go54' => self::checker(new RegistrarUnavailable('unauthorised'))], self::VIA_GO54))->checkAvailability(['shop.ng']);
     }
+
+    public function testTheCheckBeforeRegistrationNamesTheRegistrarWhoseBreakerItWaitsBehind(): void
+    {
+        // PV-287: with no zone listed, DomainNameAPI answers every name, Nigerian ones included.
+        foreach (['example.com.ng', 'EXAMPLE.NG', 'example.com'] as $domain) {
+            self::assertSame(RoutedAvailabilityChecker::DEFAULT_CHECK, RoutedAvailabilityChecker::checkedBy($domain), $domain);
+        }
+        self::assertSame('domainnameapi', RoutedAvailabilityChecker::DEFAULT_CHECK);
+    }
 }
