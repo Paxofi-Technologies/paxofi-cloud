@@ -19,12 +19,23 @@ describe('App routing and session (§6.11)', () => {
     expect((fetchImpl.mock.calls as [string][]).map(([path]) => path)).not.toContain('/api/v1/auth/session');
   });
 
-  it('sends a visitor without a session to the sign-in page', async () => {
+  it('shows a visitor at / the public landing page, after only the session call (PW-4)', async () => {
     const navigate = vi.fn();
-    const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch;
+    const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     render(<App path="/" fetchImpl={fetchImpl} navigate={navigate} />);
 
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your business name, online today' })).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
+    expect((fetchImpl.mock.calls as [string][]).map(([path]) => path)).toEqual(['/api/v1/auth/session']);
+  });
+
+  it('still sends a visitor at a portal page to the sign-in page', async () => {
+    const navigate = vi.fn();
+    const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch;
+    render(<App path="/billing" fetchImpl={fetchImpl} navigate={navigate} />);
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in?next=%2Fbilling'));
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
   });
 

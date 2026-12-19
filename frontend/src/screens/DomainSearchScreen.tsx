@@ -236,14 +236,20 @@ export function DomainSearchScreen({
   onCheckout,
   cartVersion = 0,
   onCartChange,
+  visitor = false,
+  initialQuery = '',
 }: {
+  /** A visitor who is not signed in (public website PW-2): no cart, no portal calls. */
+  visitor?: boolean;
+  /** A name to search for straight away, put into the box as text (PW-6). */
+  initialQuery?: string;
   csrfToken?: string | undefined;
   fetchImpl?: typeof fetch | undefined;
   onCheckout?: () => void;
   cartVersion?: number;
   onCartChange?: () => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [error, setError] = useState<string | undefined>();
   const [results, setResults] = useState<readonly SearchResult[] | null>(null);
   const [ideas, setIdeas] = useState<readonly SearchResult[]>([]);
@@ -256,6 +262,7 @@ export function DomainSearchScreen({
 
   // The cart lives on the server (CD-20), so choices survive a refresh.
   useEffect(() => {
+    if (visitor) return;
     let active = true;
     void fetchCart(fetchImpl).then((r) => {
       if (!active) return;
@@ -265,7 +272,7 @@ export function DomainSearchScreen({
     return () => {
       active = false;
     };
-  }, [fetchImpl, cartVersion]);
+  }, [fetchImpl, cartVersion, visitor]);
 
   const inCart = new Map((cart?.lines ?? []).map((l) => [l.domain, l]));
 
@@ -280,7 +287,11 @@ export function DomainSearchScreen({
 
   async function search(event: FormEvent) {
     event.preventDefault();
-    const name = query.trim().toLowerCase();
+    await runSearch(query);
+  }
+
+  async function runSearch(typed: string) {
+    const name = typed.trim().toLowerCase();
     if (name === '') {
       setError('Type the name you want, like yourbusiness.');
       return;
@@ -324,6 +335,14 @@ export function DomainSearchScreen({
 
   const lines = cart?.lines ?? [];
 
+  // A name handed over from the landing page is searched once, on arrival.
+  const searchedInitial = useRef(false);
+  useEffect(() => {
+    if (searchedInitial.current || initialQuery.trim() === '') return;
+    searchedInitial.current = true;
+    void runSearch(initialQuery);
+  });
+
   /** One result row: exact match, other extension or name idea. */
   function row(r: SearchResult, exact: boolean) {
     const chosen = inCart.has(r.domain);
@@ -356,7 +375,11 @@ export function DomainSearchScreen({
               </span>
             </span>
             {/* DS-35: premium names are not sold online yet (CRT-003; checkout refuses them, CD-23). */}
-            {r.premium && !chosen ? (
+            {visitor && !r.premium ? (
+              <a href="/register" className="pc-button pc-button--primary pc-button--sm" aria-label={`Create an account to buy ${r.domain}`}>
+                Create account to buy
+              </a>
+            ) : r.premium && !chosen ? (
               <span className="pc-small pc-muted">Premium name: not sold online yet</span>
             ) : (
               <Button

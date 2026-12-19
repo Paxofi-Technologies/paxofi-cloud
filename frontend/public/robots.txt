@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /api/
+Disallow: /billing
+Disallow: /checkout
+Disallow: /my-domains
+Disallow: /security
+Allow: /
