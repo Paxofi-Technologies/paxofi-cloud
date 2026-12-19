@@ -33,6 +33,11 @@
 #                      file that the provider worker alone reads (DR-4,
 #                      ADR-003), then recreates only the provider worker of
 #                      the running release
+#   backup-config      production only. stdin: NAME=value lines for the
+#                      backup job (bucket endpoint, name and token, the age
+#                      PUBLIC key, optional heartbeat URL); all format-checked
+#   backup-now         production only: runs one backup now (PR-10) and prints
+#                      the object names and size
 #   status             current/previous version and container health
 #
 # Runtime secrets (DB/Redis passwords, the email outbox key pair, the MFA keys) are generated
@@ -477,10 +482,50 @@ cmd_switch() {
 
 switch_state() { [ -s "$ENV_DIR/$1.env" ] && echo on || echo off; }
 
+BACKUP_SCRIPT="$ROOT/usr/local/sbin/paxoficloud-backup"
+
+cmd_backup_config() {
+  # stdin: NAME=value lines (PR-10). Same all-or-nothing rule as mail-secrets.
+  local input line name value out seen=""
+  local LC_ALL=C
+  [ "$DEPLOY_ENV" = production ] || die "backup-config: only allowed on the production host"
+  input="$(head -c 2048)"
+  out="$(mktemp "$ENV_DIR/.backup.XXXXXX")"; trap 'rm -f "$out"' RETURN
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    name="${line%%=*}"; value="${line#*=}"
+    case "$name" in
+      BACKUP_S3_ENDPOINT)          [[ "$value" =~ ^https://[a-z0-9.-]{3,253}$ ]] || die "backup-config: $name has an unexpected format" ;;
+      BACKUP_S3_BUCKET)            [[ "$value" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || die "backup-config: $name has an unexpected format" ;;
+      BACKUP_S3_ACCESS_KEY_ID)     [[ "$value" =~ ^[A-Za-z0-9]{16,128}$ ]] || die "backup-config: $name has an unexpected format" ;;
+      BACKUP_S3_SECRET_ACCESS_KEY) [[ "$value" =~ ^[A-Za-z0-9/+]{16,128}$ ]] || die "backup-config: $name has an unexpected format" ;;
+      BACKUP_AGE_RECIPIENT)        [[ "$value" =~ ^age1[a-z0-9]{58}$ ]] || die "backup-config: $name must be an age public key (age1...)" ;;
+      BACKUP_HEARTBEAT_URL)        [[ "$value" =~ ^(https://[A-Za-z0-9./_-]{8,200})?$ ]] || die "backup-config: $name has an unexpected format" ;;
+      *) die "backup-config: refused name" ;;
+    esac
+    printf '%s=%s\n' "$name" "$value" >> "$out"
+    seen="$seen $name"
+  done <<<"$input"
+  for name in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT; do
+    [[ " $seen " == *" $name "* ]] || die "backup-config: $name is required"
+  done
+  mv -f "$out" "$ENV_DIR/backup.env"
+  log "backup-config updated: $(cut -d= -f1 "$ENV_DIR/backup.env" | tr '\n' ' ')(values not logged)"
+}
+
+cmd_backup_now() {
+  [ "$DEPLOY_ENV" = production ] || die "backup-now: only allowed on the production host"
+  [ -x "$BACKUP_SCRIPT" ] || die "backup-now: the backup job is not installed on this host"
+  "$BACKUP_SCRIPT" </dev/null || die "backup-now: the backup failed (see the backup log on the host)"
+  log "backup-now: $(cat "$STATE_DIR/backup-last" 2>/dev/null)"
+}
+
 cmd_status() {
   printf 'environment=%s\ncurrent=%s\nprevious=%s\n' "$DEPLOY_ENV" "$(cat "$STATE_DIR/current" 2>/dev/null || echo none)" "$(cat "$STATE_DIR/previous" 2>/dev/null || echo none)"
   if [ "$DEPLOY_ENV" = production ]; then
     printf 'registrar-writes=%s dns-writes=%s\n' "$(switch_state registrar-writes)" "$(switch_state dns-writes)"
+    # The last backup's result line: object names, size and release only.
+    printf 'last backup: %s\n' "$(head -c 300 "$STATE_DIR/backup-last" 2>/dev/null || echo none)"
   fi
   docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Status}}'
   mail_status
@@ -512,6 +557,8 @@ case "${args[0]:-}:${#args[@]}" in
   staff-bootstrap:1) cmd_staff_bootstrap ;;
   staff-reset-sign-in:1) cmd_staff_reset_sign_in ;;
   switch:3)  cmd_switch "${args[1]}" "${args[2]}" ;;
+  backup-config:1) install -d -m 0700 "$ENV_DIR"; cmd_backup_config ;;
+  backup-now:1) cmd_backup_now ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes> <on|off> | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes> <on|off> | backup-config | backup-now | status" >&2; exit 64 ;;
 esac

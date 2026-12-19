@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3)"
+        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); backup-now = take an encrypted off-site backup now (§5)"
         type: choice
-        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off]
+        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, backup-now]
         default: status
 
 permissions:
@@ -280,6 +280,29 @@ jobs:
             exit 1
           fi
 
+      # PR-10: the hourly backup job's settings. The age PUBLIC key encrypts on
+      # the host; the private key is never in this environment.
+      - name: Deliver backup settings
+        if: inputs.action == 'deploy'
+        shell: bash
+        env:
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+        run: |
+          set -euo pipefail
+          for name in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT; do
+            if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the production environment; production does not run without backups."; exit 1; fi
+          done
+          {
+            printf 'BACKUP_S3_ENDPOINT=%s\nBACKUP_S3_BUCKET=%s\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=%s\n' \
+              "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_BUCKET" "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" "$BACKUP_AGE_RECIPIENT"
+            if [ -n "$BACKUP_HEARTBEAT_URL" ]; then printf 'BACKUP_HEARTBEAT_URL=%s\n' "$BACKUP_HEARTBEAT_URL"; fi
+          } | ssh -F "$RUNNER_TEMP/ssh_config" production backup-config
+
       - name: Release (migrate, start, health check, automatic rollback)
         if: inputs.action == 'deploy'
         run: ssh -F "$RUNNER_TEMP/ssh_config" production release "$GITHUB_SHA"
@@ -383,6 +406,11 @@ jobs:
           state="${ACTION##*-}"
           ssh -F "$RUNNER_TEMP/ssh_config" production switch registrar-writes "$state"
           echo "Registrar writes are now $state."
+
+      # PR-10: one backup now (also the first check that the bucket accepts it).
+      - name: Back up now
+        if: inputs.action == 'backup-now'
+        run: ssh -F "$RUNNER_TEMP/ssh_config" production backup-now
 
       - name: Status
         if: always() && env.DEPLOY_SSH_HOST != ''

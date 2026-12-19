@@ -17,3 +17,6 @@ checklist is `docs/engineering/PRODUCTION-GO-LIVE.md`; the design is in
 - **Write switches.** `switch registrar-writes on|off` and
   `switch dns-writes on|off` (production only) write or remove the one-line
   file that only the provider worker reads, then recreate that worker.
+- **Backups.** `host/paxoficloud-backup` (installed by cloud-init, hourly
+  timer) and `restore-test.sh` (used by the Restore Drill workflow). See
+  PRODUCTION-GO-LIVE §5.

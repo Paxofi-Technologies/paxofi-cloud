@@ -1,0 +1,58 @@
+name: PaxofiCloud Production Uptime
+
+# A simple outside-in check of production (PRODUCTION-GO-LIVE §5, deploy threat
+# model PR-11): every 5 minutes (GitHub may run scheduled jobs late) it checks
+# that the customer portal answers /health/ready as healthy through Cloudflare,
+# serves the web app, and that its certificate has more than 14 days left.
+# A failed run is an alert: GitHub emails failed scheduled runs to whoever last
+# changed this schedule. It needs no secret and touches nothing.
+# Off until the repository variable PRODUCTION_MONITOR is set to "on" (after
+# the first production release).
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Production health
+    if: vars.PRODUCTION_MONITOR == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Health, web app and certificate
+        shell: bash
+        run: |
+          set -uo pipefail
+          host=cloud.paxofi.com
+          problems=()
+          # Three tries a minute apart, so one dropped request is not an alert.
+          healthy=0
+          for i in 1 2 3; do
+            if [ "$(curl -s --max-time 10 "https://$host/health/ready")" = '{"status":"healthy"}' ]; then healthy=1; break; fi
+            sleep 20
+          done
+          [ "$healthy" = 1 ] || problems+=("/health/ready is not healthy")
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$host/")"
+          [ "$code" = 200 ] || problems+=("the portal answered HTTP $code")
+          end="$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"
+          if [ -z "$end" ]; then
+            problems+=("could not read the TLS certificate")
+          else
+            days=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+            echo "TLS certificate: $days days left"
+            [ "$days" -gt 14 ] || problems+=("the TLS certificate expires in $days days")
+          fi
+          if [ "${#problems[@]}" -gt 0 ]; then
+            for p in "${problems[@]}"; do echo "::error::$host: $p"; done
+            exit 1
+          fi
+          echo "OK: $host healthy"

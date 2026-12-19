@@ -57,6 +57,11 @@ CEO's to do. Use **new** credentials: nothing from staging is reused.
    `PRODUCTION_DEPLOY_SSH_PUBLIC_KEY`, `PRODUCTION_FIRST_ADMIN_NAME`,
    `TURNSTILE_SITE_KEY`, `EMAIL_PROVIDER`, `EMAIL_FAILOVER_PROVIDER`.
 
+5. **Backups** (PRODUCTION-GO-LIVE §5): a backup-only R2 bucket with lifecycle
+   rules, its Object Read & Write token, an `age` key pair (public key in
+   `BACKUP_AGE_RECIPIENT`, private key in the password manager), and
+   optionally a heartbeat URL.
+
 ## Running
 
 1. Actions → **PaxofiCloud Production Infrastructure** → `plan`, read it, then
@@ -65,7 +70,8 @@ CEO's to do. Use **new** credentials: nothing from staging is reused.
    `tofu output -raw egress_ipv4`, with the same backend and passphrase. Give it
    to each registrar and gateway that allow-lists API callers.
 3. Deploy the commit to staging first; when that run is fully green, run
-   **PaxofiCloud Production Deploy** with `deploy`, then `staff-bootstrap`.
+   **PaxofiCloud Production Deploy** with `deploy`, then `backup-now`, then
+   `staff-bootstrap`. Run the restore drill before the first real order.
 4. Continue with `docs/engineering/PRODUCTION-GO-LIVE.md`.
 
 Never change these resources in the Hetzner or Cloudflare dashboards: the next
@@ -88,9 +94,8 @@ host is broken and the agent cannot be reached:
    and run the infrastructure `plan`: it must show no changes. Record what was
    done in the incident log.
 
-The application data is also in the encrypted off-site backups (part 3 of the
-production setup), so a lost host is restored onto a new one rather than
-repaired by hand.
+The application data is also in the hourly encrypted off-site backups, so a
+lost host is restored onto a new one rather than repaired by hand.
 
 ## Changing the host after launch
 
