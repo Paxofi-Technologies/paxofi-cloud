@@ -7,7 +7,7 @@ Every pull request to `main` must pass these, in addition to PHPUnit, PHPStan
 |---|---|---|---|
 | Secret scanning | `security.yml` → Secret scanning (gitleaks) | Any commit on any branch contains a credential | SEC-009 |
 | SAST | `security.yml` → SAST (Semgrep) | A PaxofiCloud rule or a community PHP security rule matches, or fewer than 50 rules loaded | SEC-010, SEC-011 |
-| DAST baseline | `docker.yml` → Production images smoke test (`deploy/staging/zap-scan.sh` via `smoke-test.sh`), and `deploy-staging.yml` against both staging hosts | OWASP ZAP's passive rules raise any High risk alert (Medium and lower are reported in the job summary only) | SEC-010, Launch Plan A9 |
+| DAST baseline | `docker.yml` → Production images smoke test (`deploy/staging/zap-scan.sh` via `smoke-test.sh`), and `deploy-staging.yml` against both staging hosts through Cloudflare Access | OWASP ZAP's passive rules raise any High risk alert (Medium and lower are reported in the job summary only); on staging, Access does not admit ZAP | SEC-010, Launch Plan A9 |
 | Layering | `quality.yml` → PHPUnit (`LayeringTest`) | `src/Domain` imports anything outside the domain, or `src/Application` uses concrete PCF or outer-layer classes | NFR-011, ADR-001 |
 
 ## PaxofiCloud Semgrep rules (`.semgrep/paxoficloud.yaml`)
@@ -63,3 +63,20 @@ deploy/staging/zap-scan.sh http://127.0.0.1:8080/ ./zap-report   # needs Docker;
 
 CI prints only alert names and counts because the repository is public; run
 the script against a local stack to see URLs and evidence.
+
+### Staging and Cloudflare Access
+
+Staging sits behind Cloudflare Access with strict service token
+authentication: Access admits the CI service token on every request but issues
+no `CF_Authorization` cookie. So `deploy-staging.yml` sets `CF_ACCESS_ORIGIN`,
+`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, and `zap-scan.sh` loads
+`deploy/staging/zap-hooks.py`, which:
+
+- adds two ZAP replacer rules that send `CF-Access-Client-Id` and
+  `CF-Access-Client-Secret` on every request whose URL is on that one origin
+  (other hosts the page loads never see them);
+- checks through ZAP that the target answers 2xx, and stops the scan if Access
+  refuses it, so a scan of Access's error pages can never pass.
+
+`deploy/staging/test-zap-access.sh` (run by `docker.yml`) proves both with
+local stub sites and throwaway token values.

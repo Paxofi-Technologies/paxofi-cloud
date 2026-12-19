@@ -7,9 +7,11 @@
 #   deploy/staging/zap-scan.sh <base-url> [report-dir]
 # The repository is public, so CI prints only alert names and counts; the full
 # reports stay in the report directory on the machine that ran the scan.
-# Optional, passed straight to ZAP (never printed): ZAP_AUTH_HEADER,
-# ZAP_AUTH_HEADER_VALUE and ZAP_AUTH_HEADER_SITE, for the Cloudflare Access
-# token on staging.
+# Cloudflare Access (staging): set CF_ACCESS_ORIGIN (scheme://host, the
+# target's origin), CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET. The ZAP
+# hook in zap-hooks.py then sends the service-token headers on every request to
+# that origin only, and the scan stops unless Access admits ZAP. The values pass
+# into the container by name only and are never printed.
 set -euo pipefail
 
 target="${1:?usage: zap-scan.sh <base-url> [report-dir]}"
@@ -17,14 +19,33 @@ out="${2:-$PWD/zap-report}"
 # ghcr.io/zaproxy/zaproxy:stable on 16 Dec 2026. Pinned by digest (deploy threat model D-03).
 image="ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
 
+here="$(cd "$(dirname "$0")" && pwd)"
+
 mkdir -p "$out"
 # ZAP runs as its own non-root user inside the image and writes its reports here.
 chmod 0777 "$out"
+rm -f "$out/zap.json" "$out/cf-access-admitted"
+
+access=()
+if [ -n "${CF_ACCESS_ORIGIN:-}" ]; then
+  if [ -z "${CF_ACCESS_CLIENT_ID:-}" ] || [ -z "${CF_ACCESS_CLIENT_SECRET:-}" ]; then
+    echo "::error::CF_ACCESS_ORIGIN is set but CF_ACCESS_CLIENT_ID or CF_ACCESS_CLIENT_SECRET is not"
+    exit 1
+  fi
+  case "$target" in
+    "$CF_ACCESS_ORIGIN"/*) ;;
+    *) echo "::error::The target is not on CF_ACCESS_ORIGIN"; exit 1 ;;
+  esac
+  # zap-baseline.py silently skips a hook file it cannot find, so check here.
+  test -r "$here/zap-hooks.py" || { echo "::error::zap-hooks.py is missing"; exit 1; }
+  access=(-v "$here/zap-hooks.py:/zap/hooks/cf_access.py:ro"
+          -e CF_ACCESS_ORIGIN -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET)
+fi
 
 status=0
-docker run --rm --network host -v "$out:/zap/wrk:rw" \
-  -e ZAP_AUTH_HEADER -e ZAP_AUTH_HEADER_VALUE -e ZAP_AUTH_HEADER_SITE \
+docker run --rm --network host -v "$out:/zap/wrk:rw" "${access[@]}" \
   "$image" zap-baseline.py -t "$target" -j -m 3 -I \
+  ${access[@]:+--hook=/zap/hooks/cf_access.py} \
   -J zap.json -r zap.html -w zap.md >"$out/zap.log" 2>&1 || status=$?
 # zap-baseline.py: 0 clean, 1 a rule failed, 2 warnings (ignored with -I), 3 ZAP itself failed.
 if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] && [ "$status" -ne 2 ]; then
@@ -33,6 +54,12 @@ if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] && [ "$status" -ne 2 ]; then
   exit "$status"
 fi
 test -s "$out/zap.json" || { echo "::error::ZAP wrote no report"; exit 1; }
+# Belt and braces: without the hook's marker the scan may have seen only
+# Access's error pages, which would pass without testing the application.
+if [ -n "${CF_ACCESS_ORIGIN:-}" ] && [ ! -s "$out/cf-access-admitted" ]; then
+  echo "::error::ZAP ran without confirming that Cloudflare Access admitted it"
+  exit 1
+fi
 
 # One line per alert type: risk, count, name, rule id.
 jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.count)\t\(.name) [\(.pluginid)]"' "$out/zap.json" | sort -r || true
