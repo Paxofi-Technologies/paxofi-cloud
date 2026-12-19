@@ -105,6 +105,8 @@ grep -qi '^content-security-policy:' <<<"$headers" || fail "CSP header missing"
 grep -qi '^x-powered-by:' <<<"$headers" && fail "X-Powered-By leaked"
 grep -qiE '^server: nginx/[0-9]' <<<"$headers" && fail "nginx version leaked"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/.env")" = 404 || fail "dotfile not blocked"
+curl -sf -D - -o /dev/null "$base/.well-known/security.txt" | grep -qi '^content-type: text/plain' || fail "security.txt not served as text (PW-9)"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/.well-known/other.txt")" = 404 || fail "a dot path other than security.txt is served"
 
 echo "== web app"
 web="$(curl -s -D - "$base/" | tr -d '\r')"
