@@ -51,6 +51,8 @@ final readonly class MysqlDomainExpiryReminderStore implements DomainExpiryRemin
                     COALESCE(es.grace_days, ' . ExtensionSettings::DEFAULT_GRACE_DAYS . ") AS grace_days
                 FROM domains d
                 LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
+                -- PV-282: a domain that has left us is never reminded about or renewed.
+                WHERE NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
              ) x
              LEFT JOIN identities idn ON idn.id = (
                 SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id

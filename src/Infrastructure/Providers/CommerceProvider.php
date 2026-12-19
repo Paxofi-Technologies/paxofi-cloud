@@ -41,6 +41,9 @@ use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
+use PaxofiCloud\Http\Controllers\DomainTransferOutController;
+use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
 use PaxofiCloud\Infrastructure\Secrets\SealedBox;
@@ -318,6 +321,19 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
             ));
+        });
+        // Domain lock and transfer out (THREAT-MODEL-PROVISIONING.md §4.33): requests are queued here; the provider worker sends them and emails the code.
+        $container->singleton(DomainTransferOutController::class, static function (Container $c): DomainTransferOutController {
+            $env = Resolve::get($c, Configuration::class)->get('app.env');
+            $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+
+            return new DomainTransferOutController(new DomainTransferOut(
+                new MysqlDomainLocks(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                DomainTransferOut::availableIn(is_string($env) ? $env : ''),
+                Resolve::get($c, SignInAlerts::class),
+            ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
         // DNS records (domain management DM-1, DM-2): edits are queued here and sent by the provider worker.
         $container->singleton(DnsController::class, static function (Container $c): DnsController {

@@ -77,6 +77,10 @@ final class CustomerRoutes
         // Transfer in (provisioning PV-258): quoting and placing are buying; the list is read-only.
         'GET /api/v1/domains/transfer-in' => 'orders.place',
         'POST /api/v1/domains/transfer-in' => 'orders.place',
+        // THREAT-MODEL-PROVISIONING.md PV-273: lock, unlock and transfer code; unlock and code also need a step-up.
+        'GET /api/v1/domains/transfer-out' => 'domains.view',
+        'POST /api/v1/domains/lock' => 'domains.manage',
+        'POST /api/v1/domains/transfer-code' => 'domains.manage',
         'GET /api/v1/domains/transfers' => 'domains.view',
         // Auto-renew from credit (provisioning PV-236, PV-243): turning it on authorises future payments.
         'GET /api/v1/domains/auto-renew' => 'domains.view',

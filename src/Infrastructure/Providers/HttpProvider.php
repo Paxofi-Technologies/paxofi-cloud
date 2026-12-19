@@ -23,6 +23,7 @@ use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
+use PaxofiCloud\Http\Controllers\DomainTransferOutController;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
@@ -155,6 +156,10 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->quote($r));
             $router->post('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->place($r));
             $router->get('/api/v1/domains/transfers', static fn (HttpRequest $r): HttpResponse => $transfers()->list($r));
+            $transferOut = static fn (): DomainTransferOutController => Resolve::get($c, DomainTransferOutController::class);
+            $router->get('/api/v1/domains/transfer-out', static fn (HttpRequest $r): HttpResponse => $transferOut()->view($r));
+            $router->post('/api/v1/domains/lock', static fn (HttpRequest $r): HttpResponse => $transferOut()->lock($r));
+            $router->post('/api/v1/domains/transfer-code', static fn (HttpRequest $r): HttpResponse => $transferOut()->code($r));
             $router->get('/api/v1/domains/auto-renew', static fn (HttpRequest $r): HttpResponse => $domains()->autoRenewStatus($r));
             $router->post('/api/v1/domains/auto-renew', static fn (HttpRequest $r): HttpResponse => $domains()->changeAutoRenew($r));
             $dns = static fn (): DnsController => Resolve::get($c, DnsController::class);

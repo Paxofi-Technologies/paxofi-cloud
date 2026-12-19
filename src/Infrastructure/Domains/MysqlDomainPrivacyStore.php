@@ -71,6 +71,9 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         LEFT JOIN domain_restore_requests rr ON rr.domain_id = d.id
             AND rr.expires_at = COALESCE((SELECT MAX(r3.expires_at) FROM domain_renewals r3 WHERE r3.domain_id = d.id), d.expires_at)";
 
+    /** PV-282: the domain has not been transferred away from us. */
+    private const string NOT_LEFT = 'NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)';
+
     public function __construct(
         private Connection $connection,
         private Repository $repository,
@@ -81,7 +84,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
     public function forAccount(string $accountId, int $limit, int $offset): array
     {
         return $this->domains(
-            self::SELECT . ' WHERE d.account_id = :account ORDER BY d.registered_at DESC, d.id DESC LIMIT '
+            self::SELECT . ' WHERE d.account_id = :account AND ' . self::NOT_LEFT . ' ORDER BY d.registered_at DESC, d.id DESC LIMIT '
                 . max(1, min(100, $limit)) . ' OFFSET ' . max(0, $offset),
             ['account' => $accountId],
         );
@@ -274,7 +277,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         $sql = self::SELECT . ' WHERE d.id = :id';
         if ($accountId !== null) {
             $params['account'] = $accountId;
-            $sql .= ' AND d.account_id = :account';
+            // PV-282: a domain that has left us is gone from every customer action; staff still see it on its order.
+            $sql .= ' AND d.account_id = :account AND ' . self::NOT_LEFT;
         }
 
         return $this->domains($sql, $params)[0] ?? null;

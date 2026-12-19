@@ -24,6 +24,7 @@ import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { NameServersDialog } from './NameServersDialog';
 import { DnsDialog } from './DnsDialog';
 import { TransferInDialog } from './TransferInDialog';
+import { TransferOutDialog } from './TransferOutDialog';
 import { fetchTransfers, TRANSFER_STATE_HELP, TRANSFER_STATE_LABELS, type TransferItem, type TransferState } from '../lib/transferIn';
 import {
   changesClosed,
@@ -110,6 +111,7 @@ export function MyDomainsScreen({
   const [nsFor, setNsFor] = useState<OwnedDomain | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [dnsFor, setDnsFor] = useState<OwnedDomain | null>(null);
+  const [transferOutFor, setTransferOutFor] = useState<OwnedDomain | null>(null);
   const [autoRenew, setAutoRenew] = useState<AutoRenewView | null>(null);
   const [autoOn, setAutoOn] = useState<OwnedDomain | null>(null);
   const [autoTerms, setAutoTerms] = useState(false);
@@ -321,6 +323,10 @@ export function MyDomainsScreen({
                           <button type="button" className="pc-link-button pc-small" aria-label={`DNS records for ${d.name}`} onClick={() => setDnsFor(d)}>
                             DNS records
                           </button>
+                          {' · '}
+                          <button type="button" className="pc-link-button pc-small" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
+                            Transfer out
+                          </button>
                         </div>
                       )}
                     </td>
@@ -502,6 +508,14 @@ export function MyDomainsScreen({
       />
 
       <DnsDialog domain={dnsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setDnsFor(null)} />
+      <TransferOutDialog
+        domain={transferOutFor}
+        csrfToken={csrfToken}
+        mfaEnabled={mfaEnabled}
+        canManage={canManage}
+        fetchImpl={fetchImpl}
+        onClose={() => setTransferOutFor(null)}
+      />
 
       <Modal
         open={autoOn !== null}
