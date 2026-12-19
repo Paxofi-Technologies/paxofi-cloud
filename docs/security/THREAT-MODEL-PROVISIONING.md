@@ -659,6 +659,17 @@ Written before the code, 19 Dec 2026 (domains-first launch plan, item A5; regist
 | PV-285 | **What the customer sees.** Each domain on My domains has **Transfer out** for members with `domains.manage`. The dialog shows the lock state, **Unlock** or **Lock**, and **Email the transfer code to the account owner**, each asking for the password and code where PV-273 says so, and how many code emails are left today. While a transfer out is pending it says so; the domain keeps working until it leaves. |
 | PV-286 | **Staff.** Staff are alerted to lock requests that need them and can only look: no staff action unlocks, reads or sends a code (DM-18). The customer asks again once the cause is fixed. |
 
+### 4.34 The check before registration behind the circuit breaker (PV-288 to PV-291)
+
+Written before the code, 19 Dec 2026 (domains-first launch plan, item A6). This closes R-15. The check before registration (PV-71 to PV-75) called the registrar directly. During an outage, every waiting registration therefore used up one of its attempts on the check, and after its last attempt it failed and was refunded, although nothing was wrong with the order.
+
+| ID | Decision |
+|---|---|
+| PV-288 | **Which breaker.** The check uses the breaker (PV-49) of the registrar that answers it: the registrar the routing table names for the extension (GO-16, `RoutedAvailabilityChecker::LOOKUP_VIA`), otherwise the default check, DomainNameAPI. Today that is DomainNameAPI for every extension. This is the same Redis breaker that guards that registrar's register and find calls, because an outage of its API stops all three. No new breaker, key or setting. |
+| PV-289 | **While it is open.** Nothing is sent. The job is deferred with `circuit_open` and keeps its attempt, with the same spread as a register call (PV-52). The register call is never made without an `available`, non-premium answer, so PV-75 is unchanged. |
+| PV-290 | **What counts.** Any answer from the registrar, including `unknown` for the name or no answer for it, counts as answered. A `transport`, `provider_error`, `rate_limited` or `malformed` failure counts as a failure (the breaker's `transport`, `registrar_error`, `rate_limited` and `reply_unreadable`). Credential failures (`credential_missing`, `credential_invalid`, `unauthorised`) and a refused request are not counted: they are not outages, and they already go to staff. The job's own outcome is unchanged: `retry` `availability_unknown`, or `needs_staff`. |
+| PV-291 | **Scope.** Only the provisioning worker's check before registration. Customer search (DS-13) is unchanged: there a registrar failure already answers `unknown` for the name and search falls back to RDAP and WHOIS (`RegistrarCheckWorker`), so no customer request waits on the registrar and none uses up an attempt. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -803,6 +814,7 @@ Written before the code, 19 Dec 2026 (domains-first launch plan, item A5; regist
 | PV-T138 | E | Staff unlock a customer's domain or read its code | 1 | 3 | PV-286 no staff route (DM-18) | `AdminRouteCoverageTest` |
 | PV-T139 | D | Repeated code requests flood the owner's inbox | 3 | 1 | PV-275 at most 3 code requests per domain per 24 hours | `DomainTransferOutTest` |
 | PV-T140 | E | A paid transfer of a name the customer does not rightfully hold starts before anyone looks at it | 2 | 3 | PV-287 every transfer held for a staff check; PV-60 release permission and fresh code | `DomainTransferInTest`, `Orders.test.tsx` |
+| PV-T141 | D | A registrar outage uses up the attempts of every waiting registration through the check, so paid orders fail and are refunded | 2 | 2 | PV-288 to PV-290: the check waits behind the registrar's breaker and keeps its attempt | `DomainRegisterHandlerTest` |
 
 ## 6. Residual risks
 
@@ -822,7 +834,7 @@ Written before the code, 19 Dec 2026 (domains-first launch plan, item A5; regist
 | R-12 | A compensation that needs staff is emailed once; it is not repeated in the daily summary, because the compensation record has no open or closed state. | Claude: add it to the summary if staff miss one. |
 | R-13 | The breaker is per registrar, not per call type or extension: a registrar whose `.ng` registry is down while others work pauses all its registrations. | Accepted: both registrars fail as a whole far more often than per extension. Revisit if a registry outage pauses other extensions. |
 | R-14 | ~~Nobody is emailed when an order is held for review (PV-3).~~ Closed by section 4.9. | — |
-| R-15 | The check before registration (PV-71) does not go through the registrar circuit breaker (PV-49). While the registrar is down, each job uses an attempt on the check instead of waiting for the breaker. After its last attempt it fails and is refunded, as a register call that kept failing would be. | Accepted: one read call per job, and the breaker still guards the register call. Revisit if outages use up attempts. |
+| R-15 | ~~The check before registration (PV-71) does not go through the registrar circuit breaker (PV-49). While the registrar is down, each job uses an attempt on the check instead of waiting for the breaker. After its last attempt it fails and is refunded, as a register call that kept failing would be.~~ | **Closed 19 Dec 2026:** section 4.34 (PV-288 to PV-291) puts the check behind the breaker of the registrar that answers it. |
 | R-16 | Namecheap's `domains.create` error numbers are not published where we can read them, so a clean refusal (for example, a name taken a second before) waits for staff instead of being refunded at once (PV-81). | Claude: once real error numbers are seen in production, name the ones that are certain refusals and map them to `failed`. |
 | R-17 | ~~Registrants without a postcode cannot be registered at Namecheap (PV-79).~~ Closed by commerce CD-30 (13 Dec 2026, CEO decision): the postcode is required in billing details and before checkout. Orders placed before that may still hold with `postcode_missing`. | Staff give up and refund any such older line. |
 | R-18 | Dynadot's API document is marked *Beta* and does not say how `country` is written; we send the two-letter code. If the live API differs, the first orders are refused with 400 and refunded (PV-90), and nothing is bought. | Claude: watch the first live Dynadot orders (R-3) and adjust the contact format if they are refused. |
@@ -909,3 +921,4 @@ Written before the code, 19 Dec 2026 (domains-first launch plan, item A5; regist
 | 19 Dec 2026 | Before code: section 4.32, PV-258 to PV-272, PV-T128 to PV-T133, R-47, R-48 (domain transfer in, launch plan item A4, DOM-010; domain management DM-7 to DM-9 applied). R-24 narrowed to renewals. |
 | 19 Dec 2026 | Before code: section 4.33, PV-273 to PV-286, PV-T134 to PV-T139, R-49 (domain lock and transfer out, launch plan item A5, DOM-011; domain management DM-3 to DM-6, DM-10, DM-18, DM-24 applied). |
 | 19 Dec 2026 | Before code: PV-287 and PV-T140 (a staff check before every transfer in starts, domain management G-6). R-47 and R-48 record the launch decisions: transfers and self-service transfer out stay off in production at launch; the policy in force is followed and rechecked before they go on. |
+| 19 Dec 2026 | Before code: section 4.34, PV-288 to PV-291, PV-T141; R-15 closed (launch plan item A6). |

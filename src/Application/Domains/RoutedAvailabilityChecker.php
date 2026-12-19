@@ -33,12 +33,28 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
      */
     public const array LOOKUP_VIA = [];
 
+    /** GO-16: the registrar behind the default check, which answers every zone not in LOOKUP_VIA. */
+    public const string DEFAULT_CHECK = 'domainnameapi';
+
     /**
      * @param array<string, AvailabilityChecker> $only registrar name => its check, for zones in the lookup table
      * @param array<string, string> $lookupVia zone => registrar; tests pass their own
      */
     public function __construct(private ?AvailabilityChecker $default, private array $only, private array $lookupVia = self::LOOKUP_VIA)
     {
+    }
+
+    /**
+     * The registrar whose check answers this name under the routing table
+     * (provisioning PV-288): its breaker guards the check before registration.
+     *
+     * @param array<string, string> $lookupVia zone => registrar; tests pass their own
+     */
+    public static function checkedBy(string $domain, array $lookupVia = self::LOOKUP_VIA): string
+    {
+        $labels = explode('.', strtolower($domain));
+
+        return $lookupVia[end($labels)] ?? self::DEFAULT_CHECK;
     }
 
     /** The registrar that checks this extension, or null for the default check. */
