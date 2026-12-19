@@ -49,7 +49,7 @@ Each of these runs on every pull request to `main` with no path filter and has p
 
 Required checks are satisfied only by real check runs. The former "required status bridge" workflow, which copied check results into commit statuses and counted a skipped check as passed, has been removed.
 
-Live status (18 Dec 2026): the live ruleset still requires only the first five baseline contexts without an app pin (`Repository governance checks`, `Engineering baseline validation`, `Quality baseline`, `Analyze (actions)`, `Dependency Review`). The repository administrator applies the full list above in Settings > Rules > Rulesets > PaxofiCloud Main Branch Protection.
+Live status (19 Dec 2026): the live ruleset requires all ten contexts above, each pinned to GitHub Actions, with no bypass actors. Secret scanning, push protection, private vulnerability reporting, Dependabot alerts and Dependabot security updates are on, and the repository allows squash merging only with automatic head-branch deletion.
 
 `Quality baseline` now includes the deterministic PHPStan analysis foundation. PHPStan is pinned to an exact tool version in the workflow, while the repository analysis policy is defined in `phpstan.neon.dist`. PHP analysis is intentionally deferred when no PHP source exists yet; once PHP/PCF source is introduced, the same required quality gate executes syntax validation and PHPStan analysis against the governed source/test boundaries.
 
@@ -73,7 +73,7 @@ The following remain intentionally disabled until their prerequisites exist:
 - Required signed commits: defer until contributor signing is operationally established.
 - Required deployments: defer until a governed deployment environment exists.
 - Required code-quality results as a separate GitHub ruleset control: the current `Quality baseline` already provides the required quality gate, including PHPStan; a separate code-quality rule would be redundant at this stage.
-- Code-owner review: introduce once the repository has a real ownership map and operational reviewer coverage.
+- Code-owner review: introduce once a second reviewer joins (CEO decision, 19 Dec 2026) and the repository has a real ownership map.
 - Organization-wide rulesets: revisit if/when GitHub Team or another paid plan is adopted.
 
 ## Free-plan and future Team posture
