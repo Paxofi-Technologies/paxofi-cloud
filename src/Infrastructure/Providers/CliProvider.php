@@ -636,7 +636,7 @@ final readonly class CliProvider implements Provider
                 return new ProvisioningWorker(
                     self::provisioningJobs($c),
                     new SystemClock(),
-                    array_values(array_filter([$handler, $renewHandler, $transferHandler], static fn (mixed $h): bool => $h !== null)),
+                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : [])],
                     alerts: $alerts,
                     logger: Resolve::get($c, Logger::class),
                     privacy: new DomainPrivacyWorker(

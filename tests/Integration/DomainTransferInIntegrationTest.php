@@ -89,7 +89,10 @@ final class DomainTransferInIntegrationTest extends IntegrationTestCase
             [new NewOrderLine(self::NAME, 1_500_000, 112_500, 1_815_000, 'domainnameapi', 900_000, 'NGN', str_repeat('f', 32), WhoisPrivacy::Private, sealedAuthCode: $sealed ?? self::sealed())],
         ));
 
-        return (string) self::column("SELECT id FROM orders WHERE idempotency_key = '{$key}'");
+        $id = self::column("SELECT id FROM orders WHERE idempotency_key = '{$key}'");
+        self::assertIsString($id);
+
+        return $id;
     }
 
     private static function column(string $sql): mixed

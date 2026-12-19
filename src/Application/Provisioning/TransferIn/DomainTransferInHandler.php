@@ -282,7 +282,11 @@ final readonly class DomainTransferInHandler implements ProvisioningHandler
         $this->audit->record(AuditEventType::PROVISIONING_LOSS_HOLD, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $transfer->line->accountId, details: $details);
     }
 
-    /** PV-271: ids and fixed codes only; never the domain name, the code or contact data. */
+    /**
+     * PV-271: ids and fixed codes only; never the domain name, the code or contact data.
+     *
+     * @param array<string, bool|int|string> $details
+     */
     private function audited(string $type, string $outcome, TransferInLine $transfer, array $details): void
     {
         $this->audit->record($type, $outcome, ClientContext::ip('0.0.0.0'), accountId: $transfer->line->accountId, details: [
