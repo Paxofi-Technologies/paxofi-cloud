@@ -11,6 +11,8 @@ use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferredDomain;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
+use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewedDomain;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -243,6 +245,34 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'UPDATE domain_transfers_in SET created_at = NOW(6)');
         self::assertDenied($app, "UPDATE domain_transfers_in SET order_id = REPEAT('x', 32)");
         self::assertDenied($app, 'DELETE FROM domain_transfers_in');
+    }
+
+    public function testTheRuntimeUserQueuesLocksAndWatchesTransfersOutButNeverRewritesWhoAsked(): void
+    {
+        // Provisioning PV-275, PV-281: the store's own statements, including the order-row lock, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'domainnameapi', NULL, 1, NOW(6), NOW(6) + INTERVAL 1 YEAR)");
+        $app = self::runtime();
+        $runtime = new PdoConnection($app);
+        $repo = new PdoRepository($app);
+        $tx = new TransactionManager($runtime);
+        $store = new MysqlDomainLocks($runtime, $repo, $tx, new MysqlDomainPrivacyStore($runtime, $repo, $tx));
+        $at = new \DateTimeImmutable('2026-12-19 09:00:00 UTC');
+
+        self::assertTrue($store->queueLock(str_repeat('a', 32), str_repeat('d', 32), $at));
+        $claimed = $store->claim($at, 600);
+        self::assertNotNull($claimed);
+        self::assertTrue($store->finish($claimed, JobState::Succeeded, null, null, $at));
+        self::assertTrue($store->checked(str_repeat('a', 32), str_repeat('d', 32), TransferOutStatus::PENDING, $at));
+        self::assertTrue($store->checked(str_repeat('a', 32), str_repeat('d', 32), TransferOutStatus::GONE, $at));
+        self::assertDenied($app, "UPDATE domain_lock_requests SET kind = 'unlock'");
+        self::assertDenied($app, "UPDATE domain_lock_requests SET actor_id = REPEAT('e', 32)");
+        self::assertDenied($app, 'DELETE FROM domain_lock_requests');
+        self::assertDenied($app, "UPDATE domain_transfers_out SET domain_id = REPEAT('b', 32)");
+        self::assertDenied($app, 'DELETE FROM domain_transfers_out');
     }
 
     public function testTheRuntimeUserQueuesAndRunsPrivacyChangesButNeverRewritesWhoAskedOrTheConsent(): void

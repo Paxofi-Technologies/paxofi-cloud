@@ -59,6 +59,10 @@ final readonly class RuntimeGrants
         'domain_renewals' => ['SELECT', 'INSERT'],
         // Transfers in (provisioning PV-261, PV-262, PV-266): the sealed code is written once and only ever cleared; the times move once each.
         'domain_transfers_in' => ['SELECT', 'INSERT', 'UPDATE (sealed_auth_code, code_purged_at, sent_at, completed_at)'],
+        // Lock requests (PV-275): the kind and who asked are written once; only the job columns move.
+        'domain_lock_requests' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        // Transfers out (PV-281): the check time, the start and the departure only.
+        'domain_transfers_out' => ['SELECT', 'INSERT', 'UPDATE (checked_at, started_at, left_at)'],
         // WHOIS privacy changes after registration (PV-116): who asked, what for and the consent are written once; only the job columns move.
         'domain_privacy_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
         // Name server changes (PV-168): the host list and who asked are written once; only the job columns move.

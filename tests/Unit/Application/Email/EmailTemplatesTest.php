@@ -691,4 +691,35 @@ final class EmailTemplatesTest extends TestCase
             }
         }
     }
+
+    /** THREAT-MODEL-PROVISIONING.md PV-278, PV-281: the code email names the domain and the code once; the notice carries no code. */
+    public function testDomainTransferEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $to = new EmailAddress('owner@example.ng');
+
+        $code = $templates->render($to, EmailTemplates::DOMAIN_TRANSFER_CODE, ['name' => 'Ada Obi', 'domain' => 'example.com', 'code' => 'Ab1!x9yz<q>'], 'k1');
+        self::assertSame('The transfer code for example.com', $code->subject);
+        self::assertSame(1, substr_count($code->textBody, 'Ab1!x9yz<q>'));
+        self::assertStringContainsString('Ab1!x9yz&lt;q&gt;', $code->htmlBody, 'escaped in HTML');
+        self::assertSame(1, preg_match_all('/https?:\/\//', $code->textBody), 'one link only');
+        self::assertSame(EmailTemplates::DOMAIN_TRANSFER_CODE, $code->tag);
+
+        $started = $templates->render($to, EmailTemplates::DOMAIN_TRANSFER_OUT, ['name' => 'Ada Obi', 'domain' => 'example.com', 'outcome' => 'started'], 'k2');
+        self::assertSame('example.com is being transferred to another registrar', $started->subject);
+        $left = $templates->render($to, EmailTemplates::DOMAIN_TRANSFER_OUT, ['name' => 'Ada Obi', 'domain' => 'example.com', 'outcome' => 'left'], 'k3');
+        self::assertSame('example.com has moved to another registrar', $left->subject);
+
+        foreach ([
+            [EmailTemplates::DOMAIN_TRANSFER_CODE, ['name' => 'A', 'domain' => 'example.com', 'code' => 'has space']],
+            [EmailTemplates::DOMAIN_TRANSFER_CODE, ['name' => 'A', 'domain' => 'evil.com/login', 'code' => 'Ab1!x9yz']],
+            [EmailTemplates::DOMAIN_TRANSFER_OUT, ['name' => 'A', 'domain' => 'example.com', 'outcome' => 'cancelled']],
+        ] as $i => [$template, $bad]) {
+            try {
+                $templates->render($to, $template, $bad, 'kb' . $i);
+                self::fail('rendered a transfer email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

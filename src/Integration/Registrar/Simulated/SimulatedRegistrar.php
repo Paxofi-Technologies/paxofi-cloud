@@ -6,6 +6,9 @@ namespace PaxofiCloud\Integration\Registrar\Simulated;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
+use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
+use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
+use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
@@ -33,9 +36,14 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * `simulate-timeout-` times out and is then not found, `simulate-rejected-`
  * is rejected and `simulate-pending-` stays pending; any other name completes
  * at the first status read, with an expiry one year later.
+ * It locks, unlocks and reads transfer codes (PV-283): `simulate-timeout-`
+ * times out; the code is random for each read. `simulate-pending-out-` shows a
+ * transfer out under way and `simulate-gone-` one that has left us.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker
 {
+    public const string TRANSFER_OUT_PENDING = 'simulate-pending-out-';
+    public const string TRANSFER_OUT_GONE = 'simulate-gone-';
     public const string TRANSFER_REJECTED = 'simulate-rejected-';
     public const string TRANSFER_PENDING = 'simulate-pending-';
     public const string NAMESERVER_REFUSED = 'simulate-refused';
@@ -144,5 +152,29 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
     private static function reference(string $domain): string
     {
         return 'SIM-' . substr(hash('sha256', $domain), 0, 16);
+    }
+
+    public function setLock(string $domain, bool $locked): JobOutcome
+    {
+        return str_starts_with($domain, self::TIMEOUT) ? JobOutcome::retry('transport') : JobOutcome::succeeded();
+    }
+
+    public function authCode(string $domain): TransferCodeRead
+    {
+        if (str_starts_with($domain, self::TIMEOUT)) {
+            return TransferCodeRead::problem(JobOutcome::retry('transport'));
+        }
+
+        return TransferCodeRead::code('Sim-' . bin2hex(random_bytes(8)));
+    }
+
+    public function transferOutStatus(string $domain): TransferOutStatus
+    {
+        return match (true) {
+            str_starts_with($domain, self::TIMEOUT) => TransferOutStatus::problem(JobOutcome::retry('transport')),
+            str_starts_with($domain, self::TRANSFER_OUT_PENDING) => TransferOutStatus::pending(),
+            str_starts_with($domain, self::TRANSFER_OUT_GONE) => TransferOutStatus::gone(),
+            default => TransferOutStatus::none(),
+        };
     }
 }

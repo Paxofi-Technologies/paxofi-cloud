@@ -10,6 +10,8 @@ use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
+use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
+use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferCodePurge;
@@ -46,6 +48,8 @@ final readonly class ProvisioningWorker
      * @param DnsChangeWorker|null $dns DNS record changes (domain management DM-1)
      * @param DomainAutoRenewWorker|null $autoRenew auto-renew from account credit, at most every hour (PV-237)
      * @param TransferCodePurge|null $transferCodes purges transfer codes that will never be sent, at most every 15 minutes (PV-262)
+     * @param DomainLockWorker|null $locks lock, unlock and transfer code requests (PV-277)
+     * @param TransferOutWatch|null $transferOut locks new domains, watches unlocked ones, at most every 15 minutes (PV-280, PV-281)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -60,6 +64,8 @@ final readonly class ProvisioningWorker
         private ?DnsChangeWorker $dns = null,
         private ?DomainAutoRenewWorker $autoRenew = null,
         private ?TransferCodePurge $transferCodes = null,
+        private ?DomainLockWorker $locks = null,
+        private ?TransferOutWatch $transferOut = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -78,11 +84,13 @@ final readonly class ProvisioningWorker
             }
         }
         $this->alerts?->dailySummary();
-        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0);
+        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0) + ($this->locks?->runOnce() ?? 0);
         $this->remind();
         $this->autoRenew();
         // PV-262: never throws and is not counted as work.
         $this->transferCodes?->runOnce();
+        // PV-280, PV-281: never throws and is not counted as work.
+        $this->transferOut?->runOnce();
         if ($this->handlers === []) {
             return $ran;
         }

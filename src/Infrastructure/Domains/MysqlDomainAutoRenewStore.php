@@ -130,6 +130,8 @@ final readonly class MysqlDomainAutoRenewStore implements DomainAutoRenewStore
                     COALESCE(es.grace_days, ' . ExtensionSettings::DEFAULT_GRACE_DAYS . ") AS grace_days
                 FROM domains d
                 LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
+                -- PV-282: a domain that has left us is never reminded about or renewed.
+                WHERE NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
              ) x
              JOIN domain_auto_renew a ON a.id = " . self::LATEST_CHOICE . "
              JOIN identities ai ON ai.id = a.actor_id

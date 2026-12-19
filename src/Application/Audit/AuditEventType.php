@@ -210,6 +210,13 @@ final class AuditEventType
     public const string DOMAIN_TRANSFER_IN_COMPLETED = 'domain.transfer_in_completed';
     public const string DOMAIN_TRANSFER_IN_REJECTED = 'domain.transfer_in_rejected';
     public const string DOMAIN_TRANSFER_IN_NEEDS_STAFF = 'domain.transfer_in_needs_staff';
+    public const string DOMAIN_LOCK_REQUESTED = 'domain.lock_requested';
+    public const string DOMAIN_LOCK_REQUEST_REFUSED = 'domain.lock_request_refused';
+    public const string DOMAIN_LOCK_REQUEST_SUCCEEDED = 'domain.lock_request_succeeded';
+    public const string DOMAIN_LOCK_REQUEST_FAILED = 'domain.lock_request_failed';
+    public const string DOMAIN_LOCK_REQUEST_NEEDS_STAFF = 'domain.lock_request_needs_staff';
+    public const string DOMAIN_TRANSFER_OUT_STARTED = 'domain.transfer_out_started';
+    public const string DOMAIN_TRANSFER_OUT_COMPLETED = 'domain.transfer_out_completed';
 
     private function __construct()
     {

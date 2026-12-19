@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Domains\TransferOut;
+
+/** Why a lock or transfer code request was refused (THREAT-MODEL-PROVISIONING.md PV-273 to PV-275). A fixed code. */
+final class DomainTransferOutRefused extends \RuntimeException
+{
+    public const string MALFORMED = 'malformed_request';
+    public const string NOT_FOUND = LockRequestResult::NOT_FOUND;
+    public const string UNAVAILABLE = LockRequestResult::UNAVAILABLE;
+    public const string PENDING = LockRequestResult::PENDING;
+    public const string UNCHANGED = LockRequestResult::UNCHANGED;
+    public const string TOO_MANY = LockRequestResult::TOO_MANY;
+
+    public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
+    {
+        parent::__construct('Lock request refused: ' . $reason);
+    }
+}
