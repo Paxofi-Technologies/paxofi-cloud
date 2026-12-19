@@ -88,7 +88,8 @@ jobs:
           echo "$headers" | grep -qi '^server: nginx$'
           test "$(curl -s -o /dev/null -w '%{http_code}' $base/.env)" = 404
           # Public website PW-9: security.txt is served as text; every other dot path stays denied.
-          curl -sf -D - -o /dev/null $base/.well-known/security.txt | grep -qi '^content-type: text/plain'
+          sectxt=$(curl -sf -D - -o /dev/null $base/.well-known/security.txt)
+          echo "$sectxt" | grep -qi '^content-type: text/plain'
           test "$(curl -s -o /dev/null -w '%{http_code}' $base/.well-known/other.txt)" = 404
           test "$(head -c 2000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-binary @- $base/health/live)" = 413
           docker compose exec -T php sh -c 'test "$(id -u)" != 0 && php -r "exit(ini_get(\"expose_php\") ? 1 : 0);"'
