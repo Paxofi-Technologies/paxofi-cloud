@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# PaxofiCloud staging deploy agent: the ONLY command the `deploy` SSH user can
-# run (sshd ForceCommand + authorized_keys `restrict,command=`), see
-# docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md (P-4, P-7, P-8, D-01, D-08, D-11).
+# PaxofiCloud deploy agent (staging and production): the ONLY command the
+# `deploy` SSH user can run (sshd ForceCommand + authorized_keys
+# `restrict,command=`), see docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md
+# (P-4, P-7, P-8, D-01, D-08, D-11, §10).
+#
+# Environment: /etc/paxoficloud-deploy/environment holds exactly `staging` or
+# `production`. cloud-init writes it, root-owned, and the deploy user cannot
+# change it. Missing means staging, so hosts installed before production
+# existed keep working unchanged. It selects which compose file the agent takes
+# out of each release image (P-14) and whether the `switch` verb is allowed.
 #
 # Verbs (from SSH_ORIGINAL_COMMAND; anything else is refused):
 #   load               stdin: `docker save ... | gzip` of the two app images
@@ -21,6 +28,11 @@
 #                      stdin: one EMAIL= line; resets that ACTIVE staff
 #                      member's sign-in and emails them a fresh setup link
 #                      (identity threat model §6.30). Exit 2 when refused
+#   switch <registrar-writes|dns-writes> <on|off>
+#                      production only: writes or removes the one-line switch
+#                      file that the provider worker alone reads (DR-4,
+#                      ADR-003), then recreates only the provider worker of
+#                      the running release
 #   status             current/previous version and container health
 #
 # Runtime secrets (DB/Redis passwords, the email outbox key pair, the MFA keys) are generated
@@ -38,6 +50,26 @@ LOG_FILE="$ROOT/var/log/paxoficloud/deploy.log"
 HEALTH_URL="${PAXOFICLOUD_HEALTH_URL:-http://127.0.0.1:8080/health/ready}"
 PROJECT=paxoficloud
 MAX_IMAGE_STREAM_BYTES=$((2 * 1024 * 1024 * 1024))
+ENVIRONMENT_FILE="$ROOT/etc/paxoficloud-deploy/environment"
+
+# staging (default, and for hosts installed before this file existed) or
+# production. Anything else stops the agent: a typo must never be read as
+# "staging" on a production host.
+deploy_environment() {
+  local value
+  [ -e "$ENVIRONMENT_FILE" ] || { echo staging; return; }
+  value="$(head -c 32 "$ENVIRONMENT_FILE" | tr -d '[:space:]')"
+  case "$value" in
+    staging|production) echo "$value" ;;
+    *) echo "invalid" ;;
+  esac
+}
+DEPLOY_ENV="$(deploy_environment)"
+# The release's own compose file inside its php image (P-14).
+case "$DEPLOY_ENV" in
+  production) IMAGE_COMPOSE_PATH=/app/deploy/production/compose.yaml ;;
+  *)          IMAGE_COMPOSE_PATH=/app/deploy/compose.yaml ;;
+esac
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG_FILE" >&2; }
 die() { log "ERROR $*"; exit 1; }
@@ -84,8 +116,8 @@ extract_compose() {
   install -d -m 0700 "$COMPOSE_DIR"
   tmp="$(mktemp "$COMPOSE_DIR/.incoming.XXXXXX")"
   id="$(docker create "paxoficloud-php:$version" true)" || { rm -f "$tmp"; die "release: cannot open the $version image"; }
-  if ! docker cp "$id:/app/deploy/compose.yaml" - 2>/dev/null | tar -xO > "$tmp"; then
-    docker rm "$id" >/dev/null 2>&1 || true; rm -f "$tmp"; die "release: $version carries no compose file"
+  if ! docker cp "$id:$IMAGE_COMPOSE_PATH" - 2>/dev/null | tar -xO > "$tmp"; then
+    docker rm "$id" >/dev/null 2>&1 || true; rm -f "$tmp"; die "release: $version carries no $DEPLOY_ENV compose file"
   fi
   docker rm "$id" >/dev/null 2>&1 || true
   [ -s "$tmp" ] && [ "$(wc -c < "$tmp")" -le "$MAX_COMPOSE_BYTES" ] || { rm -f "$tmp"; die "release: compose file of $version is empty or too large"; }
@@ -100,7 +132,7 @@ extract_compose() {
   fi
   chmod 0600 "$tmp"
   mv -f "$tmp" "$file"
-  log "compose file for $version checked"
+  log "$DEPLOY_ENV compose file for $version checked"
 }
 
 # Reads `docker compose config` output: refuses privileged containers, host
@@ -154,7 +186,7 @@ ensure_secrets() {
   fi
   if [ ! -s "$ENV_DIR/owner.env" ] || ! grep -qx "DB_USERNAME=$RUNTIME_DB_USER" "$ENV_DIR/app.env"; then
     # Secrets from before §6.22 would keep the web tier on the owner account.
-    die "secrets predate the runtime database user; re-apply the staging infrastructure (new server)"
+    die "secrets predate the runtime database user; re-apply the $DEPLOY_ENV infrastructure (new server)"
   fi
   if [ ! -s "$ENV_DIR/identity-keys.env" ]; then
     # TOTP secret key ring and recovery-code key (identity threat model §6.13):
@@ -414,8 +446,42 @@ prune_images() {
   done
 }
 
+# DR-4 / ADR-003: the registrar and DNS write switches. Production only (the
+# app ignores them everywhere else, and refusing here keeps staging honest).
+# The file holds exactly one line, is 0600 in the deploy-owned env directory,
+# and is listed only under the provider worker in the production compose file.
+# Only the provider worker is recreated; the web tier never restarts.
+cmd_switch() {
+  local which="$1" state="$2" file line current
+  [ "$DEPLOY_ENV" = production ] || die "switch: only allowed on the production host"
+  case "$which" in
+    registrar-writes) line="REGISTRAR_WRITES=enabled" ;;
+    dns-writes)       line="DNS_WRITES=enabled" ;;
+    *) die "switch: unknown switch" ;;
+  esac
+  case "$state" in on|off) ;; *) die "switch: state must be on or off" ;; esac
+  current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
+  [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "switch: no release is running"
+  file="$ENV_DIR/$which.env"
+  if [ "$state" = on ]; then
+    local tmp; tmp="$(mktemp "$ENV_DIR/.$which.XXXXXX")"
+    printf '%s\n' "$line" > "$tmp"; chmod 0600 "$tmp"; mv -f "$tmp" "$file"
+  else
+    rm -f "$file"
+  fi
+  if ! compose "$current" up -d --no-deps --force-recreate --wait --wait-timeout 120 provider-worker >>"$LOG_FILE" 2>&1; then
+    die "switch: $which set $state but the provider worker did not come back; check the host"
+  fi
+  log "switch: $which $state (provider worker of $current recreated)"
+}
+
+switch_state() { [ -s "$ENV_DIR/$1.env" ] && echo on || echo off; }
+
 cmd_status() {
-  printf 'current=%s\nprevious=%s\n' "$(cat "$STATE_DIR/current" 2>/dev/null || echo none)" "$(cat "$STATE_DIR/previous" 2>/dev/null || echo none)"
+  printf 'environment=%s\ncurrent=%s\nprevious=%s\n' "$DEPLOY_ENV" "$(cat "$STATE_DIR/current" 2>/dev/null || echo none)" "$(cat "$STATE_DIR/previous" 2>/dev/null || echo none)"
+  if [ "$DEPLOY_ENV" = production ]; then
+    printf 'registrar-writes=%s dns-writes=%s\n' "$(switch_state registrar-writes)" "$(switch_state dns-writes)"
+  fi
   docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Status}}'
   mail_status
 }
@@ -436,6 +502,7 @@ mail_status() {
 }
 
 install -d -m 0700 "$STATE_DIR" "$(dirname "$LOG_FILE")"
+[ "$DEPLOY_ENV" != invalid ] || die "the environment file holds neither staging nor production; refusing every verb"
 read -r -a args <<<"${SSH_ORIGINAL_COMMAND:-}"
 case "${args[0]:-}:${#args[@]}" in
   load:1)    cmd_load ;;
@@ -444,6 +511,7 @@ case "${args[0]:-}:${#args[@]}" in
   release:2) cmd_release "${args[1]}" ;;
   staff-bootstrap:1) cmd_staff_bootstrap ;;
   staff-reset-sign-in:1) cmd_staff_reset_sign_in ;;
+  switch:3)  cmd_switch "${args[1]}" "${args[2]}" ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes> <on|off> | status" >&2; exit 64 ;;
 esac
