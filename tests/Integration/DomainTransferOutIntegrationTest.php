@@ -108,6 +108,7 @@ final class DomainTransferOutIntegrationTest extends IntegrationTestCase
         self::assertSame(DomainLockState::LOCKED, $this->locks->state(self::ALICE, self::DOMAIN, $this->now)?->lock);
 
         self::assertSame(LockRequestResult::UNCHANGED, $this->add(LockRequest::LOCK)->result);
+        $this->now = $this->now->modify('+1 minute');
         self::assertSame(LockRequestResult::NOT_FOUND, $this->add(LockRequest::UNLOCK, self::OWNER, self::BOB)->result);
         self::assertSame(LockRequestResult::UNAVAILABLE, $this->locks->add(new NewLockRequest(self::DOMAIN, self::ALICE, LockRequest::UNLOCK, self::OWNER, $this->now), [], 5, 86400)->result);
         self::assertSame(LockRequestResult::ADDED, $this->add(LockRequest::UNLOCK)->result);

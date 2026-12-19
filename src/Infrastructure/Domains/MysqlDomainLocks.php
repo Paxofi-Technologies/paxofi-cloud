@@ -41,7 +41,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             WHERE m.account_id = d.account_id AND m.role = 'owner' AND i2.status = 'active' AND i2.verified_at IS NOT NULL
             ORDER BY m.created_at, m.identity_id LIMIT 1)";
     private const string LATEST_LOCK = "SELECT r.id FROM domain_lock_requests r WHERE r.domain_id = d.id AND r.kind IN ('lock', 'unlock') AND r.state = 'succeeded'
-            ORDER BY r.state_changed_at DESC, r.id DESC LIMIT 1";
+            ORDER BY r.state_changed_at DESC, r.requested_at DESC, r.id DESC LIMIT 1";
 
     private const string RECENT = 'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM domain_lock_requests
             WHERE domain_id = :id AND actor_id IS NOT NULL AND requested_at > :since AND kind IN ';
