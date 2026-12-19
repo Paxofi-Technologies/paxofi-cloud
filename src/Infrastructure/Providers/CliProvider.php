@@ -12,6 +12,12 @@ use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewStore;
 use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
+use PaxofiCloud\Application\Domains\TransferOut\CircuitBreakingLocker;
+use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
+use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
+use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
+use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
@@ -486,7 +492,7 @@ final readonly class CliProvider implements Provider
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
             // PV-118: the same registrars, unwrapped, change privacy after registration; handed back through $privacyChangers.
-            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null, ?DomainTransferInHandler &$transferHandler = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
+            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null, ?DomainTransferInHandler &$transferHandler = null, ?array &$lockers = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -564,6 +570,12 @@ final readonly class CliProvider implements Provider
                     static fn (DomainTransferrer $registrar): CircuitBreakingTransferrer => new CircuitBreakingTransferrer($registrar, $circuit),
                     array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainTransferrer && in_array($r->provider(), DomainTransferIn::transferableIn($appEnv), true)),
                 ));
+                // PV-284: lock, code and transfer-out status only at registrars with those calls here (on staging, the simulator), behind the same breaker.
+                $lockers = array_values(array_map(
+                    static fn (DomainLocker $registrar): CircuitBreakingLocker => new CircuitBreakingLocker($registrar, $circuit),
+                    array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainLocker
+                        && in_array(DomainTransferOut::key($r->provider(), $r->simulated()), DomainTransferOut::availableIn($appEnv), true)),
+                ));
                 $intakePublic = getenv('CREDENTIAL_INTAKE_PUBLIC_KEY');
                 $intakeSecret = getenv('CREDENTIAL_INTAKE_SECRET_KEY');
                 if ($transferrers !== [] && is_string($intakePublic) && $intakePublic !== '' && is_string($intakeSecret) && $intakeSecret !== '') {
@@ -626,7 +638,10 @@ final readonly class CliProvider implements Provider
                 $registrars = [];
                 $renewHandler = null;
                 $transferHandler = null;
-                $handler = $registrationHandler($registrars, $renewHandler, $transferHandler);
+                $lockers = [];
+                $handler = $registrationHandler($registrars, $renewHandler, $transferHandler, $lockers);
+                /** @var list<DomainLocker> $lockers */
+                $lockers = array_values(array_filter(is_array($lockers) ? $lockers : [], static fn (mixed $l): bool => $l instanceof DomainLocker));
                 // PV-120: only the registrars whose privacy call is built.
                 $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
                 // PV-171: only the registrars whose name server call is built.
@@ -678,6 +693,25 @@ final readonly class CliProvider implements Provider
                     transferCodes: new TransferCodePurge(
                         new MysqlDomainTransfersIn(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                         new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-277, PV-278: lock, unlock and transfer code requests; the code goes straight into the owner's sealed email.
+                    locks: new DomainLockWorker(
+                        self::domainLocks($c),
+                        new SystemClock(),
+                        $lockers,
+                        Resolve::get($c, EmailOutbox::class),
+                        Resolve::get($c, AuditTrail::class),
+                        $alerts,
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-280, PV-281: lock new domains, watch unlocked ones, re-lock after 7 days.
+                    transferOut: new TransferOutWatch(
+                        self::domainLocks($c),
+                        new SystemClock(),
+                        $lockers,
+                        Resolve::get($c, EmailOutbox::class),
+                        Resolve::get($c, AuditTrail::class),
                         Resolve::get($c, Logger::class),
                     ),
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
@@ -934,6 +968,11 @@ final readonly class CliProvider implements Provider
         }
 
         return $hosts;
+    }
+
+    private static function domainLocks(Container $c): MysqlDomainLocks
+    {
+        return new MysqlDomainLocks(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c));
     }
 
     private static function domainPrivacyStore(Container $c): MysqlDomainPrivacyStore

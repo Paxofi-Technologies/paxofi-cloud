@@ -77,4 +77,19 @@ final class SimulatedRegistrarTest extends TestCase
         self::assertSame(TransferInStatus::REJECTED, $sim->transferStatus('simulate-rejected-x.com')->state);
         self::assertSame(TransferInStatus::PENDING, $sim->transferStatus('simulate-pending-x.com')->state);
     }
+
+    /** PV-283: lock, code and transfer-out status by test name. */
+    public function testItLocksAndReadsCodesAndTransferOutStatus(): void
+    {
+        $registrar = new SimulatedRegistrar('domainnameapi', 'staging');
+        self::assertSame('succeeded', $registrar->setLock('example.com', false)->result);
+        self::assertSame('retry', $registrar->setLock('simulate-timeout-x.com', true)->result);
+        $code = $registrar->authCode('example.com')->value();
+        self::assertNotNull($code);
+        self::assertNotSame($code, $registrar->authCode('example.com')->value(), 'a fresh code each read');
+        self::assertNull($registrar->authCode('simulate-timeout-x.com')->value());
+        self::assertSame('none', $registrar->transferOutStatus('example.com')->state);
+        self::assertSame('pending', $registrar->transferOutStatus('simulate-pending-out-x.com')->state);
+        self::assertSame('gone', $registrar->transferOutStatus('simulate-gone-x.com')->state);
+    }
 }

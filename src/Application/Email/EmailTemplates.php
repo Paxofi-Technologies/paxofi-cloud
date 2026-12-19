@@ -67,6 +67,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_EXPIRY_REMINDER = 'domain-expiry-reminder';
     /** Auto-renew from account credit, to the account owner (THREAT-MODEL-PROVISIONING.md PV-238, PV-241, PV-242). */
     public const string DOMAIN_AUTO_RENEW = 'domain-auto-renew';
+    public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
+    public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
     /** What the auto-renew email reports. */
     public const array AUTO_RENEW_OUTCOMES = ['renewed', 'insufficient_credit', 'consent_lapsed'];
 
@@ -133,6 +135,9 @@ final readonly class EmailTemplates
         'password_reset' => 'Your password was reset and every device was signed out of your account',
         // Provisioning PV-174: names no domain or host.
         'domain_nameservers_changed' => 'A change of name servers was asked for on one of your domains',
+        // Provisioning PV-279: names no domain; the code itself goes only to the account owner.
+        'domain_unlock_requested' => 'One of your domains was asked to be unlocked so it can be transferred to another registrar',
+        'domain_transfer_code_requested' => 'The transfer code for one of your domains was asked for; we email it to the account owner only',
     ];
 
     /** §6.25: staff session changes; the member's own action, or a security administrator's. */
@@ -160,7 +165,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -187,6 +192,8 @@ final readonly class EmailTemplates
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -425,6 +432,8 @@ final readonly class EmailTemplates
             // PV-231, PV-232: the order and the code only.
             'restore_request' => sprintf('A customer asked us to restore an expired domain on order %s (code %s). Open the order to see the domain, check the restore cost at the registrar and reply to the customer with the price.', $order, $code),
             // Domain management DM-4: the order and the code only.
+            // PV-286: the order and the code only; staff never unlock or read a code.
+            'lock_request' => sprintf('A domain lock or transfer code request for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). Open the order to see the domain and check its zone on the DNS servers.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
@@ -1457,6 +1466,98 @@ final readonly class EmailTemplates
             $footer,
             $details,
         ), self::DOMAIN_AUTO_RENEW, $key);
+    }
+
+    /**
+     * PV-278: the transfer code, to the account owner only. Built in memory by
+     * the mail worker from the sealed outbox payload; never logged or stored.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainTransferCode(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $code = $parameters['code'] ?? '';
+        if (!DomainNames::isValid($domain) || preg_match('/^[\x21-\x7E]{6,64}$/D', $code) !== 1) {
+            throw new \InvalidArgumentException('Unreadable transfer code email.');
+        }
+        $subject = "The transfer code for {$domain}";
+        $lead = "Someone in your {$this->productName} account asked for the transfer code (also called the EPP or authorisation code) of {$domain}, so it can be moved to another registrar. Give it only to the registrar you are moving the domain to.";
+        $footer = "If you did not expect this, do not share the code: lock the domain again on My domains and change your password. The domain also needs to be unlocked on My domains before it can be transferred. We never ask for this code by email or phone.";
+        $link = $this->appUrl . '/my-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            Domain: {$domain}
+            Transfer code: {$code}
+
+            {$footer}
+
+            My domains:
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to My domains',
+            $link,
+            $footer,
+            ['Domain' => $domain, 'Transfer code' => $code],
+        ), self::DOMAIN_TRANSFER_CODE, $key);
+    }
+
+    /**
+     * PV-281: a transfer out of one of the account's domains started or finished.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainTransferOut(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $outcome = $parameters['outcome'] ?? '';
+        if (!DomainNames::isValid($domain) || !in_array($outcome, ['started', 'left'], true)) {
+            throw new \InvalidArgumentException('Unreadable transfer out email.');
+        }
+        if ($outcome === 'started') {
+            $subject = "{$domain} is being transferred to another registrar";
+            $lead = "A transfer of {$domain} to another registrar has started. The domain keeps working while the transfer runs, and it usually finishes within 5 days.";
+            $footer = "If you did not ask for this, lock the domain on My domains straight away and change your password: a locked domain cannot be transferred.";
+        } else {
+            $subject = "{$domain} has moved to another registrar";
+            $lead = "{$domain} has been transferred to another registrar and is no longer managed in your {$this->productName} account. Renewals and changes are now made at the new registrar.";
+            $footer = "If you did not ask for this, contact the new registrar and our support straight away.";
+        }
+        $link = $this->appUrl . '/my-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            My domains:
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to My domains',
+            $link,
+            $footer,
+            ['Domain' => $domain],
+        ), self::DOMAIN_TRANSFER_OUT, $key);
     }
 
     private static function ip(string $value): string

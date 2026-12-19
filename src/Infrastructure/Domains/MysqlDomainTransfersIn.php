@@ -33,7 +33,9 @@ final readonly class MysqlDomainTransfersIn implements DomainTransferInStore, Tr
 
     public function holder(string $name): ?string
     {
-        $row = $this->repository->fetchAll('SELECT account_id FROM domains WHERE name = :name ORDER BY registered_at DESC LIMIT 1', ['name' => $name])[0] ?? null;
+        $row = $this->repository->fetchAll('SELECT d.account_id FROM domains d WHERE d.name = :name
+             AND NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
+             ORDER BY d.registered_at DESC LIMIT 1', ['name' => $name])[0] ?? null;
 
         return $row === null ? null : Row::string($row, 'account_id');
     }
