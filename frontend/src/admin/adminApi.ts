@@ -1350,6 +1350,8 @@ export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: ty
 
 export interface AdminOrderLine {
   domain: string;
+  /** domain_register, domain_renew or domain_transfer_in. */
+  kind: string;
   years: number;
   priceMinor: number;
   taxMinor: number;
@@ -1734,6 +1736,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
     if (l && typeof l.domain === 'string' && price !== null && lineTax !== null && lineTotal !== null) {
       lines.push({
         domain: l.domain,
+        kind: typeof l.kind === 'string' ? l.kind : 'domain_register',
         years: minor(l.years) ?? 1,
         priceMinor: price,
         taxMinor: lineTax,

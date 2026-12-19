@@ -179,7 +179,7 @@ final class AdminOrderSearchIntegrationTest extends IntegrationTestCase
         self::assertNotNull($detail);
         self::assertIsArray($detail['order']);
         self::assertSame($two, $detail['order']['number'] ?? null);
-        self::assertSame([['domain' => 'paxofi-2.com', 'years' => 1, 'price_minor' => 1_650_000, 'tax_minor' => 123_750, 'total_minor' => 1_773_750, 'registrar' => 'domainnameapi', 'whois_privacy' => 'private', 'whois_staff_private' => false]], $detail['lines']);
+        self::assertSame([['domain' => 'paxofi-2.com', 'kind' => 'domain_register', 'years' => 1, 'price_minor' => 1_650_000, 'tax_minor' => 123_750, 'total_minor' => 1_773_750, 'registrar' => 'domainnameapi', 'whois_privacy' => 'private', 'whois_staff_private' => false]], $detail['lines']);
         self::assertIsArray($detail['invoice']);
         self::assertSame('Alice Test', $detail['invoice']['bill_to_name'] ?? null);
         self::assertSame(['account_id' => self::ALICE, 'owner_name' => 'Alice', 'owner_email' => 'alice@example.test'], $detail['customer']);

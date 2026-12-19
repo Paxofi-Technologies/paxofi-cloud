@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUTH_CODE, fetchTransferQuote, parseTransferQuote, parseTransfers, placeTransfer } from './transferIn';
+import { AUTH_CODE, fetchTransferQuote, parseTransferQuote, parseTransfers, placeTransfer, TRANSFER_STATE_HELP, TRANSFER_STATE_LABELS } from './transferIn';
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -44,6 +44,15 @@ describe('transfer in (THREAT-MODEL-PROVISIONING.md PV-258 to PV-270)', () => {
     expect(list).toHaveLength(1);
     expect(list?.[0]?.state).toBe('at_registrar');
     expect(parseTransfers({})).toBeNull();
+  });
+
+  it('reads a transfer waiting for the staff check as being checked, not as a problem (PV-287)', () => {
+    const list = parseTransfers({
+      transfers: [{ domain: 'moving.com', order_id: 'c'.repeat(32), order_number: 'PXO-2026-000020', state: 'checking', placed_at: '2026-12-19T09:00:00+00:00', sent_at: null, completed_at: null }],
+    });
+    expect(list?.[0]?.state).toBe('checking');
+    expect(TRANSFER_STATE_LABELS.checking).toBe('Being checked');
+    expect(TRANSFER_STATE_HELP.checking).toContain('You do not need to do anything');
   });
 
   it('accepts only the code shape the server accepts', () => {

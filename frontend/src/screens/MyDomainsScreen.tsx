@@ -63,6 +63,7 @@ const dateText = (iso: string): string => new Date(iso).toLocaleDateString('en-N
 
 const TRANSFER_TONES: Readonly<Record<TransferState, 'success' | 'warning' | 'danger' | 'neutral'>> = {
   awaiting_payment: 'warning',
+  checking: 'neutral',
   starting: 'neutral',
   at_registrar: 'neutral',
   completed: 'success',

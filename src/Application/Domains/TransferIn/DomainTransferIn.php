@@ -225,7 +225,8 @@ final readonly class DomainTransferIn
             $tax,
             $billing->details,
             null,
-            false,
+            // PV-287: every paid transfer in waits for a staff check before it starts (domain management G-6).
+            true,
             $this->termsVersion,
             $idempotencyKey,
             $requestHash,
@@ -246,7 +247,7 @@ final readonly class DomainTransferIn
             'lines' => 1,
             'total_minor' => $line->totalMinor(),
             'currency' => strtolower($billing->currency->value),
-            'flagged' => false,
+            'flagged' => true,
             'kind' => 'domain_transfer_in',
         ]);
 

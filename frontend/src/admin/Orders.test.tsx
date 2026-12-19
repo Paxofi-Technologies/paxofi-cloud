@@ -852,6 +852,24 @@ describe('OrdersPage (PY-21)', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Release for delivery' }));
       expect(await within(dialog).findByText(/Cancel that refund first/)).toBeInTheDocument();
     });
+
+    it('explains a held transfer in as the staff check every transfer gets, not a country mismatch (PV-287)', async () => {
+      const user = userEvent.setup();
+      const transfer = { ...held, order: { ...held.order, billing_country: 'NG', visitor_country: 'NG' }, lines: [{ ...detail.lines[0], kind: 'domain_transfer_in' }] };
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: transfer } })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText(/Every domain transfer in is held for a staff check/)).toBeInTheDocument();
+      expect(screen.queryByText(/flagged for review when it was placed/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Release for delivery' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/checked by a person before it starts/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/lower tax rate/)).toBeNull();
+    });
   });
 
   describe('Staff actions on provisioning jobs (Provisioning PV-25 to PV-32)', () => {
