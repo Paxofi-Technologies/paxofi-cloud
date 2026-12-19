@@ -63,6 +63,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS dns_changes');
         $pdo->exec('DROP TABLE IF EXISTS dns_records');
         $pdo->exec('DROP TABLE IF EXISTS domain_renewals');
+        $pdo->exec('DROP TABLE IF EXISTS domain_transfers_in');
         // Migration 0051: a renewal line names its domain, and the domain names its registration line.
         $renewsKey = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'order_lines' AND CONSTRAINT_NAME = 'fk_order_lines_renews'");
         if ($renewsKey !== false && (int) $renewsKey->fetchColumn() > 0) {

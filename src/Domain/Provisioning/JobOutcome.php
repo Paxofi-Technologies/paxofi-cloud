@@ -7,8 +7,10 @@ namespace PaxofiCloud\Domain\Provisioning;
 /**
  * What a handler reports for one attempt (THREAT-MODEL-PROVISIONING.md PV-8):
  * succeeded, retry (transient), failed (permanent and certain that nothing
- * was bought), needs_staff, or deferred (not attempted, PV-52). Only a fixed code and an optional short
- * provider reference are kept, never provider text.
+ * was bought), needs_staff, deferred (not attempted, PV-52) or waiting (the
+ * provider confirmed the work is under way and will finish later, PV-266).
+ * Only a fixed code and an optional short provider reference are kept, never
+ * provider text.
  */
 final readonly class JobOutcome
 {
@@ -20,10 +22,17 @@ final readonly class JobOutcome
     public const string DEFERRED = 'deferred';
     /** PV-52: the longest deferral, so a bad value cannot park a job for days. */
     public const int MAX_DEFER_SECONDS = 7200;
+    /**
+     * PV-266: the provider confirmed the work is under way (a transfer pending at the registry). The attempt is
+     * given back, the job is no longer uncertain, and it wakes after the given seconds to read the status again.
+     */
+    public const string WAITING = 'waiting';
+    /** PV-266: the longest wait between status reads (DOM-010: every 6 hours). */
+    public const int MAX_WAIT_SECONDS = 21600;
     private const string CODE = '/^[a-z][a-z_]{0,31}$/';
     private const string REF = '/^[A-Za-z0-9._:-]{1,64}$/';
 
-    /** @param self::SUCCEEDED|self::RETRY|self::FAILED|self::NEEDS_STAFF|self::DEFERRED $result */
+    /** @param self::SUCCEEDED|self::RETRY|self::FAILED|self::NEEDS_STAFF|self::DEFERRED|self::WAITING $result */
     private function __construct(
         public string $result,
         public ?string $code,
@@ -63,6 +72,12 @@ final readonly class JobOutcome
     public static function deferred(string $code, int $seconds): self
     {
         return new self(self::DEFERRED, self::code($code), null, false, max(1, min(self::MAX_DEFER_SECONDS, $seconds)));
+    }
+
+    /** PV-266: under way at the provider; read the status again after the given seconds (60 to MAX_WAIT_SECONDS). */
+    public static function waiting(string $code, int $seconds): self
+    {
+        return new self(self::WAITING, self::code($code), null, false, max(60, min(self::MAX_WAIT_SECONDS, $seconds)));
     }
 
     /** Anything that is not a fixed code is replaced, so provider text never reaches the job table. */

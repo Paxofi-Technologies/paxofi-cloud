@@ -9,4 +9,5 @@ enum JobKind: string
 {
     case DomainRegister = 'domain_register';
     case DomainRenew = 'domain_renew';
+    case DomainTransferIn = 'domain_transfer_in';
 }

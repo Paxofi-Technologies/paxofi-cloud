@@ -119,6 +119,53 @@ final class ExtensionQuotes
         );
     }
 
+    /**
+     * PV-260: the one-year transfer price for a transfer in, at the registrar
+     * the DX-2 and DX-3 choice picks among those that can take transfers here
+     * (`$transferable`, PV-268) and have a transfer cost. Null when none can,
+     * or the transfer or renew price is not sold online (fails closed).
+     *
+     * @param list<string> $transferable
+     */
+    public function transferQuote(string $tld, array $transferable): ?TransferQuote
+    {
+        $this->load();
+        if ($this->pricing === null || $this->exchange === null || $this->rateSetId === null) {
+            return null;
+        }
+        $offers = array_values(array_filter(
+            $this->offers()[$tld] ?? [],
+            static fn (RegistrarOffer $offer): bool => $offer->cost->transfer !== null && in_array($offer->registrar, $transferable, true),
+        ));
+        $own = $this->settings()[$tld] ?? null;
+        $choice = RegistrarChoice::choose($offers, $own?->pinnedRegistrar, $this->clock->now(), $this->exchange);
+        $chosen = $choice->chosen;
+        if ($chosen === null || $chosen->cost->transfer === null) {
+            return null;
+        }
+        $prices = ExtensionPrices::for($chosen->cost, $this->pricing, $this->exchange, $own);
+        $usd = $prices->usd['transfer'];
+        $ngn = $prices->ngn['transfer'];
+        $renewUsd = $prices->usd['renew'];
+        $renewNgn = $prices->ngn['renew'];
+        if ($usd === null || $ngn === null || $renewUsd === null || $renewNgn === null || $usd <= 0 || $ngn <= 0) {
+            return null;
+        }
+        $byRegistry = WhoisPrivacy::byRegistry($tld);
+
+        return new TransferQuote(
+            $usd,
+            $ngn,
+            $renewUsd,
+            $renewNgn,
+            $chosen->registrar,
+            $chosen->cost->transfer,
+            $this->rateSetId,
+            $byRegistry || WhoisPrivacy::offered($chosen->registrar, $own === null ? true : $own->privacyOffered),
+            $byRegistry,
+        );
+    }
+
     private function load(): void
     {
         if (!$this->loaded) {

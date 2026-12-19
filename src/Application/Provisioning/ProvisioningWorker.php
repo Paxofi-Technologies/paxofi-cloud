@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferCodePurge;
 use PaxofiCloud\Domain\Provisioning\Backoff;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -44,6 +45,7 @@ final readonly class ProvisioningWorker
      * @param DomainExpiryReminders|null $reminders expiry reminder emails, at most every 15 minutes (PV-224)
      * @param DnsChangeWorker|null $dns DNS record changes (domain management DM-1)
      * @param DomainAutoRenewWorker|null $autoRenew auto-renew from account credit, at most every hour (PV-237)
+     * @param TransferCodePurge|null $transferCodes purges transfer codes that will never be sent, at most every 15 minutes (PV-262)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -57,6 +59,7 @@ final readonly class ProvisioningWorker
         private ?DomainExpiryReminders $reminders = null,
         private ?DnsChangeWorker $dns = null,
         private ?DomainAutoRenewWorker $autoRenew = null,
+        private ?TransferCodePurge $transferCodes = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -78,6 +81,8 @@ final readonly class ProvisioningWorker
         $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0);
         $this->remind();
         $this->autoRenew();
+        // PV-262: never throws and is not counted as work.
+        $this->transferCodes?->runOnce();
         if ($this->handlers === []) {
             return $ran;
         }
@@ -122,7 +127,8 @@ final readonly class ProvisioningWorker
         try {
             // Only kinds with a handler are claimed (PV-10); a missing one never reached a provider.
             $outcome = $handler === null ? JobOutcome::retry('no_handler') : $handler->run($job);
-            $uncertain = $uncertain || $outcome->uncertain;
+            // PV-266: a waiting outcome means the provider confirmed the work is under way, so nothing is uncertain any more.
+            $uncertain = $outcome->result === JobOutcome::WAITING ? false : ($uncertain || $outcome->uncertain);
         } catch (\Throwable $e) {
             // The call may have reached the provider before failing (PV-8).
             $outcome = JobOutcome::retry('handler_error');
@@ -136,9 +142,11 @@ final readonly class ProvisioningWorker
             JobOutcome::FAILED => [$uncertain ? JobState::NeedsStaff : JobState::Failed, null],
             // PV-52: nothing was sent; due again later, and the attempt is given back.
             JobOutcome::DEFERRED => [JobState::RetryWait, $now->modify('+' . ($outcome->deferSeconds ?? 60) . ' seconds')],
+            // PV-266: under way at the provider; due again later, and the attempt is given back.
+            JobOutcome::WAITING => [JobState::RetryWait, $now->modify('+' . ($outcome->deferSeconds ?? JobOutcome::MAX_WAIT_SECONDS) . ' seconds')],
             default => $this->retry($job->attempt, $uncertain, $now),
         };
-        $deferred = $outcome->result === JobOutcome::DEFERRED;
+        $deferred = $outcome->result === JobOutcome::DEFERRED || $outcome->result === JobOutcome::WAITING;
         $written = $this->jobs->finish($job, $state, $outcome->code, $outcome->providerRef, $uncertain, $next, $now, attemptUsed: !$deferred);
         // PV-41: only once the write has committed; a worker that lost its lease wrote nothing and says nothing.
         if ($written && $state === JobState::NeedsStaff) {

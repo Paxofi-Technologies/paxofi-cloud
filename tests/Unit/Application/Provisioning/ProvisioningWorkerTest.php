@@ -367,6 +367,39 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertSame([JobState::RetryWait, 5], [$this->store->jobs['o1-1']['state'], $this->store->jobs['o1-1']['attempts']]);
     }
 
+    public function testAWaitingJobGivesItsAttemptBackClearsUncertaintyAndWakesLater(): void
+    {
+        $this->started();
+        $outbox = new RecordingOutbox();
+        $waits = array_fill(0, 10, JobOutcome::waiting('transfer_pending', 21600));
+        $worker = $this->worker([new \RuntimeException('reset'), ...$waits, JobOutcome::failed('transfer_rejected')], $this->alerts($outbox));
+
+        $worker->runOnce();
+        self::assertSame([1, true], [$this->store->jobs['o1-1']['attempts'], $this->store->jobs['o1-1']['uncertain']]);
+
+        // PV-266, PV-T133: ten waits use no attempt, so a 7-day transfer never runs out of attempts.
+        for ($i = 0; $i < 10; ++$i) {
+            $this->clock->setTo($this->store->jobs['o1-1']['next'] ?? throw new \LogicException('not due'));
+            $worker->runOnce();
+            self::assertSame([JobState::RetryWait, 1, false], [$this->store->jobs['o1-1']['state'], $this->store->jobs['o1-1']['attempts'], $this->store->jobs['o1-1']['uncertain']]);
+            self::assertEquals($this->clock->now()->modify('+21600 seconds'), $this->store->jobs['o1-1']['next']);
+            self::assertSame('transfer_pending', $this->store->jobs['o1-1']['code']);
+        }
+
+        // The registrar confirmed the transfer, so a later rejection is certain and refunded, not sent to staff.
+        $this->clock->setTo($this->store->jobs['o1-1']['next'] ?? throw new \LogicException('not due'));
+        $worker->runOnce();
+        self::assertSame(JobState::Failed, $this->store->jobs['o1-1']['state']);
+        self::assertSame([], $outbox->queued);
+    }
+
+    public function testAWaitIsBetweenAMinuteAndSixHours(): void
+    {
+        self::assertSame(60, JobOutcome::waiting('transfer_pending', 1)->deferSeconds);
+        self::assertSame(21600, JobOutcome::waiting('transfer_pending', 999_999)->deferSeconds);
+        self::assertFalse(JobOutcome::waiting('transfer_pending', 600)->uncertain);
+    }
+
     public function testOnlyKindsWithAHandlerAreClaimed(): void
     {
         $this->started();

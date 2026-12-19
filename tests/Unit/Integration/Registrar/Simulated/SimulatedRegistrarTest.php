@@ -6,12 +6,15 @@ namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Simulated;
 
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInStatus;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
 use PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi\DomainNameApiRegistrarTest;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-16, PV-T11, PV-150. */
+/** THREAT-MODEL-PROVISIONING.md PV-16, PV-T11, PV-150, PV-269. */
 final class SimulatedRegistrarTest extends TestCase
 {
     public function testItCanNeverBeBuiltInProduction(): void
@@ -53,5 +56,25 @@ final class SimulatedRegistrarTest extends TestCase
         self::assertSame([JobOutcome::RETRY, true], [$timeout->result, $timeout->uncertain]);
         $confirm = $sim->confirm($as('simulate-timeout-x.com.ng'));
         self::assertSame([JobOutcome::RETRY, 'renewal_unconfirmed'], [$confirm->result, $confirm->code], 'the old expiry is not a renewal');
+    }
+
+    public function testItTakesTransfersInWithTheTestNames(): void
+    {
+        $sim = new SimulatedRegistrar('domainnameapi', 'staging');
+        $registrant = DomainNameApiRegistrarTest::request()->registrant;
+        $request = static fn (string $domain): TransferInRequest => new TransferInRequest($domain, 'Code-12345', 1, WhoisPrivacy::Private, $registrant);
+
+        self::assertSame(JobOutcome::SUCCEEDED, $sim->transfer($request('shop.com'))->result);
+        self::assertSame(['failed', 'registrar_refused'], [$sim->transfer($request('simulate-taken-x.com'))->result, $sim->transfer($request('simulate-taken-x.com'))->code]);
+        $timeout = $sim->transfer($request('simulate-timeout-x.com'));
+        self::assertSame([JobOutcome::RETRY, true], [$timeout->result, $timeout->uncertain]);
+
+        $done = $sim->transferStatus('shop.com');
+        self::assertSame(TransferInStatus::COMPLETED, $done->state);
+        self::assertNotNull($done->expiresAt);
+        self::assertGreaterThan(new \DateTimeImmutable('+364 days'), $done->expiresAt);
+        self::assertSame(TransferInStatus::NOT_FOUND, $sim->transferStatus('simulate-timeout-x.com')->state);
+        self::assertSame(TransferInStatus::REJECTED, $sim->transferStatus('simulate-rejected-x.com')->state);
+        self::assertSame(TransferInStatus::PENDING, $sim->transferStatus('simulate-pending-x.com')->state);
     }
 }

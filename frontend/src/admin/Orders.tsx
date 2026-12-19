@@ -122,6 +122,14 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   handler_error: 'An unexpected error happened during an attempt.',
   line_missing: 'The order line or its domain could not be read.',
   no_handler: 'Nothing on this server handles this kind of job yet.',
+  transfer_pending: 'The registrar accepted the transfer and is waiting for the registry and the current registrar. The status is checked every 6 hours, for up to 7 days.',
+  transfer_rejected: 'The transfer was refused (for example, the transfer code was wrong, the domain is locked at its current registrar, or it is too soon after a registration or transfer). Nothing was transferred, so the line is refunded.',
+  transfer_timeout: 'The transfer was still not complete 7 days after it was sent. Check it at the registrar: retry if it is still pending, or give up and refund if it was cancelled.',
+  transfer_lost: 'The registrar no longer shows a transfer it had accepted. Check it at the registrar before retrying or refunding.',
+  transfer_unconfirmed: 'The registrar does not show this transfer, after an attempt that may have reached it. It is checked again; if it still does not show, check at the registrar before retrying or refunding.',
+  transfer_expiry_unknown: "The registrar says the transfer is complete but gave no readable expiry, so the domain is not recorded yet. It is checked again; if it keeps failing, check the domain at the registrar.",
+  auth_code_missing: "The customer's transfer code is no longer kept, so nothing was sent. Give up and refund; the customer can order the transfer again.",
+  auth_code_invalid: "The customer's transfer code could not be read for this domain, so nothing was sent. Give up and refund; the customer can order the transfer again.",
   staff_gave_up: 'A staff member gave up on this job.',
 };
 

@@ -10,6 +10,9 @@ use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\DomainTransferrer;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInStatus;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
@@ -26,9 +29,15 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * confirming it finds the term not renewed.
  * It changes their name servers (PV-171): a host starting `simulate-refused`
  * is refused as the registry would, for testing the customer's failed path.
+ * It takes transfers in (PV-269): `simulate-taken-` is refused at once,
+ * `simulate-timeout-` times out and is then not found, `simulate-rejected-`
+ * is rejected and `simulate-pending-` stays pending; any other name completes
+ * at the first status read, with an expiry one year later.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer
 {
+    public const string TRANSFER_REJECTED = 'simulate-rejected-';
+    public const string TRANSFER_PENDING = 'simulate-pending-';
     public const string NAMESERVER_REFUSED = 'simulate-refused';
     public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
@@ -107,6 +116,29 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
         }
 
         return JobOutcome::succeeded();
+    }
+
+    public function transfer(TransferInRequest $request): JobOutcome
+    {
+        if (str_starts_with($request->domain, self::TAKEN)) {
+            return JobOutcome::failed('registrar_refused');
+        }
+        if (str_starts_with($request->domain, self::TIMEOUT)) {
+            return JobOutcome::retryUncertain('transport');
+        }
+
+        return JobOutcome::succeeded(self::reference($request->domain));
+    }
+
+    public function transferStatus(string $domain): TransferInStatus
+    {
+        return match (true) {
+            // A simulated timeout never reached the simulator's registry.
+            str_starts_with($domain, self::TIMEOUT), str_starts_with($domain, self::TAKEN) => TransferInStatus::notFound(),
+            str_starts_with($domain, self::TRANSFER_REJECTED) => TransferInStatus::rejected(),
+            str_starts_with($domain, self::TRANSFER_PENDING) => TransferInStatus::pending(),
+            default => TransferInStatus::completed(new \DateTimeImmutable('+1 year', new \DateTimeZone('UTC'))),
+        };
     }
 
     private static function reference(string $domain): string

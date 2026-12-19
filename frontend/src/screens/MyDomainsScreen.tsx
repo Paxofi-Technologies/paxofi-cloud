@@ -23,6 +23,8 @@ import {
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { NameServersDialog } from './NameServersDialog';
 import { DnsDialog } from './DnsDialog';
+import { TransferInDialog } from './TransferInDialog';
+import { fetchTransfers, TRANSFER_STATE_HELP, TRANSFER_STATE_LABELS, type TransferItem, type TransferState } from '../lib/transferIn';
 import {
   changesClosed,
   fetchRenewalQuote,
@@ -57,6 +59,16 @@ export interface MyDomainsScreenProps {
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
 
 const dateText = (iso: string): string => new Date(iso).toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
+
+const TRANSFER_TONES: Readonly<Record<TransferState, 'success' | 'warning' | 'danger' | 'neutral'>> = {
+  awaiting_payment: 'warning',
+  starting: 'neutral',
+  at_registrar: 'neutral',
+  completed: 'success',
+  refused: 'danger',
+  with_staff: 'warning',
+  cancelled: 'neutral',
+};
 
 const STATE_TONES: Readonly<Record<RenewalState, 'success' | 'warning' | 'danger'>> = {
   active: 'success',
@@ -103,6 +115,8 @@ export function MyDomainsScreen({
   const [autoTerms, setAutoTerms] = useState(false);
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transfers, setTransfers] = useState<TransferItem[] | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -114,6 +128,10 @@ export function MyDomainsScreen({
     // PV-243: shown only when the server answers; the domains list does not wait for it.
     void fetchAutoRenew(fetchImpl).then((view) => {
       if (active) setAutoRenew(view);
+    });
+    // PV-270: transfers are shown only when the server answers.
+    void fetchTransfers(fetchImpl).then((list) => {
+      if (active) setTransfers(list);
     });
     return () => {
       active = false;
@@ -227,11 +245,33 @@ export function MyDomainsScreen({
           <h1>My domains</h1>
           <p className="pc-muted">Your registered domains, their name servers, and whether your contact details are hidden from the public WHOIS directory.</p>
         </div>
+        {canRenew && (
+          <div>
+            <Button variant="secondary" onClick={() => setTransferOpen(true)}>
+              Transfer a domain to us
+            </Button>
+          </div>
+        )}
       </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {autoError && autoOn === null && <Alert tone="danger">{autoError}</Alert>}
       {loadFailed && <Alert tone="danger">We could not load your domains. Please refresh the page.</Alert>}
+
+      {transfers && transfers.length > 0 && (
+        <Card title="Transfers">
+          <ul className="pc-stack" aria-label="Transfers">
+            {transfers.map((t) => (
+              <li key={t.orderId}>
+                <strong>{t.domain}</strong> <Badge tone={TRANSFER_TONES[t.state]}>{TRANSFER_STATE_LABELS[t.state]}</Badge>
+                <p className="pc-small pc-muted">
+                  Order {t.orderNumber}, placed {dateText(t.placedAt)}. {TRANSFER_STATE_HELP[t.state]}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title="Domains">
         {domains === null && !loadFailed && (
@@ -559,6 +599,17 @@ export function MyDomainsScreen({
           </div>
         )}
       </Modal>
+      <TransferInDialog
+        open={transferOpen}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={() => setTransferOpen(false)}
+        onPlaced={(domain, invoiceNumber) => {
+          setTransferOpen(false);
+          setNotice(`We created invoice ${invoiceNumber} for the transfer of ${domain}. Pay it in Billing to start the transfer.`);
+          void fetchTransfers(fetchImpl).then((list) => setTransfers(list));
+        }}
+      />
     </div>
   );
 }
