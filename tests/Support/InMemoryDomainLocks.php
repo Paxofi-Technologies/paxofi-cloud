@@ -101,7 +101,7 @@ final class InMemoryDomainLocks implements DomainLockStore
         $since = $request->now->modify('-' . $windowSeconds . ' seconds');
         $recent = array_values(array_filter($this->requests, static fn (array $r): bool => $r['domain'] === $request->domainId && $r['actor'] !== null
             && $r['requested'] > $since && ($isCode ? $r['kind'] === LockRequest::AUTH_CODE : $r['kind'] !== LockRequest::AUTH_CODE)));
-        if (count($recent) >= $limit) {
+        if ($recent !== [] && count($recent) >= $limit) {
             $oldest = min(array_map(static fn (array $r): int => $r['requested']->getTimestamp(), $recent));
 
             return new LockRequestResult(LockRequestResult::TOO_MANY, null, max(1, $oldest + $windowSeconds - $request->now->getTimestamp()));

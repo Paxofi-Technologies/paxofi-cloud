@@ -56,9 +56,12 @@ final readonly class DomainTransferOut
      */
     public static function availableIn(string $appEnv): array
     {
-        return $appEnv === 'production'
-            ? array_values(array_map(static fn (string $r): string => self::key($r, false), self::PRODUCTION_LOCKS))
-            : array_values(array_map(static fn (string $r): string => self::key($r, true), RegistrarChoice::REGISTERS));
+        $keys = [];
+        foreach ($appEnv === 'production' ? self::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS as $registrar) {
+            $keys[] = self::key($registrar, $appEnv !== 'production');
+        }
+
+        return $keys;
     }
 
     /** PV-276, PV-285: the account's own domain, or null. */

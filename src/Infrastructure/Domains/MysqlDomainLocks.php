@@ -43,6 +43,11 @@ final readonly class MysqlDomainLocks implements DomainLockStore
     private const string LATEST_LOCK = "SELECT r.id FROM domain_lock_requests r WHERE r.domain_id = d.id AND r.kind IN ('lock', 'unlock') AND r.state = 'succeeded'
             ORDER BY r.state_changed_at DESC, r.id DESC LIMIT 1";
 
+    private const string RECENT = 'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM domain_lock_requests
+            WHERE domain_id = :id AND actor_id IS NOT NULL AND requested_at > :since AND kind IN ';
+    private const string RECENT_CODES = self::RECENT . "('auth_code')";
+    private const string RECENT_LOCKS = self::RECENT . self::LOCK_KINDS;
+
     public function __construct(
         private Connection $connection,
         private Repository $repository,
@@ -120,8 +125,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             }
             // PV-275: customer requests of the same family in the window; the worker's own locks do not count.
             $recent = $this->repository->fetchAll(
-                'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM domain_lock_requests
-                 WHERE domain_id = :id AND actor_id IS NOT NULL AND requested_at > :since AND kind IN ' . ($isCode ? "('auth_code')" : self::LOCK_KINDS),
+                $isCode ? self::RECENT_CODES : self::RECENT_LOCKS,
                 ['id' => $request->domainId, 'since' => self::utc($request->now->modify('-' . $windowSeconds . ' seconds'))],
             )[0] ?? [];
             if (Row::int($recent, 'n') >= $limit) {
@@ -247,7 +251,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
     {
         $keys = [];
         $params = [];
-        foreach (array_values($available) as $i => $key) {
+        foreach ($available as $i => $key) {
             [$registrar, $kind] = array_pad(explode(':', $key, 2), 2, '');
             $keys[] = "(d.registrar = :r{$i} AND d.simulated = :s{$i})";
             $params['r' . $i] = $registrar;
