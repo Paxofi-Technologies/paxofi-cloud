@@ -127,16 +127,40 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | DP-1 | **Decided 2026-10-10 (CEO): option B, Cloudflare Tunnel.** |
 | DP-2 | For B: add to the existing Cloudflare API token: **Account → Cloudflare Tunnel: Edit**, **Account → Access: Apps and Policies: Edit**, **Account → Access: Service Tokens: Edit**. Keep the existing zone permissions. |
 | DP-3 | Not needed: the Origin Certificate applied only to option A. |
-| DP-4 | **Before production:** with `APP_ENV=production`, PCF caches the resolved configuration, including the database password, in `storage/cache/config.php`. Staging runs `APP_ENV=staging` (no cache), and the image filesystem is read-only. For production, either keep the cache on a tmpfs or have PCF exclude secrets from it (PCF change, needs approval). |
+| DP-4 | **Resolved 19 Dec 2026 (tmpfs, no PCF change):** with `APP_ENV=production`, PCF caches the resolved configuration, including the database password, in `storage/cache`. Every container built from the php image mounts `/app/storage/cache` as a 4 MiB tmpfs owned by `www-data`, mode 0700 (`deploy/production/compose.yaml`). The cache is in memory only, rebuilt with each container, and never written to the image or the host disk. The production smoke test checks the mount, its mode and that PCF wrote the cache there. |
 
 ## 9. Review log
 
 | Date | Change |
 |---|---|
 | 5 Dec 2026 | **Staging host moved from Vultr to Hetzner Cloud** (Vultr credit exhausted; Hetzner is the primary provider). Same design: no inbound rule on the cloud firewall (P-12), Cloudflare Tunnel only, the same cloud-init and deploy agent. The cloud metadata address is the same (169.254.169.254), so the `DOCKER-USER` drop still applies. The tunnel is renamed and marked for replacement (`terraform_data.host_generation`) so the old Vultr host should no longer be able to serve staging; because a rename alone may update the tunnel in place, the CEO also deletes the old Vultr instance **before** the apply. The Vultr resources are **forgotten**, not destroyed, because the Vultr API refuses a suspended account. The infra workflow's one-time step `tofu state rm`s them before the plan, without contacting Vultr. (`removed` blocks were tried first, but OpenTofu still refreshes those resources against the provider API, which failed with 401.) New secret `HCLOUD_TOKEN`: a Read & Write token of a dedicated `paxoficloud-staging` project. Residual risk updated: Hetzner tokens do not expire, so rotation is manual. The new server starts with an empty database; catalogue settings are restored from the DX-15 file. |
+| 19 Dec 2026 | §10 Production added (PR-1 to PR-4): environment file, production compose file from the release, write-switch verb, DP-4 closed with a tmpfs configuration cache. |
 | 2026-10-10 | Baseline written before any pipeline code. |
 | 2026-10-10 | DP-1 decided by the CEO: option B (Cloudflare Tunnel). |
 | 2026-10-10 | DP-4 added: the production config cache stores resolved secrets on disk. |
 | 2026-10-10 | Implementation: P-5 changed (secrets generated on host), P-13 and its residual risk added. Worker container and KEK delivery (P-6) arrive with the provisioning worker in Sprint 4. |
 | 2026-10-31 | P-14 and D-13: the compose file ships inside the php image and is checked and kept per version by the agent; cloud-init carries only the agent, so container changes no longer replace the staging server. The change itself needs one last infra apply. |
 | 2026-12-11 | P-15: the agent prints the fixed refusal code of `staff-bootstrap` and `staff-reset-sign-in` (CEO request after a founder bootstrap was refused with no reason shown). Takes effect after Infra Staging plan + apply replaces the host's agent. |
+
+## 10. Production (added 19 Dec 2026; re-review before the first production deploy)
+
+Production reuses this pipeline with separate credentials, as planned in §1.
+What differs from staging:
+
+| ID | Control |
+|---|---|
+| PR-1 | **One agent, two environments.** cloud-init writes `/etc/paxoficloud-deploy/environment` (root-owned; the deploy user cannot change it) with `staging` or `production`. Missing means staging, for hosts installed before this existed. Any other value makes the agent refuse every verb, so a corrupted file can never be read as staging on a production host. |
+| PR-2 | **Production container set from the release.** On a production host the agent takes `/app/deploy/production/compose.yaml` out of the release image (P-14 unchanged: same size limit, `docker compose config` and host-access checks). The staging file keeps its original path, so staging agents installed earlier keep working. |
+| PR-3 | **Write switches as an agent verb.** `switch <registrar-writes\|dns-writes> <on\|off>` writes or removes a one-line 0600 file that only the provider worker lists (optional `env_file`), then recreates only the provider worker of the running release. It is refused on staging hosts and when no release is running, accepts only the two fixed names and two states, and is logged. Turning registrations on is therefore an approved, recorded workflow run, never a shell session on the host. |
+| PR-4 | **DP-4 closed** by a per-container tmpfs for the configuration cache (§8). |
+| PR-5 | **P-13 closed for production.** OpenTofu generates the host's ed25519 key (`tls_private_key`), cloud-init installs it as the only host key, and the deploy workflow writes it to `known_hosts` with `StrictHostKeyChecking yes`. The private key lives only in user data and the encrypted state, beside the tunnel token. |
+| PR-6 | **Promotion.** The production deploy releases only a commit that already has a successful staging deploy run whose release and ZAP steps succeeded; secrets come from the `production` environment (CEO approval, `main` only). |
+| PR-7 | **No destructive apply.** The production infrastructure workflow has no destroy action, refuses a plan that deletes or replaces the server, its primary IP or the tunnel, and the server has delete and rebuild protection. Hetzner daily backups are on. |
+| PR-8 | **O-3 break-glass.** Besides the provider console: Hetzner rescue system with the production admin key and a temporary firewall rule for one IP (`infra/production/README.md`), removed afterwards and checked by a no-change plan. Needs the CEO's acceptance. |
+| PR-10 | **Backups.** Hourly `mysqldump` plus `/etc/paxoficloud`, encrypted on the host with `age` to a public key whose private half stays offline (password manager), uploaded with curl SigV4 to a backup-only bucket; the bucket credentials reach curl on stdin, never argv; settings arrive through the agent's format-checked `backup-config` verb. A stolen backup, bucket token or host cannot read older backups. Restores are proven by the restore drill workflow (throwaway database, `audit:verify`, `ledger:verify`); the private key is a GitHub secret only for the duration of a drill. Residual: the bucket token can delete objects; R2 lifecycle keeps 7 days hourly and 35 days daily, and Hetzner backups are a second copy. |
+| PR-11 | **Uptime.** A secretless scheduled check of the public health endpoint and certificate; a failure notifies by GitHub's failed-run email. An optional backup heartbeat alerts on a missed backup. |
+| PR-9 | **Public customer host.** No Access in front of `cloud.<zone>`; the app's own controls (Turnstile, rate limits, Origin guard, webhook signatures) and Cloudflare's edge face the internet. The staff console keeps Access plus the staff sign-in. The pentest scope covers the public host. |
+
+Still open before the first production deploy: separate production
+credentials created by the CEO (Hetzner project, Cloudflare token, deploy key,
+state passphrase) and the CEO's acceptance of PR-8 and PR-9.

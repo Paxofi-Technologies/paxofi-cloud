@@ -224,4 +224,66 @@ grep -q 'secrets predate the runtime database user' "$root/var/log/paxoficloud/d
 mv "$root/etc/paxoficloud/owner.env.bak" "$root/etc/paxoficloud/owner.env"
 [ "$(health)" = '{"status":"healthy"}' ] || fail "the running release was disturbed by the refused one"
 
-echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, and keeps the app on the runtime database user"
+echo "== production host (§10)"
+# A second, empty host root whose environment file says production. The staging
+# stack is taken down first: both use the project name and port 8080.
+APP_VERSION="$A" PAXOFICLOUD_ENV_DIR="$root/etc/paxoficloud" COMPOSE_PROFILES=mail \
+  docker compose -p paxoficloud -f "$here/../compose.yaml" down -v >/dev/null 2>&1 || true
+staging_root="$root"
+root="$(mktemp -d)"; export PAXOFICLOUD_ROOT="$root"
+install -d "$root/etc/paxoficloud-deploy"
+printf 'staging\n' | run "switch registrar-writes on" 2>/dev/null && fail "switch accepted on a staging host"
+printf 'BACKUP_S3_BUCKET=x\n' | run backup-config 2>/dev/null && fail "backup-config accepted on a staging host"
+run backup-now 2>/dev/null && fail "backup-now accepted on a staging host"
+printf 'prod\n' > "$root/etc/paxoficloud-deploy/environment"
+run status 2>/dev/null && fail "an unknown environment value was accepted"
+printf 'production\n' > "$root/etc/paxoficloud-deploy/environment"
+P=$(printf 'e%.0s' {1..40})
+for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$C" "$repo:$P"; done
+# Production refuses to start without Turnstile keys (§6.12), so they come first, as in the workflow.
+printf 'TURNSTILE_SITE_KEY=1x00000000000000000000AA\nTURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n' | run web-secrets 2>/dev/null || fail "production web-secrets failed"
+run "switch registrar-writes on" 2>/dev/null && fail "switch accepted with no release running"
+run "release $P" 2>/dev/null || fail "production release failed"
+[ "$(health)" = '{"status":"healthy"}' ] || fail "production release not healthy"
+cmp -s "$root/var/lib/paxoficloud/compose/$P.yaml" "$here/../../production/compose.yaml" || fail "the production host did not take the production compose file"
+php_id="$(docker ps --filter name=paxoficloud-php --format '{{.Names}}' | grep -E 'paxoficloud-php-[0-9]+$' | head -n1)"
+[ "$(docker exec "$php_id" printenv APP_ENV)" = production ] || fail "production host does not run APP_ENV=production"
+status_out="$(run status 2>/dev/null)" || fail "production status failed"
+grep -qx 'environment=production' <<<"$status_out" || fail "status does not name the environment"
+grep -qx 'registrar-writes=off dns-writes=off' <<<"$status_out" || fail "status does not show the switches off"
+run "switch registrar-writes maybe" 2>/dev/null && fail "switch accepted an unknown state"
+run "switch payments on" 2>/dev/null && fail "switch accepted an unknown switch"
+run "switch registrar-writes on" 2>/dev/null || fail "switch registrar-writes on failed"
+[ "$(stat -c %a "$root/etc/paxoficloud/registrar-writes.env")" = 600 ] || fail "registrar-writes.env is not 0600"
+[ "$(cat "$root/etc/paxoficloud/registrar-writes.env")" = 'REGISTRAR_WRITES=enabled' ] || fail "registrar-writes.env has unexpected content"
+worker="$(docker ps --filter name=paxoficloud-provider-worker --format '{{.Names}}' | head -n1)"
+[ "$(docker exec "$worker" printenv REGISTRAR_WRITES)" = enabled ] || fail "the provider worker did not get the registrar switch"
+docker exec "$php_id" printenv REGISTRAR_WRITES >/dev/null 2>&1 && fail "the registrar switch reached the web tier"
+[ "$(health)" = '{"status":"healthy"}' ] || fail "switching recreated more than the provider worker"
+run status 2>/dev/null | has -x 'registrar-writes=on dns-writes=off' || fail "status does not show the registrar switch on"
+run "switch registrar-writes off" 2>/dev/null || fail "switch registrar-writes off failed"
+[ -e "$root/etc/paxoficloud/registrar-writes.env" ] && fail "registrar-writes.env was not removed"
+worker="$(docker ps --filter name=paxoficloud-provider-worker --format '{{.Names}}' | head -n1)"
+docker exec "$worker" printenv REGISTRAR_WRITES >/dev/null 2>&1 && fail "the provider worker kept the registrar switch"
+grep -q 'switch: registrar-writes off' "$root/var/log/paxoficloud/deploy.log" || fail "the switch was not logged"
+echo "== production backup settings (PR-10)"
+age_pub="age1$(printf 'q%.0s' {1..58})"
+r2_secret="$(openssl rand -hex 32)"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\n' | run backup-config 2>/dev/null && fail "backup-config accepted incomplete settings"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=b;rm\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=%s\n' "$(openssl rand -hex 16)" "$r2_secret" "$age_pub" \
+  | run backup-config 2>/dev/null && fail "backup-config accepted a malformed bucket"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=paxoficloud-backups\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=AGE-SECRET-KEY-1NOTAPUBLICKEY\n' "$(openssl rand -hex 16)" "$r2_secret" \
+  | run backup-config 2>/dev/null && fail "backup-config accepted an age secret key"
+[ -e "$root/etc/paxoficloud/backup.env" ] && fail "a refused backup update was written"
+printf 'BACKUP_S3_ENDPOINT=https://x.invalid\nBACKUP_S3_BUCKET=paxoficloud-backups\nBACKUP_S3_ACCESS_KEY_ID=%s\nBACKUP_S3_SECRET_ACCESS_KEY=%s\nBACKUP_AGE_RECIPIENT=%s\nBACKUP_HEARTBEAT_URL=https://hc-ping.invalid/abcd-1234\n' "$(openssl rand -hex 16)" "$r2_secret" "$age_pub" \
+  | run backup-config 2>/dev/null || fail "backup-config refused valid settings"
+[ "$(stat -c %a "$root/etc/paxoficloud/backup.env")" = 600 ] || fail "backup.env is not 0600"
+grep -qF -- "$r2_secret" "$root/var/log/paxoficloud/deploy.log" && fail "the bucket secret reached the deploy log"
+run backup-now 2>/dev/null && fail "backup-now ran without the backup job installed"
+run status 2>/dev/null | has '^last backup: none$' || fail "status does not report the last backup"
+
+APP_VERSION="$P" PAXOFICLOUD_ENV_DIR="$root/etc/paxoficloud" COMPOSE_PROFILES=mail \
+  docker compose -p paxoficloud -f "$here/../../production/compose.yaml" down -v >/dev/null 2>&1 || true
+rm -rf "$root"; root="$staging_root"; export PAXOFICLOUD_ROOT="$root"
+
+echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, keeps the app on the runtime database user, and on a production host takes the production compose file and drives the write switches"

@@ -8,6 +8,38 @@ its step here in the same pull request, so nothing depends on anyone's memory.
 Production is selected by `APP_ENV=production`. That alone changes behaviour
 the staging stack never shows; the sections below say what each change needs.
 
+## 0. The production runtime
+
+- **Container set:** `deploy/production/compose.yaml`. It is the staging set
+  with `APP_ENV=production`, the production host names (`cloud.paxofi.com`
+  for customers, `cloud-admin.paxofi.com` for staff), a private tmpfs for the
+  configuration cache (DP-4, below) and the two optional write switches on the
+  provider worker. CI starts it from the release images on every pull request
+  (`SMOKE_ENV=production deploy/staging/smoke-test.sh`).
+- **Deploy agent:** the same `paxoficloud-deploy` as staging. On the
+  production host cloud-init writes `/etc/paxoficloud-deploy/environment`
+  (root-owned, one line: `production`). With it the agent takes
+  `/app/deploy/production/compose.yaml` out of each release image instead of
+  the staging file, and allows the `switch` verb. Any other value stops every
+  verb, so a typo can never make a production host behave like staging.
+- **DP-4 (configuration cache):** with `APP_ENV=production` PCF writes the
+  resolved configuration, including the database password, to
+  `/app/storage/cache`. Every container built from the php image mounts that
+  directory as a 4 MiB tmpfs owned by `www-data` (mode 0700). The cache lives
+  in memory, is rebuilt when the container is recreated (every release), and
+  never reaches the image or the host disk. No PCF change was needed.
+- **Infrastructure:** `infra/production` (OpenTofu): Hetzner Cloud server
+  with daily backups and delete protection, a fixed outbound IPv4 for
+  registrar and gateway allow-lists, no inbound firewall rule, a Cloudflare
+  Tunnel with a public customer host and an Access-protected staff console,
+  and a host SSH key that CI pins (P-13). One-time setup and the break-glass
+  path (O-3) are in `infra/production/README.md`.
+- **Release:** **PaxofiCloud Production Deploy** builds the head of `main` and
+  releases it only if the same commit already passed a full staging deploy
+  (release and ZAP baseline). It needs the CEO's environment approval.
+- **Before the first production deploy:** the deploy threat model is
+  re-reviewed for production (§10), and the CEO accepts the break-glass path.
+
 ## 1. Settings production refuses to start without
 
 The app throws at start-up rather than run in production without these, so
@@ -36,24 +68,30 @@ with the code `writes_disabled`, and no money is spent at a registrar. Turn it
 on only when someone is ready to watch the first real registration (start with
 a cheap `.name.ng`).
 
-1. On the production server, create `/etc/paxoficloud/registrar-writes.env`,
-   owned by root and readable by root only (mode 0600), containing exactly one
-   line:
+1. Run **PaxofiCloud Production Deploy** with `registrar-writes-on`. It runs
+   the deploy agent's `switch registrar-writes on`, so the change needs the
+   CEO's environment approval and is recorded. The agent writes
+   `/etc/paxoficloud/registrar-writes.env` (mode 0600, in the deploy-owned
+   secrets directory) containing exactly one line:
 
    ```
    REGISTRAR_WRITES=enabled
    ```
 
-2. Add that file to the **`provider-worker` service only**, under its
-   `env_file` list in the production compose file. No other container gets it:
-   the web tier, the payments containers and the mail worker never call a
-   registrar.
-3. Restart the provider worker. On every start it checks that `APP_ENV` is
-   `production` and that `REGISTRAR_WRITES` is `enabled` before allowing any
-   registration. Staging ignores the setting, even if it is present.
+   Do not create the file by hand as root: the deploy user runs Docker
+   Compose, and Compose must be able to read every env file it lists.
+2. The file is listed under the **`provider-worker` service only** in
+   `deploy/production/compose.yaml` (optional, so absent means off). No other
+   container gets it: the web tier, the payments containers and the mail
+   worker never call a registrar.
+3. The agent then recreates only the provider worker of the running release.
+   On every start the worker checks that `APP_ENV` is `production` and that
+   `REGISTRAR_WRITES` is `enabled` before allowing any registration. Staging
+   ignores the setting, and the agent refuses `switch` on a staging host.
 
-To switch registrations off again, remove the file (or the line) and restart
-the provider worker. Jobs waiting on it then stop at "needs staff" again.
+To switch registrations off again, run the workflow with `registrar-writes-off`: the agent
+removes the file and recreates the provider worker. Jobs waiting on it then
+stop at "needs staff" again. `status` prints both switches.
 
 The same switch covers renewals (PV-156, PV-163, PV-185, PV-193, PV-201).
 Customers can renew domains held at every production registrar (DomainNameAPI,
@@ -108,25 +146,77 @@ stops at "needs staff" and nothing is sent.
 3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
    Server providers → PowerDNS. It is at least 32 printable characters and is
    generated on the primary, never kept in the repository or deploy files.
-4. **Write switch.** Create `/etc/paxoficloud/dns-writes.env` (root only, mode
-   0600) with the single line `DNS_WRITES=enabled`, add it to the
-   `provider-worker` service's `env_file` list only, and restart the provider
-   worker. Writes are refused in every other environment, and each refusal is
-   audited as `dns.write_refused`. Remove the file and restart to switch writes
-   off again.
+4. **Write switch.** Run the deploy agent's `switch dns-writes on`: it writes
+   `/etc/paxoficloud/dns-writes.env` (mode 0600) with the single line
+   `DNS_WRITES=enabled`, which only the `provider-worker` service lists, and
+   recreates the provider worker. Writes are refused in every other
+   environment, and each refusal is audited as `dns.write_refused`. Run
+   `switch dns-writes off` to switch writes off again.
 
 With the switch off, a DNS change stops at "needs staff" with
 `writes_disabled`; with no key stored, with `credential_missing`.
 
 ## 4. After the first release
 
-- Create the first staff Security Admin as on staging (`staff-bootstrap`), then
-  invite the rest of the team from the console.
+- Give the fixed outbound IPv4 (`tofu output -raw egress_ipv4`, read locally)
+  to every registrar and gateway that allow-lists API callers, before entering
+  their live credentials.
+- Create the first staff Security Admin with the production workflow's
+  `staff-bootstrap` action (`PRODUCTION_FIRST_ADMIN_EMAIL`, which must also be
+  in `PRODUCTION_STAFF_EMAILS`), then invite the rest of the team from the
+  console.
 - Run the go54 API check from the console, and confirm that domain costs and
   exchange rates are current, before taking the first order (the loss guard
   holds every registration whose cost or rate is missing).
 - Place one real order for a cheap domain with registrations switched on (§3)
   and watch its job on the order page until it succeeds.
+
+## 5. Backups and monitoring
+
+Production does not take its first real order before a backup has been
+restored successfully.
+
+- **What is backed up:** every hour (systemd timer on the host, as the deploy
+  user) a consistent `mysqldump` of the database and an archive of
+  `/etc/paxoficloud` (MFA keys, provider and payments key rings, outbox keys,
+  database passwords), in one file encrypted on the host with `age` to the
+  backup **public** key, uploaded to the backup bucket as
+  `hourly/<UTC stamp>.pxbk`, and the midnight run also as
+  `daily/<UTC date>.pxbk`. Hetzner's daily server backups are a second layer.
+- **Recovery point:** up to one hour of data (hourly dumps). The SRS target is
+  15 minutes (binary-log shipping); the CEO accepts one hour for the domains
+  launch or asks for binary-log shipping before launch.
+- **Settings:** the production deploy delivers them on every release
+  (`backup-config` verb) from the `production` environment: secrets
+  `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`,
+  `BACKUP_S3_SECRET_ACCESS_KEY`, optional `BACKUP_HEARTBEAT_URL`; variables
+  `BACKUP_S3_BUCKET`, `BACKUP_AGE_RECIPIENT`. A deploy without them fails.
+- **One-time setup (CEO):**
+  1. Cloudflare R2: a private bucket for backups only (not the state bucket),
+     with lifecycle rules: delete `hourly/` after 7 days and `daily/` after
+     35 days. An R2 API token with **Object Read & Write** on that bucket only.
+  2. On your own computer: `age-keygen -o paxoficloud-backup.key`. The public
+     key (`age1…`) goes into `BACKUP_AGE_RECIPIENT`. The private key file goes
+     into the company password manager and a second offline copy; it is never
+     stored in GitHub except during a drill. Losing it makes every backup
+     unreadable.
+  3. Optional, recommended: a free dead-man's-switch check (for example
+     healthchecks.io) with a 1-hour period and 30-minute grace; its ping URL
+     goes into `BACKUP_HEARTBEAT_URL`, so a missed or failed backup emails you.
+- **First backup:** after the first release run the deploy workflow with
+  `backup-now`. It prints the object names and size.
+- **Restore drill (before launch, then monthly):** add the private key as the
+  production secret `BACKUP_AGE_IDENTITY`, run **PaxofiCloud Restore Drill**
+  (newest daily backup by default), then delete the secret. The drill
+  decrypts, checks checksums and the key files, imports into a throwaway
+  MySQL and runs `migrate:status`, `audit:verify` and `ledger:verify`. It
+  never touches the production host.
+- **Uptime:** **PaxofiCloud Production Uptime** checks every 5 minutes that
+  `https://cloud.paxofi.com/health/ready` is healthy, the portal serves and the
+  certificate has more than 14 days left. Set the repository variable
+  `PRODUCTION_MONITOR` to `on` after the first release. GitHub emails a failed
+  scheduled run to whoever last changed the schedule. The app's own alerts
+  (email delivery problems, provider failures) keep going to staff managers.
 
 ## Review log
 
@@ -134,3 +224,6 @@ With the switch off, a DNS change stops at "needs staff" with
 |---|---|
 | 11 Dec 2026 | First version: start-up settings, production-only behaviour, the registrar write switch. |
 | 15 Dec 2026 | §3a: connecting the PowerDNS primary (private API address, key, `DNS_WRITES` switch). |
+| 19 Dec 2026 | §5: hourly encrypted off-site backups, restore drill, uptime check. |
+| 19 Dec 2026 | §0: production infrastructure and the production deploy workflow (promotion from staging, pinned host key); §3 via the workflow's `registrar-writes-on/off`; §4 the egress IP for allow-lists. |
+| 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |

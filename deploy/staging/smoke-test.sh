@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Starts the staging runtime (deploy/staging/compose.yaml) from locally built
-# images with throwaway secrets, then checks that it serves and that the
-# hardening in docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md holds.
-#   APP_VERSION=<tag> deploy/staging/smoke-test.sh
+# Starts the staging runtime (deploy/staging/compose.yaml), or with
+# SMOKE_ENV=production the production runtime (deploy/production/compose.yaml),
+# from locally built images with throwaway secrets, then checks that it serves
+# and that the hardening in docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md holds.
+#   APP_VERSION=<tag> [SMOKE_ENV=production] deploy/staging/smoke-test.sh
 set -euo pipefail
 
 : "${APP_VERSION:?set APP_VERSION to the image tag to test}"
 here="$(cd "$(dirname "$0")" && pwd)"
+smoke_env="${SMOKE_ENV:-staging}"
+case "$smoke_env" in
+  staging)    compose_file="$here/compose.yaml"; admin_host=cloud-staging-admin.paxofi.com ;;
+  production) compose_file="$here/../production/compose.yaml"; admin_host=cloud-admin.paxofi.com ;;
+  *) echo "SMOKE_ENV must be staging or production" >&2; exit 64 ;;
+esac
 project=paxoficloud-smoke
 env_dir="$(mktemp -d)"
 export APP_VERSION PAXOFICLOUD_ENV_DIR="$env_dir"
-compose=(docker compose -f "$here/compose.yaml" -p "$project")
+compose=(docker compose -f "$compose_file" -p "$project")
 
 cleanup() {
   status=$?
@@ -119,7 +126,7 @@ curl -s "$base/api/nope" | has '"code":"route_not_found"' || fail "/api 404 is n
 test "$(head -c 2000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-binary @- "$base/health/live")" = 413 || fail "body size limit not enforced"
 echo "== admin host"
 # §6.18/§6.19: the staff console and /admin-api answer only on the admin host.
-admin=(-H 'Host: cloud-staging-admin.paxofi.com')
+admin=(-H "Host: $admin_host")
 admin_page="$(curl -s -D - "${admin[@]}" "$base/enrol" | tr -d '\r')"
 grep -q '^HTTP/1.1 200' <<<"$admin_page" || fail "admin host does not serve the console"
 grep -q '<title>PaxofiCloud Staff</title>' <<<"$admin_page" || fail "admin host does not serve admin.html"
@@ -130,12 +137,12 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "${admin[@]}" "$base/admin-api/v1
 test "$(curl -s -o /dev/null -w '%{http_code}' "${admin[@]}" "$base/api/v1/auth/session")" = 404 || fail "customer API served on the admin host"
 test "$(curl -s -o /dev/null -w '%{http_code}' "${admin[@]}" "$base/index.html")" = 404 || fail "customer portal served on the admin host"
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' "${admin[@]}" --data '{}' "$base/admin-api/v1/auth/passkey/options")" = 403 || fail "admin write accepted without Origin"
-curl -s -X POST -H 'Content-Type: application/json' -H 'Origin: https://cloud-staging-admin.paxofi.com' "${admin[@]}" --data '{}' "$base/admin-api/v1/auth/passkey/options" \
-  | has '"rpId":"cloud-staging-admin.paxofi.com"' || fail "passkey sign-in options not issued"
+curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_host" "${admin[@]}" --data '{}' "$base/admin-api/v1/auth/passkey/options" \
+  | has "\"rpId\":\"$admin_host\"" || fail "passkey sign-in options not issued"
 # §6.20: code sign-in is wired (MFA keys, Argon2id, Redis): an unknown address gets the uniform 401, not 503.
-curl -s -X POST -H 'Content-Type: application/json' -H 'Origin: https://cloud-staging-admin.paxofi.com' "${admin[@]}" --data '{"email":"nobody@example.test","password":"not a real password at all"}' "$base/admin-api/v1/auth/password" \
+curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_host" "${admin[@]}" --data '{"email":"nobody@example.test","password":"not a real password at all"}' "$base/admin-api/v1/auth/password" \
   | has '"code":"sign_in_failed"' || fail "staff password sign-in not wired"
-curl -s -X POST -H 'Content-Type: application/json' -H 'Origin: https://cloud-staging-admin.paxofi.com' "${admin[@]}" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' "$base/admin-api/v1/enrolment/start" \
+curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_host" "${admin[@]}" --data '{"token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' "$base/admin-api/v1/enrolment/start" \
   | has '"code":"invitation_invalid"' || fail "staff sign-in setup not wired"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin-api/v1/auth/session")" = 404 || fail "admin API reachable on the customer host"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin.html")" = 404 || fail "admin console served on the customer host"
@@ -226,10 +233,37 @@ done
 published="$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Ports}}' | grep -o '[0-9.:]*->' || true)"
 test "$published" = "127.0.0.1:8080->" || fail "unexpected published ports: $published"
 
+if [ "$smoke_env" = production ]; then
+  echo "== production only"
+  # The runtime really is production: live gateways, no registrar sandboxes, no mail allow-list.
+  grep -qx 'APP_ENV=production' <<<"$web_env" || fail "php does not run with APP_ENV=production"
+  # DP-4: the resolved-configuration cache (database password included) is
+  # written only to a per-container tmpfs owned by www-data, never to the
+  # image or the host disk.
+  for service in php provider-worker payments-worker payments-web; do
+    id="$("${compose[@]}" ps -q "$service")"
+    docker inspect -f '{{json .HostConfig.Tmpfs}}' "$id" | has '"/app/storage/cache":"uid=33,gid=33,mode=0700,size=4m"' \
+      || fail "$service has no tmpfs for the configuration cache"
+  done
+  "${compose[@]}" exec -T php sh -c 'test -w /app/storage/cache && test "$(stat -c %a /app/storage/cache)" = 700' \
+    || fail "the configuration cache directory is not private to www-data"
+  "${compose[@]}" exec -T php sh -c 'ls -A /app/storage/cache | grep -q .' || fail "PCF wrote no configuration cache in production"
+  "${compose[@]}" exec -T php sh -c 'grep -qs "$(printf %s "$DB_PASSWORD")" /proc/mounts' && fail "a secret appears in the mount table"
+  # The write switches are absent, so registrations and DNS writes stay off (DR-4, ADR-003).
+  provider_env="$("${compose[@]}" exec -T provider-worker env)"
+  grep -qE '^(REGISTRAR_WRITES|DNS_WRITES)=' <<<"$provider_env" && fail "a write switch is on without its file"
+  printf 'REGISTRAR_WRITES=enabled\n' > "$env_dir/registrar-writes.env"
+  "${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 120 provider-worker >/dev/null
+  "${compose[@]}" exec -T provider-worker env | has -x 'REGISTRAR_WRITES=enabled' || fail "the provider worker did not read the registrar switch"
+  "${compose[@]}" exec -T php env | has '^REGISTRAR_WRITES=' && fail "the registrar switch reached the web tier"
+  "${compose[@]}" exec -T payments-worker env | has '^REGISTRAR_WRITES=' && fail "the registrar switch reached the payments worker"
+  rm -f "$env_dir/registrar-writes.env"
+fi
+
 # SEC-010 (Domains-first Launch Plan A9): with ZAP_SCAN=1, as in CI, run the
 # OWASP ZAP baseline against the running stack before it is torn down.
 if [ "${ZAP_SCAN:-0}" = 1 ]; then
   "$here/zap-scan.sh" "$base/" "${ZAP_REPORT_DIR:-$env_dir/zap-report}" || fail "ZAP baseline found High risk alerts"
 fi
 
-echo "OK: staging runtime $APP_VERSION serves and is hardened"
+echo "OK: $smoke_env runtime $APP_VERSION serves and is hardened"

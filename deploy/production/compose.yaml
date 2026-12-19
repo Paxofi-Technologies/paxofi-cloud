@@ -1,0 +1,254 @@
+# PaxofiCloud PRODUCTION runtime, run on the host by the deploy agent
+# (docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md, §10 Production).
+#
+# Same container set and hardening as deploy/staging/compose.yaml, with these
+# differences only (the smoke test checks each one):
+# - APP_ENV=production, which turns on live gateway mode (PY-4), refuses
+#   registrar sandboxes, sends email to everyone (the allow-list is ignored)
+#   and refuses to start without the Turnstile and MFA keys.
+# - Host names: the customer portal on cloud.paxofi.com and the staff console
+#   on cloud-admin.paxofi.com (one label deep for Cloudflare Universal SSL).
+# - DP-4: with APP_ENV=production PCF caches the resolved configuration,
+#   database password included, in /app/storage/cache. Every container built
+#   from the php image gets that directory as a small tmpfs owned by www-data,
+#   so the cache lives in memory only, dies with the container and is never
+#   written to the image or the host disk.
+# - The provider worker alone may read the registrar and DNS write switches
+#   (registrar-writes.env, dns-writes.env). They are optional: absent means
+#   real registrations and DNS writes stay off (DR-4, ADR-003). The deploy
+#   agent's `switch` verb writes and removes them (PRODUCTION-GO-LIVE.md §3).
+#
+# - Images are built in CI and loaded onto the host; nothing is built here.
+# - Runtime secrets come from env files in /etc/paxoficloud (P-5), never this
+#   file. PAXOFICLOUD_ENV_DIR overrides the directory (CI smoke test only).
+# - Only Nginx is published, and only on 127.0.0.1 for cloudflared (D-05).
+# - MySQL and Redis sit on an internal network with no published ports (P-9).
+# - The web tier never receives the provider-credential KEK (P-6), email
+#   provider tokens or the outbox secret key; it gets only the outbox PUBLIC
+#   key (email threat model E-3/E-6), plus the Turnstile keys (identity
+#   threat model §6.12). The mail worker runs only when a provider token has
+#   been delivered (profile "mail").
+# - The provider worker is the only service with the provider-credential KEK
+#   and the credential-intake secret key; the web tier gets the intake PUBLIC
+#   key only, so it can seal a credential but never read one (provider
+#   connections threat model PC-1, PC-6).
+# - The payments worker is the only service with the payments key ring and
+#   the payments intake secret key; the web tier gets the payments intake
+#   PUBLIC key only, and the provider worker gets nothing payment-related, so
+#   no other process can read a gateway key (payments threat model PY-3).
+# - payments-web serves only the two gateway webhook paths and holds only the
+#   payments key ring, to check webhook signatures (PY-7).
+
+name: paxoficloud
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  php:
+    <<: *hardening
+    image: paxoficloud-php:${APP_VERSION:?APP_VERSION is required}
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/app.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/outbox-public.env"
+      # Turnstile keys (§6.12) and MFA keys (§6.13): the web tier only.
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/web.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/identity-keys.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-intake-public.env"
+    environment: &app-environment
+      APP_ENV: production
+      APP_URL: https://cloud.paxofi.com
+      # Staff admin console origin: WebAuthn relying party (§6.17) and the only
+      # host that answers /admin-api (§6.18).
+      ADMIN_URL: https://cloud-admin.paxofi.com
+      DB_DSN: mysql:host=mysql;port=3306;dbname=paxoficloud;charset=utf8mb4
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
+    networks: [edge, data]
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mail-worker:
+    <<: *hardening
+    image: paxoficloud-php:${APP_VERSION:?APP_VERSION is required}
+    profiles: [mail]
+    command: ["php", "bin/paxoficloud", "mail:work"]
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/app.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/outbox-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/outbox-secret.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/mail-providers.env"
+    environment: *app-environment
+    tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
+    # data: MySQL; egress: HTTPS to the allow-listed email APIs (E-7) and
+    # SMTP submission (465/587) to the configured relay (E-13).
+    networks: [data, egress]
+    depends_on:
+      mysql: {condition: service_healthy}
+
+  provider-worker:
+    <<: *hardening
+    image: paxoficloud-php:${APP_VERSION:?APP_VERSION is required}
+    command: ["php", "bin/paxoficloud", "providers:work"]
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/app.env"
+      # Public outbox key only: the worker queues the managers' alert (PC-7).
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/outbox-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-secret.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/provider-credential-keys.env"
+      # Write switches (DR-4, ADR-003): provider worker only, absent = off.
+      - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/registrar-writes.env"
+        required: false
+      - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/dns-writes.env"
+        required: false
+    environment: *app-environment
+    tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
+    # data: MySQL; egress: HTTPS to allow-listed provider APIs (provider sync, next).
+    networks: [data, egress]
+    depends_on:
+      mysql: {condition: service_healthy}
+
+  payments-worker:
+    <<: *hardening
+    image: paxoficloud-php:${APP_VERSION:?APP_VERSION is required}
+    command: ["php", "bin/paxoficloud", "payments:work"]
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/app.env"
+      # Public outbox key only: the worker queues the managers' alert (PC-7).
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/outbox-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-intake-public.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-intake-secret.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-credential-keys.env"
+    environment: *app-environment
+    tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
+    # data: MySQL; egress: HTTPS to the allow-listed gateway APIs (hosted checkout, PY-6).
+    networks: [data, egress]
+    depends_on:
+      mysql: {condition: service_healthy}
+
+  # Gateway webhooks only (payments threat model PY-3, PY-7): the same image as
+  # php, but APP_ROLE=payments-web routes exactly POST /webhooks/paystack and
+  # /webhooks/flutterwave and nothing else. It holds the payments key ring (to
+  # check signatures with the gateway key) and nothing else secret: no intake
+  # keys, no provider KEK, no web or mail secrets. No egress: it never calls a
+  # gateway; it only records the event and brings the payments worker's next
+  # check forward.
+  payments-web:
+    <<: *hardening
+    image: paxoficloud-php:${APP_VERSION:?APP_VERSION is required}
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/app.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-credential-keys.env"
+    environment:
+      <<: *app-environment
+      APP_ROLE: payments-web
+    tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
+    networks: [edge, data]
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  nginx:
+    <<: *hardening
+    image: paxoficloud-nginx:${APP_VERSION:?APP_VERSION is required}
+    # The master process drops to the nginx user for workers; no other privilege.
+    cap_add: [CHOWN, SETUID, SETGID]
+    ports: ["127.0.0.1:8080:8080"]
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+    networks: [edge]
+    depends_on:
+      php: {condition: service_healthy}
+      payments-web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health/live || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mysql:
+    image: mysql:8.4@sha256:6ea90827b1100f8f2ae306a539f86d2c264a26ed435a2a9f75551dd5c3aeb242
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/mysql.env"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --sql-mode=STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,ONLY_FULL_GROUP_BY
+    volumes: [mysql-data:/var/lib/mysql]
+    # Runs once, as root, when the data volume is empty (identity threat model §6.22).
+    configs:
+      - source: mysql-runtime-user
+        target: /docker-entrypoint-initdb.d/10-runtime-user.sh
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7@sha256:4fa24486b8bcca8eec45ee0eb166edc674795e53a2b53d1a9ef263eecebaac85
+    restart: unless-stopped
+    # The image's own unprivileged redis user (skips the root entrypoint step).
+    user: "999:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/redis.env"
+    # The password is fed to redis-server on stdin rather than as an argument,
+    # so it is never part of the process's argv.
+    command: ["sh", "-c", "printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" | exec redis-server - --appendonly yes --dir /data"]
+    volumes: [redis-data:/data]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+# §6.22: the web tier and the mail worker connect as paxoficloud_app, which gets
+# per-table grants from RuntimeGrants (db:grants, run by the schema owner after
+# every migration). The owner (MYSQL_USER) only gains GRANT OPTION on its own
+# schema; it cannot create users. Sourced by the MySQL entrypoint, so a failure
+# here stops the first start.
+configs:
+  mysql-runtime-user:
+    content: |
+      if [ -z "$${MYSQL_APP_PASSWORD:-}" ] || [ -z "$${MYSQL_USER:-}" ] || [ -z "$${MYSQL_DATABASE:-}" ]; then
+        echo 'runtime user: MYSQL_APP_PASSWORD, MYSQL_USER and MYSQL_DATABASE are required' >&2
+        exit 1
+      fi
+      docker_process_sql --database=mysql <<SQL
+      CREATE USER 'paxoficloud_app'@'%' IDENTIFIED BY '$${MYSQL_APP_PASSWORD}';
+      GRANT ALL PRIVILEGES ON $${MYSQL_DATABASE}.* TO '$${MYSQL_USER}'@'%' WITH GRANT OPTION;
+      SQL
+
+networks:
+  edge: {}
+  egress: {}
+  data:
+    internal: true
+
+volumes:
+  mysql-data: {}
+  redis-data: {}
