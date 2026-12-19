@@ -46,7 +46,7 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
 
     /**
      * The registrar whose check answers this name under the routing table
-     * (provisioning PV-287): its breaker guards the check before registration.
+     * (provisioning PV-288): its breaker guards the check before registration.
      *
      * @param array<string, string> $lookupVia zone => registrar; tests pass their own
      */

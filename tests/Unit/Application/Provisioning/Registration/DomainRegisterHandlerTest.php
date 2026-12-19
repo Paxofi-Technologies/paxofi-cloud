@@ -37,7 +37,7 @@ use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedDnsZones;
 use PHPUnit\Framework\TestCase;
 
-/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75, PV-287 to PV-289; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50, PV-T140. */
+/** THREAT-MODEL-PROVISIONING.md PV-15 to PV-20, PV-23, PV-28, PV-71 to PV-75, PV-288 to PV-290; PV-T10, PV-T12, PV-T13, PV-T19, PV-T48 to PV-T50, PV-T141. */
 final class DomainRegisterHandlerTest extends TestCase
 {
     private InMemoryDomainCostStore $costs;
@@ -486,7 +486,7 @@ final class DomainRegisterHandlerTest extends TestCase
 
     public function testTheCheckWaitsBehindTheBreakerOfTheRegistrarThatAnswersIt(): void
     {
-        // PV-287, PV-288, PV-T140: go54 holds the line, but DomainNameAPI answers the check, so its breaker decides.
+        // PV-288, PV-289, PV-T141: go54 holds the line, but DomainNameAPI answers the check, so its breaker decides.
         $circuit = new RecordingCircuit(['domainnameapi' => 300]);
         $outcome = $this->handler(circuit: $circuit)->run(self::job());
 
@@ -505,7 +505,7 @@ final class DomainRegisterHandlerTest extends TestCase
 
     public function testOutagesCountAgainstTheBreakerButCredentialProblemsDoNot(): void
     {
-        // PV-289: the job's own outcome is unchanged; only what the breaker hears is new.
+        // PV-290: the job's own outcome is unchanged; only what the breaker hears is new.
         $cases = [
             [new RegistrarUnavailable('transport'), 'transport'],
             [new RegistrarUnavailable('provider_error'), 'registrar_error'],

@@ -154,6 +154,12 @@ jobs:
           ZAP_SCAN: "1"
         run: APP_VERSION="${GITHUB_SHA}" deploy/staging/smoke-test.sh
 
+      # The staging scan reaches Cloudflare Access with the service-token
+      # headers that zap-hooks.py adds; local stubs prove the headers reach the
+      # scanned origin only and that a refused scan fails (SEC-010).
+      - name: ZAP sends the Access token to the scanned host only
+        run: deploy/staging/test-zap-access.sh
+
       # The production container set (APP_ENV=production, DP-4 tmpfs, write
       # switches) from the same images. ZAP already ran on the staging set.
       - name: Run the production runtime and verify its production-only behaviour

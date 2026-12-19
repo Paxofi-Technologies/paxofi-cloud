@@ -50,7 +50,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
      * @param array<string, string> $costEnvironments provider => cost snapshot environment
      * @param list<string>|null $nameServers from NameServers::fromSetting(); null = invalid setting
      * @param list<DnsZones> $zones our DNS servers: the simulator for simulated registrars, PowerDNS for real ones
-     * @param ProviderCircuit|null $checkCircuit PV-287: the registrar breakers, which also guard the check before registration
+     * @param ProviderCircuit|null $checkCircuit PV-288: the registrar breakers, which also guard the check before registration
      * @param (\Closure(int, int): int)|null $random inclusive random integer, for tests
      */
     public function __construct(
@@ -231,7 +231,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         if ($this->availability === null) {
             return JobOutcome::needsStaff('availability_unchecked');
         }
-        // PV-287, PV-288: the check waits behind the breaker of the registrar that answers it, keeping its attempt.
+        // PV-288, PV-289: the check waits behind the breaker of the registrar that answers it, keeping its attempt.
         $checkedBy = RoutedAvailabilityChecker::checkedBy($line->domain);
         $wait = $this->checkCircuit?->wait($checkedBy) ?? 0;
         if ($wait > 0) {
@@ -242,7 +242,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         try {
             $answer = $this->availability->checkAvailability([$line->domain])[$line->domain] ?? null;
         } catch (RegistrarUnavailable $e) {
-            // PV-289: an outage counts against the breaker; a credential problem does not.
+            // PV-290: an outage counts against the breaker; a credential problem does not.
             $failure = match ($e->reason) {
                 'transport' => 'transport',
                 'provider_error' => 'registrar_error',
@@ -262,7 +262,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         } catch (\InvalidArgumentException) {
             return JobOutcome::retry('availability_unknown');
         }
-        // PV-289: the registrar answered, whatever it said about the name.
+        // PV-290: the registrar answered, whatever it said about the name.
         $this->checkCircuit?->record($checkedBy, JobOutcome::succeeded());
         if ($answer === null) {
             return JobOutcome::needsStaff('availability_unchecked');

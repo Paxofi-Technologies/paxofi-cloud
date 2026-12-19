@@ -124,7 +124,7 @@ final class RoutedAvailabilityCheckerTest extends TestCase
 
     public function testTheCheckBeforeRegistrationNamesTheRegistrarWhoseBreakerItWaitsBehind(): void
     {
-        // PV-287: with no zone listed, DomainNameAPI answers every name, Nigerian ones included.
+        // PV-288: with no zone listed, DomainNameAPI answers every name, Nigerian ones included.
         foreach (['example.com.ng', 'EXAMPLE.NG', 'example.com'] as $domain) {
             self::assertSame(RoutedAvailabilityChecker::DEFAULT_CHECK, RoutedAvailabilityChecker::checkedBy($domain), $domain);
         }
