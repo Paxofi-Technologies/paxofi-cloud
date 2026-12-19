@@ -12,6 +12,10 @@ import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
 import { SecurityScreen } from './screens/SecurityScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
+import { LandingPage } from './site/LandingPage';
+import { PricesPage } from './site/PricesPage';
+import { PublicSearchPage } from './site/PublicSearchPage';
+import { AcceptableUsePage, CookiesPage, PrivacyPage, RefundsPage, TermsPage } from './site/legal/LegalTexts';
 import { fetchMfaStatus } from './lib/mfa';
 import { paymentIdForPath } from './lib/payments';
 import { can, fetchSession, signOut, type SessionState } from './lib/session';
@@ -68,12 +72,35 @@ export interface AppProps {
 
 const assign = (to: string): void => window.location.assign(to);
 
+/** The longest name the search box accepts from the address bar (a full domain is at most 253 characters). */
+const MAX_SEARCH_NAME = 253;
+
+/** The name in /search?name=…, used only as the search box's text (PW-6). */
+export function searchedName(search: string): string {
+  const name = new URLSearchParams(search).get('name') ?? '';
+  return name.length <= MAX_SEARCH_NAME ? name : '';
+}
+
+/** Always the same-origin search page; the name is encoded by URLSearchParams (PW-6). */
+export function searchPath(name: string): string {
+  return name === '' ? '/search' : `/search?${new URLSearchParams({ name }).toString()}`;
+}
+
 /**
- * Pages are chosen by path. Everything except sign-up, verification,
- * password reset and sign-in needs a session: the portal asks the API who is signed in and sends
- * anyone else to /sign-in (threat model §6.11).
+ * Pages are chosen by path. The public website (search, prices, legal pages), sign-up, verification,
+ * password reset and sign-in need no session. Everything else does: the portal asks the API who is
+ * signed in and sends anyone else to /sign-in (threat model §6.11), except at /, where a visitor
+ * sees the landing page.
  */
 export function App({ path = window.location.pathname, search = window.location.search, fetchImpl, navigate = assign }: AppProps) {
+  // The public website (THREAT-MODEL-PUBLIC-WEBSITE.md PW-4): these pages never ask who is signed in.
+  if (path === '/search') return <PublicSearchPage initialName={searchedName(search)} fetchImpl={fetchImpl} />;
+  if (path === '/prices') return <PricesPage fetchImpl={fetchImpl} onPick={(tld) => navigate(searchPath(`yourname.${tld}`))} />;
+  if (path === '/legal/terms') return <TermsPage />;
+  if (path === '/legal/privacy') return <PrivacyPage />;
+  if (path === '/legal/acceptable-use') return <AcceptableUsePage />;
+  if (path === '/legal/refunds') return <RefundsPage />;
+  if (path === '/legal/cookies') return <CookiesPage />;
   if (path === '/register') return <RegisterScreen fetchImpl={fetchImpl} />;
   if (path === '/verify-email') return <VerifyEmailScreen fetchImpl={fetchImpl} />;
   if (path === '/reset-password') return <ResetPasswordScreen fetchImpl={fetchImpl} />;
@@ -111,6 +138,11 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     void fetchSession(fetchImpl).then((next) => {
       if (!active) return;
       if (next.kind === 'signed_out') {
+        // A visitor at / sees the public landing page; no other portal call is made (PW-4).
+        if (path === '/') {
+          setState(next);
+          return;
+        }
         const wanted = screenForPath(path);
         const payment = paymentIdForPath(path);
         if (payment !== null) navigate(`/sign-in?next=${encodeURIComponent(`/billing/payments/${payment}`)}`);
@@ -128,6 +160,9 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     };
   }, [fetchImpl, navigate, attempt, path]);
 
+  if (state !== 'loading' && state.kind === 'signed_out' && path === '/') {
+    return <LandingPage onSearch={(name) => navigate(searchPath(name))} />;
+  }
   if (state === 'loading' || state.kind === 'signed_out') {
     return (
       <p className="pc-loading" role="status">

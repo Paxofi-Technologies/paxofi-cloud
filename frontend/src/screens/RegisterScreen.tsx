@@ -157,6 +157,17 @@ export function RegisterScreen({ fetchImpl }: RegisterScreenProps) {
           error={errors.acceptTerms}
           label="I agree to the PaxofiCloud Terms of Service and Privacy Policy."
         />
+        <p className="pc-small pc-muted">
+          Read the{' '}
+          <a href="/legal/terms" target="_blank" rel="noopener noreferrer">
+            Terms of Service
+          </a>{' '}
+          and the{' '}
+          <a href="/legal/privacy" target="_blank" rel="noopener noreferrer">
+            Privacy Policy
+          </a>{' '}
+          (each opens in a new tab).
+        </p>
         {typeof siteKey === 'string' && <Turnstile siteKey={siteKey} action="register" onToken={setToken} resetSignal={resetSignal} />}
         <Button type="submit" block loading={loading}>
           Create account

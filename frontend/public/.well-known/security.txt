@@ -1,0 +1,7 @@
+# PaxofiCloud security contact (RFC 9116). Please report vulnerabilities
+# privately; do not open a public issue.
+Contact: https://github.com/Paxofi-Technologies/paxofi-cloud/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://github.com/Paxofi-Technologies/paxofi-cloud/blob/main/SECURITY.md
+Canonical: https://cloud.paxofi.com/.well-known/security.txt
