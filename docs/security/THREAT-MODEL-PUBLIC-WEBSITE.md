@@ -90,7 +90,7 @@ Boundaries:
 
 | ID | Risk | Why accepted |
 |---|---|---|
-| PW-R1 | Legal texts are drafts until counsel reviews them | This is the CEO's item E in the launch plan. The draft notice (PW-8) stays until then, and launch readiness checks it. |
+| PW-R1 | ~~Legal texts are drafts until counsel reviews them~~ | Closed 19 Dec 2026: the CEO confirmed counsel's approval of version 2026-12-19 and authorised publishing it; `LEGAL_TEXT_APPROVED` is on. Later changes need a new version and approval (PW-8). |
 | PW-R2 | Cloudflare may set its own strictly necessary cookies (bot management, Turnstile) that our code does not control | They are security cookies set by our CDN. The Cookie Policy names them as Cloudflare's, with their purpose. |
 | PW-R3 | security.txt points to GitHub rather than a security email address | It is the channel SECURITY.md already uses. A dedicated mailbox is a CEO decision and can be added as a second `Contact` line. |
 | PW-R4 | The site is served from the app host (`cloud.paxofi.com`), not a separate marketing host | This is one origin with one CSP and no extra attack surface. Moving it later is a deploy change only. |
@@ -100,3 +100,4 @@ Boundaries:
 | Date | Change | By |
 |---|---|---|
 | 2026-12-19 | Baseline, written before code (launch plan item B) | Claude (security engineering) |
+| 2026-12-19 | PW-R1 closed: counsel's approval of the legal texts confirmed by the CEO; draft notice removed | Claude (security engineering) |

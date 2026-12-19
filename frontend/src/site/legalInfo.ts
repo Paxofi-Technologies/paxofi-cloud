@@ -1,11 +1,15 @@
 /**
  * Public website legal settings (THREAT-MODEL-PUBLIC-WEBSITE.md PW-8).
  *
- * LEGAL_TEXT_APPROVED stays false until counsel has approved the texts and the
+ * LEGAL_TEXT_APPROVED is true only once counsel has approved the texts and the
  * CEO has recorded that approval on the pull request that turns it on. While it
  * is false every legal page says it is a draft.
+ *
+ * 19 Dec 2026: the CEO confirmed that counsel approves the texts of version
+ * 2026-12-19 and authorised publishing them as final (recorded on PR #288).
+ * Any change to a legal text needs a new version and a new approval.
  */
-export const LEGAL_TEXT_APPROVED = false;
+export const LEGAL_TEXT_APPROVED = true;
 
 /**
  * The version of the Terms of Service and Privacy Policy. It must equal the
