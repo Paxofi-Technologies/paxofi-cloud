@@ -118,6 +118,13 @@ final readonly class MysqlOrderStore implements OrderStore
                             'consent' => $line->publicConsentAt === null ? null : self::utc($line->publicConsentAt),
                         ],
                     );
+                    if ($line->sealedAuthCode !== null) {
+                        // PV-261: the sealed transfer code is stored with its line, in the same transaction.
+                        $this->connection->execute(
+                            'INSERT INTO domain_transfers_in (order_id, line_no, sealed_auth_code, created_at) VALUES (:order, :no, :sealed, :created)',
+                            ['order' => $order->orderId, 'no' => $i + 1, 'sealed' => $line->sealedAuthCode, 'created' => $placed],
+                        );
+                    }
                 }
                 $b = $order->billTo;
                 $this->connection->execute(

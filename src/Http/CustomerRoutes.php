@@ -74,6 +74,10 @@ final class CustomerRoutes
         // Renewal (provisioning PV-140): the quote is read-only; placing it is an order.
         'GET /api/v1/domains/renewal' => 'domains.view',
         'POST /api/v1/domains/renewal' => 'orders.place',
+        // Transfer in (provisioning PV-258): quoting and placing are buying; the list is read-only.
+        'GET /api/v1/domains/transfer-in' => 'orders.place',
+        'POST /api/v1/domains/transfer-in' => 'orders.place',
+        'GET /api/v1/domains/transfers' => 'domains.view',
         // Auto-renew from credit (provisioning PV-236, PV-243): turning it on authorises future payments.
         'GET /api/v1/domains/auto-renew' => 'domains.view',
         'POST /api/v1/domains/auto-renew' => 'payments.make',

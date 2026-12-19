@@ -9,6 +9,8 @@ use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferredDomain;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewedDomain;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -215,6 +217,32 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domain_renewals'), 'a second record of the same line is a no-op');
         self::assertDenied($app, 'UPDATE domain_renewals SET expires_at = expires_at + INTERVAL 1 YEAR');
         self::assertDenied($app, 'DELETE FROM domain_renewals');
+    }
+
+    public function testTheRuntimeUserMarksRecordsAndPurgesATransferInButNeverRewritesOrDeletesIt(): void
+    {
+        // Provisioning PV-262, PV-267: the store's own statements, as the runtime user (UPDATE only on the code, purge and progress columns).
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        $owner = self::pdo();
+        $owner->exec("INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, whois_privacy)
+                    VALUES (REPEAT('o', 32), 2, 'domain_transfer_in', 'moving-test.com', 1, 100, 0, 100, 100, 'domainnameapi', 50, 'USD', REPEAT('f', 32), 'private')");
+        $owner->exec("INSERT INTO domain_transfers_in (order_id, line_no, sealed_auth_code, created_at) VALUES (REPEAT('o', 32), 2, REPEAT('s', 80), NOW(6))");
+
+        $app = self::runtime();
+        $runtime = new PdoConnection($app);
+        $store = new MysqlDomainTransfersIn($runtime, new PdoRepository($app), new TransactionManager($runtime));
+        $at = new \DateTimeImmutable('2026-12-19 09:00:00 UTC');
+        $store->markSent(str_repeat('o', 32), 2, $at);
+        $done = static fn (): TransferredDomain => new TransferredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 2, 'moving-test.com', 'domainnameapi', true, $at, $at->modify('+1 year'));
+        $store->record($done());
+        $store->record($done());
+        self::assertEquals(1, self::scalar($app, "SELECT COUNT(*) FROM domains WHERE name = 'moving-test.com'"), 'a second record of the same line is a no-op');
+        self::assertNull(self::scalar($app, 'SELECT sealed_auth_code FROM domain_transfers_in'), 'the code is purged on completion');
+        self::assertDenied($app, 'UPDATE domain_transfers_in SET created_at = NOW(6)');
+        self::assertDenied($app, "UPDATE domain_transfers_in SET order_id = REPEAT('x', 32)");
+        self::assertDenied($app, 'DELETE FROM domain_transfers_in');
     }
 
     public function testTheRuntimeUserQueuesAndRunsPrivacyChangesButNeverRewritesWhoAskedOrTheConsent(): void

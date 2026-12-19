@@ -107,6 +107,13 @@ use PaxofiCloud\Application\Provisioning\Registration\RegistrarCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\NameServers;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
+use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
+use PaxofiCloud\Application\Provisioning\TransferIn\CircuitBreakingTransferrer;
+use PaxofiCloud\Application\Provisioning\TransferIn\DomainTransferInHandler;
+use PaxofiCloud\Application\Provisioning\TransferIn\DomainTransferrer;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferCodePurge;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
+use PaxofiCloud\Infrastructure\Secrets\SealedTransferCodes;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
@@ -479,7 +486,7 @@ final readonly class CliProvider implements Provider
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
             // PV-118: the same registrars, unwrapped, change privacy after registration; handed back through $privacyChangers.
-            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
+            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null, ?DomainTransferInHandler &$transferHandler = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -551,6 +558,26 @@ final readonly class CliProvider implements Provider
                     $audit,
                     new SystemClock(),
                 );
+                // PV-265, PV-268: transfers in, behind the same breaker, only at registrars with a transfer call here (on staging, the
+                // simulator). The provider worker alone holds the intake secret key that opens the sealed codes (PV-261, PC-6).
+                $transferrers = array_values(array_map(
+                    static fn (DomainTransferrer $registrar): CircuitBreakingTransferrer => new CircuitBreakingTransferrer($registrar, $circuit),
+                    array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainTransferrer && in_array($r->provider(), DomainTransferIn::transferableIn($appEnv), true)),
+                ));
+                $intakePublic = getenv('CREDENTIAL_INTAKE_PUBLIC_KEY');
+                $intakeSecret = getenv('CREDENTIAL_INTAKE_SECRET_KEY');
+                if ($transferrers !== [] && is_string($intakePublic) && $intakePublic !== '' && is_string($intakeSecret) && $intakeSecret !== '') {
+                    $transferHandler = new DomainTransferInHandler(
+                        new MysqlDomainTransfersIn(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        $transferrers,
+                        new SealedTransferCodes(SealedBox::forOpening($intakePublic, $intakeSecret)),
+                        $costStore,
+                        $costEnvironments,
+                        Resolve::get($c, FxRateStore::class),
+                        $audit,
+                        new SystemClock(),
+                    );
+                }
                 $registrars = array_map(static fn (DomainRegistrar $registrar): DomainRegistrar => new CircuitBreakingRegistrar($registrar, $circuit), $registrars);
 
                 return new DomainRegisterHandler(
@@ -598,7 +625,8 @@ final readonly class CliProvider implements Provider
             ), static function () use ($c, $registrationHandler, $appEnv): ProvisioningWorker {
                 $registrars = [];
                 $renewHandler = null;
-                $handler = $registrationHandler($registrars, $renewHandler);
+                $transferHandler = null;
+                $handler = $registrationHandler($registrars, $renewHandler, $transferHandler);
                 // PV-120: only the registrars whose privacy call is built.
                 $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
                 // PV-171: only the registrars whose name server call is built.
@@ -608,7 +636,7 @@ final readonly class CliProvider implements Provider
                 return new ProvisioningWorker(
                     self::provisioningJobs($c),
                     new SystemClock(),
-                    $renewHandler instanceof DomainRenewHandler ? [$handler, $renewHandler] : [$handler],
+                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : [])],
                     alerts: $alerts,
                     logger: Resolve::get($c, Logger::class),
                     privacy: new DomainPrivacyWorker(
@@ -643,6 +671,12 @@ final readonly class CliProvider implements Provider
                         new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                         Resolve::get($c, EmailOutbox::class),
                         Resolve::get($c, AuditTrail::class),
+                        new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-262: sealed transfer codes of transfers that will never be sent are purged.
+                    transferCodes: new TransferCodePurge(
+                        new MysqlDomainTransfersIn(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                         new SystemClock(),
                         Resolve::get($c, Logger::class),
                     ),

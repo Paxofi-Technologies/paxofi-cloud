@@ -40,6 +40,11 @@ use PaxofiCloud\Application\Checkout\Checkout;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
+use PaxofiCloud\Http\Controllers\DomainTransfersController;
+use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
+use PaxofiCloud\Infrastructure\Secrets\SealedBox;
+use PaxofiCloud\Infrastructure\Secrets\SealedTransferCodes;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Application\Domains\Dns\DomainDns;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
@@ -239,6 +244,29 @@ final class CommerceProvider implements Provider
                 is_string($terms) ? $terms : '',
                 DomainRenewal::renewableIn(is_string($env) ? $env : ''),
             );
+        });
+        // Transfer in (THREAT-MODEL-PROVISIONING.md §4.32): an ordinary order; the code is sealed to the provider
+        // worker's intake key (PV-261), so this tier can store it but never read it back. Without the key, no transfers.
+        $container->singleton(DomainTransfersController::class, static function (Container $c): DomainTransfersController {
+            $config = Resolve::get($c, Configuration::class);
+            $terms = $config->get('identity.terms_version');
+            $env = $config->get('app.env');
+            $publicKey = getenv('CREDENTIAL_INTAKE_PUBLIC_KEY');
+
+            return new DomainTransfersController(new DomainTransferIn(
+                new MysqlDomainTransfersIn(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                Resolve::get($c, ExtensionQuotes::class),
+                new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlTaxRateStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, MysqlOrderStore::class),
+                new MysqlNamedLock(Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                is_string($terms) ? $terms : '',
+                DomainTransferIn::transferableIn(is_string($env) ? $env : ''),
+                is_string($publicKey) && $publicKey !== '' ? new SealedTransferCodes(SealedBox::forSealing($publicKey)) : null,
+            ), Resolve::get($c, Sessions::class));
         });
         // Account credit (THREAT-MODEL-PAYMENTS.md §16): read from the ledger, spent only by the auto-renew run.
         $container->singleton(AccountCredit::class, static fn (Container $c): AccountCredit => new MysqlAccountCredit(

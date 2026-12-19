@@ -205,6 +205,11 @@ final class AuditEventType
     public const string DOMAIN_DNS_ZONE_NOT_CREATED = 'domain.dns_zone_not_created';
     /** DM-16: the registrar refused the name after its zone was created, and the zone could not be removed. */
     public const string DOMAIN_DNS_ZONE_LEFT = 'domain.dns_zone_left';
+    // Transfer in (THREAT-MODEL-PROVISIONING.md PV-271): order, line, domain id and fixed codes only; never the name or the transfer code.
+    public const string DOMAIN_TRANSFER_IN_SENT = 'domain.transfer_in_sent';
+    public const string DOMAIN_TRANSFER_IN_COMPLETED = 'domain.transfer_in_completed';
+    public const string DOMAIN_TRANSFER_IN_REJECTED = 'domain.transfer_in_rejected';
+    public const string DOMAIN_TRANSFER_IN_NEEDS_STAFF = 'domain.transfer_in_needs_staff';
 
     private function __construct()
     {
