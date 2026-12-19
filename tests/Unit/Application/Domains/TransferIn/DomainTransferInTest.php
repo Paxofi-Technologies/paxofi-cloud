@@ -146,6 +146,7 @@ final class DomainTransferInTest extends TestCase
 
         self::assertFalse($placed['replayed']);
         $order = $this->orders->orders[$placed['order_id']];
+        self::assertTrue($order->flaggedForReview, 'PV-287: held for a staff check once paid');
         self::assertCount(1, $order->lines);
         $line = $order->lines[0];
         self::assertSame('domain_transfer_in', $line->kind());
@@ -159,6 +160,7 @@ final class DomainTransferInTest extends TestCase
         $event = $this->audit->events[0];
         self::assertSame(AuditEventType::ORDER_PLACED, $event->type);
         self::assertSame('domain_transfer_in', $event->details['kind']);
+        self::assertTrue($event->details['flagged']);
         $details = json_encode($event->details, JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('alice-shop.com', $details, 'PV-271');
         self::assertStringNotContainsString(self::CODE, $details);
@@ -291,7 +293,7 @@ final class DomainTransferInTest extends TestCase
         self::assertSame('starting', TransferInView::stateOf('fulfilling', 'queued', false, false));
         self::assertSame('at_registrar', TransferInView::stateOf('fulfilling', 'retry_wait', true, false));
         self::assertSame('with_staff', TransferInView::stateOf('fulfilling', 'needs_staff', true, false));
-        self::assertSame('with_staff', TransferInView::stateOf('fraud_review', null, false, false));
+        self::assertSame('checking', TransferInView::stateOf('fraud_review', null, false, false));
         self::assertSame('refused', TransferInView::stateOf('failed', 'failed', true, false));
         self::assertSame('completed', TransferInView::stateOf('fulfilled', 'succeeded', true, true));
     }

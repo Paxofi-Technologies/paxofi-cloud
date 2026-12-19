@@ -17,6 +17,8 @@ final readonly class TransferInView
     public const string COMPLETED = 'completed';
     public const string REFUSED = 'refused';
     public const string WITH_STAFF = 'with_staff';
+    /** PV-287: paid and waiting for the staff check before it starts. */
+    public const string CHECKING = 'checking';
     public const string CANCELLED = 'cancelled';
 
     public function __construct(
@@ -40,7 +42,8 @@ final readonly class TransferInView
             $orderStatus === 'pending_payment' => self::AWAITING_PAYMENT,
             in_array($orderStatus, ['expired', 'cancelled'], true) => self::CANCELLED,
             $jobState === 'failed' || in_array($orderStatus, ['refunded', 'failed'], true) => self::REFUSED,
-            $jobState === 'needs_staff' || $orderStatus === 'fraud_review' => self::WITH_STAFF,
+            $orderStatus === 'fraud_review' => self::CHECKING,
+            $jobState === 'needs_staff' => self::WITH_STAFF,
             $sent => self::AT_REGISTRAR,
             default => self::STARTING,
         };

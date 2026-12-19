@@ -7,7 +7,7 @@ import { nameServerChangeOpen } from '../lib/nameServers';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait, type ApiResult } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, makeDomainPrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob, type AdminOrderDomain } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, makeDomainPrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob, type AdminOrderDomain, type AdminOrderLine } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -148,6 +148,9 @@ const JOB_ACTION_LABELS: Record<StaffJobAction, string> = {
   register_again: 'Register again',
   give_up: 'Give up',
 };
+
+/** PV-287: every transfer in is held for a staff check, so its hold is not a country mismatch. */
+const isTransferIn = (lines: readonly AdminOrderLine[]): boolean => lines.some((l) => l.kind === 'domain_transfer_in');
 
 function OrderStatus({ status }: { status: string }) {
   return <Badge tone={ORDER_STATUS_TONES[status] ?? 'neutral'}>{ORDER_STATUS_LABELS[status] ?? status}</Badge>;
@@ -895,7 +898,13 @@ function OrderDetailBody({
           {back}
         </div>
       </div>
-      {order.flagged && <Alert tone="warning">This order was flagged for review when it was placed (billing country {order.billingCountry}, visitor country {order.visitorCountry ?? 'unknown'}).</Alert>}
+      {order.flagged && (
+        <Alert tone="warning">
+          {isTransferIn(lines)
+            ? 'Every domain transfer in is held for a staff check once paid. Release it to start the transfer, or cancel and refund it in full.'
+            : `This order was flagged for review when it was placed (billing country ${order.billingCountry}, visitor country ${order.visitorCountry ?? 'unknown'}).`}
+        </Alert>
+      )}
       {outsideRefunds.some((r) => r.recordedCreditNote === null && r.status !== 'failed') && (
         <Alert tone="warning">Money was refunded on this order from a payment gateway's dashboard, outside PaxofiCloud. Until it is recorded there is no credit note and the ledger is not changed. Check it with the customer and Finance, then record it below once the gateway shows it completed.</Alert>
       )}
@@ -1573,6 +1582,7 @@ function ReleaseOrderForm({
   const [saving, setSaving] = useState(false);
   const reasonId = useId();
   const { order } = detail;
+  const transfer = isTransferIn(detail.lines);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1608,10 +1618,19 @@ function ReleaseOrderForm({
     <form onSubmit={(e) => void submit(e)} aria-label="Release the order for delivery">
       <fieldset className="pc-form-section">
         <legend>Order {order.number}</legend>
-        <p>
-          Held because the billing country ({order.billingCountry}) has a lower tax rate than where the customer was when ordering ({order.visitorCountry ?? 'unknown'}).
-        </p>
-        <p className="pc-muted">Releasing starts the registrations at once and cannot be undone. The customer is not emailed about the review.</p>
+        {transfer ? (
+          <>
+            <p>Held because every domain transfer in is checked by a person before it starts. Check that the account and the payment look right before you release it.</p>
+            <p className="pc-muted">Releasing sends the transfer to the registry at once and cannot be undone. The customer sees the transfer as being checked until then.</p>
+          </>
+        ) : (
+          <>
+            <p>
+              Held because the billing country ({order.billingCountry}) has a lower tax rate than where the customer was when ordering ({order.visitorCountry ?? 'unknown'}).
+            </p>
+            <p className="pc-muted">Releasing starts the registrations at once and cannot be undone. The customer is not emailed about the review.</p>
+          </>
+        )}
         <div className="pc-field">
           <label className="pc-field__label" htmlFor={reasonId}>
             Reason

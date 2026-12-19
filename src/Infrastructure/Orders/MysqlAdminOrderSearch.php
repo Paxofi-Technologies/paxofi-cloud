@@ -122,6 +122,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
 
         $lines = array_map(static fn (array $l): array => [
             'domain' => Row::string($l, 'domain'),
+            // PV-287: a held transfer is explained as a transfer check, not a country mismatch.
+            'kind' => Row::string($l, 'kind'),
             'years' => Row::int($l, 'years'),
             'price_minor' => Row::int($l, 'price_minor'),
             'tax_minor' => Row::int($l, 'tax_minor'),
@@ -131,7 +133,7 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'whois_privacy' => WhoisPrivacy::ofStored(Row::int($l, 'staff_private') === 1 ? 'private' : (is_string($l['whois_privacy'] ?? null) ? $l['whois_privacy'] : null))->value,
             'whois_staff_private' => Row::int($l, 'staff_private') === 1,
         ], $this->repository->fetchAll(
-            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.registrar, l.whois_privacy,
+            'SELECT l.domain, l.kind, l.years, l.price_minor, l.tax_minor, l.total_minor, l.registrar, l.whois_privacy,
                     (p.order_id IS NOT NULL) AS staff_private
              FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
              WHERE l.order_id = :id ORDER BY l.line_no',

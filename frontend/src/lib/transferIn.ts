@@ -18,7 +18,7 @@ export interface TransferQuote {
   privacy: { offered: boolean; byRegistry: boolean };
 }
 
-export type TransferState = 'awaiting_payment' | 'starting' | 'at_registrar' | 'completed' | 'refused' | 'with_staff' | 'cancelled';
+export type TransferState = 'awaiting_payment' | 'checking' | 'starting' | 'at_registrar' | 'completed' | 'refused' | 'with_staff' | 'cancelled';
 
 export interface TransferItem {
   domain: string;
@@ -35,6 +35,7 @@ export const AUTH_CODE = /^[\x21-\x7E]{6,64}$/;
 
 export const TRANSFER_STATE_LABELS: Readonly<Record<TransferState, string>> = {
   awaiting_payment: 'Waiting for payment',
+  checking: 'Being checked',
   starting: 'Starting',
   at_registrar: 'Waiting for the current registrar',
   completed: 'Transferred',
@@ -46,6 +47,7 @@ export const TRANSFER_STATE_LABELS: Readonly<Record<TransferState, string>> = {
 /** PV-270: what the customer can do while a transfer waits, or what happened. */
 export const TRANSFER_STATE_HELP: Readonly<Record<TransferState, string>> = {
   awaiting_payment: 'Pay the invoice in Billing to start the transfer.',
+  checking: 'We check every transfer before it starts. You do not need to do anything, and we will start it once the check is done.',
   starting: 'We are sending the transfer to the registry.',
   at_registrar:
     'Make sure the domain is unlocked at your current registrar, and approve the transfer if they email you. Most transfers finish within 5 days; we check every 6 hours.',
