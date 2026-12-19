@@ -129,5 +129,7 @@ final class RoutedAvailabilityCheckerTest extends TestCase
             self::assertSame(RoutedAvailabilityChecker::DEFAULT_CHECK, RoutedAvailabilityChecker::checkedBy($domain), $domain);
         }
         self::assertSame('domainnameapi', RoutedAvailabilityChecker::DEFAULT_CHECK);
+        // A zone listed later is checked, and guarded, by its own registrar.
+        self::assertSame('go54', RoutedAvailabilityChecker::checkedBy('example.com.NG', ['ng' => 'go54']));
     }
 }

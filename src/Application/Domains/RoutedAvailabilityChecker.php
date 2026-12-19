@@ -47,12 +47,14 @@ final readonly class RoutedAvailabilityChecker implements AvailabilityChecker
     /**
      * The registrar whose check answers this name under the routing table
      * (provisioning PV-287): its breaker guards the check before registration.
+     *
+     * @param array<string, string> $lookupVia zone => registrar; tests pass their own
      */
-    public static function checkedBy(string $domain): string
+    public static function checkedBy(string $domain, array $lookupVia = self::LOOKUP_VIA): string
     {
         $labels = explode('.', strtolower($domain));
 
-        return self::LOOKUP_VIA[end($labels)] ?? self::DEFAULT_CHECK;
+        return $lookupVia[end($labels)] ?? self::DEFAULT_CHECK;
     }
 
     /** The registrar that checks this extension, or null for the default check. */

@@ -32,6 +32,7 @@ use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
 use PaxofiCloud\Tests\Support\PricingFixtures;
+use PaxofiCloud\Tests\Support\RecordingCircuit;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedDnsZones;
 use PHPUnit\Framework\TestCase;
@@ -483,34 +484,10 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $zones->zonesDeleted);
     }
 
-    /** A breaker that is open for some providers and records what each call reported. */
-    private static function circuit(array $open = []): ProviderCircuit
-    {
-        return new class ($open) implements ProviderCircuit {
-            /** @var list<array{string, ?string, ?string}> provider, result, code */
-            public array $records = [];
-
-            /** @param array<string, int> $open */
-            public function __construct(private array $open)
-            {
-            }
-
-            public function wait(string $provider): int
-            {
-                return $this->open[$provider] ?? 0;
-            }
-
-            public function record(string $provider, ?JobOutcome $outcome): void
-            {
-                $this->records[] = [$provider, $outcome?->result, $outcome?->code];
-            }
-        };
-    }
-
     public function testTheCheckWaitsBehindTheBreakerOfTheRegistrarThatAnswersIt(): void
     {
         // PV-287, PV-288, PV-T140: go54 holds the line, but DomainNameAPI answers the check, so its breaker decides.
-        $circuit = self::circuit(['domainnameapi' => 300]);
+        $circuit = new RecordingCircuit(['domainnameapi' => 300]);
         $outcome = $this->handler(circuit: $circuit)->run(self::job());
 
         self::assertSame([JobOutcome::DEFERRED, 'circuit_open', false], [$outcome->result, $outcome->code, $outcome->uncertain]);
@@ -520,7 +497,7 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $circuit->records, 'a deferral is not a result');
 
         // Another registrar's open breaker does not hold the check back.
-        $other = self::circuit(['go54' => 300]);
+        $other = new RecordingCircuit(['go54' => 300]);
         $this->handler([JobOutcome::succeeded('ref-1')], circuit: $other)->run(self::job());
         self::assertSame([['example.com.ng']], $this->checked);
         self::assertSame(['domainnameapi', JobOutcome::SUCCEEDED, null], $other->records[0]);
@@ -541,7 +518,7 @@ final class DomainRegisterHandlerTest extends TestCase
         ];
         foreach ($cases as $i => [$failure, $code]) {
             $this->answer = $failure;
-            $circuit = self::circuit();
+            $circuit = new RecordingCircuit();
             $this->handler(circuit: $circuit)->run(self::job());
             $expected = $code === null ? [] : [['domainnameapi', JobOutcome::RETRY, $code]];
             self::assertSame($expected, $circuit->records, (string) $i);
@@ -550,7 +527,7 @@ final class DomainRegisterHandlerTest extends TestCase
         // Any answer counts as answered: unknown, taken, or none for the name.
         foreach ([AvailabilityAnswer::failed('transport'), new AvailabilityAnswer('taken'), null] as $i => $answer) {
             $this->answer = $answer;
-            $circuit = self::circuit();
+            $circuit = new RecordingCircuit();
             $this->handler(circuit: $circuit)->run(self::job());
             self::assertSame([['domainnameapi', JobOutcome::SUCCEEDED, null]], $circuit->records, 'answer ' . $i);
         }
