@@ -5,7 +5,8 @@
 # High risk. Medium and lower are reported, not blocking. It sends no attack
 # payloads, so it is safe against staging.
 #   deploy/staging/zap-scan.sh <base-url> [report-dir]
-# The repository is public, so CI prints only alert names and counts; the full
+# The repository is public, so CI prints alert names and counts, plus the page
+# (site and path only) of each High risk alert so it can be found; the full
 # reports stay in the report directory on the machine that ran the scan.
 # Cloudflare Access (staging): set CF_ACCESS_ORIGIN (scheme://host, the
 # target's origin), CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET. The ZAP
@@ -64,11 +65,24 @@ fi
 # One line per alert type: risk, count, name, rule id.
 jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.count)\t\(.name) [\(.pluginid)]"' "$out/zap.json" | sort -r || true
 high="$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
+# Where each High risk alert was seen: scheme, host and path only. Query
+# strings, fragments and any user info are cut, and the evidence (the matched
+# text itself) never leaves the runner.
+high_pages="$(jq -r '.site[].alerts[] | select(.riskcode == "3") | . as $a | .instances[]?
+    | "\($a.name) [\($a.pluginid)]: \(.method // "GET") \(.uri | sub("[?#].*$"; "") | sub("^(?<s>[A-Za-z][A-Za-z0-9+.-]*://)[^/@]*@"; "\(.s)"))"' \
+  "$out/zap.json" | sort -u | head -n 20 || true)"
+if [ -n "$high_pages" ]; then
+  echo "High risk alert pages:"
+  printf '%s\n' "$high_pages" | sed 's/^/  /'
+fi
 medium="$(jq '[.site[].alerts[] | select(.riskcode == "2")] | length' "$out/zap.json")"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  # Names and counts only: the repository is public, so URLs and evidence stay on the runner.
-  { echo "### ZAP baseline"; echo; echo "High: $high · Medium: $medium"; echo; echo '| Risk | Count | Alert |'; echo '|---|---|---|';
-    jq -r '.site[].alerts[] | "| \(.riskdesc) | \(.count) | \(.name) [\(.pluginid)] |"' "$out/zap.json"; } >> "$GITHUB_STEP_SUMMARY" || true
+  # Names and counts, and High risk pages without query or evidence: the
+  # repository is public, so evidence and the full reports stay on the runner.
+  { echo "### ZAP baseline ($target)"; echo; echo "High: $high · Medium: $medium"; echo; echo '| Risk | Count | Alert |'; echo '|---|---|---|';
+    jq -r '.site[].alerts[] | "| \(.riskdesc) | \(.count) | \(.name) [\(.pluginid)] |"' "$out/zap.json"
+    if [ -n "$high_pages" ]; then echo; echo "High risk alert pages:"; echo; printf '%s\n' "$high_pages" | sed 's/^/- `/; s/$/`/'; fi
+  } >> "$GITHUB_STEP_SUMMARY" || true
 fi
 if [ "$high" -gt 0 ]; then
   echo "::error::ZAP found $high High risk alert type(s). Run deploy/staging/zap-scan.sh against a local stack for the details."

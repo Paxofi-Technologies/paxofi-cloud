@@ -61,8 +61,11 @@ their own PR.
 deploy/staging/zap-scan.sh http://127.0.0.1:8080/ ./zap-report   # needs Docker; full reports land in ./zap-report
 ```
 
-CI prints only alert names and counts because the repository is public; run
-the script against a local stack to see URLs and evidence.
+Because the repository is public, CI prints alert names and counts, and for
+High risk alerts only the page where ZAP saw each one (scheme, host and path;
+no query string and no evidence). The full reports stay on the runner; run the
+script against a local stack to see evidence. On staging both hosts are scanned
+before the step fails, so one red host never hides the other.
 
 ### Staging and Cloudflare Access
 
