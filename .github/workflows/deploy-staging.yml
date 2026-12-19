@@ -280,18 +280,26 @@ jobs:
       # service token authentication, so it admits the CI service token on
       # every request but issues no CF_Authorization cookie. zap-scan.sh has ZAP
       # send the token's two headers on each request to the host being scanned
-      # only, and stops unless Access admits ZAP. A High risk alert fails the
-      # run; only alert names and counts reach the public log. The step name is
-      # checked by deploy-production.yml (promotion), so keep it unchanged.
+      # only, and stops unless Access admits ZAP. Both hosts are always scanned;
+      # a High risk alert on either fails the run. The public log gets alert
+      # names and counts, plus the page (no query, no evidence) of each High
+      # alert. The step name is checked by deploy-production.yml (promotion),
+      # so keep it unchanged.
       - name: OWASP ZAP baseline against staging
         if: inputs.action == 'deploy'
         shell: bash
         run: |
           set -euo pipefail
           export CF_ACCESS_CLIENT_ID="$TUNNEL_SERVICE_TOKEN_ID" CF_ACCESS_CLIENT_SECRET="$TUNNEL_SERVICE_TOKEN_SECRET"
+          failed=""
           for host in cloud-staging.paxofi.com cloud-staging-admin.paxofi.com; do
-            CF_ACCESS_ORIGIN="https://$host" deploy/staging/zap-scan.sh "https://$host/" "$RUNNER_TEMP/zap-$host"
+            CF_ACCESS_ORIGIN="https://$host" deploy/staging/zap-scan.sh "https://$host/" "$RUNNER_TEMP/zap-$host" \
+              || failed="$failed $host"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::The ZAP baseline failed for:$failed"
+            exit 1
+          fi
 
       # First staff Security Admin (identity threat model §6.19). The address is
       # a secret, so it is masked and never printed; the agent logs neither value.
