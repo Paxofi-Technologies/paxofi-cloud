@@ -166,7 +166,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   }, [fetchImpl, navigate, attempt, path]);
 
   if (state !== 'loading' && state.kind === 'signed_out' && path === '/') {
-    return <LandingPage onSearch={(name) => navigate(searchPath(name))} />;
+    return <LandingPage onSearch={(name) => navigate(searchPath(name))} fetchImpl={fetchImpl} />;
   }
   if (state === 'loading' || state.kind === 'signed_out') {
     return (

@@ -201,21 +201,8 @@
 .pc-dns-value { max-width: 28rem; overflow-wrap: anywhere; font-family: var(--pc-font-family-mono); font-size: var(--pc-font-size-xs); }
 
 /* ---------- Public website (THREAT-MODEL-PUBLIC-WEBSITE.md PW-11) ---------- */
+/* Header, footer and homepage live in site.css. */
 .pc-site { display: flex; flex-direction: column; min-height: 100vh; }
-.pc-site__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pc-space-4); padding: var(--pc-space-4) var(--pc-space-6); background: var(--pc-semantic-surface-card); border-bottom: 1px solid var(--pc-semantic-border-default); }
-.pc-site__home { display: inline-flex; text-decoration: none; }
-.pc-site__nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pc-space-4); font-size: var(--pc-font-size-sm); }
-.pc-site__nav a[aria-current='page'] { font-weight: var(--pc-font-weight-semibold); }
-.pc-site__main { flex: 1; width: 100%; max-width: var(--pc-size-content); margin: 0 auto; padding: var(--pc-space-10) var(--pc-space-6); display: grid; gap: var(--pc-space-10); align-content: start; }
-.pc-site__main:focus { outline: none; }
-.pc-site__hero { display: grid; gap: var(--pc-space-5); max-width: 44rem; }
-.pc-site__hero h1 { font-size: var(--pc-font-size-3xl); }
-.pc-site__lead { font-size: var(--pc-font-size-lg); color: var(--pc-semantic-text-secondary); }
-.pc-site__features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pc-space-4); }
-@media (max-width: 720px) { .pc-site__features { grid-template-columns: minmax(0, 1fr); } }
-.pc-site__cta { display: grid; gap: var(--pc-space-3); justify-items: start; padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); background: var(--pc-semantic-surface-subtle); }
-.pc-site__footer { padding: var(--pc-space-6); border-top: 1px solid var(--pc-semantic-border-default); color: var(--pc-semantic-text-secondary); display: grid; gap: var(--pc-space-3); }
-.pc-site__footer ul { display: flex; flex-wrap: wrap; gap: var(--pc-space-2) var(--pc-space-5); margin: 0; padding: 0; list-style: none; font-size: var(--pc-font-size-sm); }
 .pc-cookie-notice { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pc-space-3); padding: var(--pc-space-4) var(--pc-space-6); background: var(--pc-semantic-surface-card); border-top: 1px solid var(--pc-semantic-border-strong); box-shadow: var(--pc-shadow-md); font-size: var(--pc-font-size-sm); }
 .pc-legal { display: grid; gap: var(--pc-space-5); max-width: 46rem; }
 .pc-legal section { display: grid; gap: var(--pc-space-3); }

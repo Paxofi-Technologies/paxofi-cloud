@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import './design/global.css';
 import './design/components.css';
 import './design/screens.css';
+import './design/site.css';
 import { App } from './App';
 
 const root = document.getElementById('root');

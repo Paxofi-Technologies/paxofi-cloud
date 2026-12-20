@@ -4,7 +4,8 @@ import { COOKIE_NOTICE_KEY, LEGAL_PAGES } from './legalInfo';
 
 /** Navigation for visitors. Every link is a fixed same-origin path (PW-6). */
 const NAV = [
-  { href: '/search', label: 'Find a domain' },
+  { href: '/search', label: 'Domains' },
+  { href: '/#servers', label: 'Cloud servers' },
   { href: '/prices', label: 'Prices' },
 ] as const;
 
@@ -44,48 +45,82 @@ export function CookieNotice() {
   );
 }
 
-/** The header, footer and cookie notice around every public page (PW-11). */
-export function PublicLayout({ current, children }: { current?: string; children: ReactNode }) {
+/** The header, footer and cookie notice around every public page (PW-11). `wide` lets the homepage run edge to edge. */
+export function PublicLayout({ current, wide = false, children }: { current?: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className="pc-site">
       <a className="pc-skip-link" href="#main">
         Skip to content
       </a>
       <header className="pc-site__header">
-        <a href="/" className="pc-site__home" aria-label="PaxofiCloud home">
-          <Logo />
-        </a>
-        <nav aria-label="Main" className="pc-site__nav">
-          {NAV.map((item) => (
-            <a key={item.href} href={item.href} aria-current={current === item.href ? 'page' : undefined}>
-              {item.label}
-            </a>
-          ))}
-          <a href="/sign-in">Sign in</a>
-          <a href="/register" className="pc-button pc-button--primary pc-button--sm">
-            Create account
+        <div className="pc-site__bar">
+          <a href="/" className="pc-site__home" aria-label="PaxofiCloud home">
+            <Logo inverse />
           </a>
-        </nav>
+          <nav aria-label="Main" className="pc-site__nav">
+            {NAV.map((item) => (
+              <a key={item.href} href={item.href} aria-current={current === item.href ? 'page' : undefined}>
+                {item.label}
+              </a>
+            ))}
+            <a href="/sign-in">Sign in</a>
+            <a href="/register" className="pc-site__signup">
+              Create account
+            </a>
+          </nav>
+        </div>
       </header>
-      <main id="main" className="pc-site__main" tabIndex={-1}>
+      <main id="main" className={wide ? 'pc-site__main pc-site__main--wide' : 'pc-site__main'} tabIndex={-1}>
         {children}
       </main>
       <footer className="pc-site__footer">
-        <nav aria-label="Legal">
-          <ul>
-            {LEGAL_PAGES.map((page) => (
-              <li key={page.path}>
-                <a href={page.path} aria-current={current === page.path ? 'page' : undefined}>
-                  {page.title}
-                </a>
+        <div className="pc-site__footer-grid">
+          <div>
+            <Logo inverse />
+            <p>Domains, hosting and cloud servers for Nigerian businesses.</p>
+          </div>
+          <nav aria-label="Products">
+            <h2>Products</h2>
+            <ul>
+              <li>
+                <a href="/search">Find a domain</a>
               </li>
-            ))}
-            <li>
-              <a href="/.well-known/security.txt">Report a security issue</a>
-            </li>
-          </ul>
-        </nav>
-        <p className="pc-small">© PaxofiCloud, a Paxofi Technologies service.</p>
+              <li>
+                <a href="/prices">Domain prices</a>
+              </li>
+              <li>
+                <a href="/#servers">Cloud servers</a>
+              </li>
+            </ul>
+          </nav>
+          <nav aria-label="Account">
+            <h2>Account</h2>
+            <ul>
+              <li>
+                <a href="/sign-in">Sign in</a>
+              </li>
+              <li>
+                <a href="/register">Create account</a>
+              </li>
+            </ul>
+          </nav>
+          <nav aria-label="Legal">
+            <h2>Legal</h2>
+            <ul>
+              {LEGAL_PAGES.map((page) => (
+                <li key={page.path}>
+                  <a href={page.path} aria-current={current === page.path ? 'page' : undefined}>
+                    {page.title}
+                  </a>
+                </li>
+              ))}
+              <li>
+                <a href="/.well-known/security.txt">Report a security issue</a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+        <p className="pc-site__copyright">© PaxofiCloud, a Paxofi Technologies service.</p>
       </footer>
       <CookieNotice />
     </div>
