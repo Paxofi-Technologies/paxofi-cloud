@@ -58,3 +58,6 @@ export const MailIcon = () => (
 export const PulseIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></svg>
 );
+export const PowerIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M12 3v9" /><path d="M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
+);

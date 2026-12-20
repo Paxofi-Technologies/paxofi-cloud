@@ -1219,6 +1219,9 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/refunds']);
     expect(adminPagesFor(['customer.mfa_reset']).map((p) => p.path)).toEqual(['/', '/account', '/two-step-resets']);
+    // Operating switches (OS-8): anyone who can view sees the page; changing is checked again by the API.
+    expect(adminPagesFor(['operations.switches.view']).map((p) => p.path)).toEqual(['/', '/account', '/switches']);
+    expect(adminPageForPath('/switches', ['customer.view'])).toBe('overview');
     expect(adminPageForPath('/refunds', ['customer.view'])).toBe('overview');
   });
 

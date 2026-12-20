@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Registrar;
 
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -19,8 +21,14 @@ use PaxofiCloud\Application\Audit\ClientContext;
  */
 final readonly class RegistrarWriteGuard
 {
-    public function __construct(private bool $writesEnabled, private AuditTrail $audit)
+    /** OS-3, OS-4: the deploy setting is the ceiling; when a switch reader is given, the console switch must be on too. */
+    public function __construct(private bool $writesEnabled, private AuditTrail $audit, private ?SwitchReader $switches = null)
     {
+    }
+
+    private function switchedOn(): bool
+    {
+        return $this->switches === null || $this->switches->isOn(OperatingSwitch::RegistrarWrites);
     }
 
     /**
@@ -35,7 +43,7 @@ final readonly class RegistrarWriteGuard
     /** @throws RegistrarWritesDisabled */
     public function check(RegistrarAction $action, string $provider): void
     {
-        if (!$action->isWrite() || $this->writesEnabled) {
+        if (!$action->isWrite() || ($this->writesEnabled && $this->switchedOn())) {
             return;
         }
         $this->audit->record(AuditEventType::REGISTRAR_WRITE_REFUSED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), details: [

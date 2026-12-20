@@ -61,6 +61,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
@@ -260,6 +261,7 @@ final class HttpProvider implements Provider
             static fn (): AdminEmailDeliveriesController => Resolve::get($c, AdminEmailDeliveriesController::class),
             static fn (): AdminServiceStatusController => Resolve::get($c, AdminServiceStatusController::class),
             static fn (): AdminMfaResetsController => Resolve::get($c, AdminMfaResetsController::class),
+            static fn (): AdminOperatingSwitchesController => Resolve::get($c, AdminOperatingSwitchesController::class),
         );
     }
 

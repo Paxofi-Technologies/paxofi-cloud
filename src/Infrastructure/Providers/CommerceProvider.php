@@ -84,6 +84,8 @@ use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use Paxofi\Core\Contracts\Configuration;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
 use PaxofiCloud\Infrastructure\Billing\MysqlTaxRateStore;
 use PaxofiCloud\Http\Controllers\CatalogueController;
@@ -246,7 +248,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
-                DomainRenewal::renewableIn(is_string($env) ? $env : ''),
+                self::switchedOn($c, OperatingSwitch::Renewals, DomainRenewal::renewableIn(is_string($env) ? $env : '')),
             );
         });
         // Transfer in (THREAT-MODEL-PROVISIONING.md §4.32): an ordinary order; the code is sealed to the provider
@@ -268,7 +270,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
-                DomainTransferIn::transferableIn(is_string($env) ? $env : ''),
+                self::switchedOn($c, OperatingSwitch::TransfersIn, DomainTransferIn::transferableIn(is_string($env) ? $env : '')),
                 is_string($publicKey) && $publicKey !== '' ? new SealedTransferCodes(SealedBox::forSealing($publicKey)) : null,
             ), Resolve::get($c, Sessions::class));
         });
@@ -332,7 +334,7 @@ final class CommerceProvider implements Provider
                 new MysqlDomainLocks(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
-                DomainTransferOut::availableIn(is_string($env) ? $env : ''),
+                self::switchedOn($c, OperatingSwitch::TransfersOut, DomainTransferOut::availableIn(is_string($env) ? $env : '')),
                 Resolve::get($c, SignInAlerts::class),
                 // THREAT-MODEL-IDENTITY §6.34, T-70: held for 48 hours after the owner's address changed.
                 new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
@@ -483,5 +485,19 @@ final class CommerceProvider implements Provider
 
     public function boot(Application $application): void
     {
+    }
+
+    /**
+     * THREAT-MODEL-OPERATING-SWITCHES OS-3: a registrar is offered to customers only while its switch is on.
+     * Entries are a registrar key, or "registrar:real|simulated" for the lock list; unreadable switches are off (OS-5).
+     *
+     * @param list<string> $built
+     * @return list<string>
+     */
+    private static function switchedOn(Container $c, OperatingSwitch $switch, array $built): array
+    {
+        $switches = Resolve::get($c, SwitchReader::class);
+
+        return array_values(array_filter($built, static fn (string $entry): bool => $switches->isOn($switch, explode(':', $entry, 2)[0])));
     }
 }

@@ -14,6 +14,8 @@ use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\TransferOut\CircuitBreakingLocker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
+use PaxofiCloud\Application\Operations\Switches\SwitchedRegistrars;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
@@ -301,7 +303,7 @@ final readonly class CliProvider implements Provider
             $syncFor = static function (string $provider) use ($calls, $c, $appEnv, $costStore, $domainNameApi): DomainCostSync {
                 $audit = Resolve::get($c, AuditTrail::class);
                 $logger = Resolve::get($c, Logger::class);
-                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit);
+                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit, Resolve::get($c, SwitchReader::class));
                 $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
                 $environment = ProviderConnection::environmentFor($appEnv);
                 $feed = match ($provider) {
@@ -395,7 +397,7 @@ final readonly class CliProvider implements Provider
                         $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: Go54Client::MAX_RESPONSE_BYTES), [[Go54Client::endpoint(), MonitoredService::Go54]]),
                         new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment())),
                         $credentialId,
-                        new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit),
+                        new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit, Resolve::get($c, SwitchReader::class)),
                         new SystemClock(),
                     ),
                     new MysqlApiCheckStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
@@ -421,7 +423,7 @@ final readonly class CliProvider implements Provider
                     return null;
                 }
                 $credentials = new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment()));
-                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class));
+                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class), Resolve::get($c, SwitchReader::class));
 
                 return new RoutedAvailabilityChecker(
                     $hasDna ? $domainNameApi($credentials, $guard) : null,
@@ -496,7 +498,7 @@ final readonly class CliProvider implements Provider
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
-                    $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit);
+                    $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit, Resolve::get($c, SwitchReader::class));
                     $registrars = [
                         new DomainNameApiRegistrar($domainNameApi($credentials, $guard)),
                         new Go54Registrar(new Go54Client(
@@ -554,7 +556,9 @@ final readonly class CliProvider implements Provider
                 // PV-49: every registrar sits behind its circuit breaker, the staging simulator too.
                 $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
                 // PV-144, PV-149, R-33: every registrar has a renew call (on staging, the simulator), behind the same breaker.
-                $renewers = array_map(static fn (DomainRenewer $registrar): CircuitBreakingRenewer => new CircuitBreakingRenewer($registrar, $circuit), $registrars);
+                // OS-3, OS-9: and behind each registrar's renewals switch.
+                $switches = Resolve::get($c, SwitchReader::class);
+                $renewers = array_map(static fn (DomainRenewer $registrar): DomainRenewer => SwitchedRegistrars::renewer(new CircuitBreakingRenewer($registrar, $circuit), $switches), $registrars);
                 $renewHandler = new DomainRenewHandler(
                     new MysqlRenewalStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                     $renewers,
@@ -567,12 +571,12 @@ final readonly class CliProvider implements Provider
                 // PV-265, PV-268: transfers in, behind the same breaker, only at registrars with a transfer call here (on staging, the
                 // simulator). The provider worker alone holds the intake secret key that opens the sealed codes (PV-261, PC-6).
                 $transferrers = array_values(array_map(
-                    static fn (DomainTransferrer $registrar): CircuitBreakingTransferrer => new CircuitBreakingTransferrer($registrar, $circuit),
+                    static fn (DomainTransferrer $registrar): DomainTransferrer => SwitchedRegistrars::transferrer(new CircuitBreakingTransferrer($registrar, $circuit), $switches),
                     array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainTransferrer && in_array($r->provider(), DomainTransferIn::transferableIn($appEnv), true)),
                 ));
                 // PV-284: lock, code and transfer-out status only at registrars with those calls here (on staging, the simulator), behind the same breaker.
                 $lockers = array_values(array_map(
-                    static fn (DomainLocker $registrar): CircuitBreakingLocker => new CircuitBreakingLocker($registrar, $circuit),
+                    static fn (DomainLocker $registrar): DomainLocker => SwitchedRegistrars::locker(new CircuitBreakingLocker($registrar, $circuit), $switches),
                     array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainLocker
                         && in_array(DomainTransferOut::key($r->provider(), $r->simulated()), DomainTransferOut::availableIn($appEnv), true)),
                 ));
@@ -931,7 +935,7 @@ final readonly class CliProvider implements Provider
             $endpoint,
             new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment())),
             ProviderConnection::PowerDns->credentialId(ProviderConnection::environmentFor($appEnv)),
-            new DnsWriteGuard(DnsWriteGuard::writesEnabled((string) getenv('DNS_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class)),
+            new DnsWriteGuard(DnsWriteGuard::writesEnabled((string) getenv('DNS_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class), Resolve::get($c, SwitchReader::class)),
         )];
     }
 

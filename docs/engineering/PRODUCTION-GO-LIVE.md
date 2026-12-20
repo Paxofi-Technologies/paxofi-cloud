@@ -89,6 +89,17 @@ a cheap `.name.ng`).
    `REGISTRAR_WRITES` is `enabled` before allowing any registration. Staging
    ignores the setting, and the agent refuses `switch` on a staging host.
 
+**Console switches (THREAT-MODEL-OPERATING-SWITCHES.md).** The deploy setting is
+the ceiling and the emergency stop; day to day, staff use **Admin → Switches**.
+A write is sent only when the deploy setting is on **and** the console switch is
+on: *Registrar writes* (everything), and per registrar *Renewals*, *Transfers in*
+and *Transfers out*; *DNS writes* sits under `DNS_WRITES` (§3a). Turning a switch
+on needs two Security Admins (one asks, a different one approves within 24
+hours); turning one off needs one and takes effect within 30 seconds. Renewals
+start on at the five registrars that renew today; everything else starts off.
+So at launch: set the deploy setting once with the workflow below, then ask for
+and approve *Registrar writes* in the console.
+
 To switch registrations off again, run the workflow with `registrar-writes-off`: the agent
 removes the file and recreates the provider worker. Jobs waiting on it then
 stop at "needs staff" again. `status` prints both switches.
@@ -227,3 +238,4 @@ restored successfully.
 | 19 Dec 2026 | §5: hourly encrypted off-site backups, restore drill, uptime check. |
 | 19 Dec 2026 | §0: production infrastructure and the production deploy workflow (promotion from staging, pinned host key); §3 via the workflow's `registrar-writes-on/off`; §4 the egress IP for allow-lists. |
 | 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |
+| 20 Dec 2026 | §3: the admin-console switches under the deploy setting. |

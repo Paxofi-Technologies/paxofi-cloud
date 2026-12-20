@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -76,6 +76,7 @@ import { EmailDeliveriesPage } from './EmailDeliveries';
 import { ServiceStatusPage } from './ServiceStatus';
 import { RefundsPage } from './Refunds';
 import { MfaResetsPage } from './MfaResets';
+import { SwitchesPage } from './Switches';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
 
@@ -622,7 +623,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'mfa-resets' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -657,6 +658,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset' },
   { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view' },
   { id: 'service-status', path: '/service-status', label: 'Service status', icon: <PulseIcon />, permission: 'reports.view' },
+  { id: 'switches', path: '/switches', label: 'Switches', icon: <PowerIcon />, permission: 'operations.switches.view' },
   { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
   {
     id: 'providers-domains',
@@ -803,6 +805,7 @@ function Dashboard({
           {page === 'mfa-resets' && <MfaResetsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'email-delivery' && <EmailDeliveriesPage fetchImpl={fetchImpl} />}
           {page === 'service-status' && <ServiceStatusPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'switches' && <SwitchesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'audit-log' && <AuditLogCard fetchImpl={fetchImpl} />}
         </div>
       </StepUpPasskeyProvider>

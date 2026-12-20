@@ -35,6 +35,8 @@ final class StaffRoleMatrixTest extends TestCase
         'Reports & ledger export' => ['—', 'R', 'R', '—', 'R', 'R', '—', 'R'],
         'Manage staff & roles' => ['—', '—', '—', '—', '—', '—', 'W', 'W'],
         'Manage provider credentials' => ['—', '—', '—', '—', '—', '—', 'W', 'W'],
+        // Operating switches (THREAT-MODEL-OPERATING-SWITCHES.md OS-8), CEO-approved 20 Dec 2026.
+        'Operating switches' => ['R', '—', 'R', '—', '—', '—', 'W', 'W'],
         'Business settings (VAT, grace days)' => ['—', '—', '—', '—', '—', '—', '—', 'W'],
         'View audit log' => ['R (own actions)', 'R', 'R', 'R', 'R', 'R', 'R', 'R'],
     ];
@@ -123,6 +125,7 @@ final class StaffRoleMatrixTest extends TestCase
             'Reports & ledger export' => [Permission::ReportsView],
             'Manage staff & roles' => [Permission::StaffManage],
             'Manage provider credentials' => [Permission::ProviderCredentialsManage],
+            'Operating switches' => $cell === 'W' ? [Permission::OperationsSwitchesManage, Permission::OperationsSwitchesView] : [Permission::OperationsSwitchesView],
             'Business settings (VAT, grace days)' => [Permission::SettingsManage],
             'View audit log' => $cell === 'R (own actions)' ? [Permission::AuditViewOwn] : [Permission::AuditView],
             default => throw new \LogicException('Unmapped capability: ' . $capability),

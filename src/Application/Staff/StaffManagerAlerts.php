@@ -12,7 +12,8 @@ use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Domain\Staff\StaffRole;
 
 /**
- * Emails every active staff manager (anyone whose role holds staff.manage).
+ * Emails every active staff manager (anyone whose role holds staff.manage),
+ * or every active holder of another permission when one is given.
  * Best effort: a failure to queue one email is logged and never stops the
  * caller. Parameters are fixed codes and times, never secrets.
  */
@@ -22,12 +23,15 @@ final readonly class StaffManagerAlerts
     {
     }
 
-    /** @param array<string, string> $parameters */
-    public function send(string $template, array $parameters): int
+    /**
+     * @param array<string, string> $parameters
+     * @param Permission $holders who gets it: by default staff managers; operating switches use their own permission (OS-11)
+     */
+    public function send(string $template, array $parameters, Permission $holders = Permission::StaffManage): int
     {
         $managers = array_values(array_filter(
             StaffRole::cases(),
-            static fn (StaffRole $r): bool => in_array(Permission::StaffManage, $r->permissions(), true),
+            static fn (StaffRole $r): bool => in_array($holders, $r->permissions(), true),
         ));
         $sent = 0;
         foreach ($this->directory->activeHoldersOf($managers) as $manager) {

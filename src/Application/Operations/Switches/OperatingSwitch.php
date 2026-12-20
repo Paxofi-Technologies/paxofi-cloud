@@ -1,0 +1,79 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Operations\Switches;
+
+use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
+use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
+use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
+use PaxofiCloud\Application\Extensions\RegistrarChoice;
+
+/**
+ * The catalogue of operating switches (THREAT-MODEL-OPERATING-SWITCHES.md
+ * OS-1, OS-2). The admin page and API are built from these cases, so a new
+ * switch appears in the console as soon as its case is added; a test fails
+ * when a case has no label, no help text or no guard that reads it.
+ */
+enum OperatingSwitch: string
+{
+    case RegistrarWrites = 'registrar_writes';
+    case DnsWrites = 'dns_writes';
+    case Renewals = 'renewals';
+    case TransfersIn = 'transfers_in';
+    case TransfersOut = 'transfers_out';
+
+    /** One switch per registrar, or one for everything. */
+    public function perRegistrar(): bool
+    {
+        return match ($this) {
+            self::RegistrarWrites, self::DnsWrites => false,
+            self::Renewals, self::TransfersIn, self::TransfersOut => true,
+        };
+    }
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::RegistrarWrites => 'Registrar writes',
+            self::DnsWrites => 'DNS writes',
+            self::Renewals => 'Renewals',
+            self::TransfersIn => 'Transfers in',
+            self::TransfersOut => 'Transfers out (lock and transfer code)',
+        };
+    }
+
+    public function help(): string
+    {
+        return match ($this) {
+            self::RegistrarWrites => 'Every change at a registrar that can spend money or change a domain: registering, renewing, transferring, name servers, lock and privacy. Off stops them all; waiting jobs go to staff.',
+            self::DnsWrites => 'Changes to the zones on our own name servers. Off stops them; customers\' changes wait.',
+            self::Renewals => 'Customers can renew domains held at this registrar, and auto-renew runs there.',
+            self::TransfersIn => 'Customers can order a transfer of a domain to us at this registrar.',
+            self::TransfersOut => 'Customers can unlock their domains at this registrar and have the transfer code emailed to the account owner.',
+        };
+    }
+
+    /**
+     * OS-3: the registrars whose calls are built for this switch in this
+     * environment (on staging, the simulator for every registrar). A global
+     * switch has the single scope ''.
+     *
+     * @return list<string>
+     */
+    public function scopes(string $appEnv): array
+    {
+        return match ($this) {
+            self::RegistrarWrites, self::DnsWrites => [''],
+            self::Renewals => DomainRenewal::renewableIn($appEnv),
+            self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
+            self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,
+        };
+    }
+
+    /** True when the scope is valid for this switch here (OS-3, OS-T6). */
+    public function allows(string $scope, string $appEnv): bool
+    {
+        return in_array($scope, $this->scopes($appEnv), true);
+    }
+}

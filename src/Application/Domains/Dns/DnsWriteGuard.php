@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Dns;
 
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -21,8 +23,14 @@ use PaxofiCloud\Application\Audit\ClientContext;
  */
 final readonly class DnsWriteGuard
 {
-    public function __construct(private bool $writesEnabled, private AuditTrail $audit)
+    /** OS-3, OS-4: the deploy setting is the ceiling; when a switch reader is given, the console switch must be on too. */
+    public function __construct(private bool $writesEnabled, private AuditTrail $audit, private ?SwitchReader $switches = null)
     {
+    }
+
+    private function switchedOn(): bool
+    {
+        return $this->switches === null || $this->switches->isOn(OperatingSwitch::DnsWrites);
     }
 
     /**
@@ -37,7 +45,7 @@ final readonly class DnsWriteGuard
     /** True when the write may go ahead; otherwise records dns.write_refused and returns false. */
     public function allows(DnsWriteAction $action, string $provider): bool
     {
-        if ($this->writesEnabled) {
+        if ($this->writesEnabled && $this->switchedOn()) {
             return true;
         }
         $this->audit->record(AuditEventType::DNS_WRITE_REFUSED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), details: [

@@ -29,6 +29,9 @@ enum Permission: string
     case StaffManage = 'staff.manage';
     case ProviderCredentialsManage = 'provider_credentials.manage';
     case SettingsManage = 'settings.manage';
+    // Operating switches (THREAT-MODEL-OPERATING-SWITCHES.md OS-8): read the switch page; turn switches off, ask for and approve turning them on.
+    case OperationsSwitchesView = 'operations.switches.view';
+    case OperationsSwitchesManage = 'operations.switches.manage';
     case AuditView = 'audit.view';
     case AuditViewOwn = 'audit.view_own';
 }
