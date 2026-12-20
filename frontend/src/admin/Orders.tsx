@@ -128,6 +128,8 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   transfer_lost: 'The registrar no longer shows a transfer it had accepted. Check it at the registrar before retrying or refunding.',
   transfer_unconfirmed: 'The registrar does not show this transfer, after an attempt that may have reached it. It is checked again; if it still does not show, check at the registrar before retrying or refunding.',
   transfer_expiry_unknown: "The registrar says the transfer is complete but gave no readable expiry, so the domain is not recorded yet. It is checked again; if it keeps failing, check the domain at the registrar.",
+  privacy_pending: 'The transfer is complete, but the WHOIS privacy the customer ordered could not be set yet. It is tried again before the domain is recorded.',
+  privacy_not_applied: 'The transfer is complete and the domain is now with us, but the registrar refused to set the WHOIS privacy the customer ordered. Fix the cause at the registrar, then retry. Do not give up: that would refund a domain the customer now holds.',
   auth_code_missing: "The customer's transfer code is no longer kept, so nothing was sent. Give up and refund; the customer can order the transfer again.",
   auth_code_invalid: "The customer's transfer code could not be read for this domain, so nothing was sent. Give up and refund; the customer can order the transfer again.",
   staff_gave_up: 'A staff member gave up on this job.',

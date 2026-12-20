@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Provisioning\TransferIn;
 
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
  * Transfers a domain in to the registrar that took the order
@@ -29,4 +30,12 @@ interface DomainTransferrer
 
     /** The transfer's state at the registrar; never sends a transfer (PV-265, PV-266). */
     public function transferStatus(string $domain): TransferInStatus;
+
+    /**
+     * PV-301: set the privacy the customer ordered on a domain whose transfer
+     * has completed. Null when the transfer call already carried it (PV-264);
+     * otherwise the outcome of the privacy call (succeeded, retry, deferred,
+     * failed or needs_staff). Setting it again is harmless.
+     */
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome;
 }

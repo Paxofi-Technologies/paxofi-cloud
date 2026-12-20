@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
+use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
+use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
+use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -12,6 +15,9 @@ use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\DomainTransferrer;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInRequest;
+use PaxofiCloud\Application\Provisioning\TransferIn\TransferInStatus;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Application\Registrar\RegistrarWritesDisabled;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -28,9 +34,11 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * and `id` of a reply are read. It also changes a registered domain's
  * privacy with `POST domains/privacy` (PV-118 to PV-120, R-26), and renews
  * one with `POST domains/renew`, confirmed through `GET domains/info`
- * (PV-152 to PV-157, confirmed on OTE).
+ * (PV-152 to PV-157, confirmed on OTE). It transfers domains in, locks and
+ * unlocks them, and reads their transfer code and transfer state
+ * (PV-293 to PV-299); production does not use those calls yet (PV-300).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -157,6 +165,80 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         }
 
         return DomainNameApiRenewalReply::ofInfo($response, $request);
+    }
+
+    /** PV-293, PV-294: a write, behind the DR-4 guard; the code goes only into this body. */
+    public function transfer(TransferInRequest $request): JobOutcome
+    {
+        $contacts = array_map(static fn (string $type): array => self::contact($type, $request->registrant), self::CONTACT_TYPES);
+        try {
+            $response = $this->client->call(DomainNameApiOperation::Transfer, [], [
+                'domainName' => $request->domain,
+                'authCode' => $request->authCode(),
+                'period' => $request->years,
+                'contacts' => $contacts,
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('transport');
+        }
+
+        return DomainNameApiTransferReply::ofTransfer($response);
+    }
+
+    /** PV-295: reads the state; never sends a transfer. */
+    public function transferStatus(string $domain): TransferInStatus
+    {
+        $response = $this->info($domain);
+
+        return $response instanceof JobOutcome ? TransferInStatus::problem($response) : DomainNameApiTransferReply::transferInStatus($response, $domain);
+    }
+
+    /** PV-301: DomainNameAPI's transfer body has no privacy field, so it is set with the privacy call once the domain is ours. */
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
+    {
+        return $this->changePrivacy($domain, $privacy);
+    }
+
+    /** PV-296: a write, behind the DR-4 guard; the path is the instruction and only the name is sent. */
+    public function setLock(string $domain, bool $locked): JobOutcome
+    {
+        try {
+            $response = $this->client->call($locked ? DomainNameApiOperation::Lock : DomainNameApiOperation::Unlock, [], ['domainName' => $domain]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retry('transport');
+        }
+
+        return DomainNameApiTransferReply::ofLock($response);
+    }
+
+    /** PV-297: read only; the code is held only in the returned value. */
+    public function authCode(string $domain): TransferCodeRead
+    {
+        $response = $this->info($domain);
+
+        return $response instanceof JobOutcome ? TransferCodeRead::problem($response) : DomainNameApiTransferReply::authCode($response, $domain);
+    }
+
+    /** PV-298: read only. */
+    public function transferOutStatus(string $domain): TransferOutStatus
+    {
+        $response = $this->info($domain);
+
+        return $response instanceof JobOutcome ? TransferOutStatus::problem($response) : DomainNameApiTransferReply::transferOutStatus($response, $domain);
+    }
+
+    /** `GET domains/info` for the transfer and lock reads, or the outcome when it could not be sent. */
+    private function info(string $domain): ProviderResponse|JobOutcome
+    {
+        try {
+            return $this->client->call(DomainNameApiOperation::DomainInfo, ['DomainName' => $domain]);
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retry('transport');
+        }
     }
 
     /** PV-21 for a register reply. */

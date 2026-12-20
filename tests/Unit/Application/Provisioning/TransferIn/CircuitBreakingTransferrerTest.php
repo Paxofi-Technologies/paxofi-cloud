@@ -84,6 +84,26 @@ final class CircuitBreakingTransferrerTest extends TestCase
         self::assertSame([JobOutcome::SUCCEEDED, JobOutcome::SUCCEEDED, JobOutcome::RETRY], array_map(static fn (?JobOutcome $o): ?string => $o?->result, $this->recorded));
     }
 
+    /** PV-301: setting privacy is a registrar write behind the same breaker; null (carried by the transfer) is not counted. */
+    public function testApplyingPrivacyIsBehindTheBreaker(): void
+    {
+        $inner = new ScriptedTransferrer();
+        $inner->privacyAnswers = [JobOutcome::retry('transport'), null];
+        $breaker = new CircuitBreakingTransferrer($inner, $this->circuit(), static fn (int $min, int $max): int => 0);
+
+        $this->wait = 30;
+        self::assertSame(JobOutcome::DEFERRED, $breaker->applyPrivacy('shop.com', WhoisPrivacy::Private)?->result);
+        self::assertSame([], $inner->privacyCalls, 'nothing is sent while open');
+
+        $this->wait = 0;
+        $answers = [];
+        foreach (range(1, 2) as $ignored) {
+            $answers[] = $breaker->applyPrivacy('shop.com', WhoisPrivacy::Private);
+        }
+        self::assertSame(['transport', null], array_map(static fn (?JobOutcome $o): ?string => $o === null ? null : $o->code, $answers));
+        self::assertCount(1, $this->recorded);
+    }
+
     public function testThePurgeRunsAtMostEveryFifteenMinutesWithFourteenDays(): void
     {
         $store = new InMemoryDomainTransfersIn();
