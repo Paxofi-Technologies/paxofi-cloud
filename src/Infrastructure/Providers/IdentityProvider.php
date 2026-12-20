@@ -32,6 +32,9 @@ use PaxofiCloud\Application\Identity\Mfa\MfaCrypto;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\RecoveryCodes;
 use PaxofiCloud\Application\Identity\Registration\RegisterCustomer;
+use PaxofiCloud\Application\Identity\EmailChange\ConfirmEmailChange;
+use PaxofiCloud\Application\Identity\EmailChange\RequestEmailChange;
+use PaxofiCloud\Application\Identity\EmailChange\RevertEmailChange;
 use PaxofiCloud\Application\Identity\PasswordReset\RequestPasswordReset;
 use PaxofiCloud\Application\Identity\PasswordReset\ResetPassword;
 use PaxofiCloud\Application\Identity\Registration\ResendVerification;
@@ -59,6 +62,7 @@ use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodes;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Infrastructure\Staff\MysqlStaffCredentialStore;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
+use PaxofiCloud\Http\Controllers\EmailChangeController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCodeSignInController;
@@ -74,6 +78,7 @@ use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Email\MysqlEmailOutbox;
 use PaxofiCloud\Infrastructure\Email\OutboxSealer;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
+use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
 use PaxofiCloud\Infrastructure\Identity\MysqlIdentityStore;
 use PaxofiCloud\Infrastructure\Identity\MysqlKnownDevices;
 use PaxofiCloud\Infrastructure\Identity\MysqlMfaStore;
@@ -248,6 +253,41 @@ final class IdentityProvider implements Provider
             Resolve::get($c, Sessions::class),
             Resolve::get($c, SignInAlerts::class),
             Resolve::get($c, AuditTrail::class),
+        ));
+        // Email change (THREAT-MODEL-IDENTITY §6.34).
+        $container->singleton(RequestEmailChange::class, static fn (Container $c): RequestEmailChange => new RequestEmailChange(
+            new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, MfaSettings::class),
+            Resolve::get($c, SignInAlerts::class),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(ConfirmEmailChange::class, static fn (Container $c): ConfirmEmailChange => new ConfirmEmailChange(
+            new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(RevertEmailChange::class, static fn (Container $c): RevertEmailChange => new RevertEmailChange(
+            new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            new Argon2idPasswordHasher(),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, Sessions::class),
+            Resolve::get($c, SignInAlerts::class),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(EmailChangeController::class, static fn (Container $c): EmailChangeController => new EmailChangeController(
+            Resolve::get($c, RequestEmailChange::class),
+            Resolve::get($c, ConfirmEmailChange::class),
+            Resolve::get($c, RevertEmailChange::class),
+            Resolve::get($c, Sessions::class),
         ));
         // THREAT-MODEL-IDENTITY §6.33: roles read on every request, never cached.
         $container->singleton(AccountRoles::class, static fn (Container $c): AccountRoles => new MysqlAccountRoles(Resolve::get($c, Repository::class)));

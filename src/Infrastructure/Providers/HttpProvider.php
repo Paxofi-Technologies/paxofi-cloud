@@ -66,6 +66,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\EmailWebhookController;
+use PaxofiCloud\Http\Controllers\EmailChangeController;
 use PaxofiCloud\Http\Controllers\PasswordResetController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
@@ -112,6 +113,11 @@ final class HttpProvider implements Provider
             $passwordReset = static fn (): PasswordResetController => Resolve::get($c, PasswordResetController::class);
             $router->post('/api/v1/auth/password-reset/request', static fn (HttpRequest $r): HttpResponse => $passwordReset()->request($r));
             $router->post('/api/v1/auth/password-reset', static fn (HttpRequest $r): HttpResponse => $passwordReset()->reset($r));
+            // Email change (THREAT-MODEL-IDENTITY §6.34): confirm and undo come from links, so no session.
+            $emailChange = static fn (): EmailChangeController => Resolve::get($c, EmailChangeController::class);
+            $router->post('/api/v1/auth/email-change/confirm', static fn (HttpRequest $r): HttpResponse => $emailChange()->confirm($r));
+            $router->post('/api/v1/auth/email-change/revert', static fn (HttpRequest $r): HttpResponse => $emailChange()->revert($r));
+            $router->post('/api/v1/account/email', static fn (HttpRequest $r): HttpResponse => $emailChange()->request($r));
             $router->controller('GET', '/api/v1/auth/challenge', ChallengeController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in', SignInController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in/mfa', SignInMfaController::class, $dispatcher);
