@@ -29,6 +29,7 @@ enum StaffRole: string
                 Permission::CustomerViewAs,
                 Permission::CustomerMfaReset,
                 Permission::TicketReply,
+                Permission::OperationsSwitchesView,
                 Permission::AuditViewOwn,
             ],
             self::Billing => [
@@ -46,6 +47,7 @@ enum StaffRole: string
                 Permission::TicketReply,
                 Permission::ProvisioningJobManage,
                 Permission::ServiceSuspendOperations,
+                Permission::OperationsSwitchesView,
                 Permission::ReportsView,
                 Permission::AuditView,
             ],
@@ -74,6 +76,8 @@ enum StaffRole: string
             self::SecurityAdmin => [
                 Permission::StaffManage,
                 Permission::ProviderCredentialsManage,
+                Permission::OperationsSwitchesView,
+                Permission::OperationsSwitchesManage,
                 Permission::AuditView,
             ],
             // Break-glass: every permission except the narrower "own actions" audit view.

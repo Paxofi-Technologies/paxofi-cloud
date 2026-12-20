@@ -82,6 +82,13 @@ final class AuditEventType
     public const string REGISTRAR_WRITE_REFUSED = 'registrar.write_refused';
     /** Domain management: a DNS server write refused because DNS writes are off (ADR-003 rule 10). */
     public const string DNS_WRITE_REFUSED = 'dns.write_refused';
+    // Operating switches (THREAT-MODEL-OPERATING-SWITCHES.md OS-11): the switch, its scope and the staff ids; never the reason text.
+    public const string OPERATING_SWITCH_REQUESTED = 'operations.switch_requested';
+    public const string OPERATING_SWITCH_ON = 'operations.switch_on';
+    public const string OPERATING_SWITCH_OFF = 'operations.switch_off';
+    public const string OPERATING_SWITCH_REQUEST_CANCELLED = 'operations.switch_request_cancelled';
+    public const string OPERATING_SWITCH_REQUEST_EXPIRED = 'operations.switch_request_expired';
+    public const string OPERATING_SWITCH_REFUSED = 'operations.switch_refused';
     public const string PROVIDER_PRICES_SYNCED = 'provider_prices.synced';
     public const string PROVIDER_PRICES_QUARANTINED = 'provider_prices.quarantined';
     public const string PROVIDER_PRICES_SYNC_FAILED = 'provider_prices.sync_failed';

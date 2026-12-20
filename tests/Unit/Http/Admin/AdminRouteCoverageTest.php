@@ -36,6 +36,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\StaffSessionCookie;
@@ -126,6 +127,11 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/customer-mfa-resets' => 'customer.mfa_reset',
         'POST /admin-api/v1/customer-mfa-resets' => 'customer.mfa_reset',
         'POST /admin-api/v1/customer-mfa-resets/cancel' => 'customer.mfa_reset',
+        'GET /admin-api/v1/operating-switches' => 'operations.switches.view',
+        'POST /admin-api/v1/operating-switches/request-on' => 'operations.switches.manage',
+        'POST /admin-api/v1/operating-switches/approve' => 'operations.switches.manage',
+        'POST /admin-api/v1/operating-switches/cancel' => 'operations.switches.manage',
+        'POST /admin-api/v1/operating-switches/turn-off' => 'operations.switches.manage',
         'POST /admin-api/v1/orders/jobs/action' => 'provisioning.job.manage',
         'POST /admin-api/v1/orders/jobs/make-private' => 'provisioning.job.manage',
         'POST /admin-api/v1/domains/make-private' => 'provisioning.job.manage',
@@ -301,6 +307,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminEmailDeliveriesController => throw new ReachedController(),
             static fn (): AdminServiceStatusController => throw new ReachedController(),
             static fn (): AdminMfaResetsController => throw new ReachedController(),
+            static fn (): AdminOperatingSwitchesController => throw new ReachedController(),
         );
     }
 }

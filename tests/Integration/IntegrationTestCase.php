@@ -112,6 +112,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS identity_devices');
         $pdo->exec('DROP TABLE IF EXISTS identity_recovery_codes');
         $pdo->exec('DROP TABLE IF EXISTS identity_totp');
+        $pdo->exec('DROP TABLE IF EXISTS operating_switch_changes');
+        $pdo->exec('DROP TABLE IF EXISTS operating_switches');
         $pdo->exec('DROP TABLE IF EXISTS mfa_resets');
         $pdo->exec('DROP TABLE IF EXISTS email_changes');
         $pdo->exec('DROP TABLE IF EXISTS email_change_requests');

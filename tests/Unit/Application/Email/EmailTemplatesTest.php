@@ -545,6 +545,42 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** THREAT-MODEL-OPERATING-SWITCHES.md OS-11: switch, registrar, action and time only; never a reason or a person. */
+    public function testOperatingSwitchChangedAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $on = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::OPERATING_SWITCH_CHANGED, [
+            'name' => 'Olu', 'switch' => 'renewals', 'scope' => 'namecheap', 'action' => 'turned_on', 'time' => '2026-12-20T10:00:00Z',
+        ], 'k1');
+        self::assertStringStartsWith('Operating switch changed: ', $on->subject);
+        self::assertStringContainsString('was turned ON (20 Dec 2026, 11:00 WAT)', $on->textBody);
+        self::assertStringContainsString('approved by a second person', $on->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/switches', $on->textBody);
+
+        $requested = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::OPERATING_SWITCH_CHANGED, [
+            'name' => 'Olu', 'switch' => 'registrar_writes', 'scope' => '', 'action' => 'requested', 'time' => '2026-12-20T10:00:00Z',
+        ], 'k2');
+        self::assertStringContainsString('asked to be turned ON', $requested->textBody);
+        self::assertStringNotContainsString(' at ', explode("\n", trim($requested->textBody))[2] ?? '');
+
+        $cancelled = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::OPERATING_SWITCH_CHANGED, [
+            'name' => 'Olu', 'switch' => 'transfers_in', 'scope' => 'domainnameapi', 'action' => 'request_cancelled', 'time' => '2026-12-20T10:00:00Z',
+        ], 'k3');
+        self::assertStringContainsString('request to turn on was withdrawn', $cancelled->textBody);
+
+        foreach ([['switch' => 'self_destruct'], ['scope' => 'name<b>cheap'], ['action' => 'exploded']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::OPERATING_SWITCH_CHANGED, $bad + [
+                    'name' => 'Olu', 'switch' => 'renewals', 'scope' => 'namecheap', 'action' => 'turned_off', 'time' => '2026-12-20T10:00:00Z',
+                ], 'k4' . $i);
+                self::fail('rendered a switch alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     /** THREAT-MODEL-SERVICE-STATUS.md SS-12 / SS-T10: fixed labels, numbers and times; anything else is refused. */
     public function testServiceDownAndRecoveredEmails(): void
     {

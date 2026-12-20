@@ -170,6 +170,15 @@ use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Infrastructure\Secrets\SealedBox;
 use Paxofi\Core\Application;
 use Paxofi\Core\Contracts\Configuration;
+use PaxofiCloud\Domain\Staff\Permission;
+use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Staff\StaffManagerAlerts;
+use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
+use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitches;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\CachedSwitchReader;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Container;
 use Paxofi\Core\Contracts\Logger;
@@ -316,6 +325,43 @@ final class IdentityProvider implements Provider
         ));
         $container->singleton(AdminMfaResetsController::class, static fn (Container $c): AdminMfaResetsController => new AdminMfaResetsController(
             Resolve::get($c, MfaResets::class),
+        ));
+        // THREAT-MODEL-OPERATING-SWITCHES: the admin-console switches, fail closed, cached 30 seconds.
+        $container->singleton(SwitchReader::class, static fn (Container $c): SwitchReader => new CachedSwitchReader(
+            static fn (): array => (new MysqlSwitchStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)))->onSwitches(),
+            new SystemClock(),
+        ));
+        $container->singleton(OperatingSwitches::class, static function (Container $c): OperatingSwitches {
+            $appEnv = Resolve::get($c, Configuration::class)->get('app.env');
+            $appEnv = is_string($appEnv) ? $appEnv : '';
+            $alerts = new StaffManagerAlerts(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), Resolve::get($c, Logger::class));
+
+            return new OperatingSwitches(
+                new MysqlSwitchStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, TransactionManager::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, StaffAuthorizer::class),
+                static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                    $secondFactor = self::staffSecondFactor($c);
+
+                    return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+                },
+                static function (string $action, OperatingSwitch $switch, string $scope) use ($alerts): void {
+                    $alerts->send(EmailTemplates::OPERATING_SWITCH_CHANGED, [
+                        'switch' => $switch->value,
+                        'scope' => $scope,
+                        'action' => $action,
+                        'time' => gmdate('Y-m-d\\TH:i:s\\Z'),
+                    ], Permission::OperationsSwitchesManage);
+                },
+                Resolve::get($c, AuditTrail::class),
+                // OS-4: the deploy ceilings reach the provider worker only, so the web tier never claims to know them.
+                $appEnv,
+            );
+        });
+        $container->singleton(AdminOperatingSwitchesController::class, static fn (Container $c): AdminOperatingSwitchesController => new AdminOperatingSwitchesController(
+            Resolve::get($c, OperatingSwitches::class),
         ));
         // THREAT-MODEL-IDENTITY §6.33: roles read on every request, never cached.
         $container->singleton(AccountRoles::class, static fn (Container $c): AccountRoles => new MysqlAccountRoles(Resolve::get($c, Repository::class)));

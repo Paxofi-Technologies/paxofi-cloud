@@ -32,6 +32,7 @@ use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
+use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
 use PDO;
 use PDOException;
 
@@ -273,6 +274,34 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'DELETE FROM domain_lock_requests');
         self::assertDenied($app, "UPDATE domain_transfers_out SET domain_id = REPEAT('b', 32)");
         self::assertDenied($app, 'DELETE FROM domain_transfers_out');
+    }
+
+    public function testTheRuntimeUserFlipsSwitchesButNeverRewritesOrDeletesTheirHistory(): void
+    {
+        // THREAT-MODEL-OPERATING-SWITCHES OS-10, OS-T3, OS-T5: the store's own statements as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        $app = self::runtime();
+        $runtime = new PdoConnection($app);
+        $store = new MysqlSwitchStore($runtime, new PdoRepository($app));
+        $tx = new TransactionManager($runtime);
+        $at = new \DateTimeImmutable('2026-12-20 09:00:00 UTC');
+        $id = str_repeat('c', 32);
+
+        $tx->transaction(static function () use ($store, $at, $id): void {
+            self::assertFalse($store->lockSwitch('registrar_writes', '', $at));
+            $store->addChange($id, 'registrar_writes', '', 'turn_on', 'Launch', str_repeat('a', 32), $at, $at->modify('+24 hours'), 'open');
+            self::assertSame([$id], $store->openRequests('registrar_writes', ''));
+            self::assertNotNull($store->changeForUpdate($id));
+            $store->decide($id, 'approved', str_repeat('b', 32), $at);
+            $store->setSwitch('registrar_writes', '', true, str_repeat('b', 32), $at, $id);
+        });
+        self::assertContains(['switch' => 'registrar_writes', 'scope' => ''], $store->onSwitches());
+        self::assertDenied($app, "UPDATE operating_switches SET switch_key = 'dns_writes'");
+        self::assertDenied($app, 'DELETE FROM operating_switches');
+        self::assertDenied($app, "UPDATE operating_switch_changes SET reason = 'nothing to see'");
+        self::assertDenied($app, "UPDATE operating_switch_changes SET requested_by = REPEAT('e', 32)");
+        self::assertDenied($app, 'DELETE FROM operating_switch_changes');
     }
 
     public function testTheRuntimeUserQueuesAndRunsPrivacyChangesButNeverRewritesWhoAskedOrTheConsent(): void

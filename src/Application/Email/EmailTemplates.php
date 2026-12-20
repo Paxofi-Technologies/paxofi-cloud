@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Email;
 
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Monitoring\CallOutcome;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
@@ -64,6 +65,8 @@ final readonly class EmailTemplates
     public const string ORDER_NEEDS_STAFF = 'order-needs-staff';
     public const string ORDER_JOBS_WAITING = 'order-jobs-waiting';
     public const string REGISTRAR_UNAVAILABLE = 'registrar-unavailable';
+    // THREAT-MODEL-OPERATING-SWITCHES.md OS-11: a switch was asked for, turned on or off, or a request cancelled.
+    public const string OPERATING_SWITCH_CHANGED = 'operating-switch-changed';
     /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
     public const string SERVICE_DOWN = 'service-down';
     public const string SERVICE_RECOVERED = 'service-recovered';
@@ -175,7 +178,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -201,6 +204,7 @@ final readonly class EmailTemplates
             self::ORDER_NEEDS_STAFF => $this->orderNeedsStaff($to, $name, $parameters, $idempotencyKey),
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
+            self::OPERATING_SWITCH_CHANGED => $this->operatingSwitchChanged($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
@@ -581,6 +585,55 @@ final readonly class EmailTemplates
             $link,
             'You get this alert at most once a day for each registrar.',
         ), self::REGISTRAR_UNAVAILABLE, $key);
+    }
+
+    /**
+     * OS-11: an operating switch changed. Switch key, registrar, action and time only; never the reason or a person.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function operatingSwitchChanged(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $switch = OperatingSwitch::tryFrom($parameters['switch'] ?? '') ?? throw new \InvalidArgumentException('Unknown switch.');
+        $scope = $parameters['scope'] ?? '';
+        if ($scope !== '' && preg_match('/^[a-z0-9]{2,20}$/', $scope) !== 1) {
+            throw new \InvalidArgumentException('Unknown registrar.');
+        }
+        $actions = [
+            'requested' => ['asked to be turned ON', 'A second person must approve it within 24 hours before it takes effect.'],
+            'turned_on' => ['turned ON', 'It was approved by a second person and is now in effect.'],
+            'turned_off' => ['turned OFF', 'It took effect at once.'],
+            'request_cancelled' => ['request to turn on was withdrawn', 'Nothing changed.'],
+        ];
+        [$verb, $after] = $actions[$parameters['action'] ?? ''] ?? throw new \InvalidArgumentException('Unknown action.');
+        $what = sprintf('%s%s was %s (%s). %s', $switch->label(), $scope === '' ? '' : ' at ' . (self::REGISTRARS[$scope] ?? $scope), $verb, self::time($parameters['time'] ?? ''), $after);
+        if (($parameters['action'] ?? '') === 'request_cancelled') {
+            $what = sprintf('The %s for %s%s (%s). %s', $verb, $switch->label(), $scope === '' ? '' : ' at ' . (self::REGISTRARS[$scope] ?? $scope), self::time($parameters['time'] ?? ''), $after);
+        }
+        $link = $this->adminUrl . '/switches';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            If you did not expect this, check the switch page and the audit log now.
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Operating switch changed: ' . $switch->label(), $text, $this->html(
+            'An operating switch changed',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what . ' If you did not expect this, check the switch page and the audit log now.'),
+            'Open switches',
+            $link,
+            'Every staff member who can change switches gets this email.',
+        ), self::OPERATING_SWITCH_CHANGED, $key);
     }
 
     /**

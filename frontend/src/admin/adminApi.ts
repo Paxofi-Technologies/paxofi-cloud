@@ -2166,3 +2166,92 @@ export const scheduleMfaReset = (csrfToken: string, body: { email: string; check
 /** §6.35: cancels an open reset with the member's fresh code. */
 export const cancelStaffMfaReset = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/customer-mfa-resets/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** THREAT-MODEL-OPERATING-SWITCHES: one switch at one registrar (scope '' for a global switch). */
+export interface OperatingSwitchRow {
+  switch: string;
+  scope: string;
+  label: string;
+  help: string;
+  perRegistrar: boolean;
+  on: boolean;
+  changedAt: string | null;
+  changedBy: string | null;
+  request: { id: string; requestedBy: string; requestedAt: string; expiresAt: string | null; reason: string } | null;
+}
+
+export interface OperatingSwitchChange {
+  id: string;
+  switch: string;
+  scope: string;
+  action: 'turn_on' | 'turn_off';
+  reason: string;
+  requestedBy: string;
+  requestedAt: string;
+  state: 'open' | 'approved' | 'cancelled' | 'expired' | 'done';
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export type OperatingSwitchesResult =
+  | { kind: 'loaded'; switches: OperatingSwitchRow[]; history: OperatingSwitchChange[] }
+  | { kind: 'forbidden' }
+  | { kind: 'failed' };
+
+
+function operatingSwitchRow(value: unknown): OperatingSwitchRow | null {
+  const r = obj(value);
+  if (!r) return null;
+  const { switch: key, scope, label, help, per_registrar: perRegistrar, on } = r;
+  if (typeof key !== 'string' || typeof scope !== 'string' || typeof label !== 'string' || typeof help !== 'string') return null;
+  if (typeof perRegistrar !== 'boolean' || typeof on !== 'boolean') return null;
+  const q = obj(r.request);
+  const request =
+    q && typeof q.id === 'string' && typeof q.requested_by === 'string' && typeof q.requested_at === 'string' && typeof q.reason === 'string'
+      ? { id: q.id, requestedBy: q.requested_by, requestedAt: q.requested_at, expiresAt: nullableString(q.expires_at), reason: q.reason }
+      : null;
+  return { switch: key, scope, label, help, perRegistrar, on, changedAt: nullableString(r.changed_at), changedBy: nullableString(r.changed_by), request };
+}
+
+const CHANGE_STATES = ['open', 'approved', 'cancelled', 'expired', 'done'] as const;
+
+function operatingSwitchChange(value: unknown): OperatingSwitchChange | null {
+  const r = obj(value);
+  if (!r) return null;
+  const { id, switch: key, scope, action, reason, requested_by: requestedBy, requested_at: requestedAt, state } = r;
+  if (typeof id !== 'string' || typeof key !== 'string' || typeof scope !== 'string' || typeof reason !== 'string') return null;
+  if (typeof requestedBy !== 'string' || typeof requestedAt !== 'string') return null;
+  if (action !== 'turn_on' && action !== 'turn_off') return null;
+  const known = CHANGE_STATES.find((s) => s === state);
+  if (!known) return null;
+  return { id, switch: key, scope, action, reason, requestedBy, requestedAt, state: known, decidedBy: nullableString(r.decided_by), decidedAt: nullableString(r.decided_at) };
+}
+
+/** OS-11: every switch, its state, any open request, and the latest changes. */
+export async function fetchOperatingSwitches(fetchImpl: typeof fetch = fetch): Promise<OperatingSwitchesResult> {
+  const result = await getJson(`${ADMIN_API}/operating-switches`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.switches) || !Array.isArray(body.history)) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    switches: body.switches.map(operatingSwitchRow).filter((r): r is OperatingSwitchRow => r !== null),
+    history: body.history.map(operatingSwitchChange).filter((r): r is OperatingSwitchChange => r !== null),
+  };
+}
+
+/** OS-7: asks for a switch to be turned on; a different staff member must approve. */
+export const requestSwitchOn = (csrfToken: string, body: { switch: string; scope: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/request-on`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** OS-7: approves another staff member's request; the switch is on at once. */
+export const approveSwitchOn = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/approve`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** OS-7: withdraws your own request. */
+export const cancelSwitchRequest = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** OS-6: turns a switch off at once, one person. */
+export const turnSwitchOff = (csrfToken: string, body: { switch: string; scope: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/turn-off`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
