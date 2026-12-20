@@ -40,11 +40,9 @@ final readonly class MysqlSwitchStore implements SwitchStore
 
     public function changes(int $limit): array
     {
-        $limit = max(1, min(200, $limit));
-
         return array_map(
             self::change(...),
-            $this->repository->fetchAll('SELECT ' . self::CHANGE_COLUMNS . ' FROM operating_switch_changes ORDER BY requested_at DESC, id DESC LIMIT ' . $limit),
+            $this->repository->fetchAll('SELECT ' . self::CHANGE_COLUMNS . ' FROM operating_switch_changes ORDER BY requested_at DESC, id DESC LIMIT ' . max(1, min(200, $limit))),
         );
     }
 
