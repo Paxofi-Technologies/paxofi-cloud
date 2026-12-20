@@ -102,4 +102,7 @@ lost host is restored onto a new one rather than repaired by hand.
 A change to the cloud-init template or the deploy agent replaces the server,
 which empties its database, so the workflow refuses to apply it. Do it as
 planned maintenance: take and check a backup, lift delete protection on
-purpose, apply, restore, verify. Write that runbook before the first change.
+purpose, apply, restore, verify. The procedure, with routine maintenance
+(reboots, token rotation, restore drills), is the PKDMS page *PaxofiCloud
+Production Server Maintenance (runbook)*. The deploy agent has no `restore`
+verb yet, so the restore step is manual (threat model §10.1, PR-R6).

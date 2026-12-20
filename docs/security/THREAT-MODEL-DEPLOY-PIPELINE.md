@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | NFR-011 (layering), NFR-014 (supply chain), OPS-001…004, SEC-003, SEC-004, SEC-007, SEC-012 |
 | Standard | OWASP ASVS 5.0 Level 2; **Level 3** for deploy credentials and the runtime secrets the pipeline delivers |
-| Status | Baseline, written **before** the pipeline code. Re-review before the first production deploy. |
+| Status | Baseline, written **before** the pipeline code. §10 re-reviewed against live production on 20 Dec 2026 (§10.1). |
 
 This model covers how a merged commit becomes a running PaxofiCloud on the
 staging host. Production will reuse the same pipeline with a separate GitHub
@@ -135,6 +135,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 |---|---|
 | 5 Dec 2026 | **Staging host moved from Vultr to Hetzner Cloud** (Vultr credit exhausted; Hetzner is the primary provider). Same design: no inbound rule on the cloud firewall (P-12), Cloudflare Tunnel only, the same cloud-init and deploy agent. The cloud metadata address is the same (169.254.169.254), so the `DOCKER-USER` drop still applies. The tunnel is renamed and marked for replacement (`terraform_data.host_generation`) so the old Vultr host should no longer be able to serve staging; because a rename alone may update the tunnel in place, the CEO also deletes the old Vultr instance **before** the apply. The Vultr resources are **forgotten**, not destroyed, because the Vultr API refuses a suspended account. The infra workflow's one-time step `tofu state rm`s them before the plan, without contacting Vultr. (`removed` blocks were tried first, but OpenTofu still refreshes those resources against the provider API, which failed with 401.) New secret `HCLOUD_TOKEN`: a Read & Write token of a dedicated `paxoficloud-staging` project. Residual risk updated: Hetzner tokens do not expire, so rotation is manual. The new server starts with an empty database; catalogue settings are restored from the DX-15 file. |
 | 19 Dec 2026 | §10 Production added (PR-1 to PR-4): environment file, production compose file from the release, write-switch verb, DP-4 closed with a tmpfs configuration cache. |
+| 20 Dec 2026 | §10.1 re-review against live production (first release 20 Dec, registrar writes off): PR-8 and PR-9 accepted by the CEO (D5); findings PR-R1 to PR-R9 (uptime check off, slow schedule, no backup heartbeat, no restore yet, no production restore path for a host change, reboots, a 90-day deploy token with no rotation action). |
 | 2026-10-10 | Baseline written before any pipeline code. |
 | 2026-10-10 | DP-1 decided by the CEO: option B (Cloudflare Tunnel). |
 | 2026-10-10 | DP-4 added: the production config cache stores resolved secrets on disk. |
@@ -142,7 +143,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | 2026-10-31 | P-14 and D-13: the compose file ships inside the php image and is checked and kept per version by the agent; cloud-init carries only the agent, so container changes no longer replace the staging server. The change itself needs one last infra apply. |
 | 2026-12-11 | P-15: the agent prints the fixed refusal code of `staff-bootstrap` and `staff-reset-sign-in` (CEO request after a founder bootstrap was refused with no reason shown). Takes effect after Infra Staging plan + apply replaces the host's agent. |
 
-## 10. Production (added 19 Dec 2026; re-review before the first production deploy)
+## 10. Production (added 19 Dec 2026; re-reviewed against live production 20 Dec 2026, §10.1)
 
 Production reuses this pipeline with separate credentials, as planned in §1.
 What differs from staging:
@@ -156,11 +157,31 @@ What differs from staging:
 | PR-5 | **P-13 closed for production.** OpenTofu generates the host's ed25519 key (`tls_private_key`), cloud-init installs it as the only host key, and the deploy workflow writes it to `known_hosts` with `StrictHostKeyChecking yes`. The private key lives only in user data and the encrypted state, beside the tunnel token. |
 | PR-6 | **Promotion.** The production deploy releases only a commit that already has a successful staging deploy run whose release and ZAP steps succeeded; secrets come from the `production` environment (CEO approval, `main` only). |
 | PR-7 | **No destructive apply.** The production infrastructure workflow has no destroy action, refuses a plan that deletes or replaces the server, its primary IP or the tunnel, and the server has delete and rebuild protection. Hetzner daily backups are on. |
-| PR-8 | **O-3 break-glass.** Besides the provider console: Hetzner rescue system with the production admin key and a temporary firewall rule for one IP (`infra/production/README.md`), removed afterwards and checked by a no-change plan. Needs the CEO's acceptance. |
+| PR-8 | **O-3 break-glass.** Besides the provider console: Hetzner rescue system with the production admin key and a temporary firewall rule for one IP (`infra/production/README.md`), removed afterwards and checked by a no-change plan. **Accepted by the CEO on 20 Dec 2026** (production setup checklist, decision D5). |
+| PR-9 | **Public customer host.** No Access in front of `cloud.<zone>`; the app's own controls (Turnstile, rate limits, Origin guard, webhook signatures) and Cloudflare's edge face the internet. The staff console keeps Access plus the staff sign-in. The pentest scope covers the public host. **Accepted by the CEO on 20 Dec 2026** (D5). |
 | PR-10 | **Backups.** Hourly `mysqldump` plus `/etc/paxoficloud`, encrypted on the host with `age` to a public key whose private half stays offline (password manager), uploaded with curl SigV4 to a backup-only bucket; the bucket credentials reach curl on stdin, never argv; settings arrive through the agent's format-checked `backup-config` verb. A stolen backup, bucket token or host cannot read older backups. Restores are proven by the restore drill workflow (throwaway database, `audit:verify`, `ledger:verify`); the private key is a GitHub secret only for the duration of a drill. Residual: the bucket token can delete objects; R2 lifecycle keeps 7 days hourly and 35 days daily, and Hetzner backups are a second copy. |
 | PR-11 | **Uptime.** A secretless scheduled check of the public health endpoint and certificate; a failure notifies by GitHub's failed-run email. An optional backup heartbeat alerts on a missed backup. |
-| PR-9 | **Public customer host.** No Access in front of `cloud.<zone>`; the app's own controls (Turnstile, rate limits, Origin guard, webhook signatures) and Cloudflare's edge face the internet. The staff console keeps Access plus the staff sign-in. The pentest scope covers the public host. |
 
-Still open before the first production deploy: separate production
-credentials created by the CEO (Hetzner project, Cloudflare token, deploy key,
-state passphrase) and the CEO's acceptance of PR-8 and PR-9.
+The CEO created the separate production credentials and accepted PR-8 and
+PR-9 on 20 Dec 2026. Production was built and first released the same day,
+with registrar writes off; the public launch stays planned for 13 Jan 2027.
+
+### 10.1 Re-review against live production (20 Dec 2026)
+
+This re-review was planned for before the first production deploy. The CEO
+brought the build forward to 20 Dec, so it was done just after it, against
+`main` at 23d7041, the Actions run history of 20 Dec and the production setup
+checklist in the PKDMS. Registrar writes were off throughout, so no order or
+payment depended on a control that this review found incomplete.
+
+| ID | Finding | Action | Status |
+|---|---|---|---|
+| PR-R1 | PR-1 to PR-7 hold as built. The production deploy of eea064d ran in the `production` environment (CEO approval, `main` only) and promoted a commit whose staging deploy had passed earlier the same evening. | None. | Closed |
+| PR-R2 | **PR-11 is not running.** Every scheduled run of *PaxofiCloud Production Uptime* on 20 Dec was skipped, because the repository variable `PRODUCTION_MONITOR` is not `on`. Until it is, nothing outside the host notices that production is down. | CEO sets `PRODUCTION_MONITOR` to `on` (PRODUCTION-GO-LIVE §5). | Open (CEO) |
+| PR-R3 | **The schedule is slower than designed.** GitHub runs this repository's 5-minute schedule only every 4 to 5 hours (20 Dec: 00:53, 05:53, 11:35, 16:18, 20:11 UTC); scheduled workflows are best effort. Once on, PR-11 detects an outage within hours, not minutes. | Keep PR-11 as the certificate and readiness check, and add an independent outside monitor of `/health/ready` (1 to 5 minute interval, email alert) before the public launch. Choosing the service and its account is the CEO's. | Open (CEO) |
+| PR-R4 | **No backup heartbeat.** `BACKUP_HEARTBEAT_URL` is not set, so a missed or failed hourly backup alerts nobody (PR-10). | Set it before the first real order (7 Jan). | Open (CEO) |
+| PR-R5 | **No restore proven yet.** The first encrypted backup reached the backup bucket at 02:33 UTC on 20 Dec; the restore drill has not run. | Unchanged rule: no real order before a successful restore drill (planned 6 Jan). | Open |
+| PR-R6 | **A host change has no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan), and the deploy agent has no verb that loads a backup; the restore drill only restores into a throwaway database in CI. A planned host change or a lost host needs a manual restore through break-glass (PR-8). | Procedure written in the PKDMS: *PaxofiCloud Production Server Maintenance (runbook)*. A reviewed agent `restore` verb, threat-modelled first, is recommended before the first planned host change. | Open (engineering) |
+| PR-R7 | **Security updates without reboots.** cloud-init turns on unattended security upgrades, but nothing reboots the host, so kernel and core library fixes wait for a reboot. | Monthly reboot window in the runbook (Docker `live-restore` is on; services return with the host). | Closed by runbook |
+| PR-R8 | **Credentials that expire or need rotation.** The production deploy's Access service token is created with a 90-day `duration` (`infra/production/main.tf`), so the one created on 20 Dec 2026 expires around 20 Mar 2027 and production deploys stop when it does. The infrastructure workflows have no action that replaces it (the code comment says "rotate by tainting", which needs a shell with the state). §7's manual 90-day rotation of the Hetzner API token also applies to the production token created on 20 Dec. | Before 1 Mar 2027: a reviewed change that lets the production infrastructure workflow replace only the service token, then rotate it; rotate the Hetzner token in the same window (runbook). Staging's token has the same limit. | Open (engineering, due 1 Mar 2027) |
+| PR-R9 | **Release drift is expected.** `main` is two merged pull requests ahead of production (#292, #293); each reaches production only through PR-6. | None. | Closed |
