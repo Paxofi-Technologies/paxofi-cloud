@@ -149,6 +149,12 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
         };
     }
 
+    /** PV-301: the simulated transfer carries the privacy (PV-264), so there is nothing to set. */
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome
+    {
+        return null;
+    }
+
     private static function reference(string $domain): string
     {
         return 'SIM-' . substr(hash('sha256', $domain), 0, 16);

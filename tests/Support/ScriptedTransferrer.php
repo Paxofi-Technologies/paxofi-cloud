@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Provisioning\TransferIn\DomainTransferrer;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferInRequest;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferInStatus;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /** A transferrer that answers from scripts and records what it was sent. */
 final class ScriptedTransferrer implements DomainTransferrer
@@ -20,6 +21,10 @@ final class ScriptedTransferrer implements DomainTransferrer
     public array $transferAnswers = [];
     /** @var list<TransferInStatus> */
     public array $statusAnswers = [];
+    /** @var list<array{string, WhoisPrivacy}> */
+    public array $privacyCalls = [];
+    /** @var list<JobOutcome|null> PV-301: null (the default) means the transfer carried the privacy. */
+    public array $privacyAnswers = [];
 
     public function __construct(private string $provider = 'domainnameapi', private bool $simulated = false)
     {
@@ -47,5 +52,12 @@ final class ScriptedTransferrer implements DomainTransferrer
         $this->statusReads[] = $domain;
 
         return array_shift($this->statusAnswers) ?? throw new \LogicException('Unexpected status read.');
+    }
+
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome
+    {
+        $this->privacyCalls[] = [$domain, $privacy];
+
+        return array_shift($this->privacyAnswers);
     }
 }

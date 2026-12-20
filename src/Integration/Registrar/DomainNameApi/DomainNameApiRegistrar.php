@@ -195,6 +195,12 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         return $response instanceof JobOutcome ? TransferInStatus::problem($response) : DomainNameApiTransferReply::transferInStatus($response, $domain);
     }
 
+    /** PV-301: DomainNameAPI's transfer body has no privacy field, so it is set with the privacy call once the domain is ours. */
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome
+    {
+        return $this->changePrivacy($domain, $privacy);
+    }
+
     /** PV-296: a write, behind the DR-4 guard; the path is the instruction and only the name is sent. */
     public function setLock(string $domain, bool $locked): JobOutcome
     {

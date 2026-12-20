@@ -192,6 +192,16 @@ final readonly class DomainTransferInHandler implements ProvisioningHandler
             // PV-267: never record a domain without a readable expiry from the registrar.
             return JobOutcome::retryUncertain('transfer_expiry_unknown');
         }
+        // PV-301: the privacy the customer ordered is set before the domain is recorded, so it is never recorded without it.
+        $privacy = $transferrer->applyPrivacy($transfer->domain(), $transfer->line->privacy);
+        if ($privacy !== null && $privacy->result !== JobOutcome::SUCCEEDED) {
+            return match ($privacy->result) {
+                // The domain is ours: running out of attempts must reach staff, never a refund (PV-7).
+                JobOutcome::RETRY => JobOutcome::retryUncertain('privacy_pending'),
+                JobOutcome::DEFERRED, JobOutcome::WAITING => $privacy,
+                default => $this->needsStaff($transfer, 'privacy_not_applied'),
+            };
+        }
         $id = bin2hex(random_bytes(16));
         $this->store->record(new TransferredDomain(
             $id,

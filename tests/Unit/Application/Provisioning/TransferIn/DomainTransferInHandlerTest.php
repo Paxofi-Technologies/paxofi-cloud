@@ -202,6 +202,48 @@ final class DomainTransferInHandlerTest extends TestCase
         self::assertSame([JobOutcome::NEEDS_STAFF, 'transfer_lost'], [$outcome->result, $outcome->code]);
     }
 
+    /** PV-301, PV-T145. */
+    public function testPrivacyIsSetBeforeTheDomainIsRecordedWhenTheTransferCouldNotCarryIt(): void
+    {
+        $this->store->add($this->line(sentAt: new \DateTimeImmutable('2026-12-19T12:00:00Z')));
+        $this->registrar->statusAnswers = [TransferInStatus::completed(new \DateTimeImmutable('2028-02-01T00:00:00Z'))];
+        $this->registrar->privacyAnswers = [JobOutcome::succeeded()];
+
+        $outcome = $this->handler()->run(self::job());
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
+        self::assertSame([['alice-shop.com', WhoisPrivacy::Public]], $this->registrar->privacyCalls, 'the privacy the customer ordered');
+        self::assertCount(1, $this->store->recorded);
+    }
+
+    public function testAPrivacyRetryIsUncertainSoTheDomainIsNeverRefundedAndNothingIsRecorded(): void
+    {
+        $this->store->add($this->line(sentAt: new \DateTimeImmutable('2026-12-19T12:00:00Z')));
+        $this->registrar->statusAnswers = [TransferInStatus::completed(new \DateTimeImmutable('2028-02-01T00:00:00Z'))];
+        $this->registrar->privacyAnswers = [JobOutcome::retry('transport')];
+
+        $outcome = $this->handler()->run(self::job());
+
+        self::assertSame([JobOutcome::RETRY, 'privacy_pending', true], [$outcome->result, $outcome->code, $outcome->uncertain]);
+        self::assertSame([], $this->store->recorded);
+    }
+
+    public function testAPrivacyRefusalGoesToStaffAndADeferralWaits(): void
+    {
+        $this->store->add($this->line(sentAt: new \DateTimeImmutable('2026-12-19T12:00:00Z')));
+        $completed = TransferInStatus::completed(new \DateTimeImmutable('2028-02-01T00:00:00Z'));
+        $this->registrar->statusAnswers = [$completed, $completed];
+        $this->registrar->privacyAnswers = [JobOutcome::needsStaff('privacy_refused'), JobOutcome::deferred('circuit_open', 60)];
+
+        $staff = $this->handler()->run(self::job());
+        $deferred = $this->handler()->run(self::job());
+
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'privacy_not_applied'], [$staff->result, $staff->code]);
+        self::assertSame(AuditEventType::DOMAIN_TRANSFER_IN_NEEDS_STAFF, $this->audit->events[0]->type);
+        self::assertSame([JobOutcome::DEFERRED, 'circuit_open'], [$deferred->result, $deferred->code]);
+        self::assertSame([], $this->store->recorded);
+    }
+
     public function testACompletedStatusWithoutAReadableExpiryIsNotRecorded(): void
     {
         $this->store->add($this->line(sentAt: new \DateTimeImmutable('2026-12-19T12:00:00Z')));

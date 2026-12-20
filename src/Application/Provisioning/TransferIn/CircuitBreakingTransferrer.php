@@ -7,6 +7,7 @@ namespace PaxofiCloud\Application\Provisioning\TransferIn;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 
 /**
  * Puts a transferrer behind its registrar's circuit breaker, the same one
@@ -68,6 +69,26 @@ final readonly class CircuitBreakingTransferrer implements DomainTransferrer
         $this->circuit->record($this->inner->provider(), $status->problem ?? JobOutcome::succeeded());
 
         return $status;
+    }
+
+    /** PV-301: a registrar write, behind the same breaker. */
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome
+    {
+        $deferred = $this->deferred();
+        if ($deferred !== null) {
+            return $deferred;
+        }
+        try {
+            $outcome = $this->inner->applyPrivacy($domain, $privacy);
+        } catch (\Throwable $e) {
+            $this->circuit->record($this->inner->provider(), null);
+            throw $e;
+        }
+        if ($outcome !== null) {
+            $this->circuit->record($this->inner->provider(), $outcome);
+        }
+
+        return $outcome;
     }
 
     private function deferred(): ?JobOutcome

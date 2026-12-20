@@ -222,6 +222,18 @@ final class DomainNameApiTransferTest extends TestCase
         self::assertSame('rate_limited', $r->transferOutStatus(self::DOMAIN)->problem?->code);
     }
 
+    /** PV-301: the transfer body has no privacy field, so the ordered privacy is set with the privacy call. */
+    public function testPrivacyIsAppliedWithThePrivacyCall(): void
+    {
+        $this->transport->expect('POST', '/domains/privacy', 200, ['success' => true]);
+
+        $outcome = $this->registrar()->applyPrivacy(self::DOMAIN, WhoisPrivacy::Private);
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome?->result);
+        self::assertSame(['domainName' => self::DOMAIN, 'privacyStatus' => true], $this->transport->sent[0]['request']->json);
+        self::assertSame('writes_disabled', $this->registrar(writes: false)->applyPrivacy(self::DOMAIN, WhoisPrivacy::Private)?->code);
+    }
+
     public function testReadsWorkWithWritesOff(): void
     {
         $this->transport->expect('GET', '/domains/info', 200, ['domainName' => self::DOMAIN, 'status' => 'Active']);
