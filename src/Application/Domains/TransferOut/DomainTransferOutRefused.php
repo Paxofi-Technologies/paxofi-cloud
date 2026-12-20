@@ -13,6 +13,8 @@ final class DomainTransferOutRefused extends \RuntimeException
     public const string PENDING = LockRequestResult::PENDING;
     public const string UNCHANGED = LockRequestResult::UNCHANGED;
     public const string TOO_MANY = LockRequestResult::TOO_MANY;
+    /** THREAT-MODEL-IDENTITY §6.34, T-70: the account owner's sign-in address changed in the last 48 hours. */
+    public const string RECENT_EMAIL_CHANGE = 'recent_email_change';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

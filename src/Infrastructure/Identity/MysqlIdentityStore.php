@@ -11,7 +11,7 @@ use PaxofiCloud\Application\Contracts\PasswordResetStore;
 use PaxofiCloud\Application\Contracts\SignInStore;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
-/** MySQL implementation of registration, sign-in and password reset storage (migrations 0003, 0046). */
+/** MySQL implementation of registration, sign-in and password reset storage (migrations 0003, 0046; reservations from 0062). */
 final readonly class MysqlIdentityStore implements IdentityStore, SignInStore, PasswordResetStore
 {
     private const string TIME = 'Y-m-d H:i:s.u';
@@ -31,6 +31,16 @@ final readonly class MysqlIdentityStore implements IdentityStore, SignInStore, P
         }
 
         return ['id' => Row::string($rows[0], 'id'), 'status' => Row::string($rows[0], 'status'), 'full_name' => Row::string($rows[0], 'full_name')];
+    }
+
+    public function reservedBy(string $emailLookup, \DateTimeImmutable $now): ?string
+    {
+        $rows = $this->repository->fetchAll(
+            'SELECT identity_id FROM email_changes WHERE old_email_lookup = :lookup AND reverted_at IS NULL AND revert_expires_at > :now LIMIT 1',
+            ['lookup' => $emailLookup, 'now' => self::time($now)],
+        );
+
+        return $rows === [] ? null : Row::string($rows[0], 'identity_id');
     }
 
     public function createPending(

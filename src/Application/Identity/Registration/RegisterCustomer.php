@@ -35,6 +35,7 @@ final readonly class RegisterCustomer
     public const int WINDOW_SECONDS = 3600;
     public const int TOKEN_TTL_SECONDS = 86_400;
     private const int MAX_ATTEMPTS = 2;
+    private const string ADDRESS_RESERVED = 'address_reserved';
 
     public function __construct(
         private IdentityStore $identities,
@@ -86,7 +87,7 @@ final readonly class RegisterCustomer
         $passwordHash = $this->hasher->hash($input->password);
         for ($attempt = 1; ; $attempt++) {
             try {
-                [$type, $identityId, $accountId] = $this->transactions->transaction(fn (): array => $this->store($input, $passwordHash));
+                [$type, $identityId, $accountId, $reason] = $this->transactions->transaction(fn (): array => $this->store($input, $passwordHash));
                 // §6.14: recorded after commit, so a rolled-back attempt is never audited as done.
                 $this->audit->record(
                     $type,
@@ -94,7 +95,7 @@ final readonly class RegisterCustomer
                     $client,
                     $identityId,
                     $accountId,
-                    $type === AuditEventType::REGISTRATION_EXISTING_ACCOUNT ? ['reason' => 'account_exists'] : [],
+                    $type === AuditEventType::REGISTRATION_EXISTING_ACCOUNT ? ['reason' => $reason] : [],
                 );
 
                 return;
@@ -109,7 +110,7 @@ final readonly class RegisterCustomer
         }
     }
 
-    /** @return array{string, string, ?string} the audit event type, identity ID and account ID */
+    /** @return array{string, string, ?string, string} the audit event type, identity ID, account ID and refusal reason */
     private function store(RegistrationInput $input, string $passwordHash): array
     {
         $now = $this->clock->now();
@@ -119,7 +120,14 @@ final readonly class RegisterCustomer
             // T-01: the owner learns someone tried; the caller learns nothing.
             $this->outbox->enqueue($input->email, EmailTemplates::ACCOUNT_EXISTS, ['name' => $existing['full_name']]);
 
-            return [AuditEventType::REGISTRATION_EXISTING_ACCOUNT, $existing['id'], null];
+            return [AuditEventType::REGISTRATION_EXISTING_ACCOUNT, $existing['id'], null, 'account_exists'];
+        }
+
+        // T-72 (§6.34): an address just moved away from an account stays
+        // reserved while its undo link works. Same answer, nothing is sent.
+        $reservedFor = $existing === null ? $this->identities->reservedBy($input->email->hash(), $now) : null;
+        if ($reservedFor !== null) {
+            return [AuditEventType::REGISTRATION_EXISTING_ACCOUNT, $reservedFor, null, self::ADDRESS_RESERVED];
         }
 
         if ($existing === null) {
@@ -150,7 +158,7 @@ final readonly class RegisterCustomer
         $this->identities->replaceVerificationToken($identityId, hash('sha256', $token), $now->modify('+' . self::TOKEN_TTL_SECONDS . ' seconds'));
         $this->outbox->enqueue($input->email, EmailTemplates::VERIFY_EMAIL, ['name' => $input->fullName, 'token' => $token]);
 
-        return [$type, $identityId, $accountId];
+        return [$type, $identityId, $accountId, ''];
     }
 
     /** 256 bits from the CSPRNG, base64url without padding: 43 characters (D-1). */

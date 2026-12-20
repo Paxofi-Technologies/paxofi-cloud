@@ -18,6 +18,8 @@ final class InMemoryIdentityStore implements IdentityStore, SignInStore, Passwor
     /** @var array<string, array{identity_id: string, expires_at: \DateTimeImmutable, used_at: ?\DateTimeImmutable}> */
     public array $resetTokens = [];
     public int $writes = 0;
+    /** @var array<string, array{identity_id: string, until: \DateTimeImmutable}> old address lookup => open undo window (§6.34) */
+    public array $reservations = [];
 
     public function findByEmailLookupForUpdate(string $emailLookup): ?array
     {
@@ -28,6 +30,13 @@ final class InMemoryIdentityStore implements IdentityStore, SignInStore, Passwor
         }
 
         return null;
+    }
+
+    public function reservedBy(string $emailLookup, \DateTimeImmutable $now): ?string
+    {
+        $reservation = $this->reservations[$emailLookup] ?? null;
+
+        return $reservation !== null && $reservation['until'] > $now ? $reservation['identity_id'] : null;
     }
 
     public function createPending(string $identityId, string $accountId, string $email, string $emailLookup, string $fullName, string $phoneE164, string $passwordHash, string $termsVersion, \DateTimeImmutable $now): void

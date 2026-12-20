@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
+use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainRestoreRequestStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
@@ -333,6 +334,8 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 DomainTransferOut::availableIn(is_string($env) ? $env : ''),
                 Resolve::get($c, SignInAlerts::class),
+                // THREAT-MODEL-IDENTITY §6.34, T-70: held for 48 hours after the owner's address changed.
+                new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
         // DNS records (domain management DM-1, DM-2): edits are queued here and sent by the provider worker.

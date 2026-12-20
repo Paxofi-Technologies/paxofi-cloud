@@ -15,6 +15,10 @@ final class AuditEventType
     // Password reset (IAM-012, threat model §6.5): who and where; never the link or the password.
     public const string PASSWORD_RESET_REQUESTED = 'identity.password_reset_requested';
     public const string PASSWORD_RESET = 'identity.password_reset';
+    // Email change (IAM-015, threat model §6.34): who and where; never a link, a password or an address.
+    public const string EMAIL_CHANGE_REQUESTED = 'identity.email_change_requested';
+    public const string EMAIL_CHANGED = 'identity.email_changed';
+    public const string EMAIL_CHANGE_REVERTED = 'identity.email_change_reverted';
     public const string SIGN_IN_SUCCEEDED = 'auth.sign_in.succeeded';
     public const string SIGN_IN_FAILED = 'auth.sign_in.failed';
     public const string SIGN_IN_MFA_REQUIRED = 'auth.sign_in.mfa_required';
