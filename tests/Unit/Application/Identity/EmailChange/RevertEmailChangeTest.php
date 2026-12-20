@@ -40,7 +40,8 @@ final class RevertEmailChangeTest extends TestCase
         self::assertSame(true, $this->h->mfa->totp('id-1')['confirmed'] ?? null, 'R-7: the authenticator is left alone');
         $notice = $this->h->lastMail(EmailTemplates::SECURITY_CHANGE);
         self::assertSame(['ada@example.ng', RevertEmailChange::REVERTED_CHANGE], [$notice['to'], $notice['parameters']['change']]);
-        $event = $this->h->audit->events[array_key_last($this->h->audit->events)];
+        $event = array_slice($this->h->audit->events, -1)[0] ?? null;
+        self::assertNotNull($event);
         self::assertSame([AuditEventType::EMAIL_CHANGE_REVERTED, ['sessions_ended' => 2]], [$event->type, $event->details]);
         self::assertNull($this->h->identities->reservedBy((new EmailAddress('ada@example.ng'))->hash(), $this->h->clock->now()));
     }

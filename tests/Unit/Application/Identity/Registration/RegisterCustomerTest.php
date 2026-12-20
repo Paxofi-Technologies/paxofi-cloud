@@ -124,7 +124,7 @@ final class RegisterCustomerTest extends TestCase
 
     public function testAnAddressHeldForAnUndoWindowGetsNothingAndIsAudited(): void
     {
-        $email = new \PaxofiCloud\Application\Email\EmailAddress((string) RegistrationInputTest::valid()['email']);
+        $email = new \PaxofiCloud\Application\Email\EmailAddress('ada@example.ng');
         $this->store->reservations[$email->hash()] = ['identity_id' => 'id-old', 'until' => new \DateTimeImmutable('2026-10-27 09:00:00 UTC')];
         $audit = new \PaxofiCloud\Tests\Support\InMemoryAuditLog();
         $register = new RegisterCustomer($this->store, $this->outbox, $this->hasher, $this->transactions, $this->limiter, new FixedClock(new \DateTimeImmutable('2026-10-26 09:00:00 UTC')), '2026-10-01', new ScriptedBreachCheck(), new ChallengeGate(new ScriptedHumanVerification()), AuditFixtures::trail($audit));
