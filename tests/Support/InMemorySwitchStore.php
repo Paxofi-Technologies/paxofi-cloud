@@ -75,9 +75,14 @@ final class InMemorySwitchStore implements SwitchStore
 
     public function decide(string $id, string $state, string $by, \DateTimeImmutable $at): void
     {
-        $this->changes[$id]['state'] = $state;
-        $this->changes[$id]['decided_by'] = $by;
-        $this->changes[$id]['decided_at'] = $at;
+        if (!isset($this->changes[$id])) {
+            return;
+        }
+        $change = $this->changes[$id];
+        $change['state'] = $state;
+        $change['decided_by'] = $by;
+        $change['decided_at'] = $at;
+        $this->changes[$id] = $change;
     }
 
     public function setSwitch(string $switch, string $scope, bool $on, string $by, \DateTimeImmutable $at, string $changeId): void

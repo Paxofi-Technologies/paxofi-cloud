@@ -242,6 +242,8 @@ final class OperatingSwitchesTest extends TestCase
         $board = $this->switches->board(self::SUPPORT, AuditFixtures::client());
         $byKey = [];
         foreach ($board['switches'] as $row) {
+            self::assertIsString($row['switch']);
+            self::assertIsString($row['scope']);
             $byKey[$row['switch'] . ':' . $row['scope']] = $row;
         }
 

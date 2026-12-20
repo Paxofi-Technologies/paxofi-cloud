@@ -608,9 +608,10 @@ final readonly class EmailTemplates
             'turned_off' => ['turned OFF', 'It took effect at once.'],
             'request_cancelled' => ['request to turn on was withdrawn', 'Nothing changed.'],
         ];
-        [$verb, $after] = $actions[$parameters['action'] ?? ''] ?? throw new \InvalidArgumentException('Unknown action.');
+        $action = $parameters['action'] ?? '';
+        [$verb, $after] = $actions[$action] ?? throw new \InvalidArgumentException('Unknown action.');
         $what = sprintf('%s%s was %s (%s). %s', $switch->label(), $scope === '' ? '' : ' at ' . (self::REGISTRARS[$scope] ?? $scope), $verb, self::time($parameters['time'] ?? ''), $after);
-        if (($parameters['action'] ?? '') === 'request_cancelled') {
+        if ($action === 'request_cancelled') {
             $what = sprintf('The %s for %s%s (%s). %s', $verb, $switch->label(), $scope === '' ? '' : ' at ' . (self::REGISTRARS[$scope] ?? $scope), self::time($parameters['time'] ?? ''), $after);
         }
         $link = $this->adminUrl . '/switches';
