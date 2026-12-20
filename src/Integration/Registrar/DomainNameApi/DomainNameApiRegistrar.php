@@ -196,7 +196,7 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
     }
 
     /** PV-301: DomainNameAPI's transfer body has no privacy field, so it is set with the privacy call once the domain is ours. */
-    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): ?JobOutcome
+    public function applyPrivacy(string $domain, WhoisPrivacy $privacy): JobOutcome
     {
         return $this->changePrivacy($domain, $privacy);
     }

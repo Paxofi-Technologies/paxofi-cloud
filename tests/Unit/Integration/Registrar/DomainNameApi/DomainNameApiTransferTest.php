@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferInRequest;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferInStatus;
@@ -145,11 +146,19 @@ final class DomainNameApiTransferTest extends TestCase
             ->expectFailure('GET', '/domains/info');
         $r = $this->registrar();
 
-        self::assertSame(TransferInStatus::NOT_FOUND, $r->transferStatus(self::DOMAIN)->state);
-        self::assertSame(TransferInStatus::NOT_FOUND, $r->transferStatus(self::DOMAIN)->state);
-        self::assertSame('registrar_unauthorised', $r->transferStatus(self::DOMAIN)->problem?->code);
-        self::assertSame(JobOutcome::RETRY, $r->transferStatus(self::DOMAIN)->problem?->result);
-        self::assertSame('transport', $r->transferStatus(self::DOMAIN)->problem?->code);
+        $seen = array_map(static function () use ($r): array {
+            $status = $r->transferStatus(self::DOMAIN);
+
+            return [$status->state, $status->problem === null ? null : $status->problem->result, $status->problem === null ? null : $status->problem->code];
+        }, range(1, 5));
+
+        self::assertSame([
+            [TransferInStatus::NOT_FOUND, null, null],
+            [TransferInStatus::NOT_FOUND, null, null],
+            [TransferInStatus::PROBLEM, JobOutcome::NEEDS_STAFF, 'registrar_unauthorised'],
+            [TransferInStatus::PROBLEM, JobOutcome::RETRY, 'registrar_error'],
+            [TransferInStatus::PROBLEM, JobOutcome::RETRY, 'transport'],
+        ], $seen);
     }
 
     public function testLockAndUnlockUseTheirOwnPathsAndSendOnlyTheName(): void
@@ -195,14 +204,18 @@ final class DomainNameApiTransferTest extends TestCase
             ->expectRaw('GET', '/domains/info', 404, '');
         $r = $this->registrar();
 
-        $read = $r->authCode(self::DOMAIN);
-        self::assertSame(self::CODE, $read->value());
-        self::assertSame(self::CODE, $r->authCode(self::DOMAIN)->value());
-        $other = $r->authCode(self::DOMAIN);
-        self::assertSame([null, JobOutcome::RETRY], [$other->value(), $other->problem?->result], 'PV-T143: never another domain\'s code');
-        self::assertSame('auth_code_unreadable', $r->authCode(self::DOMAIN)->problem?->code);
-        self::assertSame('auth_code_unreadable', $r->authCode(self::DOMAIN)->problem?->code);
-        self::assertSame('domain_not_at_registrar', $r->authCode(self::DOMAIN)->problem?->code);
+        $reads = array_map(static fn (): TransferCodeRead => $r->authCode(self::DOMAIN), range(1, 6));
+        $read = $reads[0];
+        $seen = array_map(static fn (TransferCodeRead $c): array => [$c->value(), $c->problem === null ? null : $c->problem->result, $c->problem === null ? null : $c->problem->code], $reads);
+
+        self::assertSame([
+            [self::CODE, null, null],
+            [self::CODE, null, null],
+            [null, JobOutcome::RETRY, 'reply_unreadable'], // PV-T143: never another domain's code
+            [null, JobOutcome::NEEDS_STAFF, 'auth_code_unreadable'],
+            [null, JobOutcome::NEEDS_STAFF, 'auth_code_unreadable'],
+            [null, JobOutcome::NEEDS_STAFF, 'domain_not_at_registrar'],
+        ], $seen);
         self::assertStringNotContainsString(self::CODE, print_r($read, true));
         self::assertStringNotContainsString(self::CODE, (string) json_encode([$this->logger->records, $this->auditLog->events]));
     }
@@ -218,13 +231,20 @@ final class DomainNameApiTransferTest extends TestCase
             ->expectRaw('GET', '/domains/info', 429, '');
         $r = $this->registrar();
 
-        self::assertSame(TransferOutStatus::NONE, $r->transferOutStatus(self::DOMAIN)->state);
-        self::assertSame(TransferOutStatus::PENDING, $r->transferOutStatus(self::DOMAIN)->state);
-        self::assertSame(TransferOutStatus::PENDING, $r->transferOutStatus(self::DOMAIN)->state);
-        self::assertSame(TransferOutStatus::GONE, $r->transferOutStatus(self::DOMAIN)->state);
-        $missing = $r->transferOutStatus(self::DOMAIN);
-        self::assertSame([TransferOutStatus::PROBLEM, 'domain_not_at_registrar'], [$missing->state, $missing->problem?->code], 'PV-T144');
-        self::assertSame('rate_limited', $r->transferOutStatus(self::DOMAIN)->problem?->code);
+        $seen = array_map(static function () use ($r): array {
+            $status = $r->transferOutStatus(self::DOMAIN);
+
+            return [$status->state, $status->problem === null ? null : $status->problem->code];
+        }, range(1, 6));
+
+        self::assertSame([
+            [TransferOutStatus::NONE, null],
+            [TransferOutStatus::PENDING, null],
+            [TransferOutStatus::PENDING, null],
+            [TransferOutStatus::GONE, null],
+            [TransferOutStatus::PROBLEM, 'domain_not_at_registrar'], // PV-T144
+            [TransferOutStatus::PROBLEM, 'rate_limited'],
+        ], $seen);
     }
 
     /** PV-301: the transfer body has no privacy field, so the ordered privacy is set with the privacy call. */
@@ -234,9 +254,9 @@ final class DomainNameApiTransferTest extends TestCase
 
         $outcome = $this->registrar()->applyPrivacy(self::DOMAIN, WhoisPrivacy::Private);
 
-        self::assertSame(JobOutcome::SUCCEEDED, $outcome?->result);
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
         self::assertSame(['domainName' => self::DOMAIN, 'privacyStatus' => true], $this->transport->sent[0]['request']->json);
-        self::assertSame('writes_disabled', $this->registrar(writes: false)->applyPrivacy(self::DOMAIN, WhoisPrivacy::Private)?->code);
+        self::assertSame('writes_disabled', $this->registrar(writes: false)->applyPrivacy(self::DOMAIN, WhoisPrivacy::Private)->code);
     }
 
     public function testReadsWorkWithWritesOff(): void

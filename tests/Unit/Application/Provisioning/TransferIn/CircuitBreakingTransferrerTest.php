@@ -96,8 +96,8 @@ final class CircuitBreakingTransferrerTest extends TestCase
         self::assertSame([], $inner->privacyCalls, 'nothing is sent while open');
 
         $this->wait = 0;
-        self::assertSame('transport', $breaker->applyPrivacy('shop.com', WhoisPrivacy::Private)?->code);
-        self::assertNull($breaker->applyPrivacy('shop.com', WhoisPrivacy::Private));
+        $answers = array_map(static fn (): ?JobOutcome => $breaker->applyPrivacy('shop.com', WhoisPrivacy::Private), range(1, 2));
+        self::assertSame(['transport', null], array_map(static fn (?JobOutcome $o): ?string => $o === null ? null : $o->code, $answers));
         self::assertCount(1, $this->recorded);
     }
 
