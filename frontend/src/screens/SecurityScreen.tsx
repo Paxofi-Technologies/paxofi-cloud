@@ -14,6 +14,7 @@ import {
   startSetup,
   type MfaStatus,
 } from '../lib/mfa';
+import { emailChangeProblem, requestEmailChange } from '../lib/emailChange';
 
 export interface SecurityScreenProps {
   csrfToken: string;
@@ -118,6 +119,7 @@ export function SecurityScreen({ csrfToken, fetchImpl, onStatusChange }: Securit
           </>
         )}
       </Card>
+      {status !== 'loading' && status !== null && <EmailChangeCard csrfToken={csrfToken} mfaEnabled={status.totpEnabled} fetchImpl={fetchImpl} onChanged={() => setActivityKey((key) => key + 1)} />}
       <SignedInDevices csrfToken={csrfToken} mfaEnabled={status !== 'loading' && status !== null && status.totpEnabled} fetchImpl={fetchImpl} refreshKey={activityKey} onChanged={() => setActivityKey((key) => key + 1)} />
       <RecentActivity fetchImpl={fetchImpl} refreshKey={activityKey} />
     </div>
@@ -390,6 +392,138 @@ function DisableStep({ csrfToken, fetchImpl, onCancel, onDisabled }: { csrfToken
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Change of sign-in email (SRS IAM-015; THREAT-MODEL-IDENTITY §6.34). The
+ * answer is the same whether or not the new address is free (T-71), so the
+ * screen never says whether someone else uses it.
+ */
+function EmailChangeCard({ csrfToken, mfaEnabled, fetchImpl, onChanged }: { csrfToken: string; mfaEnabled: boolean; fetchImpl?: typeof fetch | undefined; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [factor, setFactor] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [errors, setErrors] = useState<{ email?: string | undefined; password?: string | undefined; factor?: string | undefined }>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  function reset() {
+    setOpen(false);
+    setEmail('');
+    setPassword('');
+    setFactor('');
+    setUseRecovery(false);
+    setErrors({});
+    setProblem(null);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const address = email.trim();
+    const next: typeof errors = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) next.email = 'Enter the new email address.';
+    if (password === '') next.password = 'Enter your password.';
+    if (mfaEnabled && (useRecovery ? factor.trim() === '' : !/^\d{6}$/.test(factor))) next.factor = useRecovery ? 'Enter a recovery code.' : 'Enter the 6-digit code from your app.';
+    setErrors(next);
+    setProblem(null);
+    if (Object.keys(next).length > 0) return;
+
+    setLoading(true);
+    const result = await requestEmailChange(address, password, mfaEnabled ? { kind: useRecovery ? 'recovery' : 'code', value: factor.trim() } : null, csrfToken, fetchImpl);
+    setLoading(false);
+    setPassword('');
+    setFactor('');
+
+    if (result.kind === 'ok') {
+      reset();
+      setSentTo(address);
+      onChanged();
+      return;
+    }
+    if (result.kind === 'invalid') {
+      setErrors({
+        email: result.errors.email === 'unchanged' ? 'That is already your sign-in email.' : result.errors.email ? 'Enter a valid email address.' : undefined,
+        password: result.errors.password ? 'That password is not right.' : undefined,
+        factor: result.errors.code || result.errors.recovery_code ? 'That code is not right.' : undefined,
+      });
+      return;
+    }
+    setProblem(result.kind === 'throttled' ? `Too many attempts. Please try again in ${describeWait(result.retryAfterSeconds)}.` : emailChangeProblem(result));
+  }
+
+  return (
+    <Card>
+      <div className="pc-stack">
+        <div>
+          <h2>Sign-in email</h2>
+          <p className="pc-muted">We send a link to the new address to confirm it. Your current address is told straight away and can undo the change for 48 hours.</p>
+        </div>
+        {sentTo && !open && (
+          <Alert tone="success">
+            If {sentTo} can be used, we have sent it a confirmation link. It lasts 24 hours. Nothing changes until you open it.
+          </Alert>
+        )}
+        {!open ? (
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setSentTo(null);
+                setOpen(true);
+              }}
+            >
+              Change sign-in email
+            </Button>
+          </div>
+        ) : (
+          <form className="pc-stack" onSubmit={submit} noValidate>
+            {problem && <Alert tone="danger">{problem}</Alert>}
+            <TextField label="New email address" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} required />
+            <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} required />
+            {mfaEnabled && (
+              <>
+                <TextField
+                  label={useRecovery ? 'Recovery code' : 'Verification code'}
+                  inputMode={useRecovery ? 'text' : 'numeric'}
+                  autoComplete="one-time-code"
+                  maxLength={useRecovery ? 24 : 6}
+                  value={factor}
+                  onChange={(e) => setFactor(useRecovery ? e.target.value : e.target.value.replace(/\D/g, ''))}
+                  error={errors.factor}
+                  required
+                />
+                <div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setUseRecovery((v) => !v);
+                      setFactor('');
+                    }}
+                  >
+                    {useRecovery ? 'Use a code from my app instead' : 'Use a recovery code instead'}
+                  </Button>
+                </div>
+              </>
+            )}
+            <div className="pc-row">
+              <Button type="submit" loading={loading}>
+                Send confirmation link
+              </Button>
+              <Button type="button" variant="ghost" onClick={reset}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
   );
 }
 
