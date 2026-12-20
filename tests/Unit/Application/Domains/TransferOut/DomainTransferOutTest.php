@@ -109,6 +109,34 @@ final class DomainTransferOutTest extends TestCase
         self::assertCount(1, $this->outbox->queued);
     }
 
+    public function testUnlockAndCodesWaitFortyEightHoursAfterTheOwnersEmailChangedButALockDoesNot(): void
+    {
+        $changes = new class () implements \PaxofiCloud\Application\Contracts\RecentEmailChanges {
+            /** @var array<string, bool> */
+            public array $recent = [];
+
+            public function ownerAddressRecentlyChanged(string $accountId, \DateTimeImmutable $now): bool
+            {
+                return $this->recent[$accountId] ?? false;
+            }
+        };
+        $changes->recent[self::ACCOUNT] = true;
+        $service = new DomainTransferOut($this->store, $this->clock, AuditFixtures::trail($this->audit), DomainTransferOut::availableIn('staging'), null, $changes);
+
+        $unlock = $this->refusal(fn () => $service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => false]));
+        $code = $this->refusal(fn () => $service->requestCode(self::OWNER, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN]));
+
+        self::assertSame([DomainTransferOutRefused::RECENT_EMAIL_CHANGE, DomainTransferOutRefused::RECENT_EMAIL_CHANGE], [$unlock->reason, $code->reason]);
+        self::assertSame('recent_email_change', $this->audit->events[0]->details['reason'] ?? null);
+        $view = $service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => true]);
+        self::assertSame(LockRequest::LOCK, $view->state->openLockKind, 'locking stays possible: it only protects');
+
+        $changes->recent[self::ACCOUNT] = false;
+        $this->store->requests = [];
+        $view = $service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => false]);
+        self::assertSame(LockRequest::UNLOCK, $view->state->openLockKind);
+    }
+
     public function testAnotherAccountsDomainAndBadInputAreRefused(): void
     {
         self::assertNull($this->service->view(self::OTHER, self::DOMAIN));
