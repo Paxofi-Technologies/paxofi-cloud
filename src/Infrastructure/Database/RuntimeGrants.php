@@ -126,6 +126,9 @@ final readonly class RuntimeGrants
         'provider_sync_requests' => ['SELECT', 'INSERT', 'UPDATE'],
         'email_verification_tokens' => self::CRUD,
         'password_reset_tokens' => self::CRUD,
+        // Email change links and completed changes (THREAT-MODEL-IDENTITY §6.34).
+        'email_change_requests' => self::CRUD,
+        'email_changes' => self::CRUD,
         'identities' => self::CRUD,
         'identity_devices' => self::CRUD,
         'identity_recovery_codes' => self::CRUD,

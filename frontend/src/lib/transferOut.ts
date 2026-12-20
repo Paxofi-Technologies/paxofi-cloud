@@ -83,4 +83,5 @@ export const TRANSFER_OUT_ERRORS: Readonly<Record<string, string>> = {
   too_many_requests: 'You have reached today’s limit for this domain. Please try again tomorrow.',
   domain_not_found: 'We could not find that domain in your account.',
   mfa_unavailable: 'We cannot check your verification code right now. Please try again later.',
+  recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. For safety, unlocking and transfer codes are paused until then.',
 };

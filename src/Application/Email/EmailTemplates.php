@@ -36,6 +36,9 @@ final readonly class EmailTemplates
     public const string ACCOUNT_EXISTS = 'account-exists';
     /** IAM-012: a 30-minute, single-use link to set a new password (threat model §6.5). */
     public const string PASSWORD_RESET = 'password-reset';
+    /** §6.34: the confirmation link to the new address, and the undo link to the old one. */
+    public const string EMAIL_CHANGE_CONFIRM = 'email-change-confirm';
+    public const string EMAIL_CHANGED = 'email-changed';
     public const string SIGN_IN_ALERT = 'sign-in-alert';
     public const string NEW_DEVICE_ALERT = 'new-device-alert';
     public const string SIGN_IN_ATTEMPTS_ALERT = 'sign-in-attempts-alert';
@@ -133,6 +136,9 @@ final readonly class EmailTemplates
         'session_revoked' => 'Another device was signed out of your account',
         'other_sessions_revoked' => 'All other devices were signed out of your account',
         'password_reset' => 'Your password was reset and every device was signed out of your account',
+        // §6.34: sent to the address of the moment; the new address itself is never named here.
+        'email_change_requested' => 'A change of the email address you sign in with was asked for. Nothing changes unless the new address is confirmed',
+        'email_change_reverted' => 'A change of your sign-in email was undone: your address is back, every device was signed out and your password must be set again',
         // Provisioning PV-174: names no domain or host.
         'domain_nameservers_changed' => 'A change of name servers was asked for on one of your domains',
         // Provisioning PV-279: names no domain; the code itself goes only to the account owner.
@@ -165,7 +171,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -177,6 +183,8 @@ final readonly class EmailTemplates
             self::VERIFY_EMAIL => $this->verifyEmail($to, $name, self::token($parameters), $idempotencyKey),
             self::ACCOUNT_EXISTS => $this->accountExists($to, $name, $idempotencyKey),
             self::PASSWORD_RESET => $this->passwordReset($to, $name, self::token($parameters), $idempotencyKey),
+            self::EMAIL_CHANGE_CONFIRM => $this->emailChangeConfirm($to, $name, self::token($parameters), $idempotencyKey),
+            self::EMAIL_CHANGED => $this->emailChanged($to, $name, self::token($parameters), $parameters, $idempotencyKey),
             self::STAFF_INVITATION => $this->staffInvitation($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_ACTIVATED => $this->staffActivated($to, $name, self::personName($parameters['staff_name'] ?? ''), $idempotencyKey),
@@ -856,6 +864,74 @@ final readonly class EmailTemplates
             $link,
             'This link works once and expires in 30 minutes. Resetting your password signs you out everywhere. If you use two-step verification, you will still need your authenticator app or a recovery code to sign in. If you did not ask for this, ignore this email; your password has not changed.',
         ), self::PASSWORD_RESET, $key);
+    }
+
+    private function emailChangeConfirm(EmailAddress $to, string $name, string $token, string $key): EmailMessage
+    {
+        // T-26, T-73: built from APP_URL; the token sits in the fragment and is consumed by POST.
+        $link = $this->appUrl . '/confirm-email-change#token=' . $token;
+        $text = <<<TXT
+            Hi {$name},
+
+            Someone asked to use this address to sign in to a {$this->productName} account. To confirm, open this link:
+
+            {$link}
+
+            This link works once and expires in 24 hours. Until you confirm, nothing changes.
+
+            If you did not ask for this, ignore this email.
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, "Confirm your new {$this->productName} email address", $text, $this->html(
+            "Confirm your new {$this->productName} email address",
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('Someone asked to use this address to sign in to a %s account. To confirm, use the button below.', self::e($this->productName)),
+            'Confirm this address',
+            $link,
+            'This link works once and expires in 24 hours. Until you confirm, nothing changes. If you did not ask for this, ignore this email.',
+        ), self::EMAIL_CHANGE_CONFIRM, $key);
+    }
+
+    /**
+     * §6.34: to the OLD address once the change is done, with a 48-hour undo
+     * link. The new address appears only masked, checked against a strict shape.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function emailChanged(EmailAddress $to, string $name, string $token, array $parameters, string $key): EmailMessage
+    {
+        $link = $this->appUrl . '/revert-email-change#token=' . $token;
+        $masked = $parameters['new_email'] ?? '';
+        if (preg_match('/^[a-z0-9*]\*\*\*@[a-z0-9*]\*\*\*\.[a-z0-9-]{1,63}$/D', $masked) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "new_email" is missing or not masked.');
+        }
+        $details = [
+            'New address' => $masked,
+            'Device' => self::device($parameters['device'] ?? ''),
+            'Location' => self::location($parameters['location'] ?? ''),
+            'IP address' => self::ip($parameters['ip'] ?? ''),
+            'Time' => self::time($parameters['time'] ?? ''),
+        ];
+        $lines = '';
+        foreach ($details as $label => $value) {
+            $lines .= "{$label}: {$value}\n";
+        }
+        $product = $this->productName;
+        $lead = "The email address you sign in to {$product} with was changed. From now on, sign-in and security emails go to the new address.";
+        $footer = 'If you made this change, you do not need to do anything. If you did not, undo it now: this link works once for 48 hours. Undoing puts this address back, signs out every device and asks you to set a new password.';
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n{$footer}\n\nUndo this change: {$link}\n\n{$product}\n";
+
+        return new EmailMessage($to, "Your {$product} sign-in email was changed", $text, $this->html(
+            "Your {$product} sign-in email was changed",
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Undo this change',
+            $link,
+            $footer,
+            $details,
+        ), self::EMAIL_CHANGED, $key);
     }
 
     private function accountExists(EmailAddress $to, string $name, string $key): EmailMessage

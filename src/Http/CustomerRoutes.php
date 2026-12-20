@@ -27,6 +27,8 @@ final class CustomerRoutes
         'POST /api/v1/auth/resend-verification' => self::PUBLIC,
         'POST /api/v1/auth/password-reset/request' => self::PUBLIC,
         'POST /api/v1/auth/password-reset' => self::PUBLIC,
+        'POST /api/v1/auth/email-change/confirm' => self::PUBLIC,
+        'POST /api/v1/auth/email-change/revert' => self::PUBLIC,
         'GET /api/v1/auth/challenge' => self::PUBLIC,
         'POST /api/v1/auth/sign-in' => self::PUBLIC,
         'POST /api/v1/auth/sign-in/mfa' => self::PUBLIC,
@@ -47,6 +49,7 @@ final class CustomerRoutes
         'GET /api/v1/account/sessions' => self::PERSONAL,
         'POST /api/v1/account/sessions/revoke' => self::PERSONAL,
         'POST /api/v1/account/sessions/revoke-others' => self::PERSONAL,
+        'POST /api/v1/account/email' => self::PERSONAL,
 
         'GET /api/v1/orders' => 'orders.view',
         'GET /api/v1/orders/detail' => 'orders.view',

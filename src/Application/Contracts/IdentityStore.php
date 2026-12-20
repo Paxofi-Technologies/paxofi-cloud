@@ -19,6 +19,12 @@ interface IdentityStore
      */
     public function findByEmailLookupForUpdate(string $emailLookup): ?array;
 
+    /**
+     * The identity whose undo window still reserves this address after an
+     * email change (THREAT-MODEL-IDENTITY §6.34, T-72), or null.
+     */
+    public function reservedBy(string $emailLookup, \DateTimeImmutable $now): ?string;
+
     /** Creates a pending identity with its personal account and owner membership. */
     public function createPending(
         string $identityId,
