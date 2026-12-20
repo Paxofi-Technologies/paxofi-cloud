@@ -29,10 +29,8 @@ final class CoverageGate
             throw new \InvalidArgumentException('The coverage report is not valid XML.');
         }
 
-        $totals = [];
-        foreach (array_keys($this->minimums) as $layer) {
-            $totals[$layer] = ['covered' => 0, 'statements' => 0];
-        }
+        /** @var array<string, array{covered: int, statements: int}> $totals */
+        $totals = array_fill_keys(array_keys($this->minimums), ['covered' => 0, 'statements' => 0]);
         foreach ($document->xpath('//file') ?: [] as $file) {
             $path = $this->relative((string) $file['name']);
             $metrics = $file->metrics;
@@ -41,8 +39,11 @@ final class CoverageGate
             }
             foreach (array_keys($this->minimums) as $layer) {
                 if (str_starts_with($path, rtrim($layer, '/') . '/')) {
-                    $totals[$layer]['covered'] += (int) $metrics['coveredstatements'];
-                    $totals[$layer]['statements'] += (int) $metrics['statements'];
+                    $sum = $totals[$layer];
+                    $totals[$layer] = [
+                        'covered' => $sum['covered'] + (int) $metrics['coveredstatements'],
+                        'statements' => $sum['statements'] + (int) $metrics['statements'],
+                    ];
                 }
             }
         }
