@@ -129,6 +129,7 @@ final readonly class RuntimeGrants
         // Email change links and completed changes (THREAT-MODEL-IDENTITY §6.34).
         'email_change_requests' => self::CRUD,
         'email_changes' => self::CRUD,
+        'mfa_resets' => self::CRUD,
         'identities' => self::CRUD,
         'identity_devices' => self::CRUD,
         'identity_recovery_codes' => self::CRUD,

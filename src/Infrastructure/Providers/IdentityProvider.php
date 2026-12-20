@@ -63,6 +63,10 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Infrastructure\Staff\MysqlStaffCredentialStore;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
 use PaxofiCloud\Http\Controllers\EmailChangeController;
+use PaxofiCloud\Http\Controllers\MfaResetController;
+use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
+use PaxofiCloud\Application\Identity\MfaReset\MfaResets;
+use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCodeSignInController;
@@ -289,6 +293,30 @@ final class IdentityProvider implements Provider
             Resolve::get($c, RevertEmailChange::class),
             Resolve::get($c, Sessions::class),
         ));
+        // THREAT-MODEL-IDENTITY §6.35: support-led two-step reset with a 24-hour cancel window.
+        $container->singleton(MfaResets::class, static fn (Container $c): MfaResets => new MfaResets(
+            new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, TransactionManager::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, StaffAuthorizer::class),
+            static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                $secondFactor = self::staffSecondFactor($c);
+
+                return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+            },
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, Sessions::class),
+            Resolve::get($c, SignInAlerts::class),
+            Resolve::get($c, AuditTrail::class),
+        ));
+        $container->singleton(MfaResetController::class, static fn (Container $c): MfaResetController => new MfaResetController(
+            Resolve::get($c, MfaResets::class),
+            Resolve::get($c, Sessions::class),
+        ));
+        $container->singleton(AdminMfaResetsController::class, static fn (Container $c): AdminMfaResetsController => new AdminMfaResetsController(
+            Resolve::get($c, MfaResets::class),
+        ));
         // THREAT-MODEL-IDENTITY §6.33: roles read on every request, never cached.
         $container->singleton(AccountRoles::class, static fn (Container $c): AccountRoles => new MysqlAccountRoles(Resolve::get($c, Repository::class)));
         $container->singleton(Sessions::class, static fn (Container $c): Sessions => new Sessions(
@@ -317,6 +345,7 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, CompleteMfaSignIn::class),
                 Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, SignInAlerts::class),
+                Resolve::get($c, MfaResets::class),
             );
         });
 

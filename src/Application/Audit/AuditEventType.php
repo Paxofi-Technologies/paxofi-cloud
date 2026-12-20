@@ -19,6 +19,11 @@ final class AuditEventType
     public const string EMAIL_CHANGE_REQUESTED = 'identity.email_change_requested';
     public const string EMAIL_CHANGED = 'identity.email_changed';
     public const string EMAIL_CHANGE_REVERTED = 'identity.email_change_reverted';
+    // Support-led two-step recovery (IAM-013, threat model §6.35): the actor, the checks and the reference; never a link.
+    public const string MFA_RESET_SCHEDULED = 'identity.mfa_reset_scheduled';
+    public const string MFA_RESET_REFUSED = 'identity.mfa_reset_refused';
+    public const string MFA_RESET_CANCELLED = 'identity.mfa_reset_cancelled';
+    public const string MFA_RESET_COMPLETED = 'identity.mfa_reset_completed';
     public const string SIGN_IN_SUCCEEDED = 'auth.sign_in.succeeded';
     public const string SIGN_IN_FAILED = 'auth.sign_in.failed';
     public const string SIGN_IN_MFA_REQUIRED = 'auth.sign_in.mfa_required';

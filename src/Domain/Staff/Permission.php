@@ -13,6 +13,8 @@ enum Permission: string
 {
     case CustomerView = 'customer.view';
     case CustomerViewAs = 'customer.view_as';
+    // Identity §6.35 (IAM-013): schedule the delayed removal of a customer's two-step verification.
+    case CustomerMfaReset = 'customer.mfa_reset';
     case TicketReply = 'ticket.reply';
     case RefundIssue = 'billing.refund.issue';
     case RefundApprove = 'billing.refund.approve';

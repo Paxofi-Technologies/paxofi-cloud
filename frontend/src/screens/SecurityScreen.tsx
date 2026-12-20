@@ -15,6 +15,7 @@ import {
   type MfaStatus,
 } from '../lib/mfa';
 import { emailChangeProblem, requestEmailChange } from '../lib/emailChange';
+import { cancelMfaReset, mfaResetProblem, mfaResetScheduledFor } from '../lib/mfaReset';
 
 export interface SecurityScreenProps {
   csrfToken: string;
@@ -70,6 +71,9 @@ export function SecurityScreen({ csrfToken, fetchImpl, onStatusChange }: Securit
           <p className="pc-muted">Protect your domains, hosting and servers with a second step at sign-in.</p>
         </div>
       </div>
+      {status !== 'loading' && status !== null && status.totpEnabled && (
+        <PendingMfaReset csrfToken={csrfToken} fetchImpl={fetchImpl} refreshKey={activityKey} onCancelled={() => setActivityKey((key) => key + 1)} />
+      )}
       <Card>
         {status === 'loading' && <p role="status">Loading…</p>}
         {status === null && <Alert tone="danger">We could not load your security settings. Please reload the page.</Alert>}
@@ -539,4 +543,59 @@ function problemText(result: ApiResult): string {
     default:
       return 'We could not reach PaxofiCloud. Check your connection and try again.';
   }
+}
+
+/**
+ * A removal of two-step verification that support scheduled (§6.35). Shown
+ * only while one is open, so a customer who can still sign in sees it and can
+ * cancel it before it takes effect.
+ */
+function PendingMfaReset({ csrfToken, fetchImpl, refreshKey, onCancelled }: { csrfToken: string; fetchImpl?: typeof fetch | undefined; refreshKey: number; onCancelled: () => void }) {
+  const [until, setUntil] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void mfaResetScheduledFor(fetchImpl).then((next) => {
+      if (active) setUntil(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl, refreshKey]);
+
+  async function cancel() {
+    setLoading(true);
+    setProblem(null);
+    const result = await cancelMfaReset(csrfToken, fetchImpl);
+    setLoading(false);
+    if (result.kind === 'ok' || (result.kind === 'rejected' && result.code === 'mfa_reset_not_found')) {
+      setUntil(null);
+      setCancelled(true);
+      onCancelled();
+    } else {
+      setProblem(mfaResetProblem(result));
+    }
+  }
+
+  if (cancelled) return <Alert tone="success">The removal of two-step verification was cancelled. Nothing changed.</Alert>;
+  if (until === null) return null;
+
+  return (
+    <Alert tone="warning">
+      <div className="pc-stack">
+        <p>
+          <strong>Support scheduled the removal of two-step verification.</strong> It takes effect at the next sign-in with your password after {new Date(until).toLocaleString()}. If you did not ask for this, cancel it now.
+        </p>
+        {problem && <p>{problem}</p>}
+        <div>
+          <Button type="button" variant="secondary" loading={loading} onClick={() => void cancel()}>
+            Cancel the removal
+          </Button>
+        </div>
+      </div>
+    </Alert>
+  );
 }

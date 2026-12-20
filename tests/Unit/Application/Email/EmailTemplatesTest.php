@@ -66,6 +66,31 @@ final class EmailTemplatesTest extends TestCase
         $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::EMAIL_CHANGED, ['name' => 'Ada', 'token' => self::TOKEN, 'new_email' => 'thief@example.com'], 'k');
     }
 
+    public function testASupportResetEmailNamesTheTimeAndCarriesACancelLink(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com');
+        $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::MFA_RESET_SCHEDULED, ['name' => 'Ada', 'token' => self::TOKEN, 'effective_at' => '2026-12-21T09:00:00Z'], 'k');
+
+        $link = 'https://cloud.paxofi.com/cancel-mfa-reset#token=' . self::TOKEN;
+        self::assertStringContainsString($link, $message->textBody);
+        self::assertStringContainsString('href="' . $link . '"', $message->htmlBody);
+        self::assertStringContainsString('Cancel this', $message->htmlBody);
+        self::assertStringNotContainsString('Unknown', $message->textBody);
+        self::assertSame(EmailTemplates::MFA_RESET_SCHEDULED, $message->tag);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::MFA_RESET_SCHEDULED, ['name' => 'Ada', 'token' => self::TOKEN, 'effective_at' => 'soon'], 'k');
+    }
+
+    public function testTheResetOutcomesHaveTheirOwnSecurityNotices(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com');
+        foreach (['mfa_reset_cancelled' => 'was cancelled', 'mfa_reset_completed' => 'every other device was signed out'] as $change => $words) {
+            $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::SECURITY_CHANGE, ['name' => 'Ada', 'change' => $change], 'k');
+            self::assertStringContainsString($words, $message->textBody, $change);
+        }
+    }
+
     public function testTheAccountExistsEmailLinksToThePasswordResetPage(): void
     {
         $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ACCOUNT_EXISTS, ['name' => 'Ada'], 'k');

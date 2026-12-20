@@ -2117,3 +2117,52 @@ export async function fetchServiceStatus(fetchImpl: typeof fetch = fetch): Promi
 
 export const requestServiceCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/service-status/check`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** §6.35: the identity checks staff may record before a two-step reset; the server keeps the same fixed list. */
+export const MFA_RESET_CHECKS = [
+  { code: 'sign_in_inbox', label: 'Wrote from the sign-in email address' },
+  { code: 'recent_payment', label: 'Confirmed a recent payment' },
+  { code: 'domain_names', label: 'Named domains on the account' },
+  { code: 'phone_call', label: 'Phone call to the number on the account' },
+  { code: 'id_document', label: 'Checked an ID document' },
+] as const;
+
+export interface MfaResetRow {
+  id: string;
+  email: string;
+  staffId: string;
+  checks: string[];
+  reference: string;
+  createdAt: string;
+  effectiveAt: string;
+  state: 'pending' | 'cancelled' | 'done';
+}
+
+export type MfaResetsResult = { kind: 'loaded'; resets: MfaResetRow[] } | { kind: 'forbidden' } | { kind: 'failed' };
+
+function mfaResetRow(value: unknown): MfaResetRow | null {
+  const r = obj(value);
+  if (!r) return null;
+  const { id, email, staff_id: staffId, reference, created_at: createdAt, effective_at: effectiveAt, state } = r;
+  if (typeof id !== 'string' || typeof email !== 'string' || typeof staffId !== 'string' || typeof reference !== 'string') return null;
+  if (typeof createdAt !== 'string' || typeof effectiveAt !== 'string') return null;
+  if (state !== 'pending' && state !== 'cancelled' && state !== 'done') return null;
+  return { id, email, staffId, checks: strings(r.checks), reference, createdAt, effectiveAt, state };
+}
+
+/** §6.35: two-step resets of the last 30 days, addresses masked. */
+export async function fetchMfaResets(fetchImpl: typeof fetch = fetch): Promise<MfaResetsResult> {
+  const result = await getJson(`${ADMIN_API}/customer-mfa-resets`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.resets)) return { kind: 'failed' };
+  return { kind: 'loaded', resets: body.resets.map(mfaResetRow).filter((r): r is MfaResetRow => r !== null) };
+}
+
+/** §6.35: schedules a two-step reset with the member's fresh code; it takes effect 24 hours later unless cancelled. */
+export const scheduleMfaReset = (csrfToken: string, body: { email: string; checks: string[]; reference: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-mfa-resets`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** §6.35: cancels an open reset with the member's fresh code. */
+export const cancelStaffMfaReset = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-mfa-resets/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
