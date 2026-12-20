@@ -1218,6 +1218,7 @@ describe('Admin navigation', () => {
     expect(adminPagesFor(['customer.view', 'ticket.reply']).map((p) => p.id)).not.toContain('service-status');
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/refunds']);
+    expect(adminPagesFor(['customer.mfa_reset']).map((p) => p.path)).toEqual(['/', '/account', '/two-step-resets']);
     expect(adminPageForPath('/refunds', ['customer.view'])).toBe('overview');
   });
 

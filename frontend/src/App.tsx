@@ -10,6 +10,7 @@ import { PaymentReturnScreen } from './screens/PaymentReturnScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
 import { EmailChangeLinkScreen } from './screens/EmailChangeLinkScreen';
+import { CancelMfaResetScreen } from './screens/CancelMfaResetScreen';
 import { SecurityScreen } from './screens/SecurityScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
@@ -107,6 +108,7 @@ export function App({ path = window.location.pathname, search = window.location.
   if (path === '/reset-password') return <ResetPasswordScreen fetchImpl={fetchImpl} />;
   if (path === '/confirm-email-change') return <EmailChangeLinkScreen mode="confirm" fetchImpl={fetchImpl} />;
   if (path === '/revert-email-change') return <EmailChangeLinkScreen mode="revert" fetchImpl={fetchImpl} />;
+  if (path === '/cancel-mfa-reset') return <CancelMfaResetScreen fetchImpl={fetchImpl} />;
   if (path === '/sign-in') return <SignInScreen fetchImpl={fetchImpl} onSignedIn={() => navigate(returnPath(search))} />;
 
   return <Portal path={path} fetchImpl={fetchImpl} navigate={navigate} />;
