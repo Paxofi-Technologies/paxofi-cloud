@@ -156,7 +156,8 @@ final class MfaResetsTest extends TestCase
         // Nothing changes yet: two-step is still on.
         self::assertTrue($this->mfa->totp[self::CUSTOMER]['confirmed']);
         self::assertContains(AuditEventType::MFA_RESET_SCHEDULED, $this->audit->types());
-        $event = $this->audit->events[array_key_last($this->audit->events)];
+        $event = array_slice($this->audit->events, -1)[0] ?? null;
+        self::assertNotNull($event);
         self::assertSame(['actor' => self::SUPPORT, 'reset' => $reset['id'], 'checks' => 'sign_in_inbox.recent_payment', 'reference' => 'tkt-1042'], $event->details);
     }
 
@@ -239,15 +240,16 @@ final class MfaResetsTest extends TestCase
         self::assertArrayHasKey(self::CUSTOMER, $this->mfa->totp);
 
         $this->clock->advance('+1 minute');
-        $old = $this->sessions->issue(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client());
+        $this->sessions->issue(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client());
         self::assertTrue($this->resets->completeAtSignIn(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client()));
 
         self::assertArrayNotHasKey(self::CUSTOMER, $this->mfa->totp);
         self::assertSame([], $this->mfa->codes);
         self::assertSame([], $this->sessions->listFor(self::CUSTOMER), 'every session ends');
-        self::assertNotNull($old);
         self::assertContains(AuditEventType::MFA_RESET_COMPLETED, $this->audit->types());
-        self::assertSame(MfaResets::COMPLETED_CHANGE, $this->outbox->queued[array_key_last($this->outbox->queued)]['parameters']['change']);
+        $notice = array_slice($this->outbox->queued, -1)[0] ?? null;
+        self::assertNotNull($notice);
+        self::assertSame(MfaResets::COMPLETED_CHANGE, $notice['parameters']['change']);
         // Done once: a later sign-in changes nothing.
         self::assertFalse($this->resets->completeAtSignIn(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client()));
         self::assertNull($this->resets->pendingUntil(self::CUSTOMER));

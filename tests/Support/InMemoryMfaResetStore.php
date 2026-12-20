@@ -83,7 +83,9 @@ final class InMemoryMfaResetStore implements MfaResetStore
                 unset($this->mfa->codes[$key]);
             }
         }
-        $this->resets[$id]['completed_at'] = $now;
+        $row = $this->resets[$id];
+        $row['completed_at'] = $now;
+        $this->resets[$id] = $row;
 
         return $id;
     }
@@ -126,10 +128,12 @@ final class InMemoryMfaResetStore implements MfaResetStore
     /** @return array{id: string, identity_id: string} */
     private function cancel(string $id, string $by, \DateTimeImmutable $now): array
     {
-        $this->resets[$id]['cancelled_at'] = $now;
-        $this->resets[$id]['cancelled_by'] = $by;
+        $row = $this->resets[$id] ?? throw new \LogicException('No reset ' . $id . '.');
+        $row['cancelled_at'] = $now;
+        $row['cancelled_by'] = $by;
+        $this->resets[$id] = $row;
 
-        return ['id' => $id, 'identity_id' => $this->resets[$id]['identity_id']];
+        return ['id' => $id, 'identity_id' => $row['identity_id']];
     }
 
     /** @param array{cancelled_at: ?\DateTimeImmutable, completed_at: ?\DateTimeImmutable} $row */
