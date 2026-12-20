@@ -32,7 +32,8 @@ jobs:
           php-version: '8.4'
           extensions: sodium, pdo_mysql, mbstring, bcmath
           tools: composer
-          coverage: none
+          # NFR-011: pcov measures line coverage for the gate below.
+          coverage: pcov
         env:
           fail-fast: true
 
@@ -69,8 +70,21 @@ jobs:
             echo "PCF_MODE=standalone" >> "$GITHUB_ENV"
           fi
 
-      - name: PHPUnit
-        run: vendor/bin/phpunit
+      - name: PHPUnit with coverage
+        run: vendor/bin/phpunit --coverage-clover build/coverage/clover.xml
+
+      - name: Coverage gate (NFR-011)
+        # Domain and Application line coverage must each stay at or above 80%.
+        run: php tools/coverage-gate.php build/coverage/clover.xml
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-clover
+          path: build/coverage/clover.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: PHPStan
         run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G --error-format=github

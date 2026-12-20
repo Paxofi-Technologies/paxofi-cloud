@@ -20,3 +20,6 @@ tfplan
 crash.log
 *.tfvars
 backend.hcl
+
+# Coverage reports (NFR-011 gate in CI)
+/build/
