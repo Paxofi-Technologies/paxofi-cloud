@@ -9,6 +9,7 @@ Every pull request to `main` must pass these, in addition to PHPUnit, PHPStan
 | SAST | `security.yml` → SAST (Semgrep) | A PaxofiCloud rule or a community PHP security rule matches, or fewer than 50 rules loaded | SEC-010, SEC-011 |
 | DAST baseline | `docker.yml` → Production images smoke test (`deploy/staging/zap-scan.sh` via `smoke-test.sh`), and `deploy-staging.yml` against both staging hosts through Cloudflare Access | OWASP ZAP's passive rules raise any High risk alert (Medium and lower are reported in the job summary only); on staging, Access does not admit ZAP | SEC-010, Launch Plan A9 |
 | Layering | `quality.yml` → PHPUnit (`LayeringTest`) | `src/Domain` imports anything outside the domain, or `src/Application` uses concrete PCF or outer-layer classes | NFR-011, ADR-001 |
+| Code coverage | `quality.yml` → Quality baseline (PHPUnit with pcov, then `tools/coverage-gate.php`) | Line coverage of `src/Domain` or `src/Application` falls below 80%, or a layer has no measured lines. The figures are in the job summary; the Clover report is kept for 14 days as the `coverage-clover` artifact | NFR-011, Launch Plan A10 |
 
 ## PaxofiCloud Semgrep rules (`.semgrep/paxoficloud.yaml`)
 
