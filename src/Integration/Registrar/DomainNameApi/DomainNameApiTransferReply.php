@@ -47,7 +47,7 @@ final class DomainNameApiTransferReply
 
             return ($body['success'] ?? null) === false ? self::refused($body) : JobOutcome::succeeded();
         }
-        if (in_array($status, [400, 404, 409, 422], true)) {
+        if (self::refusal($status, $body)) {
             return self::refused($body);
         }
 
@@ -62,7 +62,7 @@ final class DomainNameApiTransferReply
         if ($status >= 200 && $status <= 299) {
             return ($body['success'] ?? null) === false ? JobOutcome::needsStaff('lock_refused') : JobOutcome::succeeded();
         }
-        if (in_array($status, [400, 404, 409, 422], true)) {
+        if (self::refusal($status, $body)) {
             return JobOutcome::needsStaff('lock_refused');
         }
 
@@ -153,6 +153,23 @@ final class DomainNameApiTransferReply
         }
 
         return is_string($status) && preg_match('/^[A-Za-z]{1,40}$/', $status) === 1 ? strtolower($status) : '';
+    }
+
+    /**
+     * A refusal of the request itself. Seen on OTE (20 Dec 2026): DomainNameAPI
+     * answers a refused transfer (wrong code, no such domain) with 403 and its
+     * own `Dna.` error code, while credential and address problems are 401. So
+     * a 403 is a refusal only when it carries a `Dna.` code (PV-294, PV-296).
+     *
+     * @param array<array-key, mixed>|null $body
+     */
+    private static function refusal(int $status, ?array $body): bool
+    {
+        if (in_array($status, [400, 404, 409, 422], true)) {
+            return true;
+        }
+
+        return $status === 403 && preg_match('/^Dna\.[A-Za-z]+:[A-Za-z]+:[0-9]{1,6}$/D', self::errorCode($body) ?? '') === 1;
     }
 
     /** @param array<array-key, mixed>|null $body */

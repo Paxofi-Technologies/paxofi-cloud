@@ -75,6 +75,9 @@ final class DomainNameApiTransferTest extends TestCase
         yield 'validation' => [400, '{"error":{"code":"Dna.DomainService:Domain:99"}}', JobOutcome::FAILED, 'registrar_refused', false];
         yield 'not found' => [404, '', JobOutcome::FAILED, 'registrar_refused', false];
         yield 'conflict' => [409, '', JobOutcome::FAILED, 'registrar_refused', false];
+        yield 'wrong code (seen on OTE)' => [403, '{"error":{"code":"Dna.DomainService:Domain:10047"}}', JobOutcome::FAILED, 'registrar_refused', false];
+        yield 'no such domain (seen on OTE)' => [403, '{"error":{"code":"Dna.DomainService:Epp:10001"}}', JobOutcome::FAILED, 'registrar_refused', false];
+        yield 'forbidden without a registrar code' => [403, '{"error":"Forbidden"}', JobOutcome::NEEDS_STAFF, 'registrar_unauthorised', false];
         yield 'balance low' => [400, '{"error":{"code":"Dna.DepositService:Deposit:10002"}}', JobOutcome::NEEDS_STAFF, 'registrar_balance_low', false];
         yield 'unauthorised' => [401, '', JobOutcome::NEEDS_STAFF, 'registrar_unauthorised', false];
         yield 'rate limited' => [429, '', JobOutcome::RETRY, 'rate_limited', false];
@@ -165,6 +168,8 @@ final class DomainNameApiTransferTest extends TestCase
         yield 'refused in a 200' => [200, '{"success":false}', JobOutcome::NEEDS_STAFF, 'lock_refused'];
         yield 'refused' => [422, '', JobOutcome::NEEDS_STAFF, 'lock_refused'];
         yield 'unauthorised' => [403, '', JobOutcome::NEEDS_STAFF, 'registrar_unauthorised'];
+        yield 'refused with a registrar code' => [403, '{"error":{"code":"Dna.DomainService:Domain:10001"}}', JobOutcome::NEEDS_STAFF, 'lock_refused'];
+        yield 'empty 204 (seen on OTE)' => [204, '', JobOutcome::SUCCEEDED, ''];
         yield 'rate limited' => [429, '', JobOutcome::RETRY, 'rate_limited'];
         yield 'server error' => [500, '', JobOutcome::RETRY, 'registrar_error'];
     }
@@ -176,7 +181,7 @@ final class DomainNameApiTransferTest extends TestCase
 
         $outcome = $this->registrar()->setLock(self::DOMAIN, false);
 
-        self::assertSame([$result, $code], [$outcome->result, $outcome->code]);
+        self::assertSame([$result, $code], [$outcome->result, $outcome->code ?? '']);
     }
 
     public function testTheCodeIsReadOnlyFromThisDomainsRecordAndNeverLogged(): void
