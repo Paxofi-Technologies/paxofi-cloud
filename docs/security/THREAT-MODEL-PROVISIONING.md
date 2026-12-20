@@ -706,7 +706,7 @@ Written before the code, 20 Dec 2026 (Sprint 5, ClickUp "Domain sync job"). Toda
 
 ### 4.37 Registrar failover for new registrations (PV-312 to PV-321)
 
-Written before the code, 20 Dec 2026. CEO decision, 20 Dec 2026: every registrar we have integrated can stand in for another that is down, DomainNameAPI first; ConnectReseller is dropped and will not be added. Today a paid registration whose registrar is down waits behind its circuit breaker (PV-52) until the registrar comes back, however long that takes. With failover, the job moves to the next registrar that can register the name without a loss, so the customer gets the domain without waiting. Customers never see which registrar holds their domain: the name servers are ours (ADR-003) and the DNS zone is created before the register call (PV-247), so a move changes nothing for them.
+Written before the code and approved by the CEO, 20 Dec 2026. CEO decision, 20 Dec 2026: every registrar we have integrated can stand in for another that is down, DomainNameAPI first; ConnectReseller is dropped and will not be added. Today a paid registration whose registrar is down waits behind its circuit breaker (PV-52) until the registrar comes back, however long that takes. With failover, the job moves to the next registrar that can register the name without a loss, so the customer gets the domain without waiting. Customers never see which registrar holds their domain: the name servers are ours (ADR-003) and the DNS zone is created before the register call (PV-247), so a move changes nothing for them.
 
 | ID | Decision |
 |---|---|
@@ -995,3 +995,4 @@ Written before the code, 20 Dec 2026. CEO decision, 20 Dec 2026: every registrar
 | 20 Dec 2026 | OTE run of the DomainNameAPI calls (PV-300): 403 with a `Dna.` code is a refusal (PV-294, PV-296); R-51 for the replies OTE cannot produce. |
 | 20 Dec 2026 | Before code: section 4.36, PV-302 to PV-311, PV-T146 to PV-T149, R-52 (daily domain sync with the registrars; closes R-34 once built). |
 | 20 Dec 2026 | Before code: section 4.37, PV-312 to PV-321, PV-T150 to PV-T153, R-53 (registrar failover for new registrations, CEO decision; ConnectReseller dropped). |
+| 20 Dec 2026 | CEO approved section 4.37 (registrar failover) in chat. |
