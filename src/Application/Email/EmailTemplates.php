@@ -39,6 +39,7 @@ final readonly class EmailTemplates
     /** §6.34: the confirmation link to the new address, and the undo link to the old one. */
     public const string EMAIL_CHANGE_CONFIRM = 'email-change-confirm';
     public const string EMAIL_CHANGED = 'email-changed';
+    public const string MFA_RESET_SCHEDULED = 'mfa-reset-scheduled';
     public const string SIGN_IN_ALERT = 'sign-in-alert';
     public const string NEW_DEVICE_ALERT = 'new-device-alert';
     public const string SIGN_IN_ATTEMPTS_ALERT = 'sign-in-attempts-alert';
@@ -139,6 +140,9 @@ final readonly class EmailTemplates
         // §6.34: sent to the address of the moment; the new address itself is never named here.
         'email_change_requested' => 'A change of the email address you sign in with was asked for. Nothing changes unless the new address is confirmed',
         'email_change_reverted' => 'A change of your sign-in email was undone: your address is back, every device was signed out and your password must be set again',
+        // §6.35: support-led two-step recovery.
+        'mfa_reset_cancelled' => 'The removal of two-step verification that support scheduled was cancelled. Nothing changed',
+        'mfa_reset_completed' => 'Two-step verification was removed after the 24-hour wait, and every other device was signed out. Turn it on again from Security',
         // Provisioning PV-174: names no domain or host.
         'domain_nameservers_changed' => 'A change of name servers was asked for on one of your domains',
         // Provisioning PV-279: names no domain; the code itself goes only to the account owner.
@@ -171,7 +175,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -185,6 +189,7 @@ final readonly class EmailTemplates
             self::PASSWORD_RESET => $this->passwordReset($to, $name, self::token($parameters), $idempotencyKey),
             self::EMAIL_CHANGE_CONFIRM => $this->emailChangeConfirm($to, $name, self::token($parameters), $idempotencyKey),
             self::EMAIL_CHANGED => $this->emailChanged($to, $name, self::token($parameters), $parameters, $idempotencyKey),
+            self::MFA_RESET_SCHEDULED => $this->mfaResetScheduled($to, $name, self::token($parameters), $parameters, $idempotencyKey),
             self::STAFF_INVITATION => $this->staffInvitation($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), $idempotencyKey),
             self::STAFF_ACTIVATED => $this->staffActivated($to, $name, self::personName($parameters['staff_name'] ?? ''), $idempotencyKey),
@@ -864,6 +869,45 @@ final readonly class EmailTemplates
             $link,
             'This link works once and expires in 30 minutes. Resetting your password signs you out everywhere. If you use two-step verification, you will still need your authenticator app or a recovery code to sign in. If you did not ask for this, ignore this email; your password has not changed.',
         ), self::PASSWORD_RESET, $key);
+    }
+
+    /**
+     * §6.35 (T-77, T-79): support was asked to remove two-step verification. Says when, and carries the
+     * cancel link (fragment, POST on a button press). Names no staff member and no ticket.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function mfaResetScheduled(EmailAddress $to, string $name, string $token, array $parameters, string $key): EmailMessage
+    {
+        $link = $this->appUrl . '/cancel-mfa-reset#token=' . $token;
+        $when = self::time($parameters['effective_at'] ?? '');
+        if ($when === 'Unknown') {
+            throw new \InvalidArgumentException('Template parameter "effective_at" is missing or malformed.');
+        }
+        $text = <<<TXT
+            Hi {$name},
+
+            Our support team was asked to turn off two-step verification on your {$this->productName} account, because the authenticator app and the recovery codes were reported lost.
+
+            It will be turned off at the next sign-in with your password after {$when}. Until then nothing changes.
+
+            If you did not ask for this, cancel it now:
+
+            {$link}
+
+            You can also cancel it from the Security page if you can still sign in. Cancelling only keeps your account as it is.
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, "Two-step verification will be turned off on your {$this->productName} account", $text, $this->html(
+            'Two-step verification will be turned off',
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('Our support team was asked to turn off two-step verification on your %s account, because the authenticator app and the recovery codes were reported lost. It will be turned off at the next sign-in with your password after %s. Until then nothing changes.', self::e($this->productName), self::e($when)),
+            'Cancel this',
+            $link,
+            'If you did not ask for this, cancel it now. You can also cancel it from the Security page if you can still sign in.',
+        ), self::MFA_RESET_SCHEDULED, $key);
     }
 
     private function emailChangeConfirm(EmailAddress $to, string $name, string $token, string $key): EmailMessage

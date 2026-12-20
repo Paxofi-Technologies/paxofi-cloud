@@ -60,6 +60,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
@@ -67,6 +68,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\EmailWebhookController;
 use PaxofiCloud\Http\Controllers\EmailChangeController;
+use PaxofiCloud\Http\Controllers\MfaResetController;
 use PaxofiCloud\Http\Controllers\PasswordResetController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Middleware\AdminApiGuardMiddleware;
@@ -118,6 +120,11 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/auth/email-change/confirm', static fn (HttpRequest $r): HttpResponse => $emailChange()->confirm($r));
             $router->post('/api/v1/auth/email-change/revert', static fn (HttpRequest $r): HttpResponse => $emailChange()->revert($r));
             $router->post('/api/v1/account/email', static fn (HttpRequest $r): HttpResponse => $emailChange()->request($r));
+            // §6.35: the customer's side of a support-led two-step reset.
+            $mfaReset = static fn (): MfaResetController => Resolve::get($c, MfaResetController::class);
+            $router->post('/api/v1/auth/mfa-reset/cancel', static fn (HttpRequest $r): HttpResponse => $mfaReset()->cancelByLink($r));
+            $router->get('/api/v1/account/mfa/reset', static fn (HttpRequest $r): HttpResponse => $mfaReset()->status($r));
+            $router->post('/api/v1/account/mfa/reset/cancel', static fn (HttpRequest $r): HttpResponse => $mfaReset()->cancel($r));
             $router->controller('GET', '/api/v1/auth/challenge', ChallengeController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in', SignInController::class, $dispatcher);
             $router->controller('POST', '/api/v1/auth/sign-in/mfa', SignInMfaController::class, $dispatcher);
@@ -252,6 +259,7 @@ final class HttpProvider implements Provider
             static fn (): AdminProvisioningJobsController => Resolve::get($c, AdminProvisioningJobsController::class),
             static fn (): AdminEmailDeliveriesController => Resolve::get($c, AdminEmailDeliveriesController::class),
             static fn (): AdminServiceStatusController => Resolve::get($c, AdminServiceStatusController::class),
+            static fn (): AdminMfaResetsController => Resolve::get($c, AdminMfaResetsController::class),
         );
     }
 

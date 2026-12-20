@@ -23,6 +23,8 @@ final class StaffRoleMatrixTest extends TestCase
         'View customer 360' => ['R', 'R', 'R', 'R', '—', 'R', '—', 'R'],
         'View-as customer (read-only)' => ['W', '—', 'W', 'W', '—', '—', '—', 'W'],
         'Reply to tickets' => ['W', 'W', 'W', 'W', '—', '—', '—', 'W'],
+        // Identity §6.35 (IAM-013): support-led two-step recovery, CEO-approved 20 Dec 2026.
+        'Schedule a customer two-step reset' => ['W', '—', '—', '—', '—', '—', '—', 'W'],
         // Finance added by CEO decision 10 Dec 2026 (identity threat model §6.31), a change to SRS §2.2.
         'Issue credit note / refund ≤ threshold' => ['—', 'W', '—', '—', '—', 'W', '—', 'W'],
         'Approve refund > threshold' => ['—', 'A', '—', '—', '—', '—', '—', 'A'],
@@ -105,6 +107,7 @@ final class StaffRoleMatrixTest extends TestCase
             'View customer 360' => [Permission::CustomerView],
             'View-as customer (read-only)' => [Permission::CustomerViewAs],
             'Reply to tickets' => [Permission::TicketReply],
+            'Schedule a customer two-step reset' => [Permission::CustomerMfaReset],
             'Issue credit note / refund ≤ threshold' => [Permission::RefundIssue],
             'Approve refund > threshold' => [Permission::RefundApprove],
             'Retry/skip/cancel provisioning job' => [Permission::ProvisioningJobManage],

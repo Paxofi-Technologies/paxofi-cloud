@@ -7,6 +7,11 @@ namespace PaxofiCloud\Tests\Unit\Application\Identity\SignIn;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Application\Identity\MfaReset\MfaResets;
+use PaxofiCloud\Application\Staff\StaffAuthorizer;
+use PaxofiCloud\Tests\Support\ImmediateTransactions;
+use PaxofiCloud\Tests\Support\InMemoryMfaResetStore;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
@@ -62,6 +67,9 @@ final class SignInTest extends TestCase
 
     private InMemoryAuditLog $audit;
     private RecordingOutbox $alertOutbox;
+    private MfaResets $mfaResets;
+    private InMemoryMfaResetStore $resetStore;
+    private MutableClock $clock;
 
     protected function setUp(): void
     {
@@ -98,6 +106,18 @@ final class SignInTest extends TestCase
             new CompleteMfaSignIn(new InMemoryMfaChallengeStore(), $this->mfaStore, $this->store, $sessions, $clock, $this->logger, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts()),
             AuditFixtures::trail($this->audit = new InMemoryAuditLog()),
             AuditFixtures::alerts($this->store, $this->alertOutbox = new RecordingOutbox()),
+            $this->mfaResets = new MfaResets(
+                $this->resetStore = new InMemoryMfaResetStore($this->store, $this->mfaStore),
+                new ImmediateTransactions(),
+                new ScriptedRateLimiter(),
+                $this->clock = $clock,
+                new StaffAuthorizer(new InMemoryStaffDirectory(), AuditFixtures::trail()),
+                static fn (string $staffId, string $code, ClientContext $client): bool => false,
+                new RecordingOutbox(),
+                $sessions,
+                AuditFixtures::alerts($this->store, new RecordingOutbox()),
+                AuditFixtures::trail(),
+            ),
         );
         $this->addIdentity('active');
     }
@@ -379,6 +399,43 @@ final class SignInTest extends TestCase
         self::assertInstanceOf(MfaPending::class, $result);
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]{43}$/', $result->ticket);
         self::assertSame([], $this->sessionStore->sessions, 'T-18: nothing is signed in before the second step');
+    }
+
+    public function testADueSupportResetIsAppliedAfterThePasswordAndSignsInWithoutTheSecondStep(): void
+    {
+        $this->mfaStore->totp['id-1'] = ['secret_envelope' => 'v1.x.y', 'confirmed' => true, 'last_used_step' => null];
+        $this->scheduleReset();
+
+        // Before the 24 hours are up the second step is still asked for.
+        self::assertInstanceOf(MfaPending::class, $this->signIn->signIn(self::form(), ClientContext::ip(self::IP), null));
+        $this->clock->advance('+24 hours');
+        // A wrong password never applies it (T-80).
+        try {
+            $this->signIn->signIn(self::form(password: 'not the password'), ClientContext::ip(self::IP), null);
+            self::fail('Expected sign-in to fail.');
+        } catch (InvalidCredentials) {
+        }
+        self::assertArrayHasKey('id-1', $this->mfaStore->totp);
+
+        self::assertSame('id-1', $this->issued(self::form(), self::IP, '', null)->session->identityId);
+        self::assertArrayNotHasKey('id-1', $this->mfaStore->totp);
+        self::assertNotNull($this->resetStore->resets['r1']['completed_at']);
+    }
+
+    public function testACancelledSupportResetLeavesTheSecondStepInPlace(): void
+    {
+        $this->mfaStore->totp['id-1'] = ['secret_envelope' => 'v1.x.y', 'confirmed' => true, 'last_used_step' => null];
+        $this->scheduleReset();
+        $this->mfaResets->cancelByCustomer('id-1', ClientContext::ip(self::IP));
+        $this->clock->advance('+2 days');
+
+        self::assertInstanceOf(MfaPending::class, $this->signIn->signIn(self::form(), ClientContext::ip(self::IP), null));
+    }
+
+    private function scheduleReset(): void
+    {
+        $now = $this->clock->now();
+        $this->resetStore->schedule('r1', 'id-1', 'staff-1', ['sign_in_inbox', 'phone_call'], 'TKT-1', hash('sha256', 'token'), $now, $now->modify('+24 hours'));
     }
 
     public function testAnUnconfirmedTotpSetupDoesNotChangeSignIn(): void

@@ -24,6 +24,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSellerDetailsController;
@@ -62,9 +63,10 @@ final class AdminRoutes
      * @param \Closure(): AdminProvisioningJobsController $jobs
      * @param \Closure(): AdminEmailDeliveriesController $emailDeliveries
      * @param \Closure(): AdminServiceStatusController $serviceStatus
+     * @param \Closure(): AdminMfaResetsController $mfaResets
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -78,6 +80,7 @@ final class AdminRoutes
         $refundIssue = AdminAccess::permission(Permission::RefundIssue);
         $jobManage = AdminAccess::permission(Permission::ProvisioningJobManage);
         $refundApprove = AdminAccess::permission(Permission::RefundApprove);
+        $mfaReset = AdminAccess::permission(Permission::CustomerMfaReset);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -163,6 +166,10 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/orders/credit-note/pdf', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orders()->creditNotePdf($r, $c)),
             // Payments SC-1: staff cancel an unpaid order (fresh code, fixed reason; the customer's rules).
             new AdminRoute('POST', '/admin-api/v1/orders/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $orderCancel()->cancel($r, $c)),
+            // Support-led two-step reset (§6.35): exact address, two checks, a ticket reference and a fresh code; 24 hours to cancel.
+            new AdminRoute('GET', '/admin-api/v1/customer-mfa-resets', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->list($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-mfa-resets', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->schedule($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-mfa-resets/cancel', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->cancel($r, $c)),
             // Provisioning PV-25: act on a job that needs staff (fresh code; the service checks the permission and the job again).
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/action', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->action($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/make-private', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->makePrivate($r, $c)),

@@ -27,6 +27,7 @@ enum StaffRole: string
             self::Support => [
                 Permission::CustomerView,
                 Permission::CustomerViewAs,
+                Permission::CustomerMfaReset,
                 Permission::TicketReply,
                 Permission::AuditViewOwn,
             ],

@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Identity\SignIn;
 
 use Paxofi\Core\Contracts\Logger;
 use Paxofi\Core\Contracts\PasswordHasher;
+use PaxofiCloud\Application\Identity\MfaReset\MfaResets;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
@@ -56,6 +57,7 @@ final readonly class SignIn
         private CompleteMfaSignIn $mfaSignIn,
         private AuditTrail $audit,
         private SignInAlerts $alerts,
+        private ?MfaResets $mfaResets = null,
     ) {
     }
 
@@ -131,6 +133,10 @@ final readonly class SignIn
         $this->sessions->end($previousSessionId);
 
         // §6.13: with TOTP on, the password only earns a short ticket for the second step.
+        // §6.35: a support-scheduled two-step reset whose 24-hour delay has passed
+        // takes effect only here, after the password has been checked.
+        $this->mfaResets?->completeAtSignIn($identity['id'], $identity['account_id'], $client);
+
         if ($this->mfa->isEnabled($identity['id'])) {
             $this->audit->record(AuditEventType::SIGN_IN_MFA_REQUIRED, AuditEvent::SUCCESS, $client, $identity['id'], $identity['account_id']);
 
