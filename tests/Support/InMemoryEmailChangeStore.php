@@ -80,8 +80,10 @@ final class InMemoryEmailChangeStore implements EmailChangeStore, RecentEmailCha
                 throw new \PDOException('Duplicate entry for uq_identities_email_lookup', 23000);
             }
         }
-        $this->identities->identities[$change->identityId]['email'] = $change->newEmail;
-        $this->identities->identities[$change->identityId]['lookup'] = $change->newEmailLookup;
+        $row = $this->identities->identities[$change->identityId] ?? throw new \LogicException('Unknown identity.');
+        $row['email'] = $change->newEmail;
+        $row['lookup'] = $change->newEmailLookup;
+        $this->identities->identities[$change->identityId] = $row;
         $this->changes[$change->changeId] = [
             'id' => $change->changeId,
             'identity_id' => $change->identityId,
@@ -122,9 +124,11 @@ final class InMemoryEmailChangeStore implements EmailChangeStore, RecentEmailCha
 
     public function applyUndo(string $changeId, string $identityId, string $oldEmail, string $oldEmailLookup, string $passwordHash, \DateTimeImmutable $now): void
     {
-        $this->identities->identities[$identityId]['email'] = $oldEmail;
-        $this->identities->identities[$identityId]['lookup'] = $oldEmailLookup;
-        $this->identities->identities[$identityId]['password_hash'] = $passwordHash;
+        $row = $this->identities->identities[$identityId] ?? throw new \LogicException('Unknown identity.');
+        $row['email'] = $oldEmail;
+        $row['lookup'] = $oldEmailLookup;
+        $row['password_hash'] = $passwordHash;
+        $this->identities->identities[$identityId] = $row;
         $this->changes[$changeId]['reverted_at'] = $now;
         unset($this->identities->reservations[$oldEmailLookup]);
         $this->dropUnusedRequests($identityId);
