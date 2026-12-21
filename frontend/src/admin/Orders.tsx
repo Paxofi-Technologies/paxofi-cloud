@@ -948,7 +948,11 @@ function OrderDetailBody({
                   <td>{money(line.priceMinor)}</td>
                   <td>{money(line.taxMinor)}</td>
                   <td>{money(line.totalMinor)}</td>
-                  <td>{line.registrar}</td>
+                  <td>
+                    {line.registrar}
+                    {/* PV-318: a failover moved the line from the registrar it was priced at. */}
+                    {line.pricedRegistrar !== null && <div className="pc-small pc-muted">Moved from {line.pricedRegistrar} (registrar was down)</div>}
+                  </td>
                   <td>
                     {line.whoisPrivacy === 'public' ? (
                       <Badge tone="warning">Public (customer agreed)</Badge>

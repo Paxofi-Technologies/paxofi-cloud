@@ -1357,6 +1357,8 @@ export interface AdminOrderLine {
   taxMinor: number;
   totalMinor: number;
   registrar: string;
+  /** PV-318: the registrar the line was priced at, when a failover moved it; null when it did not move. */
+  pricedRegistrar: string | null;
   /** PV-109: what the domain is registered with; anything but `public` reads as private (PV-102). */
   whoisPrivacy: 'private' | 'public';
   /** PV-108 (2): staff switched the line to private. */
@@ -1744,6 +1746,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
         taxMinor: lineTax,
         totalMinor: lineTotal,
         registrar: typeof l.registrar === 'string' ? l.registrar : '',
+        pricedRegistrar: typeof l.priced_registrar === 'string' ? l.priced_registrar : null,
         whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
         whoisStaffPrivate: l.whois_staff_private === true,
       });

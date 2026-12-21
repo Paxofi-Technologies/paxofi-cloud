@@ -412,8 +412,9 @@ final readonly class MysqlProvisioningJobStore implements ProvisioningJobStore
             if ($uncertain) {
                 return $result(StaffJobAction::NOT_ALLOWED);
             }
+            // PV-318: privacy is checked at the registrar the line moved to, if it moved.
             $line = $this->repository->fetchAll(
-                'SELECT l.registrar, l.whois_privacy, p.order_id AS changed
+                'SELECT ' . MysqlRegistrationStore::CURRENT_REGISTRAR . ' AS registrar, l.whois_privacy, p.order_id AS changed
                  FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
                  WHERE l.order_id = :order AND l.line_no = :line',
                 ['order' => $orderId, 'line' => $lineNo],

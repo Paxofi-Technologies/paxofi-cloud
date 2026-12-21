@@ -930,6 +930,29 @@ describe('OrdersPage (PY-21)', () => {
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ job_id: JOB_ID, reason: 'Customer asked by email', code: '123456' });
     });
 
+    it('shows the registrar a failover moved a line to, and the one it was priced at (PV-318)', async () => {
+      const user = userEvent.setup();
+      const line = { domain: 'paxofi-test.com', years: 1, price_minor: 1_650_000, tax_minor: 123_750, total_minor: 1_773_750, whois_privacy: 'private', whois_staff_private: false };
+      render(
+        <OrdersPage
+          fetchImpl={api({
+            'GET /admin-api/v1/orders': { status: 200, body: list() },
+            'GET /admin-api/v1/orders/detail': {
+              status: 200,
+              body: { ...detail, lines: [{ ...line, registrar: 'namecheap', priced_registrar: 'domainnameapi' }, { ...line, domain: 'paxofi-stay.com', registrar: 'spaceship', priced_registrar: null }] },
+            },
+          })}
+          session={member(['customer.view'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const moved = (await screen.findByText('paxofi-test.com')).closest('tr') as HTMLElement;
+      expect(moved).toHaveTextContent('namecheap');
+      expect(within(moved).getByText('Moved from domainnameapi (registrar was down)')).toBeInTheDocument();
+      const stayed = screen.getByText('paxofi-stay.com').closest('tr') as HTMLElement;
+      expect(within(stayed).queryByText(/Moved from/)).toBeNull();
+    });
+
     it('does not offer WHOIS privacy on a private line or an uncertain job', async () => {
       const user = userEvent.setup();
       const line = { domain: 'paxofi-test.com.ng', years: 1, price_minor: 1_650_000, tax_minor: 123_750, total_minor: 1_773_750, registrar: 'namecheap', whois_privacy: 'private', whois_staff_private: true };
