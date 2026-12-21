@@ -1,3 +1,4 @@
+import { parseContactChange, type ContactChange } from './domainContacts';
 import { postJson, type ApiResult } from './api';
 import { parseNameServers, type NameServerInfo } from './nameServers';
 
@@ -40,6 +41,8 @@ export interface OwnedDomain {
   goneAtRegistrar: boolean;
   /** PV-339: on abuse hold, with the report's category; null when not suspended. */
   suspended: AbuseCategory | null;
+  /** §4.38: the newest owner contact change; its state only (PV-327). */
+  contactChange: ContactChange | null;
 }
 
 export type AbuseCategory = 'phishing' | 'malware' | 'botnet' | 'spam' | 'illegal_content' | 'fraud' | 'other';
@@ -114,6 +117,7 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     goneAtRegistrar: r.gone_at_registrar === true,
     // An unknown category from a newer server still shows as suspended.
     suspended: typeof r.suspended === 'string' ? (ABUSE_CATEGORIES.find((c) => c === r.suspended) ?? 'other') : null,
+    contactChange: parseContactChange(r.contact_change),
   };
 }
 

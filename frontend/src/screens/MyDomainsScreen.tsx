@@ -22,7 +22,9 @@ import {
   type Privacy,
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
+import { ContactDialog } from './ContactDialog';
 import { NameServersDialog } from './NameServersDialog';
+import { contactChangeOpen } from '../lib/domainContacts';
 import { DnsDialog } from './DnsDialog';
 import { TransferInDialog } from './TransferInDialog';
 import { TransferOutDialog } from './TransferOutDialog';
@@ -114,6 +116,7 @@ export function MyDomainsScreen({
   const [restoring, setRestoring] = useState<string | null>(null);
   const [dnsFor, setDnsFor] = useState<OwnedDomain | null>(null);
   const [transferOutFor, setTransferOutFor] = useState<OwnedDomain | null>(null);
+  const [contactFor, setContactFor] = useState<OwnedDomain | null>(null);
   const [autoRenew, setAutoRenew] = useState<AutoRenewView | null>(null);
   const [autoOn, setAutoOn] = useState<OwnedDomain | null>(null);
   const [autoTerms, setAutoTerms] = useState(false);
@@ -329,6 +332,19 @@ export function MyDomainsScreen({
                           <button type="button" className="pc-link-button pc-small" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
                             Transfer out
                           </button>
+                          {' · '}
+                          <button
+                            type="button"
+                            className="pc-link-button pc-small"
+                            aria-label={`Owner contact for ${d.name}`}
+                            onClick={() => {
+                              setNotice(null);
+                              setContactFor(d);
+                            }}
+                          >
+                            Owner contact
+                          </button>
+                          {contactChangeOpen(d.contactChange) && <p className="pc-small pc-muted">Owner contact change waiting…</p>}
                         </div>
                       )}
                     </td>
@@ -520,6 +536,21 @@ export function MyDomainsScreen({
           if (updated) setDomains((list) => list?.map((d) => (d.id === updated.id ? updated : d)) ?? list);
           setNotice(`We are changing the name servers for ${nsFor?.name ?? 'your domain'}. This usually takes a few minutes, then up to 48 hours to reach everyone. We have emailed you about it.`);
           setNsFor(null);
+        }}
+      />
+
+      <ContactDialog
+        domain={contactFor}
+        csrfToken={csrfToken}
+        mfaEnabled={mfaEnabled}
+        fetchImpl={fetchImpl}
+        onClose={() => setContactFor(null)}
+        onDone={(name) => {
+          setDomains((list) =>
+            list?.map((d) => (d.id === contactFor?.id ? { ...d, contactChange: { state: 'queued', code: null, requestedAt: new Date().toISOString() } } : d)) ?? list,
+          );
+          setNotice(`We are changing the owner contact for ${name}. This usually takes a few minutes. If you changed the email address, look for the registrar's email and click its link within 15 days. We have emailed you about it.`);
+          setContactFor(null);
         }}
       />
 

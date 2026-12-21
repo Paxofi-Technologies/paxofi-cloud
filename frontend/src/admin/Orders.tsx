@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../compo
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { changeFailed, changeOpen, UNCHANGEABLE_TEXT, type AbuseCategory } from '../lib/myDomains';
+import { contactChangeOpen } from '../lib/domainContacts';
 import { nameServerChangeOpen } from '../lib/nameServers';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
@@ -1308,6 +1309,20 @@ function OrderDetailBody({
                             <>
                               {' '}
                               <code>{d.nameServers.change.code}</code>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {/* PV-325, PV-327: the owner contact change's state and code only; never the contact. */}
+                      {d.contactChange !== null && (
+                        <div className="pc-small">
+                          Owner contact change ·{' '}
+                          {contactChangeOpen(d.contactChange) ? 'waiting' : d.contactChange.state === 'needs_staff' ? 'needs staff' : d.contactChange.state} (
+                          {formatWhen(d.contactChange.requestedAt)})
+                          {d.contactChange.code !== null && /^[a-z][a-z_]{0,31}$/.test(d.contactChange.code) && (
+                            <>
+                              {' '}
+                              <code>{d.contactChange.code}</code>
                             </>
                           )}
                         </div>

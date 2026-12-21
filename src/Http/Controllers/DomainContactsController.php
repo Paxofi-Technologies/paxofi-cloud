@@ -7,6 +7,7 @@ namespace PaxofiCloud\Http\Controllers;
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
+use PaxofiCloud\Application\Audit\Countries;
 use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactsRefused;
 use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
@@ -48,7 +49,7 @@ final readonly class DomainContactsController
 
         return $page === null
             ? ProblemDetails::response(404, DomainContactsRefused::NOT_FOUND, RequestId::of($request))
-            : self::json(200, ['contact' => $page->toArray()]);
+            : self::json(200, ['contact' => $page->toArray(), 'countries' => self::countries()]);
     }
 
     public function change(HttpRequest $request): HttpResponse
@@ -89,6 +90,17 @@ final readonly class DomainContactsController
 
             return ProblemDetails::response($status, $e->reason, RequestId::of($request), headers: $headers, errors: $e->errors);
         }
+    }
+
+    /** @return list<array{code: string, name: string}> the form's country list, as on the billing page */
+    private static function countries(): array
+    {
+        $countries = [];
+        foreach (Countries::all() as $code => $name) {
+            $countries[] = ['code' => $code, 'name' => $name];
+        }
+
+        return $countries;
     }
 
     /** @param array<string, mixed> $body */

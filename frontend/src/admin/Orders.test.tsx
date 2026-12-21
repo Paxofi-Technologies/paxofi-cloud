@@ -1192,6 +1192,7 @@ describe('OrdersPage (PY-21)', () => {
           change: { nameservers: ['a.dns.net', 'b.dns.net'], state: 'needs_staff', code: 'domain_not_at_registrar', requested_at: '2026-12-14T09:00:00+00:00' },
         }),
       ];
+      domains[1] = { ...domains[1], contact_change: { state: 'needs_staff', code: 'registrant_invalid', requested_at: '2026-12-15T09:00:00+00:00' } } as typeof domains[1];
       const fetchImpl = api({
         'GET /admin-api/v1/orders': { status: 200, body: list() },
         'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
@@ -1206,6 +1207,9 @@ describe('OrdersPage (PY-21)', () => {
       expect(second).toHaveTextContent('Set at registration');
       expect(second).toHaveTextContent('To a.dns.net, b.dns.net · needs staff');
       expect(second).toHaveTextContent('domain_not_at_registrar');
+      expect(second).toHaveTextContent('Owner contact change · needs staff');
+      expect(second).toHaveTextContent('registrant_invalid');
+      expect(first).not.toHaveTextContent('Owner contact change');
       expect(within(table).queryByRole('button', { name: /name server/i })).toBeNull();
     });
 
