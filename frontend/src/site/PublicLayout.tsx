@@ -5,8 +5,10 @@ import { COOKIE_NOTICE_KEY, LEGAL_PAGES } from './legalInfo';
 /** Navigation for visitors. Every link is a fixed same-origin path (PW-6). */
 const NAV = [
   { href: '/search', label: 'Domains' },
+  { href: '/#plans', label: 'Hosting' },
   { href: '/#servers', label: 'Cloud servers' },
   { href: '/prices', label: 'Prices' },
+  { href: '/#faq', label: 'Help' },
 ] as const;
 
 function noticeDismissed(): boolean {
@@ -52,10 +54,19 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
       <a className="pc-skip-link" href="#main">
         Skip to content
       </a>
+      <div className="pc-site__topbar">
+        <div className="pc-site__topbar-inner">
+          <span>Prices in naira and dollars</span>
+          <span className="pc-site__topbar-promo">
+            .ng and .com.ng names checked live with the registry
+          </span>
+          <a href="/sign-in">Sign in</a>
+        </div>
+      </div>
       <header className="pc-site__header">
         <div className="pc-site__bar">
           <a href="/" className="pc-site__home" aria-label="PaxofiCloud home">
-            <Logo inverse />
+            <Logo />
           </a>
           <nav aria-label="Main" className="pc-site__nav">
             {NAV.map((item) => (
@@ -63,11 +74,15 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
                 {item.label}
               </a>
             ))}
-            <a href="/sign-in">Sign in</a>
+          </nav>
+          <div className="pc-site__actions">
+            <a href="/sign-in" className="pc-site__signin">
+              Sign in
+            </a>
             <a href="/register" className="pc-site__signup">
               Create account
             </a>
-          </nav>
+          </div>
         </div>
       </header>
       <main id="main" className={wide ? 'pc-site__main pc-site__main--wide' : 'pc-site__main'} tabIndex={-1}>
@@ -76,8 +91,12 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
       <footer className="pc-site__footer">
         <div className="pc-site__footer-grid">
           <div>
-            <Logo inverse />
+            <Logo />
             <p>Domains, hosting and cloud servers for Nigerian businesses.</p>
+            <ul className="pc-site__pay" aria-label="Payment providers">
+              <li>Paystack</li>
+              <li>Flutterwave</li>
+            </ul>
           </div>
           <nav aria-label="Products">
             <h2>Products</h2>

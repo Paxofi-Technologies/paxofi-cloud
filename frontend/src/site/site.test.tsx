@@ -202,7 +202,7 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
     const fetchImpl = vi.fn((path: string) => (path === '/api/v1/auth/session' ? api(path) : Promise.resolve(json(503, {})))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
 
-    expect(await screen.findByText(/Server plans and prices appear here/)).toBeInTheDocument();
+    expect(await screen.findByText(/server plans and prices appear here/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Featured extensions' })).not.toBeInTheDocument();
     expect(screen.queryByText(/₦\s?\d|\d,\d{3}\.\d{2}|\[₦/)).not.toBeInTheDocument();
   });
