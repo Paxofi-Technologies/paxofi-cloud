@@ -62,12 +62,12 @@ final readonly class OwnedDomain
     {
         $utc = new \DateTimeZone('UTC');
         $ours = $this->expiresAt->setTimezone($utc);
-        if ($this->registryExpiry === null || $this->registryExpiry->setTimezone($utc)->format('Y-m-d') >= $ours->format('Y-m-d')) {
+        $day = $this->registryExpiry?->setTimezone($utc)->format('Y-m-d');
+        if ($day === null || $day >= $ours->format('Y-m-d')) {
             return $this->expiresAt;
         }
-        [$y, $m, $d] = array_map(intval(...), explode('-', $this->registryExpiry->setTimezone($utc)->format('Y-m-d')));
 
-        return $ours->setDate($y, $m, $d);
+        return new \DateTimeImmutable($day . ' ' . $ours->format('H:i:s.u'), $utc);
     }
 
     public function tld(): string
