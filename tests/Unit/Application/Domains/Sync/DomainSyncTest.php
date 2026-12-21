@@ -50,7 +50,7 @@ final class DomainSyncTest extends TestCase
 
     private function domain(string $name, string $registrar = 'domainnameapi', bool $simulated = false): SyncDomain
     {
-        $id = substr(md5($name), 0, 32);
+        $id = substr(hash('sha256', $name), 0, 32);
 
         return new SyncDomain($id, str_repeat('a', 32), $name, $registrar, $simulated, new \DateTimeImmutable(self::OURS), $this->saved[$id] ?? null);
     }
@@ -150,7 +150,7 @@ final class DomainSyncTest extends TestCase
 
     private function state(string $name): RegistryRead
     {
-        return $this->saved[substr(md5($name), 0, 32)] ?? throw new \LogicException('Not saved.');
+        return $this->saved[substr(hash('sha256', $name), 0, 32)] ?? throw new \LogicException('Not saved.');
     }
 
     public function testAFoundDomainKeepsTheRegistryExpiryAndAsksForTheRightDomains(): void
@@ -216,7 +216,7 @@ final class DomainSyncTest extends TestCase
         $this->sweep(['d.com' => [$later]]);
         self::assertSame([['differs', 'd.com', '2028-12-20']], $this->told);
         self::assertSame([AuditEventType::DOMAIN_REGISTRY_EXPIRY_DIFFERS], $this->audit->types());
-        self::assertSame(['domain' => substr(md5('d.com'), 0, 32), 'registrar' => 'domainnameapi', 'ours' => '2027-12-20', 'registry' => '2028-12-20'], $this->audit->events[0]->details);
+        self::assertSame(['domain' => substr(hash('sha256', 'd.com'), 0, 32), 'registrar' => 'domainnameapi', 'ours' => '2027-12-20', 'registry' => '2028-12-20'], $this->audit->events[0]->details);
 
         $this->sweep(['d.com' => [$later]]);
         self::assertCount(1, $this->told, 'the same date is not reported again');

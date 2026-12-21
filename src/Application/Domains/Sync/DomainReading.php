@@ -43,7 +43,7 @@ final readonly class DomainReading
         return new self(self::NOT_AT_REGISTRAR, null, null);
     }
 
-    /** @param self::CREDENTIAL_MISSING|self::UNAUTHORISED|self::RATE_LIMITED|self::REGISTRAR_ERROR $code */
+    /** One of the four fixed unknown codes; anything else is a programming error. */
     public static function unknown(string $code): self
     {
         if (!in_array($code, self::CODES, true)) {

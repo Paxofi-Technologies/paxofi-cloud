@@ -35,6 +35,7 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSyncStore;
 use PaxofiCloud\Application\Domains\Sync\RegistryRead;
+use PaxofiCloud\Application\Domains\Sync\SyncDomain;
 use PDO;
 use PDOException;
 
@@ -230,24 +231,23 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         $app = self::runtime();
         $store = new MysqlDomainSyncStore(new PdoConnection($app), new PdoRepository($app));
         $now = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
-        $due = static fn (string $key) => $store->due([$key], $now->modify('-24 hours'), $now->modify('-7 days'), $now->modify('-90 days'), 40);
 
-        self::assertSame([], $due('real:domainnameapi'), 'a simulated domain is read only by the simulator');
-        $domains = $due('simulated:domainnameapi');
+        self::assertSame([], self::syncDue($store, $now, 'real:domainnameapi'), 'a simulated domain is read only by the simulator');
+        $domains = self::syncDue($store, $now, 'simulated:domainnameapi');
         self::assertCount(1, $domains);
         self::assertSame(['grants-test.com', 'domainnameapi', true, '2027-12-12', null], [$domains[0]->name, $domains[0]->registrar, $domains[0]->simulated, $domains[0]->expiresAt->format('Y-m-d'), $domains[0]->last]);
 
         $store->save(new RegistryRead(str_repeat('a', 32), $now, 'not_at_registrar', null, $now, null, null, null, null));
-        self::assertSame([], $due('simulated:domainnameapi'), 'read in the last 24 hours');
+        self::assertSame([], self::syncDue($store, $now, 'simulated:domainnameapi'), 'read in the last 24 hours');
         $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-25 hours'), 'found', new \DateTimeImmutable('2028-01-30'), null, null, new \DateTimeImmutable('2028-01-30'), null, null));
-        $last = $due('simulated:domainnameapi')[0]->last ?? null;
+        $last = self::syncDue($store, $now, 'simulated:domainnameapi')[0]->last ?? null;
         self::assertNotNull($last);
         self::assertSame(['found', '2028-01-30', '2028-01-30', null], [$last->code, $last->registryExpiry?->format('Y-m-d'), $last->differsExpiry?->format('Y-m-d'), $last->missingSince]);
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domain_registry_reads'), 'one row per domain');
 
         // Gone: read again only after a week.
         $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-2 days'), 'not_at_registrar', null, $now->modify('-3 days'), $now->modify('-2 days'), null, null, null));
-        self::assertSame([], $due('simulated:domainnameapi'));
+        self::assertSame([], self::syncDue($store, $now, 'simulated:domainnameapi'));
 
         self::assertDenied($app, 'DELETE FROM domain_registry_reads');
         self::assertDenied($app, "UPDATE domain_registry_reads SET domain_id = REPEAT('b', 32)");
@@ -505,6 +505,18 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
             $code = $e->errorInfo[1] ?? null;
             self::assertContains(is_int($code) ? $code : 0, [1142, 1143, 1044], $sql . ' → ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Reads the database each time, so PHPStan must not reuse an earlier result.
+     *
+     * @phpstan-impure
+     *
+     * @return list<SyncDomain>
+     */
+    private static function syncDue(MysqlDomainSyncStore $store, \DateTimeImmutable $now, string $key): array
+    {
+        return $store->due([$key], $now->modify('-24 hours'), $now->modify('-7 days'), $now->modify('-90 days'), 40);
     }
 
     private static function scalar(PDO $pdo, string $sql): mixed

@@ -43,7 +43,7 @@ final class DomainReadingTest extends TestCase
         self::assertFalse(DomainReading::notAtRegistrar()->stopsRegistrar());
 
         $this->expectException(\InvalidArgumentException::class);
-        DomainReading::unknown('something_else'); // @phpstan-ignore argument.type
+        DomainReading::unknown('something_else');
     }
 
     public function testTheSimulatorAnswersEveryCase(): void
