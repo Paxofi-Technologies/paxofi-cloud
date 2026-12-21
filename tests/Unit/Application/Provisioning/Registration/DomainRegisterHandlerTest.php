@@ -108,6 +108,16 @@ final class DomainRegisterHandlerTest extends TestCase
             {
                 return $this->test->held();
             }
+
+            public function failedOverFrom(string $orderId, int $lineNo): array
+            {
+                return [];
+            }
+
+            public function recordFailover(string $orderId, int $lineNo, string $from, string $to, int $costMinor, \DateTimeImmutable $at): bool
+            {
+                throw new \LogicException('No failover in these tests.');
+            }
         };
         $registrar = new class ($test, $registerReplies, $findReplies) implements DomainRegistrar {
             /**

@@ -55,6 +55,8 @@ final readonly class RuntimeGrants
         'provisioning_jobs' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, uncertain, loss_approved, next_attempt_at, lease_token, lease_expires_at, last_code, provider_ref, state_changed_at)'],
         'provisioning_job_events' => ['SELECT', 'INSERT'],
         'domains' => ['SELECT', 'INSERT'],
+        // Registrar failover (PV-318): each move of a paid registration to another registrar, written once, never edited.
+        'registration_failovers' => ['SELECT', 'INSERT'],
         // Confirmed renewals (provisioning PV-146): written once, never edited.
         'domain_renewals' => ['SELECT', 'INSERT'],
         // Transfers in (provisioning PV-261, PV-262, PV-266): the sealed code is written once and only ever cleared; the times move once each.

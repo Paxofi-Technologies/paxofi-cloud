@@ -456,6 +456,25 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         return $statement->fetchColumn();
     }
 
+    public function testAFailoverMoveChangesTheLinesRegistrarOnceAndNeverBack(): void
+    {
+        // PV-318, PV-T150: order lines are never edited; the newest move names the registrar.
+        $at = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
+        self::assertSame('domainnameapi', $this->registrations->line($this->orderId, 1)?->registrar);
+        self::assertSame([], $this->registrations->failedOverFrom($this->orderId, 1));
+
+        self::assertTrue($this->registrations->recordFailover($this->orderId, 1, 'domainnameapi', 'namecheap', 31_500, $at));
+        self::assertSame('namecheap', $this->registrations->line($this->orderId, 1)?->registrar);
+        self::assertFalse($this->registrations->recordFailover($this->orderId, 1, 'domainnameapi', 'dynadot', 31_500, $at), 'a second move away from the same registrar');
+
+        self::assertTrue($this->registrations->recordFailover($this->orderId, 1, 'namecheap', 'dynadot', 32_000, $at->modify('+1 minute')));
+        self::assertSame('dynadot', $this->registrations->line($this->orderId, 1)?->registrar);
+        self::assertSame(['domainnameapi', 'namecheap'], $this->registrations->failedOverFrom($this->orderId, 1));
+        self::assertFalse($this->registrations->recordFailover($this->orderId, 1, 'dynadot', 'namecheap', 31_500, $at), 'never back to a registrar it has left');
+        self::assertSame('go54', $this->registrations->line($this->orderId, 2)?->registrar, 'other lines keep their own');
+        self::assertEquals('domainnameapi', self::column("SELECT registrar FROM order_lines WHERE order_id = '{$this->orderId}' AND line_no = 1"));
+    }
+
     public function testTheRegistrationStoreReadsTheFrozenBillToAndRecordsADomainOnce(): void
     {
         // PV-17: the line, the invoice's bill-to and the owner's email.

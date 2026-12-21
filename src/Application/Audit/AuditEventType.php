@@ -129,6 +129,8 @@ final class AuditEventType
     public const string PROVISIONING_STAFF_ALERT = 'provisioning.staff_alert';
     /** PV-55: a registrar's circuit breaker opened; calls to it are paused. */
     public const string PROVISIONING_CIRCUIT_OPENED = 'provisioning.circuit_opened';
+    /** PV-319: a paid registration moved to another registrar because its own was down. */
+    public const string PROVISIONING_REGISTRAR_FAILOVER = 'provisioning.registrar_failover';
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';
