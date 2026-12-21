@@ -11,8 +11,10 @@ use Paxofi\Core\Http\Request;
  * Builds a PCF request from PHP's SAPI globals (PCF has no fromGlobals()).
  *
  * - Header names are normalised to lower-case.
- * - An invalid client X-Request-Id is dropped so PCF generates a fresh one;
- *   PCF otherwise echoes it unvalidated (log/response injection, T-42).
+ * - A missing or invalid client X-Request-Id is replaced with a fresh one
+ *   (RequestId::generate), which PCF then uses; PCF would otherwise echo an
+ *   invalid one unvalidated (log/response injection, T-42), or make a plain
+ *   32-hex one that can now and then look like a card number.
  * - At most max+1 body bytes are read; an oversized body is flagged for
  *   BodySizeLimitMiddleware instead of being buffered in full.
  * - Query parameters keep only strings and lists of strings; nested arrays
@@ -47,8 +49,8 @@ final readonly class RequestFactory
             }
         }
 
-        if (isset($headers['x-request-id']) && !RequestId::isValid($headers['x-request-id'])) {
-            unset($headers['x-request-id']);
+        if (!isset($headers['x-request-id']) || !RequestId::isValid($headers['x-request-id'])) {
+            $headers['x-request-id'] = RequestId::generate();
         }
 
         $body = '';
