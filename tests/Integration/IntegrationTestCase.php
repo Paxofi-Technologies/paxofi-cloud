@@ -63,6 +63,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS domain_nameserver_changes');
         $pdo->exec('DROP TABLE IF EXISTS dns_changes');
         $pdo->exec('DROP TABLE IF EXISTS dns_records');
+        $pdo->exec('DROP TABLE IF EXISTS domain_abuse_holds');
         $pdo->exec('DROP TABLE IF EXISTS domain_registry_reads');
         $pdo->exec('DROP TABLE IF EXISTS domain_renewals');
         $pdo->exec('DROP TABLE IF EXISTS domain_transfers_in');

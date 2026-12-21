@@ -51,6 +51,10 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
                 return new NameServerRequestResult(NameServerRequestResult::NOT_FOUND);
             }
             $result = static fn (string $r, int $retryAfter = 0): NameServerRequestResult => new NameServerRequestResult($r, null, $domain->accountId, $retryAfter);
+            // PV-336: no name server change while the domain is on abuse hold.
+            if ($domain->abuseHold !== null) {
+                return $result(NameServerRequestResult::SUSPENDED);
+            }
             // PV-165: a registrar with a built call, and not past the grace period.
             if ($domain->nameServersUnchangeable !== null || $change->now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
                 return $result(NameServerRequestResult::UNAVAILABLE);

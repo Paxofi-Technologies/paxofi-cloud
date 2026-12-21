@@ -59,6 +59,8 @@ final readonly class RuntimeGrants
         'registration_failovers' => ['SELECT', 'INSERT'],
         // Daily domain sync (PV-304): one row per domain, replaced by each read; never deleted, and the domain it names never changes.
         'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since)'],
+        // Abuse holds (PV-336 to PV-338): placed once; only the registrar-side record and the release move; never deleted.
+        'domain_abuse_holds' => ['SELECT', 'INSERT', 'UPDATE (registrar_hold_by, registrar_hold_at, released_by, released_at, release_reason)'],
         // Confirmed renewals (provisioning PV-146): written once, never edited.
         'domain_renewals' => ['SELECT', 'INSERT'],
         // Transfers in (provisioning PV-261, PV-262, PV-266): the sealed code is written once and only ever cleared; the times move once each.

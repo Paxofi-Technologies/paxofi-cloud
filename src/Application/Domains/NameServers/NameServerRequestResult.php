@@ -13,6 +13,8 @@ final readonly class NameServerRequestResult
     public const string PENDING = 'nameservers_change_pending';
     public const string UNCHANGED = 'nameservers_unchanged';
     public const string TOO_MANY = 'too_many_requests';
+    /** PV-336: the domain is on abuse hold. */
+    public const string SUSPENDED = 'domain_suspended';
 
     public function __construct(
         public string $result,

@@ -180,6 +180,27 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     expect(within(fine).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
   });
 
+  it('shows a domain on abuse hold as suspended, keeps Renew and offers no privacy change (PV-336, PV-339)', async () => {
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () =>
+        json(200, {
+          domains: [
+            domain({ id: 'f1000000000000000000000000000002', name: 'held.com', suspended: 'botnet', changeable: true, unchangeable_reason: null, privacy: 'public' }),
+            domain({ changeable: true, unchangeable_reason: null, privacy: 'public' }),
+          ],
+        }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew canManage />);
+    const held = (await screen.findByText('held.com')).closest('tr') as HTMLElement;
+    expect(within(held).getByText('Suspended: contact support')).toBeInTheDocument();
+    expect(within(held).getByText(/used for a botnet/)).toBeInTheDocument();
+    expect(within(held).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
+    expect(within(held).queryByRole('button', { name: 'Make private' })).not.toBeInTheDocument();
+    const fine = screen.getByText('shop.com.ng').closest('tr') as HTMLElement;
+    expect(within(fine).queryByText('Suspended: contact support')).not.toBeInTheDocument();
+    expect(within(fine).getByRole('button', { name: 'Make private' })).toBeInTheDocument();
+  });
+
   it('pushes Renew only from 60 days before expiry; earlier, a quiet Renew early link opens the same dialog', async () => {
     const user = userEvent.setup();
     const fetchImpl = server({

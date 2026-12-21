@@ -49,9 +49,12 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             n.id AS ns_change_id, n.nameservers AS ns_change_hosts, n.state AS ns_change_state, n.last_code AS ns_change_code,
             n.requested_at AS ns_change_at, ns.nameservers AS ns_current,
             CASE WHEN g.code = 'found' AND g.read_at >= UTC_TIMESTAMP(6) - INTERVAL 72 HOUR THEN g.registry_expiry END AS registry_expiry,
-            g.gone_at AS registry_gone_at
+            g.gone_at AS registry_gone_at,
+            h.id AS hold_id, h.category AS hold_category, h.reason AS hold_reason, h.placed_by AS hold_placed_by, h.placed_at AS hold_placed_at,
+            h.registrar_hold_by AS hold_registrar_hold_by, h.registrar_hold_at AS hold_registrar_hold_at
         FROM domains d
         LEFT JOIN domain_registry_reads g ON g.domain_id = d.id
+        LEFT JOIN domain_abuse_holds h ON h.open_domain_id = d.id
         JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
         LEFT JOIN order_line_privacy_changes p ON p.order_id = d.order_id AND p.line_no = d.line_no
         LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
@@ -121,6 +124,10 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 return new PrivacyRequestResult(PrivacyRequestResult::NOT_FOUND);
             }
             $result = static fn (string $r, int $retryAfter = 0): PrivacyRequestResult => new PrivacyRequestResult($r, null, $domain->accountId, $domain->orderId, $retryAfter);
+            // PV-336: no privacy change, by anyone, while the domain is on abuse hold.
+            if ($domain->abuseHold !== null) {
+                return $result(PrivacyRequestResult::SUSPENDED);
+            }
             if ($domain->unchangeable !== null) {
                 return $result(PrivacyRequestResult::UNAVAILABLE);
             }
@@ -358,6 +365,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             $restoreAt === null ? null : self::time($restoreAt),
             ($registry = self::optional($row, 'registry_expiry')) === null ? null : self::time($registry),
             self::optional($row, 'registry_gone_at') !== null,
+            self::optional($row, 'hold_id') === null ? null : MysqlDomainAbuseHoldStore::view($row, 'hold_'),
         );
     }
 

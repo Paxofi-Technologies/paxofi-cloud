@@ -155,7 +155,7 @@ final readonly class DomainsController
             $status = match ($e->reason) {
                 DomainPrivacyRefused::INVALID => 400,
                 DomainPrivacyRefused::NOT_FOUND => 404,
-                DomainPrivacyRefused::PENDING, DomainPrivacyRefused::UNCHANGED, DomainPrivacyRefused::UNAVAILABLE => 409,
+                DomainPrivacyRefused::PENDING, DomainPrivacyRefused::UNCHANGED, DomainPrivacyRefused::UNAVAILABLE, DomainPrivacyRefused::SUSPENDED => 409,
                 DomainPrivacyRefused::TOO_MANY => 429,
                 default => 422,
             };
@@ -202,7 +202,7 @@ final readonly class DomainsController
             $status = match ($e->reason) {
                 DomainNameServersRefused::MALFORMED => 400,
                 DomainNameServersRefused::NOT_FOUND => 404,
-                DomainNameServersRefused::PENDING, DomainNameServersRefused::UNCHANGED, DomainNameServersRefused::UNAVAILABLE => 409,
+                DomainNameServersRefused::PENDING, DomainNameServersRefused::UNCHANGED, DomainNameServersRefused::UNAVAILABLE, DomainNameServersRefused::SUSPENDED => 409,
                 DomainNameServersRefused::TOO_MANY => 429,
                 default => 422,
             };

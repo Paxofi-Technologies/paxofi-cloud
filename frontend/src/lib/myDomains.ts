@@ -38,7 +38,23 @@ export interface OwnedDomain {
   registryExpiresAt: string | null;
   /** PV-306: the daily check found the domain is no longer at its registrar; staff look first. */
   goneAtRegistrar: boolean;
+  /** PV-339: on abuse hold, with the report's category; null when not suspended. */
+  suspended: AbuseCategory | null;
 }
+
+export type AbuseCategory = 'phishing' | 'malware' | 'botnet' | 'spam' | 'illegal_content' | 'fraud' | 'other';
+const ABUSE_CATEGORIES: readonly AbuseCategory[] = ['phishing', 'malware', 'botnet', 'spam', 'illegal_content', 'fraud', 'other'];
+
+/** PV-339: the category in plain words, as in the email; never the reporter or the evidence. */
+export const ABUSE_CATEGORY_TEXT: Readonly<Record<AbuseCategory, string>> = {
+  phishing: 'phishing',
+  malware: 'malware',
+  botnet: 'a botnet',
+  spam: 'spam',
+  illegal_content: 'illegal content',
+  fraud: 'fraud',
+  other: 'a breach of our Acceptable Use Policy',
+};
 
 export interface RestoreInfo {
   renewsAfterExpiry: boolean;
@@ -96,6 +112,8 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     nameServers: parseNameServers(r.nameservers),
     registryExpiresAt: typeof r.registry_expires_at === 'string' ? r.registry_expires_at : null,
     goneAtRegistrar: r.gone_at_registrar === true,
+    // An unknown category from a newer server still shows as suspended.
+    suspended: typeof r.suspended === 'string' ? (ABUSE_CATEGORIES.find((c) => c === r.suspended) ?? 'other') : null,
   };
 }
 
@@ -145,6 +163,7 @@ export const UNCHANGEABLE_TEXT: Readonly<Record<UnchangeableReason, string>> = {
 export const PRIVACY_ERRORS: Readonly<Record<string, string>> = {
   whois_consent_required: 'Please tick the statement to publish your details, or keep the domain private.',
   privacy_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',
+  domain_suspended: 'This domain is suspended after an abuse report. Contact support and quote the domain name.',
   privacy_unchanged: 'This domain already has that setting.',
   privacy_change_unavailable: 'Privacy cannot be changed for this domain.',
   domain_not_found: 'We could not find that domain in your account.',

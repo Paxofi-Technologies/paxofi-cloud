@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
+use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
@@ -942,6 +944,17 @@ final class IdentityProvider implements Provider
                     $verify,
                     new SystemClock(),
                     Resolve::get($c, AuditTrail::class),
+                ),
+                // PV-336 to PV-338: abuse holds, under service.suspend.abuse with the member's own fresh code.
+                new DomainAbuseHolds(
+                    new MysqlDomainAbuseHoldStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    Resolve::get($c, StaffAuthorizer::class),
+                    $limiter,
+                    $verify,
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    Resolve::get($c, Logger::class),
                 ),
             );
         });

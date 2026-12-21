@@ -2,12 +2,12 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
-import { changeFailed, changeOpen, UNCHANGEABLE_TEXT } from '../lib/myDomains';
+import { changeFailed, changeOpen, UNCHANGEABLE_TEXT, type AbuseCategory } from '../lib/myDomains';
 import { nameServerChangeOpen } from '../lib/nameServers';
 import { formatMoney } from '../lib/money';
 import { adminCreditNotePdfPath, adminInvoicePdfPath, downloadPdf } from '../lib/pdfDownload';
 import { describeWait, type ApiResult } from '../lib/api';
-import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, makeDomainPrivate, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob, type AdminOrderDomain, type AdminOrderLine } from './adminApi';
+import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefund, requestRefundCheck, cancelOrderAsStaff, actOnProvisioningJob, makeJobLinePrivate, makeDomainPrivate, placeAbuseHold, recordRegistrarHold, releaseAbuseHold, ABUSE_HOLD_CATEGORIES, releaseHeldOrder, ORDER_CANCEL_REASONS, FRAUD_RELEASE_REASONS, type StaffJobAction, type AdminOutsideRefund, type RefundCheckStatus, type AdminRefundsResult, type StaffSession, type AdminOrderDetail, type AdminOrderFilters, type AdminOrderRefund, type AdminOrderResult, type AdminOrdersResult, type AdminPaymentAttempt, type AdminProvisioningJob, type AdminOrderDomain, type AdminOrderLine } from './adminApi';
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
@@ -372,6 +372,9 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
   // Provisioning PV-123: the "Make private" dialog for a registered domain.
   const [privateDomain, setPrivateDomain] = useState<AdminOrderDomain | null>(null);
   const mayManageJobs = session !== undefined && session.permissions.includes('provisioning.job.manage');
+  // PV-336 to PV-338: abuse holds need service.suspend.abuse; the server checks it, the code and the second person again.
+  const mayHold = session !== undefined && session.permissions.includes('service.suspend.abuse');
+  const [abuseAction, setAbuseAction] = useState<{ domain: AdminOrderDomain; action: AbuseHoldAction } | null>(null);
   const mayRefund = session !== undefined && session.permissions.includes('billing.refund.issue');
   const mayRecord = session !== undefined && session.permissions.includes('billing.refund.issue');
 
@@ -501,7 +504,45 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onAbuseHold={
+          mayHold
+            ? (domain, action) => {
+                setNotice(null);
+                setCheckMessage(null);
+                setAbuseAction({ domain, action });
+              }
+            : undefined
+        }
+        staffId={session?.id}
       />
+      {session !== undefined && (
+        <Modal
+          open={abuseAction !== null}
+          title={abuseAction !== null ? `${ABUSE_ACTION_TITLES[abuseAction.action]}: ${abuseAction.domain.name}` : 'Abuse hold'}
+          description={abuseAction !== null ? ABUSE_ACTION_HINTS[abuseAction.action] : undefined}
+          onClose={() => setAbuseAction(null)}
+        >
+          {abuseAction !== null && (
+            <AbuseHoldForm
+              key={`${abuseAction.domain.id}-${abuseAction.action}`}
+              domain={abuseAction.domain.name}
+              action={abuseAction.action}
+              submit={(category, reason, code) => {
+                const domainId = abuseAction.domain.id;
+                if (abuseAction.action === 'place') return placeAbuseHold(session.csrfToken, { domain_id: domainId, category, reason, code }, fetchImpl);
+                if (abuseAction.action === 'registrar') return recordRegistrarHold(session.csrfToken, { domain_id: domainId, code }, fetchImpl);
+                return releaseAbuseHold(session.csrfToken, { domain_id: domainId, reason, code }, fetchImpl);
+              }}
+              onCancel={() => setAbuseAction(null)}
+              onDone={(message) => {
+                setAbuseAction(null);
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Modal>
+      )}
       {session !== undefined && (
         <Modal
           open={privateDomain !== null}
@@ -847,6 +888,8 @@ function OrderDetailBody({
   onJobAction,
   onMakePrivate,
   onMakeDomainPrivate,
+  onAbuseHold,
+  staffId,
   checking = null,
   fetchImpl,
 }: {
@@ -860,6 +903,8 @@ function OrderDetailBody({
   onJobAction?: ((job: AdminProvisioningJob, action: StaffJobAction) => void) | undefined;
   onMakePrivate?: ((job: AdminProvisioningJob) => void) | undefined;
   onMakeDomainPrivate?: ((domain: AdminOrderDomain) => void) | undefined;
+  onAbuseHold?: ((domain: AdminOrderDomain, action: AbuseHoldAction) => void) | undefined;
+  staffId?: string | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
 }) {
@@ -906,6 +951,40 @@ function OrderDetailBody({
             ? 'Every domain transfer in is held for a staff check once paid. Release it to start the transfer, or cancel and refund it in full.'
             : `This order was flagged for review when it was placed (billing country ${order.billingCountry}, visitor country ${order.visitorCountry ?? 'unknown'}).`}
         </Alert>
+      )}
+      {/* PV-341: what helps the person checking a transfer decide; none of it refuses anything by itself (PV-342). */}
+      {detail.transferCheck !== null && (
+        <Card title="Transfer check">
+          <dl className="pc-totals" aria-label="Transfer check signals">
+            <dt>Account opened</dt>
+            <dd>{formatWhen(detail.transferCheck.accountCreatedAt)}</dd>
+            <dt>First paid order</dt>
+            <dd>{detail.transferCheck.firstPaidOrder ? <Badge tone="warning">Yes</Badge> : 'No'}</dd>
+            <dt>Billing country / IP country</dt>
+            <dd>
+              {detail.transferCheck.billingCountry} / {detail.transferCheck.ipCountry ?? 'unknown'}
+              {detail.transferCheck.ipCountry !== null && detail.transferCheck.ipCountry !== detail.transferCheck.billingCountry && (
+                <>
+                  {' '}
+                  <Badge tone="warning">Different</Badge>
+                </>
+              )}
+            </dd>
+            <dt>Transfers in placed in 24 hours</dt>
+            <dd>
+              {detail.transferCheck.transfersIn24h}
+              {detail.transferCheck.transfersIn24h > 3 && (
+                <>
+                  {' '}
+                  <Badge tone="warning">Many</Badge>
+                </>
+              )}
+            </dd>
+            <dt>Account domains on abuse hold</dt>
+            <dd>{detail.transferCheck.domainsOnHold > 0 ? <Badge tone="danger">{detail.transferCheck.domainsOnHold}</Badge> : '0'}</dd>
+          </dl>
+          <p className="pc-small pc-muted">None of these refuses a transfer by itself. If several point the same way, ask the customer before releasing it.</p>
+        </Card>
       )}
       {outsideRefunds.some((r) => r.recordedCreditNote === null && r.status !== 'failed') && (
         <Alert tone="warning">Money was refunded on this order from a payment gateway's dashboard, outside PaxofiCloud. Until it is recorded there is no credit note and the ledger is not changed. Check it with the customer and Finance, then record it below once the gateway shows it completed.</Alert>
@@ -1152,7 +1231,7 @@ function OrderDetailBody({
                   <th scope="col">WHOIS privacy</th>
                   <th scope="col">Last change</th>
                   <th scope="col">Name servers</th>
-                  {onMakeDomainPrivate !== undefined && <th scope="col">Actions</th>}
+                  {(onMakeDomainPrivate !== undefined || onAbuseHold !== undefined) && <th scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1165,6 +1244,17 @@ function OrderDetailBody({
                           {' '}
                           <Badge tone="warning">Simulated</Badge>
                         </>
+                      )}
+                      {/* PV-339: staff see the hold, who placed it and why. */}
+                      {d.abuseHold !== null && (
+                        <div className="pc-small">
+                          <Badge tone="danger">Abuse hold: {ABUSE_HOLD_CATEGORIES.find((c) => c.value === d.abuseHold?.category)?.label}</Badge> since {formatWhen(d.abuseHold.placedAt)}
+                          {d.abuseHold.placedBy === staffId ? ' (by you)' : ''}
+                          <div>{d.abuseHold.reason}</div>
+                          <div className={d.abuseHold.registrarHoldAt === null ? '' : 'pc-muted'}>
+                            {d.abuseHold.registrarHoldAt === null ? 'Not yet recorded at the registrar.' : `Held at the registrar since ${formatWhen(d.abuseHold.registrarHoldAt)}.`}
+                          </div>
+                        </div>
                       )}
                     </td>
                     <td>
@@ -1223,15 +1313,32 @@ function OrderDetailBody({
                         </div>
                       )}
                     </td>
-                    {onMakeDomainPrivate !== undefined && (
+                    {(onMakeDomainPrivate !== undefined || onAbuseHold !== undefined) && (
                       <td>
                         {/* PV-123: only to private; offered where the server would allow it, and the server checks again. */}
-                        {d.changeable && d.privacy === 'public' && !changeOpen(d) ? (
+                        {onMakeDomainPrivate !== undefined && d.changeable && d.privacy === 'public' && !changeOpen(d) && d.abuseHold === null && (
                           <Button variant="secondary" onClick={() => onMakeDomainPrivate(d)}>
                             Make WHOIS private
                           </Button>
-                        ) : (
-                          <span className="pc-muted">—</span>
+                        )}
+                        {/* PV-336 to PV-338: place, record at the registrar, or lift (never by the member who placed it). */}
+                        {onAbuseHold !== undefined && d.abuseHold === null && (
+                          <Button variant="secondary" onClick={() => onAbuseHold(d, 'place')}>
+                            Put on abuse hold
+                          </Button>
+                        )}
+                        {onAbuseHold !== undefined && d.abuseHold !== null && d.abuseHold.registrarHoldAt === null && (
+                          <Button variant="secondary" onClick={() => onAbuseHold(d, 'registrar')}>
+                            Record registrar hold
+                          </Button>
+                        )}
+                        {onAbuseHold !== undefined && d.abuseHold !== null && d.abuseHold.placedBy !== staffId && (
+                          <Button variant="secondary" onClick={() => onAbuseHold(d, 'release')}>
+                            Lift hold
+                          </Button>
+                        )}
+                        {onAbuseHold !== undefined && d.abuseHold !== null && d.abuseHold.placedBy === staffId && (
+                          <p className="pc-small pc-muted">Another member must lift a hold you placed.</p>
                         )}
                       </td>
                     )}
@@ -1785,7 +1892,138 @@ function JobActionForm({
   );
 }
 
+type AbuseHoldAction = 'place' | 'registrar' | 'release';
+
+const ABUSE_ACTION_TITLES: Record<AbuseHoldAction, string> = {
+  place: 'Put on abuse hold',
+  registrar: 'Record registrar hold',
+  release: 'Lift abuse hold',
+};
+
+const ABUSE_ACTION_HINTS: Record<AbuseHoldAction, string> = {
+  place: 'The customer can no longer unlock it, get a transfer code, or change name servers or privacy. Renewal stays allowed. The owner is emailed the category, never your reason. Follow the abuse runbook.',
+  registrar: "Only after you have put the domain on hold (clientHold) in the registrar's own dashboard. This records it here.",
+  release: 'The customer can manage the domain again and the owner is emailed. Remove any hold at the registrar first.',
+};
+
+const ABUSE_HOLD_ERRORS: Record<string, string> = {
+  permission_denied: 'Your roles do not include abuse handling.',
+  already_on_hold: 'This domain is already on hold. Reload the order.',
+  not_on_hold: 'This domain is no longer on hold. Reload the order.',
+  second_person_required: 'You placed this hold, so another member must lift it.',
+  registrar_hold_recorded: 'The registrar hold is already recorded.',
+  domain_not_found: 'This domain was not found, or it has moved to another registrar. Reload the order.',
+};
+
+const ABUSE_DONE: Record<AbuseHoldAction, string> = {
+  place: 'is on abuse hold. The owner has been emailed.',
+  registrar: 'now shows as held at the registrar.',
+  release: 'is no longer on hold. The owner has been emailed.',
+};
+
+/** PV-336 to PV-338: one form for the three hold actions; the reason is seen by staff only. */
+function AbuseHoldForm({
+  domain,
+  action,
+  submit: send,
+  onCancel,
+  onDone,
+}: {
+  domain: string;
+  action: AbuseHoldAction;
+  submit: (category: AbuseCategory, reason: string, code: string) => Promise<ApiResult>;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const reasonId = useId();
+  const categoryId = useId();
+  const [category, setCategory] = useState<AbuseCategory | ''>('');
+  const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (action === 'place' && category === '') {
+      setError('Choose what the report is about.');
+      return;
+    }
+    if (action !== 'registrar' && reason.trim() === '') {
+      setError(action === 'place' ? 'Give a reason, for example who reported it and the ticket number.' : 'Give a reason, for example how it was resolved.');
+      return;
+    }
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await send(category === '' ? 'other' : category, reason.trim(), code);
+    setSaving(false);
+    setCode('');
+    if (result.kind === 'ok') {
+      onDone(`${domain} ${ABUSE_DONE[action]}`);
+      return;
+    }
+    setError(
+      result.kind === 'throttled'
+        ? `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`
+        : result.kind === 'rejected' && result.code === 'step_up_failed'
+          ? STEP_UP_CODE_WRONG
+          : ((result.kind === 'rejected' ? ABUSE_HOLD_ERRORS[result.code] : undefined) ?? 'The hold could not be changed. Try again shortly.'),
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} aria-label={`${ABUSE_ACTION_TITLES[action]} for ${domain}`}>
+      {action !== 'registrar' && (
+        <fieldset className="pc-form-section">
+          <legend>{domain}</legend>
+          {action === 'place' && (
+            <div className="pc-field">
+              <label className="pc-field__label" htmlFor={categoryId}>
+                Category
+              </label>
+              <select id={categoryId} className="pc-input" value={category} onChange={(e) => setCategory(ABUSE_HOLD_CATEGORIES.find((c) => c.value === e.target.value)?.value ?? '')}>
+                <option value="">Choose…</option>
+                {ABUSE_HOLD_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <span className="pc-field__hint">The customer sees this category, never your reason.</span>
+            </div>
+          )}
+          <div className="pc-field">
+            <label className="pc-field__label" htmlFor={reasonId}>
+              Reason
+            </label>
+            <input id={reasonId} className="pc-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <span className="pc-field__hint">Seen by staff only. Never paste the reporter&apos;s personal details.</span>
+          </div>
+        </fieldset>
+      )}
+      <fieldset className="pc-form-section">
+        <legend>Confirm</legend>
+        <StepUpCodeField value={code} onChange={setCode} />
+      </fieldset>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="pc-modal__actions">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={saving}>
+          {ABUSE_ACTION_TITLES[action]}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 const MAKE_PRIVATE_ERRORS: Record<string, string> = {
+  domain_suspended: 'This domain is on abuse hold, so its privacy cannot be changed.',
   job_not_waiting: 'This job is no longer waiting for staff. Reload the order to see what happened.',
   action_not_allowed: 'The last attempt may have reached the registrar, so the domain may already be registered with public details. Check the registrar account.',
   already_private: 'This domain is already set to private.',

@@ -17,6 +17,7 @@ import {
   requestRestore,
   RESTORE_ERRORS,
   UNCHANGEABLE_TEXT,
+  ABUSE_CATEGORY_TEXT,
   type OwnedDomain,
   type Privacy,
 } from '../lib/myDomains';
@@ -344,6 +345,13 @@ export function MyDomainsScreen({
                         </p>
                       )}
                       {renewalState(d) === 'expired' && <p className="pc-small pc-muted">This domain is no longer registered to you.</p>}
+                      {/* PV-339: on abuse hold; renewal stays allowed so the domain is not lost. */}
+                      {d.suspended !== null && (
+                        <p className="pc-small">
+                          <Badge tone="danger">Suspended: contact support</Badge> We received a report that this domain is used for {ABUSE_CATEGORY_TEXT[d.suspended]}. Unlocking,
+                          transfer codes, name server and privacy changes are paused while we look into it. You can still renew it.
+                        </p>
+                      )}
                       {/* PV-306: renewing and transfer codes wait until staff have checked. */}
                       {d.goneAtRegistrar && (
                         <p className="pc-small">
@@ -437,7 +445,7 @@ export function MyDomainsScreen({
                       {nameServerChangeOpen(d.nameServers) && <p className="pc-small pc-muted">Changing…</p>}
                       {nameServerProblem(d.nameServers) && <p className="pc-small pc-muted">{nameServerProblem(d.nameServers)}</p>}
                       {!d.nameServers.changeable && <p className="pc-small pc-muted">Name server changes are not available for this domain yet</p>}
-                      {canManage && d.nameServers.changeable && !changesClosed(d) && (
+                      {canManage && d.nameServers.changeable && !changesClosed(d) && d.suspended === null && (
                         <div>
                           <Button
                             variant="secondary"
@@ -462,7 +470,7 @@ export function MyDomainsScreen({
                       {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
                     <td>
-                      {canManage && d.changeable && !changesClosed(d) && (
+                      {canManage && d.changeable && !changesClosed(d) && d.suspended === null && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
                           {d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>

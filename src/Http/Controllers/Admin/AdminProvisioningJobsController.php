@@ -6,6 +6,8 @@ namespace PaxofiCloud\Http\Controllers\Admin;
 
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
+use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHoldRefused;
+use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyRefused;
 use PaxofiCloud\Application\Domains\Privacy\StaffDomainPrivacy;
 use PaxofiCloud\Application\Provisioning\FraudRelease;
@@ -21,11 +23,12 @@ use PaxofiCloud\Http\RequestId;
 
 /**
  * Staff act on a provisioning job that needs staff (THREAT-MODEL-PROVISIONING.md §4.2, PV-25 to PV-31), release an order
- * held for fraud review (§4.7, PV-60 to PV-64) and ask for a registered domain to be made private (§4.15, PV-123).
+ * held for fraud review (§4.7, PV-60 to PV-64), ask for a registered domain to be made private (§4.15, PV-123), and
+ * place, record and lift abuse holds (§4.39, PV-336 to PV-338).
  */
 final readonly class AdminProvisioningJobsController
 {
-    public function __construct(private StaffJobActions $actions, private FraudRelease $release, private ?StaffDomainPrivacy $domainPrivacy = null)
+    public function __construct(private StaffJobActions $actions, private FraudRelease $release, private ?StaffDomainPrivacy $domainPrivacy = null, private ?DomainAbuseHolds $abuseHolds = null)
     {
     }
 
@@ -45,12 +48,61 @@ final readonly class AdminProvisioningJobsController
                 DomainPrivacyRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
                 DomainPrivacyRefused::STEP_UP => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
                 DomainPrivacyRefused::NOT_FOUND => ProblemDetails::response(404, $e->reason, RequestId::of($request)),
-                DomainPrivacyRefused::PENDING, DomainPrivacyRefused::UNCHANGED, DomainPrivacyRefused::UNAVAILABLE => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+                DomainPrivacyRefused::PENDING, DomainPrivacyRefused::UNCHANGED, DomainPrivacyRefused::UNAVAILABLE, DomainPrivacyRefused::SUSPENDED => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
                 default => ProblemDetails::response(422, 'validation_failed', RequestId::of($request)),
             };
         }
 
         return AdminJson::ok(['domain' => $domain->toStaffArray()]);
+    }
+
+    /** POST /admin-api/v1/domains/abuse-hold (PV-336): domain_id, category, reason, code. */
+    public function placeAbuseHold(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return $this->abuseHold($request, $context, 'place');
+    }
+
+    /** POST /admin-api/v1/domains/abuse-hold/registrar (PV-337): domain_id, code. */
+    public function recordRegistrarHold(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return $this->abuseHold($request, $context, 'registrar');
+    }
+
+    /** POST /admin-api/v1/domains/abuse-hold/release (PV-338): domain_id, reason, code; a second person. */
+    public function releaseAbuseHold(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return $this->abuseHold($request, $context, 'release');
+    }
+
+    private function abuseHold(HttpRequest $request, AdminContext $context, string $action): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        if ($data === null || $this->abuseHolds === null) {
+            return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
+        }
+        try {
+            $hold = null;
+            if ($action === 'release') {
+                $this->abuseHolds->release($context->staffId(), RequestClient::of($request), $data);
+            } else {
+                $hold = ($action === 'place'
+                    ? $this->abuseHolds->place($context->staffId(), RequestClient::of($request), $data)
+                    : $this->abuseHolds->recordRegistrarHold($context->staffId(), RequestClient::of($request), $data))->toStaffArray();
+            }
+        } catch (StaffPermissionDenied) {
+            return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
+        } catch (DomainAbuseHoldRefused $e) {
+            return match ($e->reason) {
+                DomainAbuseHoldRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfter]),
+                DomainAbuseHoldRefused::STEP_UP => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
+                DomainAbuseHoldRefused::NOT_FOUND => ProblemDetails::response(404, $e->reason, RequestId::of($request)),
+                DomainAbuseHoldRefused::ALREADY_HELD, DomainAbuseHoldRefused::NOT_HELD, DomainAbuseHoldRefused::SAME_STAFF,
+                DomainAbuseHoldRefused::ALREADY_RECORDED => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+                default => ProblemDetails::response(422, 'validation_failed', RequestId::of($request)),
+            };
+        }
+
+        return AdminJson::ok(['abuse_hold' => $hold]);
     }
 
     /** POST /admin-api/v1/orders/jobs/action */

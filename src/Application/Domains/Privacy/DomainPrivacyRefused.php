@@ -16,6 +16,7 @@ final class DomainPrivacyRefused extends \RuntimeException
     public const string PENDING = PrivacyRequestResult::PENDING;
     public const string UNCHANGED = PrivacyRequestResult::UNCHANGED;
     public const string TOO_MANY = PrivacyRequestResult::TOO_MANY;
+    public const string SUSPENDED = PrivacyRequestResult::SUSPENDED;
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

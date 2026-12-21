@@ -875,4 +875,33 @@ final class EmailTemplatesTest extends TestCase
             }
         }
     }
+
+    /** PV-339: a hold names the domain and the category in plain words, never a reason; lifting it says so. */
+    public function testAbuseHoldEmailsNameTheCategoryOnly(): void
+    {
+        $templates = new EmailTemplates('https://app.paxoficloud.test');
+        $to = new EmailAddress('owner@example.ng');
+
+        $placed = $templates->render($to, EmailTemplates::DOMAIN_ABUSE_HOLD, ['name' => 'Ada Obi', 'domain' => 'example.com', 'category' => 'illegal_content', 'outcome' => 'placed'], 'k1');
+        self::assertSame('example.com is suspended: contact support', $placed->subject);
+        self::assertStringContainsString('being used for illegal content', $placed->textBody);
+        self::assertStringContainsString('You can still renew it', $placed->textBody);
+        self::assertStringContainsString('https://app.paxoficloud.test/my-domains', $placed->textBody);
+        self::assertSame(EmailTemplates::DOMAIN_ABUSE_HOLD, $placed->tag);
+
+        $lifted = $templates->render($to, EmailTemplates::DOMAIN_ABUSE_HOLD, ['name' => 'Ada Obi', 'domain' => 'example.com', 'category' => 'spam', 'outcome' => 'lifted'], 'k2');
+        self::assertSame('example.com is no longer suspended', $lifted->subject);
+
+        foreach ([
+            ['name' => 'A', 'domain' => 'example.com', 'category' => 'rude', 'outcome' => 'placed'],
+            ['name' => 'A', 'domain' => 'evil.com/login', 'category' => 'spam', 'outcome' => 'placed'],
+            ['name' => 'A', 'domain' => 'example.com', 'category' => 'spam', 'outcome' => 'maybe'],
+        ] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::DOMAIN_ABUSE_HOLD, $bad, 'kb' . $i);
+                self::fail('rendered an abuse hold email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

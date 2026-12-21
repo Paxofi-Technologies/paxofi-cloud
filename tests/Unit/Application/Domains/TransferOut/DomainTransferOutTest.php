@@ -152,6 +152,20 @@ final class DomainTransferOutTest extends TestCase
         self::assertSame(LockRequest::LOCK, $view->state->openLockKind);
     }
 
+    /** PV-336: on abuse hold, so no unlock and no code; locking is still allowed. */
+    public function testADomainOnAbuseHoldGivesNoUnlockAndNoCode(): void
+    {
+        $this->store->held[self::DOMAIN] = true;
+
+        $unlock = $this->refusal(fn () => $this->service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => false]));
+        $code = $this->refusal(fn () => $this->service->requestCode(self::OWNER, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN]));
+
+        self::assertSame([DomainTransferOutRefused::SUSPENDED, DomainTransferOutRefused::SUSPENDED], [$unlock->reason, $code->reason]);
+        self::assertSame([], $this->outbox->queued);
+        $view = $this->service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => true]);
+        self::assertSame(LockRequest::LOCK, $view->state->openLockKind);
+    }
+
     public function testAnotherAccountsDomainAndBadInputAreRefused(): void
     {
         self::assertNull($this->service->view(self::OTHER, self::DOMAIN));

@@ -27,6 +27,9 @@ final class InMemoryDomainNameServerStore implements DomainNameServerStore
             return new NameServerRequestResult(NameServerRequestResult::NOT_FOUND);
         }
         $result = static fn (string $r, int $retry = 0): NameServerRequestResult => new NameServerRequestResult($r, null, $domain->accountId, $retry);
+        if ($domain->abuseHold !== null) {
+            return $result(NameServerRequestResult::SUSPENDED);
+        }
         if ($domain->nameServersUnchangeable !== null || $change->now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
             return $result(NameServerRequestResult::UNAVAILABLE);
         }

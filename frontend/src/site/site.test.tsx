@@ -33,6 +33,7 @@ describe('public pages need no session (PW-4)', () => {
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });
     for (const page of LEGAL_PAGES) expect(within(legalNav).getByRole('link', { name: page.title })).toHaveAttribute('href', page.path);
     expect(within(legalNav).getByRole('link', { name: 'Report a security issue' })).toHaveAttribute('href', '/.well-known/security.txt');
+    expect(within(legalNav).getByRole('link', { name: 'Report abuse' })).toHaveAttribute('href', 'mailto:abuse@paxofi.com');
   });
 
   it('search for visitors asks only the public search, never the cart or the session (PW-2)', async () => {

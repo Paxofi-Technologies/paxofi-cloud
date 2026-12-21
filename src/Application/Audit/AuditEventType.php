@@ -209,6 +209,11 @@ final class AuditEventType
     public const string DOMAIN_NAMESERVERS_CHANGE_SUCCEEDED = 'domain.nameservers_change_succeeded';
     public const string DOMAIN_NAMESERVERS_CHANGE_FAILED = 'domain.nameservers_change_failed';
     public const string DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF = 'domain.nameservers_change_needs_staff';
+    // Abuse holds (THREAT-MODEL-PROVISIONING.md PV-340): the domain id, the staff member and the category; never the written reason.
+    public const string DOMAIN_ABUSE_HOLD_PLACED = 'domain.abuse_hold_placed';
+    public const string DOMAIN_ABUSE_HOLD_RELEASED = 'domain.abuse_hold_released';
+    public const string DOMAIN_ABUSE_REGISTRAR_HOLD_RECORDED = 'domain.abuse_registrar_hold_recorded';
+    public const string DOMAIN_ABUSE_HOLD_REFUSED = 'domain.abuse_hold_refused';
     // Restore requests (THREAT-MODEL-PROVISIONING.md PV-233): the domain id only.
     public const string DOMAIN_RESTORE_REQUESTED = 'domain.restore_requested';
     // DNS records (domain management threat model DM-4): ids, type codes, counts and codes only, never names or values.

@@ -85,6 +85,7 @@ final class AdminRoutes
         $mfaReset = AdminAccess::permission(Permission::CustomerMfaReset);
         $switchesView = AdminAccess::permission(Permission::OperationsSwitchesView);
         $switchesManage = AdminAccess::permission(Permission::OperationsSwitchesManage);
+        $abuse = AdminAccess::permission(Permission::ServiceSuspendAbuse);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -185,6 +186,10 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/make-private', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->makePrivate($r, $c)),
             // PV-123: a registered domain to private; never public.
             new AdminRoute('POST', '/admin-api/v1/domains/make-private', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->makeDomainPrivate($r, $c)),
+            // PV-336 to PV-338: abuse holds (fresh code each time; a second person lifts a hold).
+            new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->placeAbuseHold($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold/registrar', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->recordRegistrarHold($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold/release', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->releaseAbuseHold($r, $c)),
             // Provisioning PV-60: release an order held for fraud review (fresh code, fixed reason; the service checks the permission and the order again).
             new AdminRoute('POST', '/admin-api/v1/orders/release', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->release($r, $c)),
             // Email delivery (email E-15, M-23): sent mail and provider reports, never an address; an address lookup is audited.
