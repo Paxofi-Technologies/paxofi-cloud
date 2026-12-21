@@ -475,6 +475,41 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertEquals('domainnameapi', self::column("SELECT registrar FROM order_lines WHERE order_id = '{$this->orderId}' AND line_no = 1"));
     }
 
+    public function testStaffSeeAndActOnTheRegistrarALineMovedTo(): void
+    {
+        // PV-318: the order page and WHOIS privacy follow the move; the priced registrar is still shown.
+        $search = new MysqlAdminOrderSearch(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        self::assertSame([['domainnameapi', null], ['go54', null]], self::staffRegistrars($search, $this->orderId));
+
+        self::assertTrue($this->registrations->recordFailover($this->orderId, 1, 'domainnameapi', 'go54', 31_500, $this->now));
+        self::assertSame([['go54', 'domainnameapi'], ['go54', null]], self::staffRegistrars($search, $this->orderId));
+
+        $this->pay();
+        $this->jobs->start($this->orderId, $this->now);
+        $first = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        $second = $this->jobs->claim([JobKind::DomainRegister], $this->now, 600);
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+        $line1 = $first->lineNo === 1 ? $first : $second;
+        self::assertTrue($this->jobs->finish($line1, JobState::NeedsStaff, 'loss_hold', null, false, null, $this->now));
+        // Line 1 is public; go54 has no free privacy, so staff cannot switch it although domainnameapi could.
+        self::assertSame(StaffActionResult::PRIVACY_NOT_OFFERED, $this->jobs->makeLinePrivate($line1->id, self::BOLA, 'Customer asked', $this->now)->result);
+    }
+
+    /** @return list<array{mixed, mixed}> each line's registrar and priced registrar, as staff see them */
+    private static function staffRegistrars(MysqlAdminOrderSearch $search, string $orderId): array
+    {
+        $lines = $search->detail($orderId)['lines'] ?? null;
+        self::assertIsArray($lines);
+        $out = [];
+        foreach ($lines as $line) {
+            self::assertIsArray($line);
+            $out[] = [$line['registrar'] ?? null, $line['priced_registrar'] ?? null];
+        }
+
+        return $out;
+    }
+
     public function testTheRegistrationStoreReadsTheFrozenBillToAndRecordsADomainOnce(): void
     {
         // PV-17: the line, the invoice's bill-to and the owner's email.

@@ -22,6 +22,13 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  */
 final readonly class MysqlRegistrationStore implements RegistrationStore
 {
+    /**
+     * PV-318: the registrar a line is bought at now: the newest failover move,
+     * else the line's own. `l` must be the order_lines alias.
+     */
+    public const string CURRENT_REGISTRAR = '(COALESCE((SELECT f.to_registrar FROM registration_failovers f
+        WHERE f.order_id = l.order_id AND f.line_no = l.line_no ORDER BY f.id DESC LIMIT 1), l.registrar))';
+
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
     public function __construct(private Connection $connection, private Repository $repository)
@@ -32,8 +39,7 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
     {
         $row = $this->repository->fetchAll(
             "SELECT l.domain, l.years, l.price_minor, o.account_id, i.currency,
-                    COALESCE((SELECT f.to_registrar FROM registration_failovers f
-                              WHERE f.order_id = l.order_id AND f.line_no = l.line_no ORDER BY f.id DESC LIMIT 1), l.registrar) AS registrar,
+                    " . self::CURRENT_REGISTRAR . " AS registrar,
                     CASE WHEN p.order_id IS NOT NULL THEN 'private' ELSE l.whois_privacy END AS whois_privacy,
                     i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region,
                     i.bill_to_postcode, i.bill_to_country, i.bill_to_phone,

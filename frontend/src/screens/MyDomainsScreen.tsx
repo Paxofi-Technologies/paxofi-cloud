@@ -344,6 +344,13 @@ export function MyDomainsScreen({
                         </p>
                       )}
                       {renewalState(d) === 'expired' && <p className="pc-small pc-muted">This domain is no longer registered to you.</p>}
+                      {/* PV-306: renewing and transfer codes wait until staff have checked. */}
+                      {d.goneAtRegistrar && (
+                        <p className="pc-small">
+                          <Badge tone="warning">Being checked</Badge> We could not find this domain at its registrar. Our team is checking; renewal and transfer codes are paused until
+                          then. Contact support if you moved it yourself.
+                        </p>
+                      )}
                       {restoreOffered(d) && d.restore.requestedAt !== null && (
                         <p className="pc-small pc-muted">Restore requested on {dateText(d.restore.requestedAt)}. We will email you the price.</p>
                       )}
@@ -364,7 +371,7 @@ export function MyDomainsScreen({
                           )}
                         </p>
                       )}
-                      {canRenew && !d.renewalOrder && renewalOffered(d) && (
+                      {canRenew && !d.renewalOrder && !d.goneAtRegistrar && renewalOffered(d) && (
                         <div>
                           {renewalProminent(d) ? (
                             <Button variant="secondary" size="sm" onClick={() => openRenewal(d)}>

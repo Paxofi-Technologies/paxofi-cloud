@@ -112,7 +112,7 @@ final readonly class DomainsController
             DomainRenewalRefused::NOT_ALLOWED => 403,
             DomainRenewalRefused::KEY_INVALID => 400,
             DomainRenewalRefused::TOO_MANY, DomainRenewalRefused::BUSY => 429,
-            DomainRenewalRefused::PENDING, DomainRenewalRefused::KEY_REUSED => 409,
+            DomainRenewalRefused::PENDING, DomainRenewalRefused::KEY_REUSED, DomainRenewalRefused::CONTACT_SUPPORT => 409,
             default => 422,
         };
         $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];

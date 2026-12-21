@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Orders\AdminOrderQuery;
 use PaxofiCloud\Domain\Payments\RefundPolicy;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningTimeline;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 
 /**
  * The staff orders screen on MySQL (payments threat model PY-21, PT-34,
@@ -128,12 +129,15 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'price_minor' => Row::int($l, 'price_minor'),
             'tax_minor' => Row::int($l, 'tax_minor'),
             'total_minor' => Row::int($l, 'total_minor'),
+            // PV-318: where the line is bought now, and where it was priced when a failover moved it.
             'registrar' => Row::string($l, 'registrar'),
+            'priced_registrar' => Row::string($l, 'registrar') === Row::string($l, 'priced_registrar') ? null : Row::string($l, 'priced_registrar'),
             // PV-109: the choice as it will be registered, and whether staff switched it to private (PV-108).
             'whois_privacy' => WhoisPrivacy::ofStored(Row::int($l, 'staff_private') === 1 ? 'private' : (is_string($l['whois_privacy'] ?? null) ? $l['whois_privacy'] : null))->value,
             'whois_staff_private' => Row::int($l, 'staff_private') === 1,
         ], $this->repository->fetchAll(
-            'SELECT l.domain, l.kind, l.years, l.price_minor, l.tax_minor, l.total_minor, l.registrar, l.whois_privacy,
+            'SELECT l.domain, l.kind, l.years, l.price_minor, l.tax_minor, l.total_minor, ' . MysqlRegistrationStore::CURRENT_REGISTRAR . ' AS registrar,
+                    l.registrar AS priced_registrar, l.whois_privacy,
                     (p.order_id IS NOT NULL) AS staff_private
              FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
              WHERE l.order_id = :id ORDER BY l.line_no',

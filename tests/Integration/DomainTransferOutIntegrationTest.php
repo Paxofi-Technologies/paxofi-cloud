@@ -22,6 +22,7 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PDOException;
 
 /**
@@ -124,6 +125,31 @@ final class DomainTransferOutIntegrationTest extends IntegrationTestCase
         self::assertSame(['owner@example.test', 'Ada Owner'], [$code?->ownerEmail, $code?->ownerName], 'PV-278: the verified owner');
         $state = $this->locks->state(self::ALICE, self::DOMAIN, $this->now);
         self::assertSame([DomainLockState::UNLOCKED, null, false, 1], [$state?->lock, $state?->openLockKind, $state?->codeOpen, $state?->codeRequestsToday]);
+    }
+
+    /** PV-305, PV-306, PV-308: what the daily sync's last read changes for the customer, transfer out and staff. */
+    public function testTheLastRegistryReadReachesTheDomainTransferOutAndTheSummary(): void
+    {
+        $read = self::pdo()->prepare("INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry) VALUES (?, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR, 'found', '2026-12-20')");
+        $read->execute([self::DOMAIN]);
+        $domain = $this->domains->find(self::ALICE, self::DOMAIN);
+        self::assertSame(['2026-12-20', '2026-12-20 10:00:00', false], [$domain?->registryExpiry?->format('Y-m-d'), $domain?->windowExpiry()->format('Y-m-d H:i:s'), $domain?->goneAtRegistrar]);
+
+        self::pdo()->exec("UPDATE domain_registry_reads SET read_at = UTC_TIMESTAMP(6) - INTERVAL 4 DAY WHERE domain_id = '" . self::DOMAIN . "'");
+        self::assertNull($this->domains->find(self::ALICE, self::DOMAIN)?->registryExpiry, 'a read older than 72 hours is not used');
+
+        self::pdo()->exec("UPDATE domain_registry_reads SET code = 'not_at_registrar', gone_at = UTC_TIMESTAMP(6) WHERE domain_id = '" . self::DOMAIN . "'");
+        self::assertTrue($this->domains->find(self::ALICE, self::DOMAIN)?->goneAtRegistrar);
+        self::assertSame(LockRequestResult::CONTACT_SUPPORT, $this->add(LockRequest::UNLOCK)->result);
+        self::assertSame(LockRequestResult::CONTACT_SUPPORT, $this->add(LockRequest::AUTH_CODE)->result);
+        self::assertSame(LockRequestResult::ADDED, $this->add(LockRequest::LOCK)->result, 'locking only protects');
+
+        $alerts = new MysqlProvisioningAlertStore(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class));
+        self::assertSame(0, $alerts->waitingJobs()->unread);
+        self::pdo()->exec("UPDATE domain_registry_reads SET code = 'registrar_error', gone_at = NULL, unknown_since = UTC_TIMESTAMP(6) - INTERVAL 2 DAY WHERE domain_id = '" . self::DOMAIN . "'");
+        self::assertSame(0, $alerts->waitingJobs()->unread, 'two days unknown is not yet reported');
+        self::pdo()->exec("UPDATE domain_registry_reads SET unknown_since = UTC_TIMESTAMP(6) - INTERVAL 3 DAY - INTERVAL 1 MINUTE WHERE domain_id = '" . self::DOMAIN . "'");
+        self::assertSame(1, $alerts->waitingJobs()->unread, 'PV-308');
     }
 
     public function testTheCodeLimitCountsPeopleNotTheWorker(): void

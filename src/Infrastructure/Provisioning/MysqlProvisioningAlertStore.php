@@ -33,12 +33,19 @@ final readonly class MysqlProvisioningAlertStore implements ProvisioningAlertSto
         $oldest = $row['oldest'] ?? null;
         // PV-70: held orders are counted, nothing else about them is read.
         $held = $this->repository->fetchAll("SELECT COUNT(*) AS held FROM orders WHERE status = 'fraud_review'");
+        // PV-308: domains whose registrar has not answered a read for three days; counted only.
+        $unread = $this->repository->fetchAll(
+            'SELECT COUNT(*) AS unread FROM domain_registry_reads g
+             WHERE g.unknown_since <= UTC_TIMESTAMP(6) - INTERVAL 3 DAY
+               AND NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = g.domain_id AND tx.left_at IS NOT NULL)',
+        );
 
         return new WaitingJobs(
             Row::int($row, 'waiting'),
             Row::int($row, 'uncertain'),
             is_string($oldest) ? new \DateTimeImmutable($oldest, new \DateTimeZone('UTC')) : null,
             Row::int($held[0] ?? ['held' => 0], 'held'),
+            Row::int($unread[0] ?? ['unread' => 0], 'unread'),
         );
     }
 }

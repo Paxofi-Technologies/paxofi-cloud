@@ -47,8 +47,11 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             c.id AS change_id, c.privacy AS change_privacy, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
             s.privacy AS succeeded_privacy,
             n.id AS ns_change_id, n.nameservers AS ns_change_hosts, n.state AS ns_change_state, n.last_code AS ns_change_code,
-            n.requested_at AS ns_change_at, ns.nameservers AS ns_current
+            n.requested_at AS ns_change_at, ns.nameservers AS ns_current,
+            CASE WHEN g.code = 'found' AND g.read_at >= UTC_TIMESTAMP(6) - INTERVAL 72 HOUR THEN g.registry_expiry END AS registry_expiry,
+            g.gone_at AS registry_gone_at
         FROM domains d
+        LEFT JOIN domain_registry_reads g ON g.domain_id = d.id
         JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
         LEFT JOIN order_line_privacy_changes p ON p.order_id = d.order_id AND p.line_no = d.line_no
         LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
@@ -353,6 +356,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             NameServerHosts::unchangeableReason($registrar),
             Row::int($row, 'redemption_days'),
             $restoreAt === null ? null : self::time($restoreAt),
+            ($registry = self::optional($row, 'registry_expiry')) === null ? null : self::time($registry),
+            self::optional($row, 'registry_gone_at') !== null,
         );
     }
 

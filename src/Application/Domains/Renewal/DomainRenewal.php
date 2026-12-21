@@ -88,14 +88,15 @@ final readonly class DomainRenewal
         $billing = $this->billing->find($accountId) ?? throw new DomainRenewalRefused(DomainRenewalRefused::BILLING_REQUIRED);
         $now = $this->clock->now();
         [$reason, $priced] = $this->assess($domain, $billing->currency, $now, $this->taxes->inForce($billing->details->country, $now));
-        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
+        $state = RenewalWindow::state($domain->windowExpiry(), $domain->graceDays, $now, $domain->redemptionDays);
         $answer = [
             'domain_id' => $domain->id,
             'domain' => $domain->name,
             'state' => $state,
-            'expires_at' => $domain->expiresAt->format(\DATE_ATOM),
-            'grace_ends_at' => RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)->format(\DATE_ATOM),
-            'redemption_ends_at' => RenewalWindow::redemptionEnds($domain->expiresAt, $domain->graceDays, $domain->redemptionDays)->format(\DATE_ATOM),
+            // PV-305: the earlier of ours and a recent registrar date.
+            'expires_at' => $domain->windowExpiry()->format(\DATE_ATOM),
+            'grace_ends_at' => RenewalWindow::graceEnds($domain->windowExpiry(), $domain->graceDays)->format(\DATE_ATOM),
+            'redemption_ends_at' => RenewalWindow::redemptionEnds($domain->windowExpiry(), $domain->graceDays, $domain->redemptionDays)->format(\DATE_ATOM),
             'renewable' => $reason === null,
             'reason' => $reason,
             'renewal_order' => $domain->openRenewal?->toArray(),
@@ -166,7 +167,7 @@ final readonly class DomainRenewal
     public function autoRenewOffered(OwnedDomain $domain): bool
     {
         $now = $this->clock->now();
-        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
+        $state = RenewalWindow::state($domain->windowExpiry(), $domain->graceDays, $now, $domain->redemptionDays);
 
         return $this->reason($domain, $this->renewalQuote($domain), $now, $state, true) === null;
     }
@@ -281,7 +282,7 @@ final readonly class DomainRenewal
      */
     private function assess(OwnedDomain $domain, Currency $currency, \DateTimeImmutable $now, TaxRate $tax): array
     {
-        $state = RenewalWindow::state($domain->expiresAt, $domain->graceDays, $now, $domain->redemptionDays);
+        $state = RenewalWindow::state($domain->windowExpiry(), $domain->graceDays, $now, $domain->redemptionDays);
         $quote = $this->renewalQuote($domain);
         $priced = null;
         if ($quote !== null) {
@@ -306,11 +307,13 @@ final readonly class DomainRenewal
     private function reason(OwnedDomain $domain, ?RenewalQuote $quote, \DateTimeImmutable $now, string $state, bool $offerOnly): ?string
     {
         return match (true) {
+            // PV-306: the registrar no longer holds it; staff look first, so neither the customer nor auto-renew pays.
+            $domain->goneAtRegistrar => DomainRenewalRefused::CONTACT_SUPPORT,
             !$offerOnly && $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
             // PV-227: renewal ends with grace; redemption is a staff restore (PV-232).
             $state === RenewalWindow::REDEMPTION, $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,
             $quote === null => DomainRenewalRefused::UNAVAILABLE,
-            in_array($domain->registrar, self::RENEWS_BEFORE_EXPIRY_ONLY, true) && $now >= $domain->expiresAt->modify(self::BEFORE_EXPIRY_MARGIN) => DomainRenewalRefused::UNAVAILABLE,
+            in_array($domain->registrar, self::RENEWS_BEFORE_EXPIRY_ONLY, true) && $now >= $domain->windowExpiry()->modify(self::BEFORE_EXPIRY_MARGIN) => DomainRenewalRefused::UNAVAILABLE,
             !$offerOnly && !RenewalWindow::withinTermLimit(RenewalWindow::renewedUntil($domain->expiresAt, self::YEARS), $now) => DomainRenewalRefused::TERM_LIMIT,
             default => null,
         };

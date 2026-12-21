@@ -497,15 +497,16 @@ final readonly class EmailTemplates
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
-        $parameters += ['held' => '0'];
-        foreach (['waiting', 'uncertain', 'held'] as $count) {
+        $parameters += ['held' => '0', 'unread' => '0'];
+        foreach (['waiting', 'uncertain', 'held', 'unread'] as $count) {
             if (preg_match('/^\d{1,9}$/', $parameters[$count] ?? '') !== 1) {
                 throw new \InvalidArgumentException('Counts must be whole numbers.');
             }
         }
         $waiting = (int) $parameters['waiting'];
         $held = (int) $parameters['held'];
-        if ($waiting === 0 && $held === 0) {
+        $unread = (int) $parameters['unread'];
+        if ($waiting === 0 && $held === 0 && $unread === 0) {
             throw new \InvalidArgumentException('A summary needs something waiting.');
         }
         $lines = [];
@@ -524,6 +525,15 @@ final readonly class EmailTemplates
             // PV-70: held orders, counted only.
             $lines[] = sprintf('%d paid %s held for review: release or cancel and refund.', $held, $held === 1 ? 'order is' : 'orders are');
         }
+        if ($unread > 0) {
+            // PV-308: counted only; the registrar connection is the usual cause.
+            $lines[] = sprintf(
+                '%d %s not been read from %s registrar for three days or more: check the registrar connections in Providers.',
+                $unread,
+                $unread === 1 ? 'domain has' : 'domains have',
+                $unread === 1 ? 'its' : 'their',
+            );
+        }
         $summary = implode(' ', $lines);
         $link = $this->adminUrl . '/orders';
         $text = <<<TXT
@@ -537,15 +547,19 @@ final readonly class EmailTemplates
             {$this->productName}
             TXT;
 
-        $subject = $waiting > 0 ? 'Provisioning jobs waiting for staff: ' . $waiting : 'Orders held for review: ' . $held;
+        [$subject, $heading] = match (true) {
+            $waiting > 0 => ['Provisioning jobs waiting for staff: ' . $waiting, 'Provisioning jobs are waiting'],
+            $held > 0 => ['Orders held for review: ' . $held, 'Orders are held for review'],
+            default => ['Domains not read from their registrar: ' . $unread, 'Domains could not be read'],
+        };
 
         return new EmailMessage($to, $subject, $text, $this->html(
-            $waiting > 0 ? 'Provisioning jobs are waiting' : 'Orders are held for review',
+            $heading,
             sprintf('Hi %s,', self::e($name)),
             self::e($summary) . ' Open Orders and tick "Needs attention only".',
             'Open Orders',
             $link,
-            'You get this summary once a day while any job waits or any order is held.',
+            'You get this summary once a day while any job waits, any order is held or any domain cannot be read.',
         ), self::ORDER_JOBS_WAITING, $key);
     }
 

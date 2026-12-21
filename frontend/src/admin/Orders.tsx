@@ -948,7 +948,11 @@ function OrderDetailBody({
                   <td>{money(line.priceMinor)}</td>
                   <td>{money(line.taxMinor)}</td>
                   <td>{money(line.totalMinor)}</td>
-                  <td>{line.registrar}</td>
+                  <td>
+                    {line.registrar}
+                    {/* PV-318: a failover moved the line from the registrar it was priced at. */}
+                    {line.pricedRegistrar !== null && <div className="pc-small pc-muted">Moved from {line.pricedRegistrar} (registrar was down)</div>}
+                  </td>
                   <td>
                     {line.whoisPrivacy === 'public' ? (
                       <Badge tone="warning">Public (customer agreed)</Badge>
@@ -1165,6 +1169,18 @@ function OrderDetailBody({
                     </td>
                     <td>
                       {d.registrar}
+                      {/* PV-306: the daily sync found it gone at the registrar; renewal and transfer codes are refused until staff act. */}
+                      {d.goneAtRegistrar && (
+                        <div className="pc-small">
+                          <Badge tone="danger">Not at registrar</Badge> Check where the domain is held.
+                        </div>
+                      )}
+                      {/* PV-305: the registrar's recent date, shown when it is not the day we hold. */}
+                      {d.registryExpiresAt !== null && d.registryExpiresAt.slice(0, 10) !== d.ourExpiresAt.slice(0, 10) && (
+                        <div className="pc-small">
+                          <Badge tone="warning">Registrar expiry {d.registryExpiresAt.slice(0, 10)}</Badge> ours {d.ourExpiresAt.slice(0, 10)}
+                        </div>
+                      )}
                       {/* PV-232: staff see when a customer asked for a restore; they quote and act at the registrar. */}
                       {d.restore.requestedAt !== null && (
                         <div className="pc-small">

@@ -24,6 +24,8 @@ final class InMemoryDomainLocks implements DomainLockStore
     public array $requests = [];
     /** @var array<string, array{checked: \DateTimeImmutable, started: ?\DateTimeImmutable, left: ?\DateTimeImmutable}> */
     public array $transfers = [];
+    /** @var array<string, true> PV-306: domains the daily sync found gone at their registrar */
+    public array $gone = [];
     /** @var array<string, string> account => owner identity */
     public array $owners = [];
     /** @var array<string, array{email: string, name: string}> account => verified owner contact */
@@ -90,6 +92,9 @@ final class InMemoryDomainLocks implements DomainLockStore
         $d = $this->domains[$request->domainId];
         if (!in_array(DomainTransferOut::key($d['registrar'], $d['simulated']), $available, true) || $request->now >= $d['expires']->modify('+30 days')) {
             return new LockRequestResult(LockRequestResult::UNAVAILABLE);
+        }
+        if (isset($this->gone[$request->domainId]) && $request->kind !== LockRequest::LOCK) {
+            return new LockRequestResult(LockRequestResult::CONTACT_SUPPORT);
         }
         $isCode = $request->kind === LockRequest::AUTH_CODE;
         if ($isCode ? $state->codeOpen : $state->openLockKind !== null) {

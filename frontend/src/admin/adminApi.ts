@@ -1357,6 +1357,8 @@ export interface AdminOrderLine {
   taxMinor: number;
   totalMinor: number;
   registrar: string;
+  /** PV-318: the registrar the line was priced at, when a failover moved it; null when it did not move. */
+  pricedRegistrar: string | null;
   /** PV-109: what the domain is registered with; anything but `public` reads as private (PV-102). */
   whoisPrivacy: 'private' | 'public';
   /** PV-108 (2): staff switched the line to private. */
@@ -1551,6 +1553,8 @@ export interface AdminOrderDomain extends OwnedDomain {
   registrar: string;
   simulated: boolean;
   lastCode: string | null;
+  /** PV-305: the expiry we hold; expiresAt is the earlier of it and a recent registrar date. */
+  ourExpiresAt: string;
 }
 
 function orderDomainRow(raw: unknown): AdminOrderDomain | null {
@@ -1559,7 +1563,7 @@ function orderDomainRow(raw: unknown): AdminOrderDomain | null {
   if (domain === null || r === null || typeof r.registrar !== 'string') return null;
   const change = typeof r.change === 'object' && r.change !== null ? (r.change as Record<string, unknown>) : null;
   const code = change !== null && typeof change.code === 'string' && /^[a-z][a-z_]{0,31}$/.test(change.code) ? change.code : null;
-  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code };
+  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code, ourExpiresAt: typeof r.our_expires_at === 'string' ? r.our_expires_at : domain.expiresAt };
 }
 
 /** Provisioning PV-123: ask for a registered domain to be made private, with a reason. There is no switch to public. */
@@ -1742,6 +1746,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
         taxMinor: lineTax,
         totalMinor: lineTotal,
         registrar: typeof l.registrar === 'string' ? l.registrar : '',
+        pricedRegistrar: typeof l.priced_registrar === 'string' ? l.priced_registrar : null,
         whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
         whoisStaffPrivate: l.whois_staff_private === true,
       });

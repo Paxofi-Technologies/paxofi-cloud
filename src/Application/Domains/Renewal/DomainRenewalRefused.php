@@ -21,6 +21,8 @@ final class DomainRenewalRefused extends \RuntimeException
     public const string TOO_MANY = 'too_many_requests';
     /** PV-239: an automatic renewal only; the account's available credit does not cover the whole total. */
     public const string INSUFFICIENT_CREDIT = 'insufficient_credit';
+    /** PV-306: the daily sync found the domain gone at its registrar; staff must look first. */
+    public const string CONTACT_SUPPORT = 'contact_support';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

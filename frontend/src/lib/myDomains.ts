@@ -34,6 +34,10 @@ export interface OwnedDomain {
   renewalOrder: OpenRenewal | null;
   /** PV-173: the domain's name servers and any change waiting. */
   nameServers: NameServerInfo;
+  /** PV-305: the registrar's own expiry, when it was read in the last 72 hours. */
+  registryExpiresAt: string | null;
+  /** PV-306: the daily check found the domain is no longer at its registrar; staff look first. */
+  goneAtRegistrar: boolean;
 }
 
 export interface RestoreInfo {
@@ -90,6 +94,8 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     },
     renewalOrder,
     nameServers: parseNameServers(r.nameservers),
+    registryExpiresAt: typeof r.registry_expires_at === 'string' ? r.registry_expires_at : null,
+    goneAtRegistrar: r.gone_at_registrar === true,
   };
 }
 

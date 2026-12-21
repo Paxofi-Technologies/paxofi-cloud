@@ -39,6 +39,7 @@ describe('renewal (THREAT-MODEL-PROVISIONING.md PV-142, PV-148)', () => {
 
   it('explains the server refusals and falls back for unknown codes', () => {
     expect(renewalMessage('renewal_pending')).toMatch(/already waiting/);
+    expect(renewalMessage('contact_support')).toMatch(/Contact support/);
     expect(renewalMessage('something_new')).toBe('We could not renew this domain. Please try again.');
     expect(renewalMessage(null)).toBe('We could not renew this domain. Please try again.');
   });
