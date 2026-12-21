@@ -48,7 +48,7 @@ final readonly class MysqlDomainExpiryReminderStore implements DomainExpiryRemin
              FROM (
                 SELECT y.id, y.account_id, y.name, y.grace_days,
                     -- PV-305: an earlier day from a registrar read in the last 72 hours wins, kept at our time of day.
-                    CASE WHEN g.code = 'found' AND g.read_at >= DATE_SUB(:now_r, INTERVAL 72 HOUR) AND g.registry_expiry < DATE(y.ours)
+                    CASE WHEN g.code = \'found\' AND g.read_at >= DATE_SUB(:now_r, INTERVAL 72 HOUR) AND g.registry_expiry < DATE(y.ours)
                         THEN TIMESTAMP(g.registry_expiry, TIME(y.ours)) ELSE y.ours END AS expires_at
                 FROM (
                 SELECT d.id, d.account_id, d.name,
