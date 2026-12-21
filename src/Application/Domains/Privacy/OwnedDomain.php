@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Domains\Privacy;
 
 use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
+use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Domain\Domains\RenewalWindow;
@@ -52,6 +53,8 @@ final readonly class OwnedDomain
         public bool $goneAtRegistrar = false,
         /** PV-336: the open abuse hold; the customer sees its category only (PV-339). */
         public ?AbuseHoldView $abuseHold = null,
+        /** §4.38, PV-325: the newest registrant contact change; its state only, never the contact (PV-327). */
+        public ?ContactChangeView $contactChange = null,
     ) {
     }
 
@@ -90,7 +93,7 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -106,6 +109,8 @@ final readonly class OwnedDomain
             'gone_at_registrar' => $this->goneAtRegistrar,
             // PV-339: on abuse hold, with its category; never the reason, the reporter or who placed it.
             'suspended' => $this->abuseHold?->category,
+            // PV-325: the newest contact change's state; the contact itself is read on its own page (PV-327).
+            'contact_change' => $this->contactChange?->toArray(),
             'restore' => [
                 'renews_after_expiry' => RestoreOffer::renewsAfterExpiry($this->registrar),
                 'requested_at' => $this->restoreRequestedAt?->format(\DATE_ATOM),

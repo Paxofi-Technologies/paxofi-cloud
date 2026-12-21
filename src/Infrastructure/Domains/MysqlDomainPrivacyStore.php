@@ -7,6 +7,7 @@ namespace PaxofiCloud\Infrastructure\Domains;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
@@ -51,10 +52,13 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             CASE WHEN g.code = 'found' AND g.read_at >= UTC_TIMESTAMP(6) - INTERVAL 72 HOUR THEN g.registry_expiry END AS registry_expiry,
             g.gone_at AS registry_gone_at,
             h.id AS hold_id, h.category AS hold_category, h.reason AS hold_reason, h.placed_by AS hold_placed_by, h.placed_at AS hold_placed_at,
-            h.registrar_hold_by AS hold_registrar_hold_by, h.registrar_hold_at AS hold_registrar_hold_at
+            h.registrar_hold_by AS hold_registrar_hold_by, h.registrar_hold_at AS hold_registrar_hold_at,
+            cc.id AS cc_id, cc.state AS cc_state, cc.last_code AS cc_code, cc.requested_at AS cc_at
         FROM domains d
         LEFT JOIN domain_registry_reads g ON g.domain_id = d.id
         LEFT JOIN domain_abuse_holds h ON h.open_domain_id = d.id
+        LEFT JOIN domain_contact_changes cc ON cc.id = (
+            SELECT cc2.id FROM domain_contact_changes cc2 WHERE cc2.domain_id = d.id ORDER BY cc2.requested_at DESC, cc2.id DESC LIMIT 1)
         JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
         LEFT JOIN order_line_privacy_changes p ON p.order_id = d.order_id AND p.line_no = d.line_no
         LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
@@ -366,6 +370,12 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             ($registry = self::optional($row, 'registry_expiry')) === null ? null : self::time($registry),
             self::optional($row, 'registry_gone_at') !== null,
             self::optional($row, 'hold_id') === null ? null : MysqlDomainAbuseHoldStore::view($row, 'hold_'),
+            ($ccId = self::optional($row, 'cc_id')) === null ? null : new ContactChangeView(
+                $ccId,
+                JobState::from(Row::string($row, 'cc_state')),
+                self::optional($row, 'cc_code'),
+                self::time(Row::string($row, 'cc_at')),
+            ),
         );
     }
 

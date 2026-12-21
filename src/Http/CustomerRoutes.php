@@ -87,6 +87,9 @@ final class CustomerRoutes
         'GET /api/v1/domains/transfer-out' => 'domains.view',
         'POST /api/v1/domains/lock' => 'domains.manage',
         'POST /api/v1/domains/transfer-code' => 'domains.manage',
+        // Provisioning §4.38: owner or admin only for a change, checked again in DomainContacts (PV-322).
+        'GET /api/v1/domains/contact' => 'domains.view',
+        'POST /api/v1/domains/contact' => 'domains.manage',
         'GET /api/v1/domains/transfers' => 'domains.view',
         // Auto-renew from credit (provisioning PV-236, PV-243): turning it on authorises future payments.
         'GET /api/v1/domains/auto-renew' => 'domains.view',

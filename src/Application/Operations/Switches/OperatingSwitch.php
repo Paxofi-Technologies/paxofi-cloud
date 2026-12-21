@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Operations\Switches;
 
+use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
@@ -22,13 +23,14 @@ enum OperatingSwitch: string
     case Renewals = 'renewals';
     case TransfersIn = 'transfers_in';
     case TransfersOut = 'transfers_out';
+    case ContactChanges = 'contact_changes';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
             self::RegistrarWrites, self::DnsWrites => false,
-            self::Renewals, self::TransfersIn, self::TransfersOut => true,
+            self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges => true,
         };
     }
 
@@ -40,6 +42,7 @@ enum OperatingSwitch: string
             self::Renewals => 'Renewals',
             self::TransfersIn => 'Transfers in',
             self::TransfersOut => 'Transfers out (lock and transfer code)',
+            self::ContactChanges => 'Owner contact changes',
         };
     }
 
@@ -51,6 +54,7 @@ enum OperatingSwitch: string
             self::Renewals => 'Customers can renew domains held at this registrar, and auto-renew runs there.',
             self::TransfersIn => 'Customers can order a transfer of a domain to us at this registrar.',
             self::TransfersOut => 'Customers can unlock their domains at this registrar and have the transfer code emailed to the account owner.',
+            self::ContactChanges => 'Customers can change the owner contact details of their domains at this registrar. The registrar then emails the new owner address to confirm it.',
         };
     }
 
@@ -68,6 +72,7 @@ enum OperatingSwitch: string
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,
+            self::ContactChanges => $appEnv === 'production' ? DomainContacts::PRODUCTION_CONTACTS : RegistrarChoice::REGISTERS,
         };
     }
 

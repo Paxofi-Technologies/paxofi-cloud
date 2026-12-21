@@ -77,7 +77,7 @@ final class RegistrantVerificationReminders
             if ($stage === null || self::isNg($domain->name)) {
                 continue;
             }
-            $email = $domain->ownerEmail === null ? null : $this->email($domain, $stage);
+            $email = $this->email($domain, $stage);
             if ($this->store->record($domain, $stage, $now, $email)) {
                 $recorded++;
                 if ($email === null) {
@@ -95,23 +95,45 @@ final class RegistrantVerificationReminders
         return str_ends_with(strtolower($name), '.ng');
     }
 
-    /** @return (\Closure(): void)|null null when the stored address is not usable */
+    /**
+     * PV-330: the account owner and, when a contact change gave the domain
+     * another address, the registrant too. Null when no address is usable.
+     *
+     * @return (\Closure(): void)|null
+     */
     private function email(UnverifiedDomain $domain, string $stage): ?\Closure
     {
-        try {
-            $to = new EmailAddress((string) $domain->ownerEmail);
-        } catch (\InvalidArgumentException) {
+        $to = [];
+        foreach ([[$domain->ownerEmail, $domain->ownerName], [$domain->registrantEmail, $domain->registrantName]] as [$address, $name]) {
+            if ($address === null) {
+                continue;
+            }
+            try {
+                $checked = new EmailAddress($address);
+            } catch (\InvalidArgumentException) {
+                continue;
+            }
+            foreach ($to as [$already]) {
+                if (strcasecmp($already->value, $checked->value) === 0) {
+                    continue 2;
+                }
+            }
+            $to[] = [$checked, $name];
+        }
+        if ($to === []) {
             return null;
         }
 
         return function () use ($to, $domain, $stage): void {
-            $this->outbox->enqueue($to, EmailTemplates::DOMAIN_VERIFICATION_REMINDER, [
-                'name' => $domain->ownerName,
-                'domain' => $domain->name,
-                'registrar' => $domain->registrar,
-                'stage' => $stage,
-                'deadline' => self::deadline($domain->startedAt)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s\\Z'),
-            ]);
+            foreach ($to as [$address, $name]) {
+                $this->outbox->enqueue($address, EmailTemplates::DOMAIN_VERIFICATION_REMINDER, [
+                    'name' => $name,
+                    'domain' => $domain->name,
+                    'registrar' => $domain->registrar,
+                    'stage' => $stage,
+                    'deadline' => self::deadline($domain->startedAt)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s\\Z'),
+                ]);
+            }
         };
     }
 }

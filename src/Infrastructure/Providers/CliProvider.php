@@ -6,6 +6,10 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
+use PaxofiCloud\Application\Domains\Contacts\CircuitBreakingContactChanger;
+use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
+use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
+use PaxofiCloud\Application\Domains\Contacts\DomainContactWorker;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
@@ -28,6 +32,7 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainContactStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainNameServerStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedDnsZones;
@@ -501,7 +506,7 @@ final readonly class CliProvider implements Provider
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
             // PV-118: the same registrars, unwrapped, change privacy after registration; handed back through $privacyChangers.
-            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null, ?DomainTransferInHandler &$transferHandler = null, ?array &$lockers = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
+            $registrationHandler = static function (?array &$privacyChangers = null, ?DomainRenewHandler &$renewHandler = null, ?DomainTransferInHandler &$transferHandler = null, ?array &$lockers = null, ?array &$contactChangers = null) use ($calls, $c, $appEnv, $costStore, $costEnvironments, $domainNameApi, $availabilityChecker): DomainRegisterHandler {
                 $audit = Resolve::get($c, AuditTrail::class);
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
@@ -587,6 +592,13 @@ final readonly class CliProvider implements Provider
                     array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainLocker
                         && in_array(DomainTransferOut::key($r->provider(), $r->simulated()), DomainTransferOut::availableIn($appEnv), true)),
                 ));
+                // PV-325, PV-328: contact changes only at registrars with a confirmed call here (on staging, the simulator),
+                // behind the same breaker and each registrar's contact switch (OS-1, PV-333).
+                $contactChangers = array_values(array_map(
+                    static fn (DomainContactChanger $registrar): DomainContactChanger => SwitchedRegistrars::contactChanger(new CircuitBreakingContactChanger($registrar, $circuit), $switches),
+                    array_filter($registrars, static fn (mixed $r): bool => $r instanceof DomainContactChanger
+                        && in_array(DomainContacts::key($r->provider(), $r->simulated()), DomainContacts::availableIn($appEnv), true)),
+                ));
                 $intakePublic = getenv('CREDENTIAL_INTAKE_PUBLIC_KEY');
                 $intakeSecret = getenv('CREDENTIAL_INTAKE_SECRET_KEY');
                 if ($transferrers !== [] && is_string($intakePublic) && $intakePublic !== '' && is_string($intakeSecret) && $intakeSecret !== '') {
@@ -668,7 +680,10 @@ final readonly class CliProvider implements Provider
                 $renewHandler = null;
                 $transferHandler = null;
                 $lockers = [];
-                $handler = $registrationHandler($registrars, $renewHandler, $transferHandler, $lockers);
+                $contactChangers = [];
+                $handler = $registrationHandler($registrars, $renewHandler, $transferHandler, $lockers, $contactChangers);
+                /** @var list<DomainContactChanger> $contactChangers */
+                $contactChangers = array_values(array_filter(is_array($contactChangers) ? $contactChangers : [], static fn (mixed $r): bool => $r instanceof DomainContactChanger));
                 /** @var list<DomainLocker> $lockers */
                 $lockers = array_values(array_filter(is_array($lockers) ? $lockers : [], static fn (mixed $l): bool => $l instanceof DomainLocker));
                 // PV-120: only the registrars whose privacy call is built.
@@ -760,6 +775,15 @@ final readonly class CliProvider implements Provider
                             usleep($milliseconds * 1000);
                         },
                         static fn (): float => hrtime(true) / 1e9,
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-325: registrant contact changes; the contact is read from its own table, never the job row.
+                    contacts: new DomainContactWorker(
+                        new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        new SystemClock(),
+                        $contactChangers,
+                        Resolve::get($c, AuditTrail::class),
+                        $alerts,
                         Resolve::get($c, Logger::class),
                     ),
                     // PV-330: day 1 and day 7 reminders to confirm the registrant email; our records only, no registrar call.

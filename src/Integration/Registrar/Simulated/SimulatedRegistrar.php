@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Simulated;
 
+use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Sync\DomainReader;
@@ -12,6 +13,7 @@ use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
@@ -45,13 +47,14 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * `simulate-gone-` is not at the registrar, `simulate-expiry-differs-` is
  * held 30 days longer, and `simulate-timeout-` cannot be read.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker, DomainReader
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, DomainReader
 {
     public const string TRANSFER_OUT_PENDING = 'simulate-pending-out-';
     public const string TRANSFER_OUT_GONE = 'simulate-gone-';
     public const string TRANSFER_REJECTED = 'simulate-rejected-';
     public const string TRANSFER_PENDING = 'simulate-pending-';
     public const string NAMESERVER_REFUSED = 'simulate-refused';
+    public const string CONTACT_REFUSED = 'simulate-contact-refused-';
     public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
     public const string TIMEOUT = 'simulate-timeout-';
@@ -141,6 +144,16 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
         }
 
         return JobOutcome::succeeded();
+    }
+
+    /** PV-328: staging only; a test name for a refused contact, and the timeout name. */
+    public function changeContacts(string $domain, Registrant $registrant): JobOutcome
+    {
+        return match (true) {
+            str_starts_with($domain, self::CONTACT_REFUSED) => JobOutcome::failed('contacts_refused'),
+            str_starts_with($domain, self::TIMEOUT) => JobOutcome::retry('transport'),
+            default => JobOutcome::succeeded(),
+        };
     }
 
     public function transfer(TransferInRequest $request): JobOutcome

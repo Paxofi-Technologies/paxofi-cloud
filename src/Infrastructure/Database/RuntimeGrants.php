@@ -61,6 +61,8 @@ final readonly class RuntimeGrants
         'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since)'],
         // Registrant verification reminders (PV-330): written once per stage, never edited.
         'domain_verification_reminders' => ['SELECT', 'INSERT'],
+        'domain_contact_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        'domain_registrant_contacts' => ['SELECT', 'INSERT'],
         // Abuse holds (PV-336 to PV-338): placed once; only the registrar-side record and the release move; never deleted.
         'domain_abuse_holds' => ['SELECT', 'INSERT', 'UPDATE (registrar_hold_by, registrar_hold_at, released_by, released_at, release_reason)'],
         // Confirmed renewals (provisioning PV-146): written once, never edited.

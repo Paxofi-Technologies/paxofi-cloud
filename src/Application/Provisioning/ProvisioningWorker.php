@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
+use PaxofiCloud\Application\Domains\Contacts\DomainContactWorker;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
 use PaxofiCloud\Application\Domains\Sync\DomainSync;
@@ -53,6 +54,7 @@ final readonly class ProvisioningWorker
      * @param DomainLockWorker|null $locks lock, unlock and transfer code requests (PV-277)
      * @param TransferOutWatch|null $transferOut locks new domains, watches unlocked ones, at most every 15 minutes (PV-280, PV-281)
      * @param DomainSync|null $sync reads each domain at its registrar once a day, at most every 15 minutes (PV-302, PV-303)
+     * @param DomainContactWorker|null $contacts registrant contact changes (PV-325)
      * @param RegistrantVerificationReminders|null $verification day 1 and day 7 reminders to confirm the registrant email, at most every 15 minutes (PV-330)
      */
     public function __construct(
@@ -72,6 +74,7 @@ final readonly class ProvisioningWorker
         private ?TransferOutWatch $transferOut = null,
         private ?DomainSync $sync = null,
         private ?RegistrantVerificationReminders $verification = null,
+        private ?DomainContactWorker $contacts = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -90,7 +93,7 @@ final readonly class ProvisioningWorker
             }
         }
         $this->alerts?->dailySummary();
-        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0) + ($this->locks?->runOnce() ?? 0);
+        $ran = ($this->privacy?->runOnce() ?? 0) + ($this->nameServers?->runOnce() ?? 0) + ($this->dns?->runOnce() ?? 0) + ($this->locks?->runOnce() ?? 0) + ($this->contacts?->runOnce() ?? 0);
         $this->remind();
         $this->autoRenew();
         // PV-262: never throws and is not counted as work.

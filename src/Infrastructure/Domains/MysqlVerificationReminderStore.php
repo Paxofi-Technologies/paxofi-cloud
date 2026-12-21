@@ -15,7 +15,9 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Registrant verification reminders in MySQL (THREAT-MODEL-PROVISIONING.md
  * PV-330). The start is the domain's `registered_at`, which a transfer in
- * sets to when it completed. The query mirrors
+ * sets to when it completed, or, if later, when a contact change that gave
+ * the registrant a new address completed (§4.38). The newest succeeded
+ * contact change also gives the registrant's address and name. The query mirrors
  * RegistrantVerificationReminders::dueStage so domains already reminded for
  * their current stage are left out; the application decides the stage again.
  * A reminder row is a plain INSERT; the unique key makes a second a no-op.
@@ -24,8 +26,12 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
+    /** When the registrar's 15 days started for the domain in `d`. */
+    private const string START = "GREATEST(d.registered_at, COALESCE((SELECT MAX(cc.state_changed_at) FROM domain_contact_changes cc
+        WHERE cc.domain_id = d.id AND cc.state = 'succeeded' AND cc.email_changed = 1), d.registered_at))";
+
     /** The current stage of a domain in `d`, latest first. */
-    private const string STAGE = "CASE WHEN :now_s7 >= DATE_ADD(d.registered_at, INTERVAL 7 DAY) THEN 'd7' ELSE 'd1' END";
+    private const string STAGE = "CASE WHEN :now_s7 >= DATE_ADD(" . self::START . ", INTERVAL 7 DAY) THEN 'd7' ELSE 'd1' END";
 
     public function __construct(
         private Connection $connection,
@@ -38,20 +44,24 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
     {
         $at = self::utc($now);
         $rows = $this->repository->fetchAll(
-            "SELECT d.id, d.name, d.registrar, d.registered_at, idn.email, idn.full_name
+            'SELECT d.id, d.name, d.registrar, ' . self::START . " AS started_at, idn.email, idn.full_name,
+                rc.email AS registrant_email, rc.full_name AS registrant_name
              FROM domains d
              LEFT JOIN identities idn ON idn.id = (
                 SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
                 WHERE m.account_id = d.account_id AND m.role = 'owner' AND i2.status = 'active'
                 ORDER BY m.created_at, m.identity_id LIMIT 1)
-             WHERE d.registered_at <= DATE_SUB(:now_1, INTERVAL 1 DAY)
-               AND d.registered_at > DATE_SUB(:now_15, INTERVAL " . RegistrantVerificationReminders::DEADLINE_DAYS . " DAY)
+             LEFT JOIN domain_registrant_contacts rc ON rc.change_id = (
+                SELECT s2.id FROM domain_contact_changes s2 WHERE s2.domain_id = d.id AND s2.state = 'succeeded'
+                ORDER BY s2.requested_at DESC, s2.id DESC LIMIT 1)
+             WHERE " . self::START . ' <= DATE_SUB(:now_1, INTERVAL 1 DAY)
+               AND ' . self::START . ' > DATE_SUB(:now_15, INTERVAL ' . RegistrantVerificationReminders::DEADLINE_DAYS . " DAY)
                AND d.name NOT LIKE '%.ng'
                AND NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
                AND NOT EXISTS (
                     SELECT 1 FROM domain_verification_reminders vr
-                    WHERE vr.domain_id = d.id AND vr.started_at = d.registered_at AND vr.stage = " . self::STAGE . ')
-             ORDER BY d.registered_at, d.id LIMIT ' . max(1, min(500, $limit)),
+                    WHERE vr.domain_id = d.id AND vr.started_at = " . self::START . ' AND vr.stage = ' . self::STAGE . ')
+             ORDER BY started_at, d.id LIMIT ' . max(1, min(500, $limit)),
             ['now_1' => $at, 'now_15' => $at, 'now_s7' => $at],
         );
 
@@ -59,13 +69,17 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
         foreach ($rows as $row) {
             $email = $row['email'] ?? null;
             $name = $row['full_name'] ?? null;
+            $registrantEmail = $row['registrant_email'] ?? null;
+            $registrantName = $row['registrant_name'] ?? null;
             $due[] = new UnverifiedDomain(
                 Row::string($row, 'id'),
                 Row::string($row, 'name'),
                 Row::string($row, 'registrar'),
-                new \DateTimeImmutable(Row::string($row, 'registered_at'), new \DateTimeZone('UTC')),
+                new \DateTimeImmutable(Row::string($row, 'started_at'), new \DateTimeZone('UTC')),
                 is_string($email) && $email !== '' ? $email : null,
                 is_string($name) ? $name : '',
+                is_string($registrantEmail) && $registrantEmail !== '' ? $registrantEmail : null,
+                is_string($registrantName) ? $registrantName : '',
             );
         }
 

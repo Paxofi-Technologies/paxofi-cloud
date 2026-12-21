@@ -140,4 +140,26 @@ final class RegistrantVerificationRemindersTest extends TestCase
         $this->clock->advance('+6 minutes');
         self::assertSame(1, $reminders->runOnce());
     }
+
+    /** §4.38, PV-330: after a contact change the registrant's own address is reminded too, once even if it is the owner's. */
+    public function testTheRegistrantAddressOfAContactChangeIsRemindedToo(): void
+    {
+        $this->due = [new UnverifiedDomain(self::DOMAIN, 'example.com', 'namecheap', new \DateTimeImmutable('2026-12-21T09:00:00Z'), 'owner@example.com', 'Ada Owner', 'new@example.org', 'Bola Registrant')];
+        $this->reminders()->runOnce();
+
+        self::assertSame(['owner@example.com', 'new@example.org'], array_column($this->outbox->queued, 'to'));
+        self::assertSame(['Ada Owner', 'Bola Registrant'], array_map(static fn (array $q): string => (string) $q['parameters']['name'], $this->outbox->queued));
+
+        $this->outbox->queued = [];
+        $this->recorded = [];
+        $this->due = [new UnverifiedDomain(self::DOMAIN, 'example.com', 'namecheap', new \DateTimeImmutable('2026-12-21T09:00:00Z'), 'owner@example.com', 'Ada Owner', 'OWNER@example.com', 'Ada')];
+        $this->reminders()->runOnce();
+        self::assertCount(1, $this->outbox->queued, 'one email per address');
+
+        $this->outbox->queued = [];
+        $this->recorded = [];
+        $this->due = [new UnverifiedDomain(self::DOMAIN, 'example.com', 'namecheap', new \DateTimeImmutable('2026-12-21T09:00:00Z'), null, '', 'new@example.org', 'Bola')];
+        $this->reminders()->runOnce();
+        self::assertSame(['new@example.org'], array_column($this->outbox->queued, 'to'), 'no owner: the registrant is still told');
+    }
 }

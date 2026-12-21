@@ -209,6 +209,12 @@ final class AuditEventType
     public const string DOMAIN_NAMESERVERS_CHANGE_SUCCEEDED = 'domain.nameservers_change_succeeded';
     public const string DOMAIN_NAMESERVERS_CHANGE_FAILED = 'domain.nameservers_change_failed';
     public const string DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF = 'domain.nameservers_change_needs_staff';
+    // Provisioning §4.38, PV-322 to PV-327: never the contact itself.
+    public const string DOMAIN_CONTACT_CHANGE_REQUESTED = 'domain.contact_change_requested';
+    public const string DOMAIN_CONTACT_CHANGE_REFUSED = 'domain.contact_change_refused';
+    public const string DOMAIN_CONTACT_CHANGE_SUCCEEDED = 'domain.contact_change_succeeded';
+    public const string DOMAIN_CONTACT_CHANGE_FAILED = 'domain.contact_change_failed';
+    public const string DOMAIN_CONTACT_CHANGE_NEEDS_STAFF = 'domain.contact_change_needs_staff';
     // Abuse holds (THREAT-MODEL-PROVISIONING.md PV-340): the domain id, the staff member and the category; never the written reason.
     public const string DOMAIN_ABUSE_HOLD_PLACED = 'domain.abuse_hold_placed';
     public const string DOMAIN_ABUSE_HOLD_RELEASED = 'domain.abuse_hold_released';

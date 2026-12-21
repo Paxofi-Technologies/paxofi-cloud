@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Sync\DomainReader;
 use PaxofiCloud\Application\Domains\Sync\DomainReading;
@@ -39,8 +40,10 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * (PV-152 to PV-157, confirmed on OTE). It transfers domains in, locks and
  * unlocks them, and reads their transfer code and transfer state
  * (PV-293 to PV-299); production does not use those calls yet (PV-300).
+ * It changes a domain's contacts with `PUT domains/contacts/update`
+ * (PV-325, PV-328), which production does not use until it is confirmed (PV-333).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker, DomainReader
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, DomainReader
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -138,6 +141,29 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         }
 
         return DomainNameApiNameServerReply::of($response);
+    }
+
+    /**
+     * PV-325, PV-328: a write, behind the DR-4 guard. The same four contacts as
+     * at registration (PV-17), in the register call's shape (DR-1, inferred,
+     * R-3: to be confirmed on OTE before production uses it, PV-333).
+     */
+    public function changeContacts(string $domain, Registrant $registrant): JobOutcome
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::Contacts, [], [
+                'domainName' => $domain,
+                'contacts' => array_map(static fn (string $type): array => self::contact($type, $registrant), self::CONTACT_TYPES),
+            ]);
+        } catch (RegistrarWritesDisabled) {
+            return JobOutcome::needsStaff('writes_disabled');
+        } catch (RegistrarUnavailable $e) {
+            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retry('transport');
+        }
+        $outcome = DomainNameApiNameServerReply::of($response);
+
+        // The registry's refusal of the contact is the customer's to fix, as for name servers.
+        return $outcome->result === JobOutcome::FAILED ? JobOutcome::failed('contacts_refused') : $outcome;
     }
 
     /** PV-152, PV-154: a write, behind the DR-4 guard; only the name and the period are sent. */

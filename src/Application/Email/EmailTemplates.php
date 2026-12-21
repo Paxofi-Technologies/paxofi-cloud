@@ -167,6 +167,8 @@ final readonly class EmailTemplates
         'mfa_reset_completed' => 'Two-step verification was removed after the 24-hour wait, and every other device was signed out. Turn it on again from Security',
         // Provisioning PV-174: names no domain or host.
         'domain_nameservers_changed' => 'A change of name servers was asked for on one of your domains',
+        // Provisioning PV-322: names no domain and no contact.
+        'domain_contact_changed' => 'A change of the owner contact details was asked for on one of your domains',
         // Provisioning PV-279: names no domain; the code itself goes only to the account owner.
         'domain_unlock_requested' => 'One of your domains was asked to be unlocked so it can be transferred to another registrar',
         'domain_transfer_code_requested' => 'The transfer code for one of your domains was asked for; we email it to the account owner only',
@@ -474,6 +476,8 @@ final readonly class EmailTemplates
             // Domain management DM-4: the order and the code only.
             // PV-286: the order and the code only; staff never unlock or read a code.
             'lock_request' => sprintf('A domain lock or transfer code request for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
+            // PV-325, PV-327: the order and the code only; never the contact.
+            'contact_change' => sprintf('A change of the owner contact details for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). Open the order to see the domain and check its zone on the DNS servers.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };

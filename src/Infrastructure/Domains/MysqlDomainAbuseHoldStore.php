@@ -64,6 +64,7 @@ final readonly class MysqlDomainAbuseHoldStore implements DomainAbuseHoldStore
             $this->connection->execute("UPDATE domain_lock_requests SET " . self::WAITING . " AND kind IN ('unlock', 'auth_code')", ['id' => $domainId, 'at' => $at]);
             $this->connection->execute('UPDATE domain_nameserver_changes SET ' . self::WAITING, ['id' => $domainId, 'at' => $at]);
             $this->connection->execute('UPDATE domain_privacy_changes SET ' . self::WAITING, ['id' => $domainId, 'at' => $at]);
+            $this->connection->execute('UPDATE domain_contact_changes SET ' . self::WAITING, ['id' => $domainId, 'at' => $at]);
 
             return $this->result(AbuseHoldResult::DONE, $domain, $id, $category);
         });

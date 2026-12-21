@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Provisioning\Registration;
 
+use PaxofiCloud\Application\Domains\Contacts\DomainContact;
+
 /**
  * The domain's registrant, also used as admin, tech and billing contact
  * (PV-17). Built from the invoice's frozen bill-to details and the account
@@ -66,6 +68,35 @@ final readonly class Registrant
             $region,
             self::optional($line->billToPostcode, 20) ?? '',
             $line->billToCountry,
+            $phone[0],
+            $phone[1],
+        );
+    }
+
+    /**
+     * PV-322, PV-324: a contact the customer changed in My domains, already
+     * checked by DomainContact. Null when the phone cannot be split.
+     */
+    public static function fromContact(DomainContact $contact): ?self
+    {
+        $phone = self::splitPhone($contact->phone);
+        if ($phone === null) {
+            return null;
+        }
+        $words = preg_split('/\s+/u', $contact->fullName) ?: [$contact->fullName];
+        $last = count($words) > 1 ? (string) array_pop($words) : $contact->fullName;
+
+        return new self(
+            implode(' ', $words),
+            $last,
+            $contact->company,
+            $contact->email,
+            $contact->addressLine1,
+            $contact->addressLine2,
+            $contact->city,
+            $contact->region,
+            $contact->postcode,
+            $contact->country,
             $phone[0],
             $phone[1],
         );

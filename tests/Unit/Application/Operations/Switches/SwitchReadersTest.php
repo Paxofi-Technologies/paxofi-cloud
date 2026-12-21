@@ -225,6 +225,6 @@ final class SwitchReadersTest extends TestCase
                 }
             }
         }
-        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out'], array_column(OperatingSwitch::cases(), 'value'));
+        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes'], array_column(OperatingSwitch::cases(), 'value'));
     }
 }
