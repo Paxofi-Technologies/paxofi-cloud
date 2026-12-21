@@ -13,6 +13,8 @@ final readonly class LockRequestResult
     public const string PENDING = 'transfer_out_pending';
     public const string UNCHANGED = 'lock_unchanged';
     public const string TOO_MANY = 'too_many_requests';
+    /** PV-336: the domain is on abuse hold. */
+    public const string SUSPENDED = 'domain_suspended';
     /** PV-306: the daily sync found the domain gone at its registrar; unlock and codes wait for staff. */
     public const string CONTACT_SUPPORT = 'contact_support';
 

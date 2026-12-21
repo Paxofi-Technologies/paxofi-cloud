@@ -58,7 +58,13 @@ final readonly class RuntimeGrants
         // Registrar failover (PV-318): each move of a paid registration to another registrar, written once, never edited.
         'registration_failovers' => ['SELECT', 'INSERT'],
         // Daily domain sync (PV-304): one row per domain, replaced by each read; never deleted, and the domain it names never changes.
-        'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since)'],
+        'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since, verification_read_at, verified, verified_at)'],
+        // Registrant verification reminders (PV-330): written once per stage, never edited.
+        'domain_verification_reminders' => ['SELECT', 'INSERT'],
+        'domain_contact_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        'domain_registrant_contacts' => ['SELECT', 'INSERT'],
+        // Abuse holds (PV-336 to PV-338): placed once; only the registrar-side record and the release move; never deleted.
+        'domain_abuse_holds' => ['SELECT', 'INSERT', 'UPDATE (registrar_hold_by, registrar_hold_at, released_by, released_at, release_reason)'],
         // Confirmed renewals (provisioning PV-146): written once, never edited.
         'domain_renewals' => ['SELECT', 'INSERT'],
         // Transfers in (provisioning PV-261, PV-262, PV-266): the sealed code is written once and only ever cleared; the times move once each.

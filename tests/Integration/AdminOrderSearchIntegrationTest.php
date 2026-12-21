@@ -204,6 +204,34 @@ final class AdminOrderSearchIntegrationTest extends IntegrationTestCase
         self::assertNull($this->search->detail(str_repeat('0', 32)));
     }
 
+    /** PV-341: a transfer order shows the check signals; other orders show none. */
+    public function testATransferOrderShowsTheSignalsForItsCheck(): void
+    {
+        [$one, $two, $three, $bob] = array_keys($this->placed);
+        $pdo = self::pdo();
+        foreach ([$this->placed[$two], $this->placed[$three]] as $orderId) {
+            $pdo->exec("UPDATE order_lines SET kind = 'domain_transfer_in' WHERE order_id = '{$orderId}'");
+        }
+        $pdo->exec("UPDATE orders SET status = 'fulfilled' WHERE id = '{$this->placed[$one]}'");
+        $pdo->exec("UPDATE orders SET status = 'fraud_review', visitor_country = 'GB' WHERE id = '{$this->placed[$three]}'");
+        $pdo->exec("UPDATE accounts SET created_at = '2026-10-01 08:00:00' WHERE id = '" . self::ALICE . "'");
+
+        self::assertNull($this->search->detail($this->placed[$one])['transfer_check'] ?? null);
+        self::assertSame([
+            'account_created_at' => '2026-10-01T08:00:00+00:00',
+            'first_paid_order' => false,
+            'billing_country' => 'NG',
+            'ip_country' => 'GB',
+            'transfers_in_24h' => 2,
+            'domains_on_hold' => 0,
+        ], $this->search->detail($this->placed[$three])['transfer_check'] ?? null);
+
+        $pdo->exec("UPDATE order_lines SET kind = 'domain_transfer_in' WHERE order_id = '{$this->placed[$bob]}'");
+        $check = $this->search->detail($this->placed[$bob])['transfer_check'] ?? null;
+        self::assertIsArray($check);
+        self::assertSame([true, 1], [$check['first_paid_order'] ?? null, $check['transfers_in_24h'] ?? null], 'another account\'s orders never count');
+    }
+
     private static function column(string $sql): mixed
     {
         $statement = self::pdo()->query($sql);

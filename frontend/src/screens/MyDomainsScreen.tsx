@@ -17,11 +17,14 @@ import {
   requestRestore,
   RESTORE_ERRORS,
   UNCHANGEABLE_TEXT,
+  ABUSE_CATEGORY_TEXT,
   type OwnedDomain,
   type Privacy,
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
+import { ContactDialog } from './ContactDialog';
 import { NameServersDialog } from './NameServersDialog';
+import { contactChangeOpen } from '../lib/domainContacts';
 import { DnsDialog } from './DnsDialog';
 import { TransferInDialog } from './TransferInDialog';
 import { TransferOutDialog } from './TransferOutDialog';
@@ -113,6 +116,7 @@ export function MyDomainsScreen({
   const [restoring, setRestoring] = useState<string | null>(null);
   const [dnsFor, setDnsFor] = useState<OwnedDomain | null>(null);
   const [transferOutFor, setTransferOutFor] = useState<OwnedDomain | null>(null);
+  const [contactFor, setContactFor] = useState<OwnedDomain | null>(null);
   const [autoRenew, setAutoRenew] = useState<AutoRenewView | null>(null);
   const [autoOn, setAutoOn] = useState<OwnedDomain | null>(null);
   const [autoTerms, setAutoTerms] = useState(false);
@@ -328,7 +332,33 @@ export function MyDomainsScreen({
                           <button type="button" className="pc-link-button pc-small" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
                             Transfer out
                           </button>
+                          {' · '}
+                          <button
+                            type="button"
+                            className="pc-link-button pc-small"
+                            aria-label={`Owner contact for ${d.name}`}
+                            onClick={() => {
+                              setNotice(null);
+                              setContactFor(d);
+                            }}
+                          >
+                            Owner contact
+                          </button>
+                          {contactChangeOpen(d.contactChange) && <p className="pc-small pc-muted">Owner contact change waiting…</p>}
                         </div>
+                      )}
+                      {/* PV-331: the registrar's email to the domain owner; ICANN rules let it suspend the domain if the link is not clicked. */}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'confirmed' && <p className="pc-small pc-muted">Owner email confirmed</p>}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'waiting' && (
+                        <p className="pc-small">
+                          <Badge tone="warning">Confirm owner email</Badge> The registrar emailed the domain owner a link. Click it by {dateText(d.verification.confirmBy)}, or
+                          the registrar may suspend the domain. Check the spam folder too.
+                        </p>
+                      )}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'not_confirmed' && (
+                        <p className="pc-small">
+                          <Badge tone="danger">Owner email not confirmed</Badge> The registrar may suspend this domain. Contact support and we will send the email again.
+                        </p>
                       )}
                     </td>
                     <td>{dateText(d.expiresAt)}</td>
@@ -344,6 +374,13 @@ export function MyDomainsScreen({
                         </p>
                       )}
                       {renewalState(d) === 'expired' && <p className="pc-small pc-muted">This domain is no longer registered to you.</p>}
+                      {/* PV-339: on abuse hold; renewal stays allowed so the domain is not lost. */}
+                      {d.suspended !== null && (
+                        <p className="pc-small">
+                          <Badge tone="danger">Suspended: contact support</Badge> We received a report that this domain is used for {ABUSE_CATEGORY_TEXT[d.suspended]}. Unlocking,
+                          transfer codes, name server and privacy changes are paused while we look into it. You can still renew it.
+                        </p>
+                      )}
                       {/* PV-306: renewing and transfer codes wait until staff have checked. */}
                       {d.goneAtRegistrar && (
                         <p className="pc-small">
@@ -437,7 +474,7 @@ export function MyDomainsScreen({
                       {nameServerChangeOpen(d.nameServers) && <p className="pc-small pc-muted">Changing…</p>}
                       {nameServerProblem(d.nameServers) && <p className="pc-small pc-muted">{nameServerProblem(d.nameServers)}</p>}
                       {!d.nameServers.changeable && <p className="pc-small pc-muted">Name server changes are not available for this domain yet</p>}
-                      {canManage && d.nameServers.changeable && !changesClosed(d) && (
+                      {canManage && d.nameServers.changeable && !changesClosed(d) && d.suspended === null && (
                         <div>
                           <Button
                             variant="secondary"
@@ -462,7 +499,7 @@ export function MyDomainsScreen({
                       {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
                     <td>
-                      {canManage && d.changeable && !changesClosed(d) && (
+                      {canManage && d.changeable && !changesClosed(d) && d.suspended === null && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
                           {d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>
@@ -512,6 +549,21 @@ export function MyDomainsScreen({
           if (updated) setDomains((list) => list?.map((d) => (d.id === updated.id ? updated : d)) ?? list);
           setNotice(`We are changing the name servers for ${nsFor?.name ?? 'your domain'}. This usually takes a few minutes, then up to 48 hours to reach everyone. We have emailed you about it.`);
           setNsFor(null);
+        }}
+      />
+
+      <ContactDialog
+        domain={contactFor}
+        csrfToken={csrfToken}
+        mfaEnabled={mfaEnabled}
+        fetchImpl={fetchImpl}
+        onClose={() => setContactFor(null)}
+        onDone={(name) => {
+          setDomains((list) =>
+            list?.map((d) => (d.id === contactFor?.id ? { ...d, contactChange: { state: 'queued', code: null, requestedAt: new Date().toISOString() } } : d)) ?? list,
+          );
+          setNotice(`We are changing the owner contact for ${name}. This usually takes a few minutes. If you changed the email address, look for the registrar's email and click its link within 15 days. We have emailed you about it.`);
+          setContactFor(null);
         }}
       />
 

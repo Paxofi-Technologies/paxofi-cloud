@@ -292,6 +292,46 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'owner_name' => $owner['name'] ?? null,
                 'owner_email' => $owner['email'] ?? null,
             ],
+            // PV-341: what helps the person checking a transfer in decide; only for orders with a transfer line.
+            'transfer_check' => in_array('domain_transfer_in', array_column($lines, 'kind'), true) ? $this->transferCheck($order) : null,
+        ];
+    }
+
+    /**
+     * PV-341: signals for the transfer check, from data already stored. None
+     * refuses anything by itself (PV-342). The IP country is the one the order
+     * was placed from; no payment IP is stored.
+     *
+     * @param array<string, mixed> $order
+     * @return array{account_created_at: string, first_paid_order: bool, billing_country: string, ip_country: ?string, transfers_in_24h: int, domains_on_hold: int}
+     */
+    private function transferCheck(array $order): array
+    {
+        $row = $this->repository->fetchAll(
+            "SELECT a.created_at,
+                    (SELECT COUNT(*) FROM orders p WHERE p.account_id = a.id AND p.id <> :order AND p.placed_at < :placed_a
+                       AND p.status IN ('paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled')) AS earlier_paid,
+                    (SELECT COUNT(*) FROM order_lines l JOIN orders t ON t.id = l.order_id
+                       WHERE t.account_id = a.id AND l.kind = 'domain_transfer_in'
+                         AND t.placed_at > :placed_b - INTERVAL 24 HOUR AND t.placed_at <= :placed_c) AS transfers_24h,
+                    (SELECT COUNT(*) FROM domain_abuse_holds h WHERE h.account_id = a.id AND h.released_at IS NULL) AS on_hold
+             FROM accounts a WHERE a.id = :account",
+            [
+                'order' => Row::string($order, 'id'),
+                'placed_a' => Row::string($order, 'placed_at'),
+                'placed_b' => Row::string($order, 'placed_at'),
+                'placed_c' => Row::string($order, 'placed_at'),
+                'account' => Row::string($order, 'account_id'),
+            ],
+        )[0] ?? [];
+
+        return [
+            'account_created_at' => self::time(Row::string($row, 'created_at')),
+            'first_paid_order' => Row::int($row, 'earlier_paid') === 0,
+            'billing_country' => Row::string($order, 'billing_country'),
+            'ip_country' => self::nullableString($order, 'visitor_country'),
+            'transfers_in_24h' => Row::int($row, 'transfers_24h'),
+            'domains_on_hold' => Row::int($row, 'on_hold'),
         ];
     }
 

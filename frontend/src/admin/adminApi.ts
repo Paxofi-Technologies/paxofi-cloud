@@ -1,5 +1,5 @@
 import { postJson, type ApiResult } from '../lib/api';
-import { parseDomain, type OwnedDomain } from '../lib/myDomains';
+import { parseDomain, type AbuseCategory, type OwnedDomain } from '../lib/myDomains';
 
 /**
  * Client for the staff admin API (identity threat model §6.18). It answers
@@ -1555,6 +1555,46 @@ export interface AdminOrderDomain extends OwnedDomain {
   lastCode: string | null;
   /** PV-305: the expiry we hold; expiresAt is the earlier of it and a recent registrar date. */
   ourExpiresAt: string;
+  /** PV-339: the open abuse hold, in full for staff. */
+  abuseHold: AdminAbuseHold | null;
+}
+
+/** PV-336 to PV-338: an open abuse hold as staff see it. */
+export interface AdminAbuseHold {
+  id: string;
+  category: AbuseCategory;
+  reason: string;
+  placedBy: string;
+  placedAt: string;
+  registrarHoldBy: string | null;
+  registrarHoldAt: string | null;
+}
+
+export const ABUSE_HOLD_CATEGORIES: readonly { value: AbuseCategory; label: string }[] = [
+  { value: 'phishing', label: 'Phishing' },
+  { value: 'malware', label: 'Malware' },
+  { value: 'botnet', label: 'Botnet' },
+  { value: 'spam', label: 'Spam' },
+  { value: 'illegal_content', label: 'Illegal content' },
+  { value: 'fraud', label: 'Fraud' },
+  { value: 'other', label: 'Other breach of the AUP' },
+];
+
+function abuseHoldOf(value: unknown): AdminAbuseHold | null {
+  const h = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+  const category = ABUSE_HOLD_CATEGORIES.find((c) => c.value === h?.category)?.value;
+  if (h === null || category === undefined || typeof h.id !== 'string' || typeof h.reason !== 'string' || typeof h.placed_by !== 'string' || typeof h.placed_at !== 'string') {
+    return null;
+  }
+  return {
+    id: h.id,
+    category,
+    reason: h.reason,
+    placedBy: h.placed_by,
+    placedAt: h.placed_at,
+    registrarHoldBy: typeof h.registrar_hold_by === 'string' ? h.registrar_hold_by : null,
+    registrarHoldAt: typeof h.registrar_hold_at === 'string' ? h.registrar_hold_at : null,
+  };
 }
 
 function orderDomainRow(raw: unknown): AdminOrderDomain | null {
@@ -1563,12 +1603,31 @@ function orderDomainRow(raw: unknown): AdminOrderDomain | null {
   if (domain === null || r === null || typeof r.registrar !== 'string') return null;
   const change = typeof r.change === 'object' && r.change !== null ? (r.change as Record<string, unknown>) : null;
   const code = change !== null && typeof change.code === 'string' && /^[a-z][a-z_]{0,31}$/.test(change.code) ? change.code : null;
-  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code, ourExpiresAt: typeof r.our_expires_at === 'string' ? r.our_expires_at : domain.expiresAt };
+  return {
+    ...domain,
+    registrar: r.registrar,
+    simulated: r.simulated === true,
+    lastCode: code,
+    ourExpiresAt: typeof r.our_expires_at === 'string' ? r.our_expires_at : domain.expiresAt,
+    abuseHold: abuseHoldOf(r.abuse_hold),
+  };
 }
 
 /** Provisioning PV-123: ask for a registered domain to be made private, with a reason. There is no switch to public. */
 export const makeDomainPrivate = (csrfToken: string, body: { domain_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/domains/make-private`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** PV-336: put a domain on abuse hold, with a category, a reason and the member's own fresh code. */
+export const placeAbuseHold = (csrfToken: string, body: { domain_id: string; category: AbuseCategory; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domains/abuse-hold`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** PV-337: record that the hold was also put on in the registrar's own dashboard. */
+export const recordRegistrarHold = (csrfToken: string, body: { domain_id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domains/abuse-hold/registrar`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** PV-338: lift a hold; a different member from the one who placed it. */
+export const releaseAbuseHold = (csrfToken: string, body: { domain_id: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/domains/abuse-hold/release`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export interface AdminOrderDetail {
   order: {
@@ -1607,6 +1666,33 @@ export interface AdminOrderDetail {
   compensation: AdminOrderCompensation | null;
   customer: { accountId: string; ownerName: string | null; ownerEmail: string | null };
   domains: AdminOrderDomain[];
+  /** PV-341: signals for the transfer check; null when the order has no transfer in. */
+  transferCheck: AdminTransferCheck | null;
+}
+
+export interface AdminTransferCheck {
+  accountCreatedAt: string;
+  firstPaidOrder: boolean;
+  billingCountry: string;
+  /** The country of the IP the order was placed from. */
+  ipCountry: string | null;
+  transfersIn24h: number;
+  domainsOnHold: number;
+}
+
+function transferCheckOf(value: unknown): AdminTransferCheck | null {
+  const t = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+  if (t === null || typeof t.account_created_at !== 'string' || typeof t.billing_country !== 'string' || typeof t.transfers_in_24h !== 'number' || typeof t.domains_on_hold !== 'number') {
+    return null;
+  }
+  return {
+    accountCreatedAt: t.account_created_at,
+    firstPaidOrder: t.first_paid_order === true,
+    billingCountry: t.billing_country,
+    ipCountry: typeof t.ip_country === 'string' ? t.ip_country : null,
+    transfersIn24h: t.transfers_in_24h,
+    domainsOnHold: t.domains_on_hold,
+  };
 }
 
 export type AdminOrderResult = { kind: 'loaded'; detail: AdminOrderDetail } | { kind: 'not_found' } | { kind: 'forbidden' } | { kind: 'throttled' } | { kind: 'failed' };
@@ -1797,6 +1883,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
       compensation: compensationRow(body?.compensation),
       customer: { accountId: c.account_id, ownerName: nullableString(c.owner_name), ownerEmail: nullableString(c.owner_email) },
       domains: (Array.isArray(body?.domains) ? body.domains : []).map(orderDomainRow).filter((d): d is AdminOrderDomain => d !== null),
+      transferCheck: transferCheckOf(body?.transfer_check),
     },
   };
 }

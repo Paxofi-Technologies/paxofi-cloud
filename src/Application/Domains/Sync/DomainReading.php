@@ -30,12 +30,14 @@ final readonly class DomainReading
         public string $outcome,
         public ?\DateTimeImmutable $expiry,
         public ?string $code,
+        /** PV-331: the registrar's id for the registrant contact, for VerificationReader only; never kept. */
+        public ?string $registrantHandle = null,
     ) {
     }
 
-    public static function found(\DateTimeImmutable $expiry): self
+    public static function found(\DateTimeImmutable $expiry, ?string $registrantHandle = null): self
     {
-        return new self(self::FOUND, $expiry->setTimezone(new \DateTimeZone('UTC')), null);
+        return new self(self::FOUND, $expiry->setTimezone(new \DateTimeZone('UTC')), null, $registrantHandle);
     }
 
     public static function notAtRegistrar(): self

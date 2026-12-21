@@ -46,6 +46,7 @@ final class ProvisioningStaffAlerts
     public const string RESTORE_REQUEST = 'restore_request';
     public const string DNS_CHANGE = 'dns_change';
     public const string LOCK_REQUEST = 'lock_request';
+    public const string CONTACT_CHANGE = 'contact_change';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -90,6 +91,12 @@ final class ProvisioningStaffAlerts
     public function nameServerChangeNeedsStaff(string $orderId, string $code): void
     {
         $this->alert(self::NAMESERVER_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
+    }
+
+    /** PV-325: the provider worker has just recorded a contact change as needs_staff. */
+    public function contactChangeNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::CONTACT_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
     }
 
     /** PV-286: the provider worker has just recorded a lock or transfer code request as needs_staff. */

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
+use PaxofiCloud\Application\Domains\Abuse\AbuseHoldResult;
 use PaxofiCloud\Infrastructure\Database\GrantsRefused;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
@@ -245,6 +247,18 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertSame(['found', '2028-01-30', '2028-01-30', null], [$last->code, $last->registryExpiry?->format('Y-m-d'), $last->differsExpiry?->format('Y-m-d'), $last->missingSince]);
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domain_registry_reads'), 'one row per domain');
 
+        self::assertTrue(self::syncDue($store, $now, 'simulated:domainnameapi')[0]->wantsVerification ?? false, 'PV-331: nothing confirmed yet');
+        $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-25 hours'), 'found', null, null, null, null, null, null, $now->modify('-25 hours'), true, $now->modify('-3 days')));
+        $last = self::syncDue($store, $now, 'simulated:domainnameapi')[0] ?? null;
+        self::assertNotNull($last);
+        self::assertSame([false, true, '2026-12-18'], [$last->wantsVerification, $last->last?->verified, $last->last?->verifiedAt?->format('Y-m-d')], 'confirmed since it was registered');
+        try {
+            $app->exec("UPDATE domain_registry_reads SET verified = 0 WHERE domain_id = REPEAT('a', 32)");
+            self::fail('An unconfirmed registrant was kept with a confirmation date.');
+        } catch (PDOException $e) {
+            self::assertSame(3819, $e->errorInfo[1] ?? null, 'the table refuses it');
+        }
+
         // Gone: read again only after a week.
         $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-2 days'), 'not_at_registrar', null, $now->modify('-3 days'), $now->modify('-2 days'), null, null, null));
         self::assertSame([], self::syncDue($store, $now, 'simulated:domainnameapi'));
@@ -252,6 +266,32 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'DELETE FROM domain_registry_reads');
         self::assertDenied($app, "UPDATE domain_registry_reads SET domain_id = REPEAT('b', 32)");
         self::assertDenied($app, "UPDATE domains SET expires_at = '2030-01-01'");
+    }
+
+    public function testTheRuntimeUserPlacesAndLiftsAnAbuseHoldButNeverRewritesOrRemovesIt(): void
+    {
+        // Provisioning PV-336 to PV-338: the store's own statements, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+        self::pdo()->exec("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, registered_at, expires_at)
+                    VALUES (REPEAT('a', 32), REPEAT('d', 32), REPEAT('o', 32), 1, 'grants-test.com', 'domainnameapi', NULL, 1, '2026-12-12 10:00:00', '2027-12-12 10:00:00')");
+
+        $app = self::runtime();
+        $runtime = new PdoConnection($app);
+        $store = new MysqlDomainAbuseHoldStore($runtime, new PdoRepository($app), new TransactionManager($runtime));
+        $now = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
+        $domain = str_repeat('a', 32);
+
+        self::assertSame(AbuseHoldResult::DONE, $store->place($domain, 'phishing', 'Report from the registrar', str_repeat('1', 32), $now)->result);
+        self::assertSame(AbuseHoldResult::DONE, $store->recordRegistrarHold($domain, str_repeat('1', 32), $now)->result);
+        self::assertSame(AbuseHoldResult::DONE, $store->release($domain, 'Resolved', str_repeat('2', 32), $now)->result);
+        self::assertNull($store->open($domain));
+
+        self::assertDenied($app, 'DELETE FROM domain_abuse_holds');
+        self::assertDenied($app, "UPDATE domain_abuse_holds SET category = 'spam'");
+        self::assertDenied($app, "UPDATE domain_abuse_holds SET reason = 'x'");
+        self::assertDenied($app, "UPDATE domain_abuse_holds SET placed_by = REPEAT('2', 32)");
     }
 
     public function testTheRuntimeUserReadsAndRecordsARenewalOnceButNeverRewritesIt(): void

@@ -26,6 +26,8 @@ final class InMemoryDomainLocks implements DomainLockStore
     public array $transfers = [];
     /** @var array<string, true> PV-306: domains the daily sync found gone at their registrar */
     public array $gone = [];
+    /** @var array<string, true> PV-336: domains on abuse hold */
+    public array $held = [];
     /** @var array<string, string> account => owner identity */
     public array $owners = [];
     /** @var array<string, array{email: string, name: string}> account => verified owner contact */
@@ -95,6 +97,9 @@ final class InMemoryDomainLocks implements DomainLockStore
         }
         if (isset($this->gone[$request->domainId]) && $request->kind !== LockRequest::LOCK) {
             return new LockRequestResult(LockRequestResult::CONTACT_SUPPORT);
+        }
+        if (isset($this->held[$request->domainId]) && $request->kind !== LockRequest::LOCK) {
+            return new LockRequestResult(LockRequestResult::SUSPENDED);
         }
         $isCode = $request->kind === LockRequest::AUTH_CODE;
         if ($isCode ? $state->codeOpen : $state->openLockKind !== null) {

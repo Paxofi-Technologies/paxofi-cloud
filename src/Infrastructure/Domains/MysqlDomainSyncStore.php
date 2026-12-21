@@ -14,6 +14,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * The daily sync's reads and its one row per domain (THREAT-MODEL-PROVISIONING.md
  * PV-303, PV-304). Our expiry is the latest renewal's, or the registration's.
+ * A domain wants its registrant verification read (PV-331) unless it is .ng
+ * or a read since the registrar's 15 days last started found it confirmed.
  */
 final readonly class MysqlDomainSyncStore implements DomainSyncStore
 {
@@ -44,7 +46,9 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
         }
         $rows = $this->repository->fetchAll(
             'SELECT d.id, d.account_id, d.name, d.registrar, d.simulated, ' . self::EXPIRY . ' AS expires_at,
-                    s.read_at, s.code, s.registry_expiry, s.missing_since, s.gone_at, s.differs_expiry, s.differs_told_expiry, s.unknown_since
+                    s.read_at, s.code, s.registry_expiry, s.missing_since, s.gone_at, s.differs_expiry, s.differs_told_expiry, s.unknown_since,
+                    s.verification_read_at, s.verified, s.verified_at,
+                    CASE WHEN d.name LIKE \'%.ng\' OR ' . MysqlVerificationReminderStore::CONFIRMED . ' THEN 0 ELSE 1 END AS wants_verification
              FROM domains d
              LEFT JOIN domain_registry_reads s ON s.domain_id = d.id
              WHERE (' . implode(' OR ', $kinds) . ') AND ' . self::NOT_LEFT . '
@@ -70,6 +74,9 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
                 self::time($row, 'differs_expiry'),
                 self::time($row, 'differs_told_expiry'),
                 self::time($row, 'unknown_since'),
+                self::time($row, 'verification_read_at'),
+                ($row['verified'] ?? null) === null ? null : Row::int($row, 'verified') === 1,
+                self::time($row, 'verified_at'),
             );
 
             return new SyncDomain(
@@ -80,6 +87,7 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
                 Row::int($row, 'simulated') === 1,
                 self::time($row, 'expires_at') ?? throw new \UnexpectedValueException('A domain has no expiry.'),
                 $last,
+                Row::int($row, 'wants_verification') === 1,
             );
         }, $rows);
     }
@@ -87,11 +95,14 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
     public function save(RegistryRead $read): void
     {
         $this->connection->execute(
-            'INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since)
-             VALUES (:domain_id, :read_at, :code, :registry_expiry, :missing_since, :gone_at, :differs_expiry, :differs_told_expiry, :unknown_since)
+            'INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since,
+                verification_read_at, verified, verified_at)
+             VALUES (:domain_id, :read_at, :code, :registry_expiry, :missing_since, :gone_at, :differs_expiry, :differs_told_expiry, :unknown_since,
+                :verification_read_at, :verified, :verified_at)
              ON DUPLICATE KEY UPDATE read_at = VALUES(read_at), code = VALUES(code), registry_expiry = VALUES(registry_expiry),
                 missing_since = VALUES(missing_since), gone_at = VALUES(gone_at), differs_expiry = VALUES(differs_expiry),
-                differs_told_expiry = VALUES(differs_told_expiry), unknown_since = VALUES(unknown_since)',
+                differs_told_expiry = VALUES(differs_told_expiry), unknown_since = VALUES(unknown_since),
+                verification_read_at = VALUES(verification_read_at), verified = VALUES(verified), verified_at = VALUES(verified_at)',
             [
                 'domain_id' => $read->domainId,
                 'read_at' => self::utc($read->readAt),
@@ -102,6 +113,9 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
                 'differs_expiry' => self::date($read->differsExpiry),
                 'differs_told_expiry' => self::date($read->differsToldExpiry),
                 'unknown_since' => $read->unknownSince === null ? null : self::utc($read->unknownSince),
+                'verification_read_at' => $read->verificationReadAt === null ? null : self::utc($read->verificationReadAt),
+                'verified' => $read->verified === null ? null : ($read->verified ? 1 : 0),
+                'verified_at' => $read->verifiedAt === null ? null : self::utc($read->verifiedAt),
             ],
         );
     }

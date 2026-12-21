@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Support;
 
+use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Application\Domains\Privacy\ClaimedPrivacyChange;
@@ -36,6 +37,8 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $registryExpiry = [];
     /** @var array<string, true> PV-306: domains the daily sync found gone at their registrar */
     public array $gone = [];
+    /** @var array<string, AbuseHoldView> PV-336: domains on abuse hold */
+    public array $held = [];
     /** @var array<string, OpenRenewal> domain id => open renewal order */
     public array $openRenewals = [];
     /**
@@ -81,6 +84,9 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             return new PrivacyRequestResult(PrivacyRequestResult::NOT_FOUND);
         }
         $result = static fn (string $r, int $retry = 0): PrivacyRequestResult => new PrivacyRequestResult($r, null, $domain->accountId, $domain->orderId, $retry);
+        if ($domain->abuseHold !== null) {
+            return $result(PrivacyRequestResult::SUSPENDED);
+        }
         if ($domain->unchangeable !== null) {
             return $result(PrivacyRequestResult::UNAVAILABLE);
         }
@@ -197,6 +203,7 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             $this->restoreRequestedFor($id),
             $this->registryExpiry[$id] ?? null,
             isset($this->gone[$id]),
+            $this->held[$id] ?? null,
         );
     }
 

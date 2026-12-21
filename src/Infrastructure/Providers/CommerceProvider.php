@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
@@ -42,8 +43,11 @@ use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
+use PaxofiCloud\Http\Controllers\DomainContactsController;
 use PaxofiCloud\Http\Controllers\DomainTransferOutController;
+use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainContactStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
@@ -326,6 +330,21 @@ final class CommerceProvider implements Provider
             ));
         });
         // Domain lock and transfer out (THREAT-MODEL-PROVISIONING.md §4.33): requests are queued here; the provider worker sends them and emails the code.
+        $container->singleton(DomainContactsController::class, static function (Container $c): DomainContactsController {
+            $env = Resolve::get($c, Configuration::class)->get('app.env');
+
+            return new DomainContactsController(new DomainContacts(
+                new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                Resolve::get($c, AccountRoles::class),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                // PV-328, PV-333, OS-1: confirmed calls only, and only while the registrar's contact switch is on.
+                self::switchedOn($c, OperatingSwitch::ContactChanges, DomainContacts::availableIn(is_string($env) ? $env : '')),
+                Resolve::get($c, SignInAlerts::class),
+                // PV-323, T-70: held for 48 hours after the owner's address changed.
+                new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
+        });
         $container->singleton(DomainTransferOutController::class, static function (Container $c): DomainTransferOutController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
             $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));

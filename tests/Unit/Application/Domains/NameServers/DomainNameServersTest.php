@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Application\Domains\NameServers;
 
+use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServers;
@@ -111,6 +112,15 @@ final class DomainNameServersTest extends TestCase
         self::assertSame(AuditEventType::DOMAIN_NAMESERVERS_CHANGE_REFUSED, $this->audit->events[1]->type);
         self::assertSame(DomainNameServersRefused::NEEDS_GLUE, $this->audit->events[1]->details['reason'] ?? null);
         self::assertSame([], $this->outbox->queued);
+    }
+
+    /** PV-336: no name server change while the domain is on abuse hold. */
+    public function testADomainOnAbuseHoldKeepsItsNameServers(): void
+    {
+        $this->domains->held[self::DOMAIN] = new AbuseHoldView('h1000000000000000000000000000001', 'phishing', 'r', 'b1000000000000000000000000000001', new \DateTimeImmutable('2026-12-20T09:00:00Z'));
+
+        self::assertSame(DomainNameServersRefused::SUSPENDED, $this->refusal(['domain_id' => self::DOMAIN, 'nameservers' => ['a.b.co', 'c.d.co']])->reason);
+        self::assertSame([], $this->domains->nameServerChanges);
     }
 
     public function testAnotherAccountsDomainIsNotFoundLikeAnUnknownOne(): void

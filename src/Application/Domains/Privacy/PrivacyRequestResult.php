@@ -13,6 +13,8 @@ final readonly class PrivacyRequestResult
     public const string PENDING = 'privacy_change_pending';
     public const string UNCHANGED = 'privacy_unchanged';
     public const string TOO_MANY = 'too_many_requests';
+    /** PV-336: the domain is on abuse hold. */
+    public const string SUSPENDED = 'domain_suspended';
 
     public function __construct(
         public string $result,

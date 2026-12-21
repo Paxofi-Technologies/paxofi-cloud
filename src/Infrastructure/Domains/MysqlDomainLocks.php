@@ -119,6 +119,10 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             if ($domain->goneAtRegistrar && $request->kind !== LockRequest::LOCK) {
                 return new LockRequestResult(LockRequestResult::CONTACT_SUPPORT);
             }
+            // PV-336: on abuse hold; locking stays allowed, unlock and codes do not.
+            if ($domain->abuseHold !== null && $request->kind !== LockRequest::LOCK) {
+                return new LockRequestResult(LockRequestResult::SUSPENDED);
+            }
             $isCode = $request->kind === LockRequest::AUTH_CODE;
             if ($isCode ? $state->codeOpen : $state->openLockKind !== null) {
                 return new LockRequestResult(LockRequestResult::PENDING);

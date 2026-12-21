@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Domains\Sync\DomainReading;
+use PaxofiCloud\Application\Domains\Sync\RegistrantVerification;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
@@ -27,6 +28,7 @@ final class DomainNameApiRenewalReply
 
     /** PV-153: DomainNameAPI's info dates carry no offset and are Turkey time (UTC+3, the OTE run). */
     private const string DEFAULT_OFFSET = '+03:00';
+    private const string HANDLE = '/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/';
     private const string DATE = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})?$/';
 
     public static function ofRenew(ProviderResponse $response, RenewalRequest $request): JobOutcome
@@ -63,7 +65,7 @@ final class DomainNameApiRenewalReply
             $name = $body['domainName'] ?? $body['name'] ?? null;
             $expiry = is_string($name) && strtolower($name) === $domain ? self::date($body['expirationDate'] ?? null) : null;
 
-            return $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
+            return $expiry !== null ? DomainReading::found($expiry, self::registrantHandle($body ?? [])) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
         }
         if ($status === 404 || self::errorCode($body) === self::DOMAIN_NOT_FOUND) {
             return DomainReading::notAtRegistrar();
@@ -74,6 +76,66 @@ final class DomainNameApiRenewalReply
             $status === 429 => DomainReading::unknown(DomainReading::RATE_LIMITED),
             default => DomainReading::unknown(DomainReading::REGISTRAR_ERROR),
         };
+    }
+
+    /**
+     * PV-331: the handle of the one Registrant contact in a `domains/info`
+     * reply, or null when there is not exactly one well-formed handle.
+     *
+     * @param array<array-key, mixed> $body
+     */
+    public static function registrantHandle(array $body): ?string
+    {
+        $contacts = $body['contacts'] ?? null;
+        if (!is_array($contacts)) {
+            return null;
+        }
+        $handles = [];
+        foreach ($contacts as $contact) {
+            if (is_array($contact) && is_string($contact['contactType'] ?? null) && strcasecmp($contact['contactType'], 'Registrant') === 0) {
+                $handle = $contact['handle'] ?? null;
+                $handles[] = is_string($handle) && preg_match(self::HANDLE, $handle) === 1 ? $handle : null;
+            }
+        }
+
+        return count($handles) === 1 ? $handles[0] : null;
+    }
+
+    /**
+     * PV-331: a `contacts/verification/check` reply. The newest Email row
+     * decides; with none, or a row without a yes/no answer, it is unknown.
+     */
+    public static function verification(ProviderResponse $response): ?RegistrantVerification
+    {
+        if ($response->status < 200 || $response->status > 299) {
+            return null;
+        }
+        $results = self::json($response)['results'] ?? null;
+        if (!is_array($results)) {
+            return null;
+        }
+        $newest = null;
+        $newestAt = null;
+        foreach ($results as $row) {
+            if (!is_array($row) || !is_string($row['fieldType'] ?? null) || strcasecmp($row['fieldType'], 'Email') !== 0) {
+                continue;
+            }
+            $created = self::date($row['createdDate'] ?? null);
+            if ($created === null) {
+                return null;
+            }
+            if ($newestAt === null || $created > $newestAt) {
+                $newest = $row;
+                $newestAt = $created;
+            }
+        }
+        if ($newest === null || !is_bool($newest['isUserVerified'] ?? null)) {
+            return null;
+        }
+
+        return $newest['isUserVerified']
+            ? new RegistrantVerification(true, self::date($newest['userVerificationDate'] ?? null))
+            : new RegistrantVerification(false, null);
     }
 
     /** PV-153: the only date shapes accepted; anything else is "no date". */

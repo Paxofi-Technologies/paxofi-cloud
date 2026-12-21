@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Application\Domains\Privacy;
 
+use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
@@ -285,6 +286,24 @@ final class DomainPrivacyTest extends TestCase
         self::assertSame([], $this->codesChecked, 'a malformed request never spends a code');
         self::assertSame('step_up_failed', $this->refusal(fn () => $this->staff()->makePrivate(self::OPERATOR, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'reason' => 'r', 'code' => '000000'])));
         self::assertSame([], $this->store->changes);
+    }
+
+    /** PV-336: no privacy change by the customer or staff while the domain is on abuse hold; the customer sees the category only. */
+    public function testADomainOnAbuseHoldKeepsItsPrivacy(): void
+    {
+        $this->store->domain(self::DOMAIN, self::ACCOUNT, 'example.com', registered: WhoisPrivacy::Public);
+        $this->store->held[self::DOMAIN] = new AbuseHoldView('h1000000000000000000000000000001', 'phishing', 'r', 'b1000000000000000000000000000001', new \DateTimeImmutable('2026-12-20T09:00:00Z'));
+
+        self::assertSame('domain_suspended', $this->refusal(fn () => $this->ask(['privacy' => 'private', 'consent' => false])));
+        self::assertSame('domain_suspended', $this->refusal(fn () => $this->staff()->makePrivate(self::OPERATOR, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'reason' => 'r', 'code' => self::GOOD_CODE])));
+        self::assertSame([], $this->store->changes);
+        $domain = $this->store->find(self::ACCOUNT, self::DOMAIN);
+        self::assertNotNull($domain);
+        $customer = $domain->toArray();
+        self::assertSame('phishing', $customer['suspended']);
+        self::assertStringNotContainsString('b1000000000000000000000000000001', (string) json_encode($customer), 'PV-339: not who placed it');
+        self::assertArrayHasKey('abuse_hold', $domain->toStaffArray());
+        self::assertSame('r', $domain->abuseHold?->reason);
     }
 
     public function testStaffActionsAreThrottled(): void

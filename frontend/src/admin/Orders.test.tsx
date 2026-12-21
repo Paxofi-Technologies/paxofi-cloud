@@ -870,6 +870,28 @@ describe('OrdersPage (PY-21)', () => {
       expect(within(dialog).getByText(/checked by a person before it starts/)).toBeInTheDocument();
       expect(within(dialog).queryByText(/lower tax rate/)).toBeNull();
     });
+
+    it('shows the transfer check signals, flagging what differs, without refusing anything (PV-341, PV-342)', async () => {
+      const user = userEvent.setup();
+      const transfer = {
+        ...held,
+        lines: [{ ...detail.lines[0], kind: 'domain_transfer_in' }],
+        transfer_check: { account_created_at: '2026-12-20T08:00:00+00:00', first_paid_order: true, billing_country: 'NG', ip_country: 'GB', transfers_in_24h: 5, domains_on_hold: 1 },
+      };
+      render(
+        <OrdersPage
+          fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: transfer } })}
+          session={member(['customer.view', 'provisioning.job.manage'])}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const signals = await screen.findByLabelText('Transfer check signals');
+      expect(signals).toHaveTextContent('NG / GB');
+      expect(within(signals).getByText('Different')).toBeInTheDocument();
+      expect(within(signals).getByText('Many')).toBeInTheDocument();
+      expect(within(signals).getByText('Yes')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Release for delivery' })).toBeEnabled();
+    });
   });
 
   describe('Staff actions on provisioning jobs (Provisioning PV-25 to PV-32)', () => {
@@ -1064,6 +1086,92 @@ describe('OrdersPage (PY-21)', () => {
       expect(within(row('paxofi-same.com')).queryByText(/Registrar expiry/)).toBeNull();
     });
 
+    it('places, records and lifts an abuse hold, and never offers the placer the lift (PV-336 to PV-339)', async () => {
+      const user = userEvent.setup();
+      const ME = 'b1000000000000000000000000000001';
+      const registered = (over: Record<string, unknown>) => ({
+        id: 'f1000000000000000000000000000001',
+        name: 'paxofi-test.com',
+        expires_at: '2027-11-20T10:00:00+00:00',
+        privacy: 'public',
+        change: null,
+        changeable: true,
+        unchangeable_reason: null,
+        registrar: 'namecheap',
+        simulated: false,
+        ...over,
+      });
+      const hold = (placedBy: string) => ({
+        id: 'h1000000000000000000000000000001',
+        category: 'phishing',
+        reason: 'Registrar report 4411',
+        placed_by: placedBy,
+        placed_at: '2026-12-21T09:00:00+00:00',
+        registrar_hold_by: null,
+        registrar_hold_at: null,
+      });
+      const domains = [
+        registered({}),
+        registered({ id: 'f2000000000000000000000000000002', name: 'paxofi-mine.com', suspended: 'phishing', abuse_hold: hold(ME) }),
+        registered({ id: 'f3000000000000000000000000000003', name: 'paxofi-theirs.com', suspended: 'phishing', abuse_hold: hold('b2000000000000000000000000000002') }),
+      ];
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
+        'POST /admin-api/v1/domains/abuse-hold': { status: 200, body: { abuse_hold: hold(ME) } },
+        'POST /admin-api/v1/domains/abuse-hold/release': { status: 409, body: { type: 'about:blank', title: 'second_person_required', status: 409, code: 'second_person_required' } },
+      });
+      const abuse = { ...member(['customer.view', 'service.suspend.abuse', 'provisioning.job.manage']), id: ME } as StaffSession;
+      render(<OrdersPage fetchImpl={fetchImpl} session={abuse} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
+      const row = (name: string) => within(table).getByText(name).closest('tr') as HTMLElement;
+
+      expect(within(row('paxofi-mine.com')).getByText('Abuse hold: Phishing')).toBeInTheDocument();
+      expect(row('paxofi-mine.com')).toHaveTextContent('Registrar report 4411');
+      expect(row('paxofi-mine.com')).toHaveTextContent('Not yet recorded at the registrar.');
+      expect(within(row('paxofi-mine.com')).queryByRole('button', { name: 'Lift hold' })).toBeNull();
+      expect(row('paxofi-mine.com')).toHaveTextContent('Another member must lift a hold you placed.');
+      expect(within(row('paxofi-mine.com')).queryByRole('button', { name: 'Make WHOIS private' })).toBeNull();
+      expect(within(row('paxofi-theirs.com')).getByRole('button', { name: 'Lift hold' })).toBeInTheDocument();
+      expect(within(row('paxofi-theirs.com')).getByRole('button', { name: 'Record registrar hold' })).toBeInTheDocument();
+
+      await user.click(within(row('paxofi-test.com')).getByRole('button', { name: 'Put on abuse hold' }));
+      let dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Reason'), 'Registrar report 4412');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Put on abuse hold' }));
+      expect(within(dialog).getByText('Choose what the report is about.')).toBeInTheDocument();
+      await user.selectOptions(within(dialog).getByLabelText('Category'), 'malware');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Put on abuse hold' }));
+      expect(await screen.findByText('paxofi-test.com is on abuse hold. The owner has been emailed.')).toBeInTheDocument();
+      const post = fetchImpl.mock.calls.find(([p]) => String(p).endsWith('/domains/abuse-hold'));
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ domain_id: 'f1000000000000000000000000000001', category: 'malware', reason: 'Registrar report 4412', code: '123456' });
+
+      await user.click(within(row('paxofi-theirs.com')).getByRole('button', { name: 'Lift hold' }));
+      dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Reason'), 'Page removed');
+      await user.type(within(dialog).getByLabelText('Authenticator code'), '123456');
+      await user.click(within(dialog).getByRole('button', { name: 'Lift abuse hold' }));
+      expect(await within(dialog).findByText('You placed this hold, so another member must lift it.')).toBeInTheDocument();
+    });
+
+    it('offers no abuse hold actions without the abuse permission', async () => {
+      const user = userEvent.setup();
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': {
+          status: 200,
+          body: { ...detail, domains: [{ id: 'f1000000000000000000000000000001', name: 'paxofi-test.com', expires_at: '2027-11-20T10:00:00+00:00', privacy: 'private', change: null, changeable: true, unchangeable_reason: null, registrar: 'namecheap', simulated: false }] },
+        },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
+      expect(within(table).queryByRole('button', { name: 'Put on abuse hold' })).toBeNull();
+    });
+
     it('shows each domain\'s name servers and any change, with no way to change them (PV-176)', async () => {
       const user = userEvent.setup();
       const registered = (id: string, name: string, nameservers: Record<string, unknown>) => ({
@@ -1084,6 +1192,7 @@ describe('OrdersPage (PY-21)', () => {
           change: { nameservers: ['a.dns.net', 'b.dns.net'], state: 'needs_staff', code: 'domain_not_at_registrar', requested_at: '2026-12-14T09:00:00+00:00' },
         }),
       ];
+      domains[1] = { ...domains[1], contact_change: { state: 'needs_staff', code: 'registrant_invalid', requested_at: '2026-12-15T09:00:00+00:00' } } as typeof domains[1];
       const fetchImpl = api({
         'GET /admin-api/v1/orders': { status: 200, body: list() },
         'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
@@ -1098,6 +1207,9 @@ describe('OrdersPage (PY-21)', () => {
       expect(second).toHaveTextContent('Set at registration');
       expect(second).toHaveTextContent('To a.dns.net, b.dns.net · needs staff');
       expect(second).toHaveTextContent('domain_not_at_registrar');
+      expect(second).toHaveTextContent('Owner contact change · needs staff');
+      expect(second).toHaveTextContent('registrant_invalid');
+      expect(first).not.toHaveTextContent('Owner contact change');
       expect(within(table).queryByRole('button', { name: /name server/i })).toBeNull();
     });
 

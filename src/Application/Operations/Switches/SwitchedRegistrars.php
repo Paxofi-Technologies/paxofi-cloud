@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Operations\Switches;
 
+use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
+use PaxofiCloud\Application\Provisioning\Registration\Registrant;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
@@ -133,6 +135,33 @@ final class SwitchedRegistrars
             private function on(): bool
             {
                 return $this->switches->isOn(OperatingSwitch::TransfersOut, $this->inner->provider());
+            }
+        };
+    }
+
+    /** OS-1, PV-333: a contact change waits while its registrar's contact switch is off. */
+    public static function contactChanger(DomainContactChanger $inner, SwitchReader $switches): DomainContactChanger
+    {
+        return new readonly class ($inner, $switches) implements DomainContactChanger {
+            public function __construct(private DomainContactChanger $inner, private SwitchReader $switches)
+            {
+            }
+
+            public function provider(): string
+            {
+                return $this->inner->provider();
+            }
+
+            public function simulated(): bool
+            {
+                return $this->inner->simulated();
+            }
+
+            public function changeContacts(string $domain, Registrant $registrant): JobOutcome
+            {
+                return $this->switches->isOn(OperatingSwitch::ContactChanges, $this->inner->provider())
+                    ? $this->inner->changeContacts($domain, $registrant)
+                    : JobOutcome::deferred(SwitchedRegistrars::CODE, SwitchedRegistrars::WAIT_SECONDS);
             }
         };
     }

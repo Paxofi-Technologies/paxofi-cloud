@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Privacy;
 
+use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
+use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
+use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
 use PaxofiCloud\Domain\Domains\RenewalWindow;
@@ -49,6 +52,12 @@ final readonly class OwnedDomain
         public ?\DateTimeImmutable $registryExpiry = null,
         /** PV-306: the daily sync marked the domain gone at its registrar. */
         public bool $goneAtRegistrar = false,
+        /** PV-336: the open abuse hold; the customer sees its category only (PV-339). */
+        public ?AbuseHoldView $abuseHold = null,
+        /** §4.38, PV-325: the newest registrant contact change; its state only, never the contact (PV-327). */
+        public ?ContactChangeView $contactChange = null,
+        /** PV-331: the registrant's email verification, where it is known or still matters. */
+        public ?RegistrantVerificationView $verification = null,
     ) {
     }
 
@@ -87,7 +96,7 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -101,6 +110,12 @@ final readonly class OwnedDomain
             // PV-305: what the registrar holds, when it was read recently; PV-306: gone at the registrar.
             'registry_expires_at' => $this->registryExpiry?->format(\DATE_ATOM),
             'gone_at_registrar' => $this->goneAtRegistrar,
+            // PV-339: on abuse hold, with its category; never the reason, the reporter or who placed it.
+            'suspended' => $this->abuseHold?->category,
+            // PV-325: the newest contact change's state; the contact itself is read on its own page (PV-327).
+            'contact_change' => $this->contactChange?->toArray(),
+            // PV-331: confirmed, waiting, or not confirmed after the 15 days; never the address.
+            'verification' => $this->verification?->toArray(),
             'restore' => [
                 'renews_after_expiry' => RestoreOffer::renewsAfterExpiry($this->registrar),
                 'requested_at' => $this->restoreRequestedAt?->format(\DATE_ATOM),
@@ -133,6 +148,12 @@ final readonly class OwnedDomain
     public function toStaffArray(): array
     {
         // PV-305: staff also see the date we hold, which can be later than the one shown.
-        return $this->toArray() + ['registrar' => $this->registrar, 'simulated' => $this->simulated, 'our_expires_at' => $this->expiresAt->format(\DATE_ATOM)];
+        // PV-339: and the open abuse hold in full.
+        return $this->toArray() + [
+            'registrar' => $this->registrar,
+            'simulated' => $this->simulated,
+            'our_expires_at' => $this->expiresAt->format(\DATE_ATOM),
+            'abuse_hold' => $this->abuseHold?->toStaffArray(),
+        ];
     }
 }

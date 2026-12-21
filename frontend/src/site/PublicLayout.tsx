@@ -134,6 +134,10 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
                 </li>
               ))}
               <li>
+                {/* THREAT-MODEL-PROVISIONING.md PV-334: one published abuse contact, monitored by staff. */}
+                <a href="mailto:abuse@paxofi.com">Report abuse</a>
+              </li>
+              <li>
                 <a href="/.well-known/security.txt">Report a security issue</a>
               </li>
             </ul>
