@@ -1,93 +1,138 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { SearchIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 import { PublicLayout } from './PublicLayout';
-import { extensionSearchPath, fetchHomeData, lowestDomain, lowestMonthly, type HomeData, type HomeProduct } from './homeData';
-import heroImage from './images/hero-datacentre.webp';
-import earthImage from './images/domains-earth.webp';
-import racksImage from './images/servers-racks.webp';
-import laptopImage from './images/hosting-laptop.webp';
-import phoneImage from './images/transfer-phone.webp';
-import padlockImage from './images/security-padlock.webp';
-import teamImage from './images/team.webp';
-import cablesImage from './images/cables.webp';
+import { extensionSearchPath, fetchHomeData, lowestDomain, lowestMonthly, type HomeData, type HomePlan, type HomeProduct } from './homeData';
+import rocketImage from './images/hero-rocket.svg';
+import globeImage from './images/domain-globe.svg';
+import serverImage from './images/server-cloud.svg';
 
 const ngn = (minor: number) => formatMoney({ minor, currency: 'NGN' });
 
-/** Words the extension slider cycles through; the first is repeated so the loop is seamless. */
-const SLIDER = ['.ng', '.com.ng', '.com', '.africa', '.ng'] as const;
+/** Where "Transfer" sends a visitor: moving a domain in happens from My domains, after signing in. */
+const TRANSFER_PATH = `/sign-in?next=${encodeURIComponent('/my-domains')}`;
 
-const REASONS = [
-  { mark: '₦', title: 'Naira prices, no surprises', text: 'Pay in naira or dollars. The renewal price sits next to the first-year price, every time.' },
-  { mark: '2FA', title: 'Secure by default', text: 'Two-step verification on every account, and an email when someone signs in from a new browser.' },
-  { mark: '!', title: 'Reminders before expiry', text: 'We tell you well before a domain or service lapses, so your website and email never go dark.' },
-  { mark: '0', title: 'No tracking cookies', text: 'We don’t follow you around the web. What you do in your account stays in your account.' },
-] as const;
+type IconName = 'search' | 'naira' | 'bell' | 'server' | 'root' | 'snapshot' | 'shield' | 'cookie' | 'globe' | 'cloud' | 'card' | 'user';
 
-const STEPS = [
-  { image: phoneImage, alt: 'Searching for a name on a phone and a laptop', title: 'Search your name', text: 'Type your business name. We check .ng and .com.ng names live with the registry.' },
-  { image: teamImage, alt: 'A team working together at their laptops', title: 'Pay in naira', text: 'Check out with Paystack or Flutterwave. The renewal price is shown before you pay.' },
-  { image: laptopImage, alt: 'A laptop on a desk showing code', title: 'Go live', text: 'Point the domain at your website, or add hosting and a server from the same account.' },
-] as const;
-
-function FromPrice({ minor, unit }: { minor: number | null; unit: string }) {
-  if (minor === null) return null;
+/** Line icons drawn in the accent colour. */
+function Icon({ name, size = 28 }: { name: IconName; size?: number }) {
+  const paths: Record<IconName, ReactNode> = {
+    search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
+    naira: <><path d="M7 19V5l10 14V5" /><path d="M4 10h16M4 14h16" /></>,
+    bell: <><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>,
+    server: <><rect x="3.5" y="4" width="17" height="7" rx="2" /><rect x="3.5" y="13" width="17" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" /></>,
+    root: <><path d="m5 8 4 4-4 4" /><path d="M12 16h7" /></>,
+    snapshot: <><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>,
+    shield: <><path d="M12 3 4.5 6v6c0 4.5 3.2 7.6 7.5 9 4.3-1.4 7.5-4.5 7.5-9V6z" /><path d="m8.8 12 2.2 2.2 4.2-4.4" /></>,
+    cookie: <><circle cx="12" cy="12" r="8.5" /><path d="M5 5l14 14" /></>,
+    globe: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c-3 3-3 14 0 17M12 3.5c3 3 3 14 0 17" /></>,
+    cloud: <><path d="M7 18h10.5a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18z" /></>,
+    card: <><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,
+    user: <><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></>,
+  };
   return (
-    <span className="pc-home-tile__price">
-      From <strong>{ngn(minor)}</strong>
-      {unit}
-    </span>
-  );
-}
-
-function Check() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" className="pc-home-check">
-      <path d="m5 12 5 5 9-10" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name]}
     </svg>
   );
 }
 
-/** The server plans from the catalogue, one tab per VPS product when there are several. */
-function ServerPlans({ products }: { products: HomeProduct[] }) {
-  const servers = products.filter((p) => p.kind === 'vps');
+const DOMAIN_POINTS = [
+  { icon: 'search', title: 'Live name search', text: 'Every .ng and .com.ng name is checked live with the registry before you pay.' },
+  { icon: 'naira', title: 'Clear naira prices', text: 'The renewal price sits next to the first-year price, every time.' },
+  { icon: 'bell', title: 'Reminders before expiry', text: 'We email you well before a domain lapses, so your website and email never go dark.' },
+] as const;
+
+const SERVER_POINTS = [
+  { icon: 'root', title: 'Full root access', text: 'Your own cloud server with Ubuntu or Debian, ready in minutes.' },
+  { icon: 'snapshot', title: 'Resize, rebuild and snapshot', text: 'Change your server from your account at any time, without a support ticket.' },
+  { icon: 'naira', title: 'A fixed monthly price', text: 'Pay in naira or dollars. No surprise bandwidth or usage bills.' },
+] as const;
+
+const REASONS = [
+  { icon: 'naira', title: 'Naira prices', text: 'Pay in naira or dollars with Paystack or Flutterwave.' },
+  { icon: 'shield', title: 'Secure by default', text: 'Two-step verification on every account, and an email when someone signs in from a new browser.' },
+  { icon: 'bell', title: 'Renewal reminders', text: 'We tell you well before a domain or service lapses.' },
+  { icon: 'cookie', title: 'No tracking cookies', text: 'What you do in your account stays in your account.' },
+] as const;
+
+const FAQ = [
+  { q: 'Which domain names can I buy?', a: 'Nigerian names such as .ng and .com.ng, and global names such as .com, .net and .africa. The prices page lists every extension we sell, with its registration, transfer and renewal price.' },
+  { q: 'How do I pay?', a: 'Check out with Paystack or Flutterwave, in naira or dollars. The renewal price is shown before you pay, and every payment appears on your billing page.' },
+  { q: 'Can I move my domain to PaxofiCloud?', a: 'Yes. Sign in, open My domains and choose Transfer in. You need the transfer code (EPP or auth code) from your current registrar.' },
+  { q: 'What happens before my domain expires?', a: 'We email you reminders well before the expiry date, so you have time to renew and keep your website and email running.' },
+  { q: 'How is my account kept secure?', a: 'Two-step verification is on for every account, we email you when someone signs in from a new browser, and rebuilding or deleting a server needs a fresh two-step check.' },
+] as const;
+
+function PlanPriceLine({ plan, yearly }: { plan: HomePlan; yearly: boolean }) {
+  const price = yearly ? plan.yearly : plan.monthly;
+  const unit = yearly ? '/ yr' : '/ mo';
+  if (!price) return <p className="pc-hx-plan__price">{yearly ? 'Sold monthly' : 'Sold yearly'}</p>;
+  return (
+    <>
+      {price.renewal !== price.firstTerm && (
+        <p className="pc-hx-plan__renew">
+          Renews at {ngn(price.renewal)}
+          {unit}
+        </p>
+      )}
+      <p className="pc-hx-plan__price">
+        <strong>{ngn(price.firstTerm)}</strong> {unit}
+      </p>
+    </>
+  );
+}
+
+/** "Choose your plan": hosting and server plans from the catalogue, monthly or yearly. */
+function Plans({ products }: { products: HomeProduct[] }) {
   const [chosen, setChosen] = useState(0);
-  const product = servers[Math.min(chosen, servers.length - 1)];
+  const [yearly, setYearly] = useState(false);
+  const product = products[Math.min(chosen, products.length - 1)];
   if (!product) {
     return (
-      <p className="pc-home-servers__empty">
-        Server plans and prices appear here as soon as they go on sale. <a href="/register">Create an account</a> to be ready.
+      <p className="pc-hx-empty">
+        Hosting and server plans and prices appear here as soon as they go on sale. <a href="/register">Create an account</a> to be ready.
       </p>
     );
   }
+  const hasYearly = product.plans.some((p) => p.yearly !== null);
+  const showYearly = yearly && hasYearly;
   return (
     <>
-      {servers.length > 1 && (
-        <div className="pc-home-servers__tabs" role="group" aria-label="Server type">
-          {servers.map((s, i) => (
-            <button key={s.slug} type="button" aria-pressed={s === product} onClick={() => setChosen(i)}>
-              {s.name}
+      <div className="pc-hx-switches">
+        {products.length > 1 && (
+          <div className="pc-hx-tabs" role="group" aria-label="Product">
+            {products.map((p, i) => (
+              <button key={p.slug} type="button" aria-pressed={p === product} onClick={() => setChosen(i)}>
+                {p.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {hasYearly && (
+          <div className="pc-hx-tabs pc-hx-tabs--outline" role="group" aria-label="Billing period">
+            <button type="button" aria-pressed={!showYearly} onClick={() => setYearly(false)}>
+              Monthly
             </button>
-          ))}
-        </div>
-      )}
-      <ul className="pc-home-plans" aria-label={`${product.name} plans`}>
+            <button type="button" aria-pressed={showYearly} onClick={() => setYearly(true)}>
+              Yearly
+            </button>
+          </div>
+        )}
+      </div>
+      <ul className="pc-hx-plans" aria-label={`${product.name} plans`}>
         {product.plans.map((plan, i) => (
-          <li key={plan.slug} className={`pc-home-plan${i === 1 ? ' pc-home-plan--featured' : ''}`}>
-            {i === 1 && <span className="pc-home-plan__badge">Most chosen</span>}
+          <li key={plan.slug} className={`pc-hx-plan${i === 1 ? ' pc-hx-plan--featured' : ''}`}>
+            {i === 1 && <span className="pc-hx-plan__badge">Most chosen</span>}
+            <span className="pc-hx-plan__icon">
+              <Icon name={product.kind === 'vps' ? (i % 2 ? 'cloud' : 'server') : i % 2 ? 'globe' : 'server'} size={44} />
+            </span>
             <h3>{plan.name}</h3>
-            {plan.description !== '' && <p className="pc-home-plan__desc">{plan.description}</p>}
-            {plan.monthly ? (
-              <p className="pc-home-plan__price">
-                <strong>{ngn(plan.monthly.firstTerm)}</strong>/month
-                {plan.monthly.renewal !== plan.monthly.firstTerm && <span>Renews at {ngn(plan.monthly.renewal)}/month</span>}
-              </p>
-            ) : (
-              <p className="pc-home-plan__price">Sold yearly</p>
-            )}
-            <a href="/register" className="pc-home-plan__cta">
-              Choose {plan.name}
+            <PlanPriceLine plan={plan} yearly={showYearly} />
+            <a href="/register" className={`pc-hx-btn ${i === 1 ? 'pc-hx-btn--solid' : 'pc-hx-btn--outline'}`}>
+              Get started
             </a>
+            {plan.description !== '' && <p className="pc-hx-plan__desc">{plan.description}</p>}
           </li>
         ))}
       </ul>
@@ -95,14 +140,30 @@ function ServerPlans({ products }: { products: HomeProduct[] }) {
   );
 }
 
+function Feature({ icon, title, text }: { icon: IconName; title: string; text: string }) {
+  return (
+    <li className="pc-hx-feature">
+      <span className="pc-hx-feature__icon">
+        <Icon name={icon} />
+      </span>
+      <div>
+        <h3>{title}</h3>
+        <p>{text}</p>
+      </div>
+    </li>
+  );
+}
+
 /**
  * The page visitors see at / (PW-4). A search goes to /search?name=…, where
  * the name is only put into the search box as text (PW-6). Prices come from
  * the public price list and catalogue; when either is unreachable, that part
- * shows no prices rather than made-up ones. Photos are self-hosted (PW-1).
+ * shows no prices rather than made-up ones. Illustrations are self-hosted (PW-1).
  */
 export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) => void; fetchImpl?: typeof fetch | undefined }) {
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<'register' | 'transfer'>('register');
+  const [showcase, setShowcase] = useState<'domains' | 'hosting' | 'vps'>('domains');
   const [data, setData] = useState<HomeData>({ extensions: [], products: [] });
 
   useEffect(() => {
@@ -117,319 +178,251 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (mode === 'transfer') {
+      window.location.assign(TRANSFER_PATH);
+      return;
+    }
     onSearch(name.trim().toLowerCase());
   }
 
   const { extensions, products } = data;
-  const ticker = extensions.filter((row) => row.register !== null);
+  const priced = extensions.filter((row) => row.register !== null);
+  const sold = products.filter((p) => p.kind === 'hosting' || p.kind === 'vps');
+  const hostingFrom = lowestMonthly(products, 'hosting');
+  const vpsFrom = lowestMonthly(products, 'vps');
 
   return (
     <PublicLayout current="/" wide>
-      <section className="pc-home-hero" aria-labelledby="home-title">
-        <img className="pc-home-hero__photo" src={heroImage} alt="" />
-        <div className="pc-home-hero__inner">
-          <div className="pc-home-hero__copy">
-            <p className="pc-home-pill">
-              <span className="pc-home-pulse" aria-hidden="true" />
-              .ng and .com.ng checked live with the registry
-            </p>
-            <h1 id="home-title">
-              Put your business online. <span className="pc-home-gradient">Keep it running.</span>
-            </h1>
-            <p className="pc-home-hero__lead">
-              Domains, hosting and cloud servers from one Nigerian account, with clear naira prices and renewals shown before you pay.
-            </p>
-            <form onSubmit={submit} role="search" noValidate className="pc-home-search">
-              <label htmlFor="home-search" className="pc-visually-hidden">
-                Find your domain
-              </label>
-              <input
-                id="home-search"
-                placeholder="Find your name, e.g. yourbusiness.ng"
-                autoComplete="off"
-                spellCheck={false}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <button type="submit">
-                <SearchIcon />
-                Search
-              </button>
-            </form>
+      <section className="pc-hx-hero" aria-labelledby="home-title">
+        <span className="pc-hx-hero__stars" aria-hidden="true" />
+        <span className="pc-hx-hero__planet" aria-hidden="true" />
+        <span className="pc-hx-hero__moon" aria-hidden="true" />
+        <img className="pc-hx-hero__rocket" src={rocketImage} alt="" />
+        <div className="pc-hx-hero__inner">
+          <h1 id="home-title">Fast and reliable hosting</h1>
+          <p className="pc-hx-hero__lead">Domains, hosting and cloud servers from one Nigerian account, with clear naira prices.</p>
+          <div className="pc-hx-hero__modes" role="group" aria-label="What do you want to do?">
+            <button type="button" aria-pressed={mode === 'register'} onClick={() => setMode('register')}>
+              Register
+            </button>
+            <button type="button" aria-pressed={mode === 'transfer'} onClick={() => setMode('transfer')}>
+              Transfer
+            </button>
           </div>
-          <div className="pc-home-hero__cards" aria-hidden="true">
-            <div className="pc-home-float pc-home-float--a">
-              <span className="pc-home-float__icon pc-home-float__icon--ok">
-                <Check />
-              </span>
-              <span>
-                <strong>yourbusiness.ng</strong>
-                <small>Available</small>
-              </span>
-            </div>
-            <div className="pc-home-float pc-home-float--b">
-              <span className="pc-home-float__row">
-                <span>shop-server-01</span>
-                <span className="pc-home-float__live">● Running</span>
-              </span>
-              <svg viewBox="0 0 264 60" width="100%" height="60" focusable="false">
-                <path d="M0 46 L24 40 L48 44 L72 30 L96 34 L120 20 L144 26 L168 14 L192 22 L216 10 L240 16 L264 6 L264 60 L0 60Z" fill="rgba(0,191,166,.15)" />
-                <path d="M0 46 L24 40 L48 44 L72 30 L96 34 L120 20 L144 26 L168 14 L192 22 L216 10 L240 16 L264 6" fill="none" stroke="#5EEAD4" strokeWidth="2.5" />
-              </svg>
-              <span className="pc-home-float__row">
-                <span>2 vCPU · 4 GB</span>
-                <span>CPU 34%</span>
-              </span>
-            </div>
-            <div className="pc-home-float pc-home-float--c">
-              <span className="pc-home-float__icon">
-                <svg viewBox="0 0 24 24" width="22" height="22" focusable="false">
-                  <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" strokeWidth="2" />
-                </svg>
-              </span>
-              <span>
-                <strong>Two-step is on</strong>
-                <small>New sign-in alert sent</small>
-              </span>
-            </div>
-          </div>
-        </div>
-        {ticker.length > 0 && (
-          <div className="pc-home-ticker">
-            <ul aria-label="Popular extensions">
-              {ticker.map((row) => (
+          <form onSubmit={submit} role="search" noValidate className="pc-hx-search">
+            <label htmlFor="home-search" className="pc-visually-hidden">
+              {mode === 'register' ? 'Find your domain' : 'Domain to transfer'}
+            </label>
+            <span className="pc-hx-search__icon">
+              <SearchIcon />
+            </span>
+            <input
+              id="home-search"
+              placeholder={mode === 'register' ? 'Enter your domain name, e.g. yourbusiness.ng' : 'Enter the domain you want to move'}
+              autoComplete="off"
+              spellCheck={false}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button type="submit">{mode === 'register' ? 'Search' : 'Transfer'}</button>
+          </form>
+          {priced.length > 0 && (
+            <ul className="pc-hx-hero__prices" aria-label="Popular extensions">
+              {priced.slice(0, 3).map((row) => (
                 <li key={row.tld}>
                   <a href={extensionSearchPath(row.tld)}>
-                    <strong>.{row.tld}</strong> from <span>{row.register ? ngn(row.register.ngn) : ''}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <ul aria-hidden="true">
-              {ticker.map((row) => (
-                <li key={row.tld}>
-                  <strong>.{row.tld}</strong> from <span>{row.register ? ngn(row.register.ngn) : ''}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-
-      <section className="pc-home-section" aria-labelledby="home-names">
-        <div className="pc-home-wrap">
-          <div className="pc-home-head pc-home-head--center">
-            <p className="pc-home-eyebrow">Domains</p>
-            <h2 id="home-names">
-              Own your name with{' '}
-              <span className="pc-home-slider" aria-hidden="true">
-                <span>
-                  {SLIDER.map((word, i) => (
-                    <span key={i}>{word}</span>
-                  ))}
-                </span>
-              </span>
-              <span className="pc-visually-hidden">.ng, .com.ng, .com or .africa</span>
-            </h2>
-          </div>
-          {extensions.length > 0 && (
-            <ul className="pc-home-tlds" aria-label="Featured extensions">
-              {extensions.slice(0, 6).map((row) => (
-                <li key={row.tld}>
-                  <a href={extensionSearchPath(row.tld)} className="pc-home-tld">
-                    <span className="pc-home-tld__name">.{row.tld}</span>
-                    {row.register && (
-                      <span className="pc-home-tld__price">
-                        {ngn(row.register.ngn)}
-                        <small>/yr</small>
-                      </span>
-                    )}
-                    {row.renew && <span className="pc-home-tld__renew">Renews {ngn(row.renew.ngn)}</span>}
+                    <strong>.{row.tld}</strong> only {row.register ? ngn(row.register.ngn) : ''}
                   </a>
                 </li>
               ))}
             </ul>
           )}
-          <p className="pc-home-center">
-            <a href="/prices" className="pc-home-link">
+        </div>
+      </section>
+
+      <section className="pc-hx-section" aria-labelledby="home-names">
+        <div className="pc-hx-wrap">
+          <h2 id="home-names" className="pc-hx-title">
+            Register a domain and access
+            <br /> everything you need
+          </h2>
+          <div className="pc-hx-tabs pc-hx-tabs--center" role="group" aria-label="Show">
+            <button type="button" aria-pressed={showcase === 'domains'} onClick={() => setShowcase('domains')}>
+              Domains
+            </button>
+            <button type="button" aria-pressed={showcase === 'hosting'} onClick={() => setShowcase('hosting')}>
+              Hosting
+            </button>
+            <button type="button" aria-pressed={showcase === 'vps'} onClick={() => setShowcase('vps')}>
+              Cloud servers
+            </button>
+          </div>
+          {showcase === 'domains' &&
+            (priced.length > 0 ? (
+              <ul className="pc-hx-tlds" aria-label="Featured extensions">
+                {priced.slice(0, 8).map((row, i) => (
+                  <li key={row.tld}>
+                    <a href={extensionSearchPath(row.tld)} className={`pc-hx-tld${i === 1 || i === 5 ? ' pc-hx-tld--hot' : ''}`}>
+                      <span className="pc-hx-tld__name">.{row.tld}</span>
+                      <span className="pc-hx-tld__text">{row.renew ? `Renews ${ngn(row.renew.ngn)} a year` : 'Your name, your place online'}</span>
+                      {row.register && (
+                        <span className="pc-hx-tld__price">
+                          {ngn(row.register.ngn)}
+                          <small>/yr</small>
+                        </span>
+                      )}
+                      <span className="pc-hx-tld__cta">Get offer →</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="pc-hx-empty">
+                <a href="/search">Search for your name</a> to see its price.
+              </p>
+            ))}
+          {showcase !== 'domains' && (
+            <div className="pc-hx-showcase">
+              <img src={showcase === 'vps' ? serverImage : globeImage} alt="" loading="lazy" />
+              <div>
+                <h3>{showcase === 'vps' ? 'Your own cloud server' : 'Web and WordPress hosting'}</h3>
+                <p>
+                  {showcase === 'vps'
+                    ? 'Full root access, resize and snapshots from your account, and a fixed monthly price.'
+                    : 'A home for your website and business email, on the same account as your domain.'}
+                </p>
+                {(showcase === 'vps' ? vpsFrom : hostingFrom) !== null && (
+                  <p className="pc-hx-showcase__from">
+                    From <strong>{ngn((showcase === 'vps' ? vpsFrom : hostingFrom) ?? 0)}</strong> / mo
+                  </p>
+                )}
+                <a href="#plans" className="pc-hx-btn pc-hx-btn--solid">
+                  See plans
+                </a>
+              </div>
+            </div>
+          )}
+          <p className="pc-hx-center">
+            <a href="/prices" className="pc-hx-link">
               See every extension and price →
             </a>
           </p>
         </div>
       </section>
 
-      <section className="pc-home-section pc-home-section--tight" aria-labelledby="home-products">
-        <div className="pc-home-wrap">
-          <div className="pc-home-head">
-            <p className="pc-home-eyebrow">Products</p>
-            <h2 id="home-products">Everything a business needs online</h2>
-          </div>
-          <div className="pc-home-bento">
-            <a href="/search" className="pc-home-tile pc-home-tile--big">
-              <img src={earthImage} alt="" />
-              <span className="pc-home-tile__kicker">Domains</span>
-              <strong className="pc-home-tile__title">.ng, .com.ng, .com and many more</strong>
-              <span className="pc-home-tile__text">Every .ng name checked live with the registry before you pay, with DNS and renewal reminders included.</span>
-              <FromPrice minor={lowestDomain(extensions)} unit="/yr" />
-            </a>
-            <a href="#servers" className="pc-home-tile pc-home-tile--wide">
-              <img src={racksImage} alt="" />
-              <span className="pc-home-tile__kicker">Cloud servers</span>
-              <strong className="pc-home-tile__title">Your own server, ready in minutes</strong>
-              <FromPrice minor={lowestMonthly(products, 'vps')} unit="/mo" />
-            </a>
-            <a href="/register" className="pc-home-tile">
-              <img src={laptopImage} alt="" />
-              <span className="pc-home-tile__kicker">Hosting</span>
-              <strong className="pc-home-tile__title">Web and WordPress</strong>
-              <FromPrice minor={lowestMonthly(products, 'hosting')} unit="/mo" />
-            </a>
-            <a href="#security" className="pc-home-tile">
-              <img src={padlockImage} alt="" />
-              <span className="pc-home-tile__kicker">Security</span>
-              <strong className="pc-home-tile__title">Locked down by default</strong>
-            </a>
-          </div>
-          <div className="pc-home-invoice">
-            <div>
-              <h3>One account. One invoice.</h3>
-              <p>Domains, hosting and servers on the same dashboard, paid in naira or dollars with Paystack or Flutterwave.</p>
-            </div>
-            <ul aria-label="Payment providers">
-              <li>Paystack</li>
-              <li>Flutterwave</li>
-            </ul>
-          </div>
+      <section className="pc-hx-section pc-hx-section--flush" id="plans" aria-labelledby="home-plans">
+        <div className="pc-hx-wrap">
+          <h2 id="home-plans" className="pc-hx-title">
+            Choose your plan
+          </h2>
+          <Plans products={sold} />
         </div>
       </section>
 
-      <section className="pc-home-section pc-home-section--subtle" aria-labelledby="home-steps">
-        <div className="pc-home-wrap">
-          <div className="pc-home-head pc-home-head--center">
-            <p className="pc-home-eyebrow">How it works</p>
-            <h2 id="home-steps">From idea to online in minutes</h2>
-          </div>
-          <ol className="pc-home-steps">
-            {STEPS.map((step) => (
-              <li key={step.title}>
-                <img src={step.image} alt={step.alt} loading="lazy" />
-                <div>
-                  <h3>{step.title}</h3>
-                  <p>{step.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      <section className="pc-home-servers" id="servers" aria-labelledby="home-servers">
-        <img className="pc-home-servers__photo" src={cablesImage} alt="" loading="lazy" />
-        <div className="pc-home-wrap">
-          <div className="pc-home-servers__top">
-            <div>
-              <p className="pc-home-eyebrow pc-home-eyebrow--teal">Cloud servers</p>
-              <h2 id="home-servers">Servers that are ready in minutes</h2>
-              <p className="pc-home-servers__lead">Full root access and a fixed monthly price in naira. Resize, rebuild or take a snapshot from your account at any time.</p>
-            </div>
-            <div className="pc-home-terminal" aria-hidden="true">
-              <div className="pc-home-terminal__dots">
-                <span />
-                <span />
-                <span />
-              </div>
-              <p>
-                <b>$</b> ssh root@203.0.113.24
-              </p>
-              <p className="pc-home-terminal__dim">Welcome to Ubuntu 24.04 LTS</p>
-              <p>
-                <b>root@shop-01:~#</b> apt install nginx
-              </p>
-              <p className="pc-home-terminal__dim">Setting up nginx… done</p>
-              <p>
-                <b>root@shop-01:~#</b> systemctl status nginx
-              </p>
-              <p>
-                <i>● active (running)</i>
-                <span className="pc-home-terminal__caret" />
-              </p>
-            </div>
-          </div>
-          <ServerPlans products={products} />
-        </div>
-      </section>
-
-      <section className="pc-home-section" aria-labelledby="home-why">
-        <div className="pc-home-wrap pc-home-why">
-          <div className="pc-home-why__photo">
-            <img src={teamImage} alt="A team working together at their laptops" loading="lazy" />
-            <p className="pc-home-float pc-home-float--note" aria-hidden="true">
-              <strong>Renewal reminder sent</strong>
-              <small>yourbusiness.ng renews in 30 days</small>
-            </p>
-          </div>
+      <section className="pc-hx-section pc-hx-section--peach" aria-labelledby="home-find">
+        <div className="pc-hx-wrap pc-hx-split">
+          <img src={globeImage} alt="" loading="lazy" className="pc-hx-split__art" />
           <div>
-            <p className="pc-home-eyebrow">Why PaxofiCloud</p>
-            <h2 id="home-why">Built for how Nigerian businesses buy</h2>
-            <ul className="pc-home-reasons">
-              {REASONS.map((r) => (
-                <li key={r.title}>
-                  <span aria-hidden="true">{r.mark}</span>
-                  <div>
-                    <h3>{r.title}</h3>
-                    <p>{r.text}</p>
-                  </div>
-                </li>
+            <h2 id="home-find" className="pc-hx-title pc-hx-title--left">
+              Find and buy a domain
+            </h2>
+            <p className="pc-hx-lead">
+              The right name is the first step to a business people can find. Search it, see the price in naira and own it in minutes.
+              {lowestDomain(extensions) !== null && <> Names start from {ngn(lowestDomain(extensions) ?? 0)} a year.</>}
+            </p>
+            <ul className="pc-hx-features">
+              {DOMAIN_POINTS.map((p) => (
+                <Feature key={p.title} {...p} />
               ))}
             </ul>
           </div>
         </div>
       </section>
 
-      <section className="pc-home-security" id="security" aria-labelledby="home-security">
-        <img className="pc-home-security__photo" src={padlockImage} alt="" loading="lazy" />
-        <div className="pc-home-wrap">
-          <p className="pc-home-eyebrow pc-home-eyebrow--teal">Security</p>
-          <h2 id="home-security">Locked down from the first sign-in</h2>
-          <ul>
-            <li>
-              <Check />
-              Two-step verification on every account
-            </li>
-            <li>
-              <Check />
-              An email when someone signs in from a new browser
-            </li>
-            <li>
-              <Check />
-              Rebuilding or deleting a server needs a fresh two-step check
-            </li>
-            <li>
-              <Check />
-              No advertising or tracking cookies
-            </li>
+      <section className="pc-hx-section" id="servers" aria-labelledby="home-servers">
+        <div className="pc-hx-wrap pc-hx-split pc-hx-split--reverse">
+          <div>
+            <h2 id="home-servers" className="pc-hx-title pc-hx-title--left">
+              Cloud servers, ready in minutes
+            </h2>
+            <ul className="pc-hx-features">
+              {SERVER_POINTS.map((p) => (
+                <Feature key={p.title} {...p} />
+              ))}
+            </ul>
+          </div>
+          <div className="pc-hx-split__card">
+            <img src={serverImage} alt="" loading="lazy" />
+          </div>
+        </div>
+      </section>
+
+      <section className="pc-hx-section pc-hx-section--peach" aria-labelledby="home-why">
+        <div className="pc-hx-wrap">
+          <h2 id="home-why" className="pc-hx-title">
+            Why PaxofiCloud
+          </h2>
+          <ul className="pc-hx-reasons">
+            {REASONS.map((r, i) => (
+              <li key={r.title} className={i === 1 ? 'pc-hx-reason pc-hx-reason--hot' : 'pc-hx-reason'}>
+                <span className="pc-hx-reason__icon">
+                  <Icon name={r.icon} size={30} />
+                </span>
+                <h3>{r.title}</h3>
+                <p>{r.text}</p>
+              </li>
+            ))}
           </ul>
         </div>
       </section>
 
-      <section className="pc-home-section" aria-labelledby="home-cta">
-        <div className="pc-home-wrap">
-          <div className="pc-home-cta">
-            <img src={earthImage} alt="" loading="lazy" />
-            <div>
-              <h2 id="home-cta">Ready when you are</h2>
-              <p>Create your account in a minute. You only pay when you buy something.</p>
-            </div>
-            <div className="pc-home-cta__actions">
-              <a href="/register" className="pc-home-cta__primary">
-                Create account
-              </a>
-              <a href="/prices" className="pc-home-cta__secondary">
-                See prices
-              </a>
-            </div>
+      <section className="pc-hx-section" id="faq" aria-labelledby="home-faq">
+        <div className="pc-hx-wrap pc-hx-wrap--narrow">
+          <h2 id="home-faq" className="pc-hx-title">
+            Frequently asked questions
+          </h2>
+          <div className="pc-hx-faq">
+            {FAQ.map((item, i) => (
+              <details key={item.q} open={i === 0}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
           </div>
+        </div>
+      </section>
+
+      <section className="pc-hx-section pc-hx-section--flush" aria-label="Get started">
+        <div className="pc-hx-wrap">
+          <ul className="pc-hx-help">
+            <li>
+              <a href="/search">
+                <Icon name="search" size={34} />
+                <span>
+                  <strong>Find a domain</strong>
+                  <small>Check any name live and see its price before you pay.</small>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a href="/prices">
+                <Icon name="card" size={34} />
+                <span>
+                  <strong>See every price</strong>
+                  <small>Registration, transfer and renewal prices for every extension.</small>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a href="/register">
+                <Icon name="user" size={34} />
+                <span>
+                  <strong>Create an account</strong>
+                  <small>Takes a minute. You only pay when you buy something.</small>
+                </span>
+              </a>
+            </li>
+          </ul>
         </div>
       </section>
     </PublicLayout>

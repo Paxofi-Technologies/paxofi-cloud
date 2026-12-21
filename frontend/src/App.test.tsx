@@ -24,7 +24,7 @@ describe('App routing and session (§6.11)', () => {
     const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     render(<App path="/" fetchImpl={fetchImpl} navigate={navigate} />);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Put your business online. Keep it running.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fast and reliable hosting' })).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
