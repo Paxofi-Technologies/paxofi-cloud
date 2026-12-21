@@ -89,7 +89,7 @@ final class RegistrarFailoverTest extends TestCase
             {
             }
 
-            public function line(string $orderId, int $lineNo): ?RegistrationLine
+            public function line(string $orderId, int $lineNo): RegistrationLine
             {
                 return $this->test->current;
             }

@@ -89,7 +89,7 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
             ['order_id' => $orderId, 'line_no' => $lineNo],
         );
 
-        return array_values(array_map(static fn (array $row): string => Row::string($row, 'from_registrar'), $rows));
+        return array_map(static fn (array $row): string => Row::string($row, 'from_registrar'), $rows);
     }
 
     public function recordFailover(string $orderId, int $lineNo, string $from, string $to, int $costMinor, \DateTimeImmutable $at): bool
