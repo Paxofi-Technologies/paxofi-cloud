@@ -535,10 +535,35 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('keep their attempts', $message->textBody);
         self::assertStringContainsString('https://admin.paxofi.com/orders', $message->textBody);
 
-        foreach ([['registrar' => 'namecheap', 'minutes' => '5'], ['registrar' => 'go54', 'minutes' => '0'], ['registrar' => 'go54', 'minutes' => '5<b>']] as $i => $bad) {
+        foreach ([['registrar' => 'connectreseller', 'minutes' => '5'], ['registrar' => 'go54', 'minutes' => '0'], ['registrar' => 'go54', 'minutes' => '5<b>']] as $i => $bad) {
             try {
                 $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::REGISTRAR_UNAVAILABLE, $bad + ['name' => 'Olu', 'time' => '2026-12-12T10:00:00Z'], 'k2' . $i);
                 self::fail('rendered a registrar alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    /** Provisioning PV-319: both registrars and the time only. */
+    public function testRegistrarFailoverAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $message = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::REGISTRAR_FAILOVER, [
+            'name' => 'Olu', 'from' => 'domainnameapi', 'to' => 'namecheap', 'time' => '2026-12-21T10:00:00Z',
+        ], 'k1');
+        self::assertSame('Registrations moved from DomainNameAPI to Namecheap', $message->subject);
+        self::assertStringContainsString('DomainNameAPI is not answering, so a paid registration was moved to Namecheap (21 Dec 2026, 11:00 WAT)', $message->textBody);
+        self::assertStringContainsString('costs no more than the customer paid', $message->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/orders', $message->textBody);
+
+        foreach ([['from' => 'connectreseller'], ['to' => 'name<b>cheap'], ['to' => 'domainnameapi']] as $i => $bad) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::REGISTRAR_FAILOVER, $bad + [
+                    'name' => 'Olu', 'from' => 'domainnameapi', 'to' => 'namecheap', 'time' => '2026-12-21T10:00:00Z',
+                ], 'k2' . $i);
+                self::fail('rendered a failover alert it should refuse');
             } catch (\InvalidArgumentException) {
                 self::addToAssertionCount(1);
             }

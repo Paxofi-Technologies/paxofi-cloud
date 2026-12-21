@@ -17,6 +17,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * The registration handler's reads and its one write (THREAT-MODEL-PROVISIONING.md
  * PV-17, PV-23): the paid line with the invoice's frozen bill-to and the
  * account owner's email; and the `domains` row, once per order line.
+ * The line's registrar is the newest failover move's, when there is one
+ * (PV-318): order lines themselves are never edited.
  */
 final readonly class MysqlRegistrationStore implements RegistrationStore
 {
@@ -29,7 +31,9 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
     public function line(string $orderId, int $lineNo): ?RegistrationLine
     {
         $row = $this->repository->fetchAll(
-            "SELECT l.domain, l.years, l.price_minor, l.registrar, o.account_id, i.currency,
+            "SELECT l.domain, l.years, l.price_minor, o.account_id, i.currency,
+                    COALESCE((SELECT f.to_registrar FROM registration_failovers f
+                              WHERE f.order_id = l.order_id AND f.line_no = l.line_no ORDER BY f.id DESC LIMIT 1), l.registrar) AS registrar,
                     CASE WHEN p.order_id IS NOT NULL THEN 'private' ELSE l.whois_privacy END AS whois_privacy,
                     i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region,
                     i.bill_to_postcode, i.bill_to_country, i.bill_to_phone,
@@ -76,6 +80,44 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
     public function nameHeld(string $name): bool
     {
         return $this->repository->fetchAll('SELECT 1 AS held FROM domains WHERE name = :name LIMIT 1', ['name' => $name]) !== [];
+    }
+
+    public function failedOverFrom(string $orderId, int $lineNo): array
+    {
+        $rows = $this->repository->fetchAll(
+            'SELECT from_registrar FROM registration_failovers WHERE order_id = :order_id AND line_no = :line_no ORDER BY id',
+            ['order_id' => $orderId, 'line_no' => $lineNo],
+        );
+
+        return array_map(static fn (array $row): string => Row::string($row, 'from_registrar'), $rows);
+    }
+
+    public function recordFailover(string $orderId, int $lineNo, string $from, string $to, int $costMinor, \DateTimeImmutable $at): bool
+    {
+        // PV-318: the unique keys refuse a second move away from $from, or back to a registrar the line has been at.
+        try {
+            $this->connection->execute(
+                'INSERT INTO registration_failovers (order_id, line_no, from_registrar, to_registrar, cost_minor, moved_at)
+                 VALUES (:order_id, :line_no, :from_registrar, :to_registrar, :cost_minor, :moved_at)',
+                [
+                    'order_id' => $orderId,
+                    'line_no' => $lineNo,
+                    'from_registrar' => $from,
+                    'to_registrar' => $to,
+                    'cost_minor' => $costMinor,
+                    'moved_at' => self::utc($at),
+                ],
+            );
+        } catch (\RuntimeException $e) {
+            for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+                if ($cause instanceof \PDOException && ($cause->errorInfo[1] ?? null) === 1062) {
+                    return false;
+                }
+            }
+            throw $e;
+        }
+
+        return true;
     }
 
     public function record(RegisteredDomain $domain): void

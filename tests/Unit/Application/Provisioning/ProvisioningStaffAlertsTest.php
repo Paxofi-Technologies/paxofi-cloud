@@ -211,6 +211,25 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertContains('provisioning.staff_alert_failed', $this->messages());
     }
 
+    public function testAFailoverAlertsTheOperatorsOnceADayPerRegistrarThatIsDown(): void
+    {
+        $alerts = $this->alerts();
+        $alerts->registrarFailover('domainnameapi', 'namecheap');
+        $alerts->registrarFailover('domainnameapi', 'dynadot');
+
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
+        self::assertSame(EmailTemplates::REGISTRAR_FAILOVER, $this->outbox->queued[0]['template']);
+        self::assertSame(['from' => 'domainnameapi', 'to' => 'namecheap', 'time' => '2026-12-12T10:00:00Z'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'failover', 'from' => 'domainnameapi', 'to' => 'namecheap', 'members' => 2], $this->audit->events[0]->details ?? null);
+        self::assertCount(2, $this->outbox->queued, 'the second move of the day sends nothing');
+
+        $alerts->registrarFailover('namecheap', 'dynadot');
+        self::assertCount(4, $this->outbox->queued, 'another registrar down is a new alert');
+
+        $alerts->registrarFailover('Bad Name', 'go54');
+        self::assertContains('provisioning.staff_alert_failed', $this->messages());
+    }
+
     public function testTheDailySummaryRunsOnceADayFromSevenUtcWhileJobsWait(): void
     {
         $this->store->waiting = new WaitingJobs(3, 1, new \DateTimeImmutable('2026-12-11T09:30:00Z'));

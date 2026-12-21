@@ -37,6 +37,7 @@ final class ProvisioningStaffAlerts
     public const string JOB = 'job';
     public const string COMPENSATION = 'compensation';
     public const string REGISTRAR = 'registrar';
+    public const string FAILOVER = 'failover';
     public const string FRAUD_HOLD = 'fraud_hold';
     public const string PRIVACY_CHANGE = 'privacy_change';
     public const string NAMESERVER_CHANGE = 'nameserver_change';
@@ -135,6 +136,28 @@ final class ProvisioningStaffAlerts
             $this->record(['alert' => self::REGISTRAR, 'registrar' => $registrar, 'open_seconds' => $seconds, 'members' => $sent]);
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::REGISTRAR, 'registrar' => $registrar, 'error' => $e::class]);
+        }
+    }
+
+    /** PV-319: a registration has just moved away from a registrar that is down; at most once per registrar per UTC day. */
+    public function registrarFailover(string $from, string $to): void
+    {
+        try {
+            if (preg_match('/^[a-z0-9_-]{1,32}$/', $from) !== 1 || preg_match('/^[a-z0-9_-]{1,32}$/', $to) !== 1) {
+                throw new \InvalidArgumentException('Failover alerts take two registrar codes.');
+            }
+            $now = $this->utcNow();
+            if (!$this->claim(self::FAILOVER, $from, $now)) {
+                return;
+            }
+            $sent = $this->send([Permission::ProvisioningJobManage], EmailTemplates::REGISTRAR_FAILOVER, [
+                'from' => $from,
+                'to' => $to,
+                'time' => $now->format(self::TIME_FORMAT),
+            ]);
+            $this->record(['alert' => self::FAILOVER, 'from' => $from, 'to' => $to, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::FAILOVER, 'registrar' => $from, 'error' => $e::class]);
         }
     }
 

@@ -197,6 +197,24 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'DELETE FROM domains');
     }
 
+    public function testTheRuntimeUserRecordsAFailoverMoveButNeverRewritesOrRemovesIt(): void
+    {
+        // Provisioning PV-318: the store's own statements, as the runtime user (SELECT and INSERT on registration_failovers only).
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::seedOrderLine();
+
+        $app = self::runtime();
+        $store = new MysqlRegistrationStore(new PdoConnection($app), new PdoRepository($app));
+        $at = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
+        self::assertTrue($store->recordFailover(str_repeat('o', 32), 1, 'domainnameapi', 'namecheap', 60, $at));
+        self::assertFalse($store->recordFailover(str_repeat('o', 32), 1, 'domainnameapi', 'dynadot', 60, $at));
+        self::assertSame(['domainnameapi'], $store->failedOverFrom(str_repeat('o', 32), 1));
+        self::assertDenied($app, "UPDATE registration_failovers SET to_registrar = 'dynadot'");
+        self::assertDenied($app, 'DELETE FROM registration_failovers');
+        self::assertDenied($app, "UPDATE order_lines SET registrar = 'dynadot'");
+    }
+
     public function testTheRuntimeUserReadsAndRecordsARenewalOnceButNeverRewritesIt(): void
     {
         // Provisioning PV-146: the store's own statements, as the runtime user (SELECT and INSERT on domain_renewals only).

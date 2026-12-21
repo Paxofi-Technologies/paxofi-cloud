@@ -37,6 +37,9 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  * so the domain resolves from its first minute. Without the zone nothing is
  * bought. When the registrar then refuses the name, its zone is removed,
  * unless a domain of that name is held with us, whose zone it would be.
+ *
+ * Section 4.37: before the loss guard, a job that is not uncertain moves to
+ * the next registrar when its own is down (RegistrarFailover).
  */
 final readonly class DomainRegisterHandler implements ProvisioningHandler
 {
@@ -52,6 +55,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
      * @param list<DnsZones> $zones our DNS servers: the simulator for simulated registrars, PowerDNS for real ones
      * @param ProviderCircuit|null $checkCircuit PV-288: the registrar breakers, which also guard the check before registration
      * @param (\Closure(int, int): int)|null $random inclusive random integer, for tests
+     * @param RegistrarFailover|null $failover section 4.37: moves the line when its registrar is down
      */
     public function __construct(
         private RegistrationStore $store,
@@ -66,6 +70,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         array $zones = [],
         private ?ProviderCircuit $checkCircuit = null,
         private ?\Closure $random = null,
+        private ?RegistrarFailover $failover = null,
     ) {
         $byProvider = [];
         foreach ($registrars as $registrar) {
@@ -108,8 +113,18 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         if ($registrant === null) {
             return JobOutcome::needsStaff('registrant_invalid');
         }
-        // PV-28: a member approved this job's price; every other check still ran.
-        $hold = $job->lossApproved ? null : $this->lossGuard($line);
+        // PV-312 to PV-318: a job that cannot have reached its registrar leaves it while it is down.
+        $moved = $this->failover?->moveIfDown($line, $this->registrars);
+        if ($moved !== null) {
+            $line = $moved;
+            $registrar = $this->registrars[$line->registrar] ?? null;
+            if ($registrar === null) {
+                return JobOutcome::needsStaff('registrar_unsupported');
+            }
+        }
+        // PV-28: a member approved this job's price; every other check still ran. PV-316: an approval was for the
+        // registrar the line has left, so a moved line always passes the guard at its new one.
+        $hold = $job->lossApproved && $moved === null ? null : $this->lossGuard($line);
         if ($hold !== null) {
             return $hold;
         }

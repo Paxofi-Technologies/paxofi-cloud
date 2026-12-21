@@ -5,12 +5,13 @@
 - **Scope:** Customer DNS zones and records (SRS DOM-006…013, Sprint 5), hosting records (Sprint 6) and default name servers for new registrations (provisioning PV-18, R-20).
 - **Date:** 2026-12-14
 - **Amended:** 2026-12-14 (CEO decision): rule 1 now places `ns3` with a different provider from Hetzner; rule 12 adds one-server-at-a-time changes; new rule 14 records when to reconsider extra outside capacity.
+- **Amended:** 2026-12-20 (CEO decisions): ConnectReseller is dropped as a registrar (its prices are too high); failover is between the registrars we already use. Until launch, all three public name servers run on Hetzner, in different locations; after launch `ns3` moves to a different provider (rule 1).
 
 ## Context
 
-Today a new domain gets whatever name servers its registrar applies, because `DOMAIN_DEFAULT_NAMESERVERS` is empty (PV-18). We register through five registrars: DomainNameAPI, go54, Namecheap, Dynadot and Spaceship. ConnectReseller joins in Sprint 5 for failover. If customer DNS lived at each registrar, we would need:
+Today a new domain gets whatever name servers its registrar applies, because `DOMAIN_DEFAULT_NAMESERVERS` is empty (PV-18). We register through five registrars: DomainNameAPI, go54, Namecheap, Dynadot and Spaceship. ConnectReseller was planned as a sixth registrar but was dropped by CEO decision on 20 Dec 2026 because its prices are too high; failover is between the five registrars above. If customer DNS lived at each registrar, we would need:
 
-- five or six different record APIs;
+- five different record APIs;
 - a DNS move whenever a domain is transferred or a new registration fails over to another registrar;
 - different name servers for each customer, depending on which registrar won the price comparison.
 
@@ -44,7 +45,9 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
    - `ns2`, on a VPS in a **different** location, for example Falkenstein and Helsinki;
    - `ns3`, with a **different provider from Hetzner** (a dedicated server or VPS at another company, on another network).
 
-   Losing any one server, one data centre, or Hetzner as a whole still leaves at least one name server answering. A single Hetzner network incident can therefore not take every customer domain offline. The primary may stay at Hetzner, because the public servers keep answering from their own copies while it is down. Only changes wait until it is back.
+   **Staged by CEO decision (20 Dec 2026):** until launch, `ns3` also runs on Hetzner, in a third location different from `ns1` and `ns2`, and reaches the primary over Hetzner's private network like the others. After launch it moves to another provider and data centre: a new server is built from `deploy/dns/`, its host record is changed, and the old one is removed once the new one answers with the current serial. Until then a Hetzner-wide outage can take all three offline (recorded as a residual risk below).
+
+   Once `ns3` has moved, losing any one server, one data centre, or Hetzner as a whole still leaves at least one name server answering. A single Hetzner network incident can therefore not take every customer domain offline. The primary may stay at Hetzner, because the public servers keep answering from their own copies while it is down. Only changes wait until it is back.
 2. **Zone transfers.** Secondaries receive zones by NOTIFY with AXFR/IXFR, signed with TSIG keys. `ns3`, outside Hetzner's private network, reaches the primary over a WireGuard tunnel, so the primary is still never exposed to the internet. They run as PowerDNS *autosecondaries*, so a zone created on the primary appears on all three public servers without any configuration change.
 3. **Rate limiting and abuse.** `dnsdist` in front of each public server applies per-source rate limits, refuses `ANY` queries and drops malformed packets. The servers are authoritative only: recursion is off everywhere, so they cannot be used as open resolvers. Firewalls allow 53/udp and 53/tcp from the internet, and nothing else except SSH from staff IPs and the private network.
 4. **Branded name-server hosts.** `ns1`–`ns3.paxoficloud.com` are registered as child name servers (host objects with glue) at the registrar for `paxoficloud.com`, using each server's IPv4 and IPv6 address. The matching A and AAAA records go in the `paxoficloud.com` zone. Changing a server later only changes these host records.
@@ -72,10 +75,10 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
 ## Consequences
 
 - **No outside DNS vendor:** no new supplier, contract or per-zone fee. The cost is three small servers.
-- **Portability:** customers only ever see `ns1`–`ns3.paxoficloud.com`. Registrar failover (ConnectReseller) and transfers never change a customer's DNS, and the servers can be moved by updating three host records.
-- **We own the uptime:** an outage of our DNS takes customer websites and email offline. That is why three public servers in at least two locations is a minimum, not an option. A large DDoS against the name servers is the main residual risk. It is reduced by the provider's network DDoS filtering, dnsdist rate limits and separate locations. Placing `ns3` with a different provider from Hetzner removes the single-provider outage risk. If attacks or growth outgrow three servers, rule 14 sets when to review adding capacity.
+- **Portability:** customers only ever see `ns1`–`ns3.paxoficloud.com`. Registrar failover (between the registrars we already use) and transfers never change a customer's DNS, and the servers can be moved by updating three host records.
+- **We own the uptime:** an outage of our DNS takes customer websites and email offline. That is why three public servers in at least two locations is a minimum, not an option. A large DDoS against the name servers is the main residual risk. It is reduced by the provider's network DDoS filtering, dnsdist rate limits and separate locations. Placing `ns3` with a different provider from Hetzner removes the single-provider outage risk; until it moves after launch, a Hetzner-wide outage would take all three offline. If attacks or growth outgrow three servers, rule 14 sets when to review adding capacity.
 - **CEO inputs (no AWS):**
-  - three servers: two small VPS in different Hetzner locations (or permission to create them in the Hetzner project), plus `ns3` with a **different provider from Hetzner**, on a dedicated server or VPS at another company;
+  - three servers: for now, three small VPS in three different Hetzner locations (or permission to create them in the Hetzner project); after launch, `ns3` on a dedicated server or VPS at **another provider**;
   - registration of the child name servers `ns1`–`ns3.paxoficloud.com` at the registrar for `paxoficloud.com`, once their IP addresses exist.
 - **Hosting (Sprint 6):** cPanel accounts use our zone for their A, MX and TXT records. WHM's own DNS is not authoritative for customer domains.
 - **VPS (Sprint 7):** reverse DNS (PTR) stays with the IP owner (Hetzner).

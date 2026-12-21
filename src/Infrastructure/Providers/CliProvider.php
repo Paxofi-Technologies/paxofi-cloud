@@ -106,6 +106,7 @@ use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\RegistrarFailover;
 use PaxofiCloud\Application\Provisioning\Renewal\CircuitBreakingRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewHandler;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
@@ -595,9 +596,11 @@ final readonly class CliProvider implements Provider
                     );
                 }
                 $registrars = array_map(static fn (DomainRegistrar $registrar): DomainRegistrar => new CircuitBreakingRegistrar($registrar, $circuit), $registrars);
+                $registrationStore = new MysqlRegistrationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+                $alerts = self::provisioningAlerts($c);
 
                 return new DomainRegisterHandler(
-                    new MysqlRegistrationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                    $registrationStore,
                     $registrars,
                     $costStore,
                     $costEnvironments,
@@ -611,6 +614,20 @@ final readonly class CliProvider implements Provider
                     $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
                     // PV-288, R-15: the check before registration waits behind the same registrar breakers.
                     $circuit,
+                    null,
+                    // Section 4.37 (CEO decision, 20 Dec 2026): a registration leaves a registrar whose breaker is open.
+                    new RegistrarFailover(
+                        $registrationStore,
+                        $circuit,
+                        $costStore,
+                        $costEnvironments,
+                        Resolve::get($c, FxRateStore::class),
+                        $audit,
+                        new SystemClock(),
+                        static function (string $from, string $to) use ($alerts): void {
+                            $alerts->registrarFailover($from, $to);
+                        },
+                    ),
                 );
             };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.

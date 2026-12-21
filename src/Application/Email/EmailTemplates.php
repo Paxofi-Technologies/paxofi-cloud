@@ -65,6 +65,8 @@ final readonly class EmailTemplates
     public const string ORDER_NEEDS_STAFF = 'order-needs-staff';
     public const string ORDER_JOBS_WAITING = 'order-jobs-waiting';
     public const string REGISTRAR_UNAVAILABLE = 'registrar-unavailable';
+    /** Provisioning PV-319: registrations moved from a registrar that is down to another. */
+    public const string REGISTRAR_FAILOVER = 'registrar-failover';
     // THREAT-MODEL-OPERATING-SWITCHES.md OS-11: a switch was asked for, turned on or off, or a request cancelled.
     public const string OPERATING_SWITCH_CHANGED = 'operating-switch-changed';
     /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
@@ -130,7 +132,7 @@ final readonly class EmailTemplates
     /** Provisioning PV-43: job kinds in plain words. */
     private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in'];
     /** Provisioning PV-55: registrars that have a circuit breaker. */
-    private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)'];
+    private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)', 'namecheap' => 'Namecheap', 'dynadot' => 'Dynadot', 'spaceship' => 'Spaceship'];
 
     /** Changes the security-change email can report, with how they read. */
     public const array SECURITY_CHANGES = [
@@ -178,7 +180,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -204,6 +206,7 @@ final readonly class EmailTemplates
             self::ORDER_NEEDS_STAFF => $this->orderNeedsStaff($to, $name, $parameters, $idempotencyKey),
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
+            self::REGISTRAR_FAILOVER => $this->registrarFailover($to, $name, $parameters, $idempotencyKey),
             self::OPERATING_SWITCH_CHANGED => $this->operatingSwitchChanged($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
@@ -585,6 +588,51 @@ final readonly class EmailTemplates
             $link,
             'You get this alert at most once a day for each registrar.',
         ), self::REGISTRAR_UNAVAILABLE, $key);
+    }
+
+    /**
+     * Provisioning PV-319: the first registration of the day moved away from a
+     * registrar that is down. Both registrars and the time; nothing about the order.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function registrarFailover(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $from = self::REGISTRARS[$parameters['from'] ?? ''] ?? throw new \InvalidArgumentException('Unknown registrar.');
+        $toRegistrar = self::REGISTRARS[$parameters['to'] ?? ''] ?? throw new \InvalidArgumentException('Unknown registrar.');
+        if ($from === $toRegistrar) {
+            throw new \InvalidArgumentException('A failover is between two registrars.');
+        }
+        $time = self::time($parameters['time'] ?? '');
+        $what = sprintf(
+            '%s is not answering, so a paid registration was moved to %s (%s), which costs no more than the customer paid. Further moves today are recorded in the audit log without another email. Renewals, transfers and locks still wait for %s.',
+            $from,
+            $toRegistrar,
+            $time,
+            $from,
+        );
+        $link = $this->adminUrl . '/orders';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Registrations moved from ' . $from . ' to ' . $toRegistrar, $text, $this->html(
+            'Registrations moved to another registrar',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Orders',
+            $link,
+            'You get this alert at most once a day for each registrar that is down.',
+        ), self::REGISTRAR_FAILOVER, $key);
     }
 
     /**

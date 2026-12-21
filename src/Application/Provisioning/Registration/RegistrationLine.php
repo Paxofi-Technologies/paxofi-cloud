@@ -33,4 +33,30 @@ final readonly class RegistrationLine
         public WhoisPrivacy $privacy = WhoisPrivacy::Private,
     ) {
     }
+
+    /** PV-318: the same line after a move to another registrar. */
+    public function withRegistrar(string $registrar): self
+    {
+        return new self(
+            $this->orderId,
+            $this->lineNo,
+            $this->accountId,
+            $this->domain,
+            $this->years,
+            $this->priceMinor,
+            $this->currency,
+            $registrar,
+            $this->billToName,
+            $this->billToCompany,
+            $this->billToLine1,
+            $this->billToLine2,
+            $this->billToCity,
+            $this->billToRegion,
+            $this->billToPostcode,
+            $this->billToCountry,
+            $this->billToPhone,
+            $this->ownerEmail,
+            $this->privacy,
+        );
+    }
 }

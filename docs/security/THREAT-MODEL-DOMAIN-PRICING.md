@@ -10,7 +10,7 @@
 
 ## 1. Scope
 
-The CEO asked on 24 Oct 2026 for: Namecheap as registrar #2 now (ConnectReseller after it); one way to manage extensions that several registrars sell; grace and redemption periods with fees for each extension; and a currency model in which no money is lost to exchange rates. CEO decisions the same day:
+The CEO asked on 24 Oct 2026 for: Namecheap as registrar #2 now (ConnectReseller after it, later dropped by CEO decision on 20 Dec 2026 because its prices are too high); one way to manage extensions that several registrars sell; grace and redemption periods with fees for each extension; and a currency model in which no money is lost to exchange rates. CEO decisions the same day:
 
 | Decision | Choice |
 |---|---|
@@ -29,7 +29,7 @@ This model covers:
 - **Grace and redemption periods and fees** (DX-9).
 - **Featured extensions and labels** (DX-10), permissions, audit and visibility (DX-11 to DX-13).
 
-Out of scope: registration, renewal and transfer jobs themselves (Sprint 4 provisioning model; they must call the DX-7 guard), the customer domain search and WHOIS/RDAP (own model), and the ConnectReseller adapter (it follows NC-1 to NC-9 with its own facts section, added before its code).
+Out of scope: registration, renewal and transfer jobs themselves (Sprint 4 provisioning model; they must call the DX-7 guard), the customer domain search and WHOIS/RDAP (own model). Any new registrar adapter follows NC-1 to NC-9 with its own facts section, added before its code. (ConnectReseller was dropped by CEO decision on 20 Dec 2026.)
 
 ## 2. What we know about the Namecheap API
 
