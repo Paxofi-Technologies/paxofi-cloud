@@ -247,6 +247,18 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertSame(['found', '2028-01-30', '2028-01-30', null], [$last->code, $last->registryExpiry?->format('Y-m-d'), $last->differsExpiry?->format('Y-m-d'), $last->missingSince]);
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domain_registry_reads'), 'one row per domain');
 
+        self::assertTrue(self::syncDue($store, $now, 'simulated:domainnameapi')[0]->wantsVerification ?? false, 'PV-331: nothing confirmed yet');
+        $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-25 hours'), 'found', null, null, null, null, null, null, $now->modify('-25 hours'), true, $now->modify('-3 days')));
+        $last = self::syncDue($store, $now, 'simulated:domainnameapi')[0] ?? null;
+        self::assertNotNull($last);
+        self::assertSame([false, true, '2026-12-18'], [$last->wantsVerification, $last->last?->verified, $last->last?->verifiedAt?->format('Y-m-d')], 'confirmed since it was registered');
+        try {
+            $app->exec("UPDATE domain_registry_reads SET verified = 0 WHERE domain_id = REPEAT('a', 32)");
+            self::fail('An unconfirmed registrant was kept with a confirmation date.');
+        } catch (PDOException $e) {
+            self::assertSame(3819, $e->errorInfo[1] ?? null, 'the table refuses it');
+        }
+
         // Gone: read again only after a week.
         $store->save(new RegistryRead(str_repeat('a', 32), $now->modify('-2 days'), 'not_at_registrar', null, $now->modify('-3 days'), $now->modify('-2 days'), null, null, null));
         self::assertSame([], self::syncDue($store, $now, 'simulated:domainnameapi'));

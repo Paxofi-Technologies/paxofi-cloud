@@ -18,6 +18,7 @@ enum DomainNameApiOperation
     case BulkSearch;
     case AccountBalance;
     case DomainInfo;
+    case VerificationCheck;
     case RegisterWithContacts;
     case Renew;
     case Transfer;
@@ -38,6 +39,7 @@ enum DomainNameApiOperation
             self::BulkSearch => ['POST', '/domains/bulk-search', RegistrarAction::Availability],
             self::AccountBalance => ['GET', '/deposit/accounts/me', RegistrarAction::AccountBalance],
             self::DomainInfo => ['GET', '/domains/info', RegistrarAction::DomainDetails],
+            self::VerificationCheck => ['GET', '/contacts/verification/check', RegistrarAction::DomainDetails],
             self::RegisterWithContacts => ['POST', '/domains/register-with-contacts', RegistrarAction::Register],
             self::Renew => ['POST', '/domains/renew', RegistrarAction::Renew],
             self::Transfer => ['POST', '/domains/transfer', RegistrarAction::Transfer],

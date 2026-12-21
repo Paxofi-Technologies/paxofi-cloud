@@ -43,6 +43,23 @@ export interface OwnedDomain {
   suspended: AbuseCategory | null;
   /** §4.38: the newest owner contact change; its state only (PV-327). */
   contactChange: ContactChange | null;
+  /** PV-331: whether the domain owner confirmed the registrar's email; null when there is nothing to say. */
+  verification: RegistrantVerification | null;
+}
+
+export type RegistrantVerification =
+  | { state: 'confirmed' }
+  | { state: 'waiting' | 'not_confirmed'; confirmBy: string };
+
+/** PV-331: an unknown state, or a waiting one without its date, shows nothing rather than a wrong message. */
+export function parseVerification(raw: unknown): RegistrantVerification | null {
+  const v = obj(raw);
+  if (v === null) return null;
+  if (v.state === 'confirmed') return { state: 'confirmed' };
+  if ((v.state === 'waiting' || v.state === 'not_confirmed') && typeof v.confirm_by === 'string') {
+    return { state: v.state, confirmBy: v.confirm_by };
+  }
+  return null;
 }
 
 export type AbuseCategory = 'phishing' | 'malware' | 'botnet' | 'spam' | 'illegal_content' | 'fraud' | 'other';
@@ -118,6 +135,7 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     // An unknown category from a newer server still shows as suspended.
     suspended: typeof r.suspended === 'string' ? (ABUSE_CATEGORIES.find((c) => c === r.suspended) ?? 'other') : null,
     contactChange: parseContactChange(r.contact_change),
+    verification: parseVerification(r.verification),
   };
 }
 

@@ -194,4 +194,26 @@ describe('domainContacts helpers', () => {
     expect(parsed?.unchangeableReason).toBe('contact_support');
     expect(parsed?.contact?.company).toBe('');
   });
+
+  it('says whether the owner confirmed the registrar email, and nothing it cannot be sure of (PV-331)', async () => {
+    const domains = [
+      domain({ id: 'f1000000000000000000000000000001', name: 'one.com', verification: { state: 'confirmed', confirm_by: null } }),
+      domain({ id: 'f1000000000000000000000000000002', name: 'two.com', verification: { state: 'waiting', confirm_by: '2027-01-05T10:00:00+00:00' } }),
+      domain({ id: 'f1000000000000000000000000000003', name: 'three.com', verification: { state: 'not_confirmed', confirm_by: '2026-12-10T10:00:00+00:00' } }),
+      domain({ id: 'f1000000000000000000000000000004', name: 'four.com', verification: { state: 'suspended' } }),
+      domain({ id: 'f1000000000000000000000000000005', name: 'five.com', verification: { state: 'waiting' } }),
+    ];
+    const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains }) });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
+
+    expect(await row('one.com')).toHaveTextContent('Owner email confirmed');
+    expect(await row('two.com')).toHaveTextContent('Confirm owner email');
+    expect(await row('two.com')).toHaveTextContent(/Click it by .*5.*Jan.*2027/);
+    expect(await row('three.com')).toHaveTextContent('Owner email not confirmed');
+    expect(await row('three.com')).toHaveTextContent('Contact support');
+    for (const name of ['four.com', 'five.com']) {
+      expect(await row(name)).not.toHaveTextContent(/owner email/i);
+    }
+  });
 });

@@ -26,6 +26,8 @@ use PaxofiCloud\Application\Contracts\ProviderCircuit;
  * by more than 2 days on two reads in a row is reported once per expiry
  * (PV-307). Staff are told through $tell; every change of state is audited
  * (PV-310). A failure is logged by class only and tried again next time.
+ * Where the registrar reports it, the registrant's email verification is
+ * read too, as a second paced read, while it still matters (PV-331).
  */
 final class DomainSync
 {
@@ -108,17 +110,19 @@ final class DomainSync
                 $stopped[$domain->registrar] = true;
                 continue;
             }
-            // PV-311: at most one read a second per registrar.
-            if (isset($lastCall[$domain->registrar])) {
-                $waitMs = (int) ceil(self::GAP_MILLISECONDS - (($this->monotonic)() - $lastCall[$domain->registrar]) * 1000);
-                if ($waitMs > 0) {
-                    ($this->pause)(min(self::GAP_MILLISECONDS, $waitMs));
-                }
-            }
+            $this->pace($lastCall, $domain->registrar);
             $reading = $reader->readDomain($domain->name, $domain->expiresAt);
             $lastCall[$domain->registrar] = ($this->monotonic)();
             $read++;
-            $this->store->save($this->next($domain, $reading, $this->clock->now()));
+            $verification = null;
+            if ($reading->outcome === DomainReading::FOUND && $reading->registrantHandle !== null
+                && $domain->wantsVerification && $reader instanceof VerificationReader) {
+                // PV-331: a second read for the registrant's verification, paced like any other.
+                $this->pace($lastCall, $domain->registrar);
+                $verification = $reader->readVerification($domain->name, $reading->registrantHandle);
+                $lastCall[$domain->registrar] = ($this->monotonic)();
+            }
+            $this->store->save($this->next($domain, $reading, $verification, $this->clock->now()));
             if ($reading->stopsRegistrar()) {
                 // PV-308, PV-311: a credential problem or a rate limit ends that registrar's reads for the run.
                 $stopped[$domain->registrar] = true;
@@ -129,8 +133,23 @@ final class DomainSync
         return $read;
     }
 
+    /**
+     * PV-311: at most one read a second per registrar.
+     *
+     * @param array<string, float> $lastCall
+     */
+    private function pace(array $lastCall, string $registrar): void
+    {
+        if (isset($lastCall[$registrar])) {
+            $waitMs = (int) ceil(self::GAP_MILLISECONDS - (($this->monotonic)() - $lastCall[$registrar]) * 1000);
+            if ($waitMs > 0) {
+                ($this->pause)(min(self::GAP_MILLISECONDS, $waitMs));
+            }
+        }
+    }
+
     /** The state after this reading, with its audit events and staff alerts. */
-    private function next(SyncDomain $domain, DomainReading $reading, \DateTimeImmutable $now): RegistryRead
+    private function next(SyncDomain $domain, DomainReading $reading, ?RegistrantVerification $verification, \DateTimeImmutable $now): RegistryRead
     {
         $last = $domain->last;
         $expiry = $last?->registryExpiry;
@@ -175,7 +194,21 @@ final class DomainSync
             $unknownSince ??= $now;
         }
 
-        return new RegistryRead($domain->id, $now, $reading->storedCode(), $expiry, $missingSince, $goneAt, $differs, $told, $unknownSince);
+        // PV-331: a new verification answer replaces the last; no answer keeps it.
+        return new RegistryRead(
+            $domain->id,
+            $now,
+            $reading->storedCode(),
+            $expiry,
+            $missingSince,
+            $goneAt,
+            $differs,
+            $told,
+            $unknownSince,
+            $verification !== null ? $now : $last?->verificationReadAt,
+            $verification !== null ? $verification->verified : $last?->verified,
+            $verification !== null ? ($verification->verified ? $verification->verifiedAt : null) : $last?->verifiedAt,
+        );
     }
 
     /** @param array<string, string> $extra */

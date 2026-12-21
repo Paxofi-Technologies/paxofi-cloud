@@ -27,6 +27,12 @@ final readonly class RegistryRead
         public ?\DateTimeImmutable $differsToldExpiry,
         /** PV-308: the first of the current run of unknown answers. */
         public ?\DateTimeImmutable $unknownSince,
+        /** PV-331: when the registrant's verification was last read, if ever. */
+        public ?\DateTimeImmutable $verificationReadAt = null,
+        /** PV-331: whether that read said the registrant confirmed their email. */
+        public ?bool $verified = null,
+        /** PV-331: when the registrar says they confirmed it. */
+        public ?\DateTimeImmutable $verifiedAt = null,
     ) {
     }
 }

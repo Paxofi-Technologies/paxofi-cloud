@@ -7,8 +7,9 @@ namespace PaxofiCloud\Integration\Registrar\Simulated;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
-use PaxofiCloud\Application\Domains\Sync\DomainReader;
 use PaxofiCloud\Application\Domains\Sync\DomainReading;
+use PaxofiCloud\Application\Domains\Sync\RegistrantVerification;
+use PaxofiCloud\Application\Domains\Sync\VerificationReader;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
@@ -47,7 +48,7 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * `simulate-gone-` is not at the registrar, `simulate-expiry-differs-` is
  * held 30 days longer, and `simulate-timeout-` cannot be read.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, DomainReader
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, VerificationReader
 {
     public const string TRANSFER_OUT_PENDING = 'simulate-pending-out-';
     public const string TRANSFER_OUT_GONE = 'simulate-gone-';
@@ -59,6 +60,9 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
     public const string TAKEN = 'simulate-taken-';
     public const string TIMEOUT = 'simulate-timeout-';
     public const string EXPIRY_DIFFERS = 'simulate-expiry-differs-';
+    /** PV-331: the registrant has not confirmed their email. */
+    public const string UNVERIFIED = 'simulate-unverified-';
+    private const string HANDLE = 'SIM-REGISTRANT';
 
     public function __construct(private string $provider, string $appEnv)
     {
@@ -125,9 +129,17 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
         return match (true) {
             str_starts_with($domain, self::TRANSFER_OUT_GONE) => DomainReading::notAtRegistrar(),
             str_starts_with($domain, self::TIMEOUT) => DomainReading::unknown(DomainReading::REGISTRAR_ERROR),
-            str_starts_with($domain, self::EXPIRY_DIFFERS) => DomainReading::found($recordedExpiry->modify('+30 days')),
-            default => DomainReading::found($recordedExpiry),
+            str_starts_with($domain, self::EXPIRY_DIFFERS) => DomainReading::found($recordedExpiry->modify('+30 days'), self::HANDLE),
+            default => DomainReading::found($recordedExpiry, self::HANDLE),
         };
+    }
+
+    /** PV-331: confirmed, unless the name asks for an unconfirmed registrant. */
+    public function readVerification(string $domain, string $registrantHandle): RegistrantVerification
+    {
+        return str_starts_with($domain, self::UNVERIFIED)
+            ? new RegistrantVerification(false, null)
+            : new RegistrantVerification(true, null);
     }
 
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome

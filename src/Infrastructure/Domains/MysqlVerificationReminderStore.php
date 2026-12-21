@@ -20,6 +20,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * contact change also gives the registrant's address and name. The query mirrors
  * RegistrantVerificationReminders::dueStage so domains already reminded for
  * their current stage are left out; the application decides the stage again.
+ * Reminders stop once the daily sync reads the registrant's verification as
+ * confirmed since that start (PV-331).
  * A reminder row is a plain INSERT; the unique key makes a second a no-op.
  */
 final readonly class MysqlVerificationReminderStore implements VerificationReminderStore
@@ -27,8 +29,15 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
     /** When the registrar's 15 days started for the domain in `d`. */
-    private const string START = "GREATEST(d.registered_at, COALESCE((SELECT MAX(cc.state_changed_at) FROM domain_contact_changes cc
+    public const string START = "GREATEST(d.registered_at, COALESCE((SELECT MAX(cc.state_changed_at) FROM domain_contact_changes cc
         WHERE cc.domain_id = d.id AND cc.state = 'succeeded' AND cc.email_changed = 1), d.registered_at))";
+
+    /**
+     * PV-331: the daily sync read the registrant's verification as confirmed
+     * since the 15 days last started, for the domain in `d`.
+     */
+    public const string CONFIRMED = 'EXISTS (SELECT 1 FROM domain_registry_reads vq WHERE vq.domain_id = d.id AND vq.verified = 1
+        AND vq.verification_read_at >= ' . self::START . ')';
 
     /** The current stage of a domain in `d`, latest first. */
     private const string STAGE = "CASE WHEN :now_s7 >= DATE_ADD(" . self::START . ", INTERVAL 7 DAY) THEN 'd7' ELSE 'd1' END";
@@ -57,6 +66,7 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
              WHERE " . self::START . ' <= DATE_SUB(:now_1, INTERVAL 1 DAY)
                AND ' . self::START . ' > DATE_SUB(:now_15, INTERVAL ' . RegistrantVerificationReminders::DEADLINE_DAYS . " DAY)
                AND d.name NOT LIKE '%.ng'
+               AND NOT " . self::CONFIRMED . "
                AND NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
                AND NOT EXISTS (
                     SELECT 1 FROM domain_verification_reminders vr

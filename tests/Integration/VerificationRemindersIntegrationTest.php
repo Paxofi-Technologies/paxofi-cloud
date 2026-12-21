@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Domains\Verification\UnverifiedDomain;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -128,6 +129,49 @@ final class VerificationRemindersIntegrationTest extends IntegrationTestCase
         $rows = self::pdo()->query("SELECT CONCAT(stage, ':', emailed) FROM domain_verification_reminders WHERE domain_id = '" . self::TODAY . "' ORDER BY sent_at");
         self::assertNotFalse($rows);
         self::assertSame(['d1:1', 'd7:0'], $rows->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    public function testRemindersStopOnceAReadSinceTheStartFindsTheEmailConfirmed(): void
+    {
+        // PV-331: a confirmed read stops them; one from before the 15 days started, or an unconfirmed one, does not.
+        $read = self::pdo()->prepare("INSERT INTO domain_registry_reads (domain_id, read_at, code, verification_read_at, verified, verified_at)
+            VALUES (?, '2026-12-20 09:00:00', 'found', ?, ?, ?)");
+        $read->execute([self::TODAY, '2026-12-20 09:00:00', 1, '2026-12-19 12:00:00']);
+        $read->execute([self::WEEK, '2026-12-11 09:00:00', 1, null]);
+        $read->execute([self::ORPHAN, '2026-12-20 09:00:00', 0, null]);
+
+        self::assertSame([self::WEEK, self::ORPHAN], array_keys($this->due()));
+    }
+
+    public function testMyDomainsSaysWhetherTheRegistrantConfirmedTheirEmail(): void
+    {
+        // PV-331: My domains reads the clock in MySQL, so these dates follow it.
+        $pdo = self::pdo();
+        $pdo->exec("UPDATE domains SET registered_at = UTC_TIMESTAMP(6) - INTERVAL 2 DAY WHERE id IN ('" . self::TODAY . "', '" . self::NEW . "', '" . self::NG . "')");
+        $pdo->exec("UPDATE domains SET registered_at = UTC_TIMESTAMP(6) - INTERVAL 20 DAY WHERE id IN ('" . self::WEEK . "', '" . self::PAST . "')");
+        $read = $pdo->prepare("INSERT INTO domain_registry_reads (domain_id, read_at, code, verification_read_at, verified, verified_at)
+            VALUES (?, UTC_TIMESTAMP(6), 'found', UTC_TIMESTAMP(6), ?, NULL)");
+        $read->execute([self::NEW, 1]);
+        $read->execute([self::WEEK, 0]);
+        $container = AppFactory::create(self::basePath())->container();
+        $store = new MysqlDomainPrivacyStore(
+            Resolve::get($container, Connection::class),
+            Resolve::get($container, Repository::class),
+            Resolve::get($container, TransactionManager::class),
+        );
+
+        $shown = [];
+        foreach ($store->forAccount(self::ALICE, 50, 0) as $domain) {
+            $shown[$domain->name] = $domain->toArray()['verification'];
+        }
+        self::assertSame(['state' => 'confirmed', 'confirm_by' => null], $shown['new-test.com']);
+        self::assertSame('waiting', $shown['today-test.com']['state'] ?? null, 'no status read yet: the date only');
+        $by = new \DateTimeImmutable($shown['today-test.com']['confirm_by'] ?? 'now');
+        self::assertEqualsWithDelta(13 * 86400, $by->getTimestamp() - time(), 120, '15 days from the start');
+        self::assertSame('not_confirmed', $shown['week-test.com']['state'] ?? null);
+        self::assertNull($shown['past-test.com'], 'past the 15 days with nothing known: nothing to say');
+        self::assertNull($shown['shop-test.com.ng'], '.ng has no ICANN verification');
+        self::assertArrayNotHasKey('left-test.com', $shown);
     }
 
     public function testAFailedEmailLeavesNoReminderRow(): void

@@ -11,7 +11,9 @@ use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\Sync\DomainSync;
 use PaxofiCloud\Application\Domains\Sync\DomainSyncStore;
 use PaxofiCloud\Application\Domains\Sync\RegistryRead;
+use PaxofiCloud\Application\Domains\Sync\RegistrantVerification;
 use PaxofiCloud\Application\Domains\Sync\SyncDomain;
+use PaxofiCloud\Application\Domains\Sync\VerificationReader;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingCircuit;
@@ -36,6 +38,10 @@ final class DomainSyncTest extends TestCase
     public array $replies = [];
     /** @var list<string> */
     public array $readCalls = [];
+    /** @var array<string, list<?RegistrantVerification>> domain => verification replies */
+    public array $verifyReplies = [];
+    /** @var list<array{string, string}> domain, handle */
+    public array $verifyCalls = [];
     /** @var list<array{string, string, ?string}> */
     private array $told = [];
     /** @var list<int> */
@@ -48,11 +54,11 @@ final class DomainSyncTest extends TestCase
         $this->logger = new RecordingLogger();
     }
 
-    private function domain(string $name, string $registrar = 'domainnameapi', bool $simulated = false): SyncDomain
+    private function domain(string $name, string $registrar = 'domainnameapi', bool $simulated = false, bool $wantsVerification = false): SyncDomain
     {
         $id = substr(hash('sha256', $name), 0, 32);
 
-        return new SyncDomain($id, str_repeat('a', 32), $name, $registrar, $simulated, new \DateTimeImmutable(self::OURS), $this->saved[$id] ?? null);
+        return new SyncDomain($id, str_repeat('a', 32), $name, $registrar, $simulated, new \DateTimeImmutable(self::OURS), $this->saved[$id] ?? null, $wantsVerification);
     }
 
     private function store(): DomainSyncStore
@@ -102,6 +108,45 @@ final class DomainSyncTest extends TestCase
                 $this->test->readCalls[] = $domain;
 
                 return array_shift($this->test->replies[$domain]) ?? throw new \LogicException('Unexpected read of ' . $domain);
+            }
+        };
+    }
+
+    /** PV-331: a reader whose registrar also reports the registrant's verification. */
+    private function verifyingReader(string $provider): VerificationReader
+    {
+        $test = $this;
+
+        return new class ($test, $provider) implements VerificationReader {
+            public function __construct(private DomainSyncTest $test, private string $provider)
+            {
+            }
+
+            public function provider(): string
+            {
+                return $this->provider;
+            }
+
+            public function simulated(): bool
+            {
+                return false;
+            }
+
+            public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+            {
+                $this->test->readCalls[] = $domain;
+
+                return array_shift($this->test->replies[$domain]) ?? throw new \LogicException('Unexpected read of ' . $domain);
+            }
+
+            public function readVerification(string $domain, string $registrantHandle): ?RegistrantVerification
+            {
+                $this->test->verifyCalls[] = [$domain, $registrantHandle];
+                if (!isset($this->test->verifyReplies[$domain]) || $this->test->verifyReplies[$domain] === []) {
+                    throw new \LogicException('Unexpected verification read of ' . $domain);
+                }
+
+                return array_shift($this->test->verifyReplies[$domain]);
             }
         };
     }
@@ -258,6 +303,48 @@ final class DomainSyncTest extends TestCase
         self::assertSame(2, $this->sync(['namecheap' => 300])->runOnce());
         self::assertSame(['a.com', 'b.com'], $this->readCalls);
         self::assertSame([900], $this->pauses, 'one second between reads at the same registrar');
+    }
+
+    public function testTheRegistrantVerificationIsReadPacedWhileItMattersAndKeptWhenUnknown(): void
+    {
+        // PV-331, PV-311: a second read, a second after the domain's own, only for domains that want it.
+        $at = new \DateTimeImmutable('2026-12-20T08:00:00Z');
+        $this->replies = [
+            'a.com' => [DomainReading::found(new \DateTimeImmutable(self::OURS), 'D-1'), DomainReading::found(new \DateTimeImmutable(self::OURS), 'D-1')],
+            'b.com' => [DomainReading::found(new \DateTimeImmutable(self::OURS), 'D-2')],
+            'c.com' => [DomainReading::found(new \DateTimeImmutable(self::OURS))],
+        ];
+        $this->verifyReplies = ['a.com' => [new RegistrantVerification(true, $at), null]];
+        $wants = fn (string $name): SyncDomain => $this->domain($name, wantsVerification: true);
+        $this->domains = [$wants('a.com'), $this->domain('b.com'), $wants('c.com')];
+
+        self::assertSame(3, $this->sync([], [$this->verifyingReader('domainnameapi')])->runOnce());
+        self::assertSame([['a.com', 'D-1']], $this->verifyCalls, 'not for b.com (not wanted) nor c.com (no handle)');
+        self::assertSame([900, 900, 900], $this->pauses, 'every read a second after the one before');
+        $a = $this->state('a.com');
+        self::assertSame([true, '2026-12-20T08:00:00+00:00', '2026-12-21T09:00:00+00:00'], [$a->verified, $a->verifiedAt?->format(\DATE_ATOM), $a->verificationReadAt?->format(\DATE_ATOM)]);
+        self::assertNull($this->state('b.com')->verified);
+
+        // An unknown answer keeps what was known.
+        $this->clock->setTo(new \DateTimeImmutable('2026-12-22T09:00:00Z'));
+        $this->domains = [$wants('a.com')];
+        $this->sync([], [$this->verifyingReader('domainnameapi')])->runOnce();
+        $a = $this->state('a.com');
+        self::assertSame([true, '2026-12-21T09:00:00+00:00'], [$a->verified, $a->verificationReadAt?->format(\DATE_ATOM)]);
+    }
+
+    public function testAnUnconfirmedRegistrantKeepsNoDateAndAReaderWithoutTheCallIsNeverAsked(): void
+    {
+        // PV-331, R-54.
+        $this->replies = ['a.com' => [DomainReading::found(new \DateTimeImmutable(self::OURS), 'D-1')], 'n.com' => [DomainReading::found(new \DateTimeImmutable(self::OURS), 'N-1')]];
+        $this->verifyReplies = ['a.com' => [new RegistrantVerification(false, new \DateTimeImmutable('2026-12-20T08:00:00Z'))]];
+        $wants = fn (string $name, string $registrar): SyncDomain => $this->domain($name, $registrar, wantsVerification: true);
+        $this->domains = [$wants('a.com', 'domainnameapi'), $wants('n.com', 'namecheap')];
+
+        self::assertSame(2, $this->sync([], [$this->verifyingReader('domainnameapi'), $this->reader('namecheap')])->runOnce());
+        self::assertSame([false, null], [$this->state('a.com')->verified, $this->state('a.com')->verifiedAt]);
+        self::assertNull($this->state('n.com')->verificationReadAt);
+        self::assertCount(1, $this->verifyCalls);
     }
 
     public function testDomainsWithoutAReaderOfTheirKindAreNotRead(): void

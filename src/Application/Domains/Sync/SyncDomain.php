@@ -16,6 +16,11 @@ final readonly class SyncDomain
         /** Our expiry: the latest renewal's, or the registration's. */
         public \DateTimeImmutable $expiresAt,
         public ?RegistryRead $last,
+        /**
+         * PV-331: the registrant's verification still matters (not .ng, and not
+         * confirmed by a read since the registrar's 15 days last started).
+         */
+        public bool $wantsVerification = false,
     ) {
     }
 

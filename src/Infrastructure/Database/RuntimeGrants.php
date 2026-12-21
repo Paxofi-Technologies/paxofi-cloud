@@ -58,7 +58,7 @@ final readonly class RuntimeGrants
         // Registrar failover (PV-318): each move of a paid registration to another registrar, written once, never edited.
         'registration_failovers' => ['SELECT', 'INSERT'],
         // Daily domain sync (PV-304): one row per domain, replaced by each read; never deleted, and the domain it names never changes.
-        'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since)'],
+        'domain_registry_reads' => ['SELECT', 'INSERT', 'UPDATE (read_at, code, registry_expiry, missing_since, gone_at, differs_expiry, differs_told_expiry, unknown_since, verification_read_at, verified, verified_at)'],
         // Registrant verification reminders (PV-330): written once per stage, never edited.
         'domain_verification_reminders' => ['SELECT', 'INSERT'],
         'domain_contact_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],

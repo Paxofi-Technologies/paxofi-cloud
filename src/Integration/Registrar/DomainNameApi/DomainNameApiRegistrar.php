@@ -6,8 +6,9 @@ namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Domains\Contacts\DomainContactChanger;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
-use PaxofiCloud\Application\Domains\Sync\DomainReader;
 use PaxofiCloud\Application\Domains\Sync\DomainReading;
+use PaxofiCloud\Application\Domains\Sync\RegistrantVerification;
+use PaxofiCloud\Application\Domains\Sync\VerificationReader;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
@@ -43,7 +44,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * It changes a domain's contacts with `PUT domains/contacts/update`
  * (PV-325, PV-328), which production does not use until it is confirmed (PV-333).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, DomainReader
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainContactChanger, DomainTransferrer, DomainLocker, VerificationReader
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -199,6 +200,21 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
         }
 
         return DomainNameApiRenewalReply::reading($response, $domain);
+    }
+
+    /**
+     * PV-331: `GET contacts/verification/check` for the registrant handle the
+     * domain's own read gave, read only. Any failure is "unknown".
+     */
+    public function readVerification(string $domain, string $registrantHandle): ?RegistrantVerification
+    {
+        try {
+            $response = $this->client->call(DomainNameApiOperation::VerificationCheck, ['HandleCode' => $registrantHandle]);
+        } catch (RegistrarUnavailable) {
+            return null;
+        }
+
+        return DomainNameApiRenewalReply::verification($response);
     }
 
     /** PV-293, PV-294: a write, behind the DR-4 guard; the code goes only into this body. */

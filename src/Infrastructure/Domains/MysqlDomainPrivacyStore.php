@@ -20,6 +20,8 @@ use PaxofiCloud\Application\Domains\Privacy\PrivacyRequestResult;
 use PaxofiCloud\Application\Domains\Privacy\ReclaimedPrivacyChange;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
+use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationView;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -33,6 +35,9 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
+
+    /** PV-331: when the registrar's 15 days for the registrant's email end. */
+    private const string CONFIRM_BY = 'DATE_ADD(' . MysqlVerificationReminderStore::START . ', INTERVAL ' . RegistrantVerificationReminders::DEADLINE_DAYS . ' DAY)';
 
     /**
      * One domain with what PV-122 needs: the line's choice, the staff switch of
@@ -53,7 +58,12 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             g.gone_at AS registry_gone_at,
             h.id AS hold_id, h.category AS hold_category, h.reason AS hold_reason, h.placed_by AS hold_placed_by, h.placed_at AS hold_placed_at,
             h.registrar_hold_by AS hold_registrar_hold_by, h.registrar_hold_at AS hold_registrar_hold_at,
-            cc.id AS cc_id, cc.state AS cc_state, cc.last_code AS cc_code, cc.requested_at AS cc_at
+            cc.id AS cc_id, cc.state AS cc_state, cc.last_code AS cc_code, cc.requested_at AS cc_at,
+            CASE WHEN d.name LIKE '%.ng' THEN NULL
+                WHEN " . MysqlVerificationReminderStore::CONFIRMED . " THEN 'confirmed'
+                WHEN UTC_TIMESTAMP(6) < " . self::CONFIRM_BY . " THEN 'waiting'
+                WHEN g.verified = 0 AND g.verification_read_at >= " . MysqlVerificationReminderStore::START . " THEN 'not_confirmed'
+            END AS verification, " . self::CONFIRM_BY . " AS verification_by
         FROM domains d
         LEFT JOIN domain_registry_reads g ON g.domain_id = d.id
         LEFT JOIN domain_abuse_holds h ON h.open_domain_id = d.id
@@ -376,6 +386,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 self::optional($row, 'cc_code'),
                 self::time(Row::string($row, 'cc_at')),
             ),
+            RegistrantVerificationView::of(self::optional($row, 'verification'), self::time(Row::string($row, 'verification_by'))),
         );
     }
 

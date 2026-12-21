@@ -347,6 +347,19 @@ export function MyDomainsScreen({
                           {contactChangeOpen(d.contactChange) && <p className="pc-small pc-muted">Owner contact change waiting…</p>}
                         </div>
                       )}
+                      {/* PV-331: the registrar's email to the domain owner; ICANN rules let it suspend the domain if the link is not clicked. */}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'confirmed' && <p className="pc-small pc-muted">Owner email confirmed</p>}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'waiting' && (
+                        <p className="pc-small">
+                          <Badge tone="warning">Confirm owner email</Badge> The registrar emailed the domain owner a link. Click it by {dateText(d.verification.confirmBy)}, or
+                          the registrar may suspend the domain. Check the spam folder too.
+                        </p>
+                      )}
+                      {renewalState(d) !== 'expired' && d.verification?.state === 'not_confirmed' && (
+                        <p className="pc-small">
+                          <Badge tone="danger">Owner email not confirmed</Badge> The registrar may suspend this domain. Contact support and we will send the email again.
+                        </p>
+                      )}
                     </td>
                     <td>{dateText(d.expiresAt)}</td>
                     <td>
