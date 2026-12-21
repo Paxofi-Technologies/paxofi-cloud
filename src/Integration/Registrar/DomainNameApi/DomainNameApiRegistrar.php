@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
@@ -38,7 +40,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * unlocks them, and reads their transfer code and transfer state
  * (PV-293 to PV-299); production does not use those calls yet (PV-300).
  */
-final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker
+final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker, DomainReader
 {
     /** The registrar's parking name servers, sent when DOMAIN_DEFAULT_NAMESERVERS is empty (PV-18). */
     public const array DEFAULT_NAME_SERVERS = ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'];
@@ -158,13 +160,19 @@ final readonly class DomainNameApiRegistrar implements DomainRegistrar, DomainPr
     /** PV-145, PV-155: reads the expiry the registrar holds; never sends a renewal. */
     public function confirm(RenewalRequest $request): JobOutcome
     {
+        return $this->readDomain($request->domain, $request->expiresBefore)->renewalOutcome($request);
+    }
+
+    /** PV-302: `GET domains/info`, read only. */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
         try {
-            $response = $this->client->call(DomainNameApiOperation::DomainInfo, ['DomainName' => $request->domain]);
+            $response = $this->client->call(DomainNameApiOperation::DomainInfo, ['DomainName' => $domain]);
         } catch (RegistrarUnavailable $e) {
-            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown($e->reason === 'credential_missing' ? DomainReading::CREDENTIAL_MISSING : DomainReading::REGISTRAR_ERROR);
         }
 
-        return DomainNameApiRenewalReply::ofInfo($response, $request);
+        return DomainNameApiRenewalReply::reading($response, $domain);
     }
 
     /** PV-293, PV-294: a write, behind the DR-4 guard; the code goes only into this body. */

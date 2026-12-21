@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Dynadot;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -340,5 +341,23 @@ final class DynadotRenewalTest extends TestCase
         $date = DynadotRegistrar::expirationDate($value);
 
         self::assertSame($utc, $date?->setTimezone(new \DateTimeZone('UTC'))->format(\DATE_ATOM), 'PV-189');
+    }
+
+    public function testTheDailyReadKeepsTheExpiryAndSaysWhenTheDomainIsNotOurs(): void
+    {
+        // PV-302: the same read and checks as confirm.
+        $domain = self::request()->domain;
+        $this->transport->expect('GET', self::INFO, 200, self::info(expiry: self::RENEWED));
+        self::assertSame('found', $this->registrar()->readDomain($domain, self::request()->expiresBefore)->outcome);
+        $this->transport->expect('GET', self::INFO, 404, ['code' => 404]);
+        self::assertSame(['not_at_registrar', null, null], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+        $this->transport->expect('GET', self::INFO, 429, ['code' => 429]);
+        self::assertSame(['unknown', null, 'rate_limited'], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+    }
+
+    /** @return array{string, ?string, ?string} */
+    private static function shown(DomainReading $r): array
+    {
+        return [$r->outcome, $r->expiry?->format('Y-m-d'), $r->code];
     }
 }

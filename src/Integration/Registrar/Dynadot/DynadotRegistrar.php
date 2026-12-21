@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Dynadot;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -31,7 +33,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * `renew` from the expiry year Dynadot holds (§4.23, PV-187 to PV-194).
  * Name servers are set with `set_nameserver` (§4.25, PV-204, PV-205).
  */
-final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
+final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainReader
 {
     private const array CONTACTS = ['registrant_contact', 'admin_contact', 'tech_contact', 'billing_contact'];
     /** PV-189: Unix milliseconds for 2000-01-01 and 2200-01-01 UTC. */
@@ -204,26 +206,32 @@ final readonly class DynadotRegistrar implements DomainRegistrar, DomainPrivacyC
     /** PV-145, PV-191: reads the expiry Dynadot holds; never sends a renewal. */
     public function confirm(RenewalRequest $request): JobOutcome
     {
+        return $this->readDomain($request->domain, $request->expiresBefore)->renewalOutcome($request);
+    }
+
+    /** PV-302: `GET /domains/{domain}`, read only. */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
         try {
-            $response = $this->client->call(DynadotOperation::DomainInfo, $request->domain);
+            $response = $this->client->call(DynadotOperation::DomainInfo, $domain);
         } catch (RegistrarUnavailable $e) {
-            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown($e->reason === 'credential_missing' ? DomainReading::CREDENTIAL_MISSING : DomainReading::REGISTRAR_ERROR);
         }
         $document = self::document($response);
         $code = self::replyCode($response, $document);
         if (in_array($response->status, [301, 302], true) || in_array($code, [401, 403], true)) {
-            return JobOutcome::needsStaff('registrar_unauthorised');
+            return DomainReading::unknown(DomainReading::UNAUTHORISED);
         }
         if ($code === 404) {
-            return JobOutcome::needsStaff('domain_not_at_registrar');
+            return DomainReading::notAtRegistrar();
         }
         if ($code === 429) {
-            return JobOutcome::retry('rate_limited');
+            return DomainReading::unknown(DomainReading::RATE_LIMITED);
         }
-        $info = $code === 200 && self::success($response->status) ? self::domainInfo($document, $request->domain) : null;
+        $info = $code === 200 && self::success($response->status) ? self::domainInfo($document, $domain) : null;
         $expiry = $info === null ? null : self::expirationDate($info['expiration_date'] ?? null);
 
-        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+        return $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
     }
 
     /** PV-189: Unix milliseconds as an integer or a string of digits, within 2000 to 2200; anything else is no date. */

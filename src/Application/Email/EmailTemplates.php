@@ -67,6 +67,9 @@ final readonly class EmailTemplates
     public const string REGISTRAR_UNAVAILABLE = 'registrar-unavailable';
     /** Provisioning PV-319: registrations moved from a registrar that is down to another. */
     public const string REGISTRAR_FAILOVER = 'registrar-failover';
+    /** Provisioning PV-306, PV-307: the daily sync found a domain gone at its registrar, or a different expiry there. */
+    public const string DOMAIN_NOT_AT_REGISTRAR = 'domain-not-at-registrar';
+    public const string DOMAIN_EXPIRY_DIFFERS = 'domain-expiry-differs';
     // THREAT-MODEL-OPERATING-SWITCHES.md OS-11: a switch was asked for, turned on or off, or a request cancelled.
     public const string OPERATING_SWITCH_CHANGED = 'operating-switch-changed';
     /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
@@ -180,7 +183,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT];
     }
 
     /** @param array<string, string> $parameters */
@@ -207,6 +210,7 @@ final readonly class EmailTemplates
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_FAILOVER => $this->registrarFailover($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS => $this->domainRegistryAlert($template, $to, $name, $parameters, $idempotencyKey),
             self::OPERATING_SWITCH_CHANGED => $this->operatingSwitchChanged($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
@@ -633,6 +637,63 @@ final readonly class EmailTemplates
             $link,
             'You get this alert at most once a day for each registrar that is down.',
         ), self::REGISTRAR_FAILOVER, $key);
+    }
+
+    /**
+     * Provisioning PV-306, PV-307: what the daily sync found about one domain.
+     * The domain, its registrar and dates only; nothing from the registrar's reply.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainRegistryAlert(string $template, EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $domain = $parameters['domain'] ?? '';
+        if (!DomainNames::isValid($domain)) {
+            throw new \InvalidArgumentException('Unreadable domain alert.');
+        }
+        $registrar = self::REGISTRARS[$parameters['registrar'] ?? ''] ?? throw new \InvalidArgumentException('Unknown registrar.');
+        if ($template === self::DOMAIN_NOT_AT_REGISTRAR) {
+            $subject = "{$domain} is no longer in our {$registrar} account";
+            $what = "The daily check asked {$registrar} about {$domain} twice, at least 12 hours apart, and both times it was not in our account. The customer's Renew and transfer actions now ask them to contact support. Check the domain at {$registrar} before telling the customer anything. If a later check finds it again, this clears by itself.";
+        } else {
+            $ours = self::day($parameters['ours'] ?? '');
+            $theirs = self::day($parameters['registry'] ?? '');
+            if ($ours === null || $theirs === null) {
+                throw new \InvalidArgumentException('Unreadable expiry dates.');
+            }
+            $subject = "Expiry differs at {$registrar}: {$domain}";
+            $what = "{$registrar} says {$domain} expires on {$theirs}; we hold {$ours}. The two daily checks in a row agreed. Nothing was changed: a later date at the registrar is never recorded as a renewal. Check the domain at {$registrar} and correct our record if needed.";
+        }
+        $link = $this->adminUrl . '/orders';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $template === self::DOMAIN_NOT_AT_REGISTRAR ? 'A domain is not at its registrar' : 'A domain\'s expiry differs at its registrar',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Orders',
+            $link,
+            'You get this alert once for each domain and finding.',
+        ), $template, $key);
+    }
+
+    /** A `Y-m-d` date as shown in emails, or null. */
+    private static function day(string $value): ?string
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value, new \DateTimeZone('UTC'));
+
+        return $date === false || $date->format('Y-m-d') !== $value ? null : $date->format('j M Y');
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Go54;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -268,5 +269,23 @@ final class Go54RenewalTest extends TestCase
     public function testExpiryDatesAreReadStrictly(mixed $value, ?string $utc): void
     {
         self::assertSame($utc, Go54Registrar::expiryDate($value)?->format(\DATE_ATOM), 'PV-197');
+    }
+
+    public function testTheDailyReadKeepsTheExpiryAndNeverSaysNotOurs(): void
+    {
+        // PV-302: go54's replies for a domain that is not ours are undocumented, so they are unknown.
+        $domain = self::request()->domain;
+        $this->transport->expectRaw('POST', self::SYNC, 200, '{"expirydate":"2028-04-30 10:00:00","active":true}');
+        self::assertSame(['found', '2028-04-30', null], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+        $this->transport->expectRaw('POST', self::SYNC, 200, '{"error":"Domain not found"}');
+        self::assertSame(['unknown', null, 'registrar_error'], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+        $this->transport->expectRaw('POST', self::SYNC, 401, '');
+        self::assertSame(['unknown', null, 'registrar_unauthorised'], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+    }
+
+    /** @return array{string, ?string, ?string} */
+    private static function shown(DomainReading $r): array
+    {
+        return [$r->outcome, $r->expiry?->format('Y-m-d'), $r->code];
     }
 }

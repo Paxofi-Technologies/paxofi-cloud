@@ -230,6 +230,27 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertContains('provisioning.staff_alert_failed', $this->messages());
     }
 
+    public function testDomainRegistryFindingsAlertOncePerDomainAndFinding(): void
+    {
+        // PV-306, PV-307.
+        $alerts = $this->alerts();
+        $id = str_repeat('d', 32);
+        $ours = new \DateTimeImmutable('2027-12-20T10:00:00Z');
+        $alerts->domainRegistryFinding($id, 'example.com', 'namecheap', $ours, null);
+        $alerts->domainRegistryFinding($id, 'example.com', 'namecheap', $ours, null);
+        self::assertSame(EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, $this->outbox->queued[0]['template']);
+        self::assertSame(['domain' => 'example.com', 'registrar' => 'namecheap'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertCount(2, $this->outbox->queued, 'once a day for the same domain and finding');
+        self::assertSame(['alert' => 'registry_gone', 'domain' => $id, 'registrar' => 'namecheap', 'members' => 2], $this->audit->events[0]->details ?? null);
+
+        $alerts->domainRegistryFinding($id, 'example.com', 'namecheap', $ours, new \DateTimeImmutable('2028-12-20T00:00:00Z'));
+        self::assertSame(EmailTemplates::DOMAIN_EXPIRY_DIFFERS, $this->outbox->queued[2]['template']);
+        self::assertSame(['domain' => 'example.com', 'registrar' => 'namecheap', 'ours' => '2027-12-20', 'registry' => '2028-12-20'], array_diff_key($this->outbox->queued[2]['parameters'], ['name' => 1]));
+
+        $alerts->domainRegistryFinding('not-an-id', 'example.com', 'namecheap', $ours, null);
+        self::assertContains('provisioning.staff_alert_failed', $this->messages());
+    }
+
     public function testTheDailySummaryRunsOnceADayFromSevenUtcWhileJobsWait(): void
     {
         $this->store->waiting = new WaitingJobs(3, 1, new \DateTimeImmutable('2026-12-11T09:30:00Z'));

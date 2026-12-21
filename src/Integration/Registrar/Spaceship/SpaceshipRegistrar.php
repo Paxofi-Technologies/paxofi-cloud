@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
@@ -29,7 +31,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * It also changes a registered domain's privacy (PV-118 to PV-121), and
  * renews a domain from the expiry Spaceship holds (§4.22, PV-179 to PV-186).
  */
-final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
+final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainReader
 {
     private const string CONTACT_ID = '/^[A-Za-z0-9]{27,32}$/';
     /** PV-180: the statuses Spaceship renews; later ones need a restore we have not built. */
@@ -193,29 +195,32 @@ final readonly class SpaceshipRegistrar implements DomainRegistrar, DomainPrivac
     /** PV-145, PV-184: reads the expiry Spaceship holds; never sends a renewal. */
     public function confirm(RenewalRequest $request): JobOutcome
     {
+        return $this->readDomain($request->domain, $request->expiresBefore)->renewalOutcome($request);
+    }
+
+    /** PV-302: `GET /domains/{domain}`, read only. */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
         try {
-            $response = $this->client->call(SpaceshipOperation::DomainInfo, $request->domain);
+            $response = $this->client->call(SpaceshipOperation::DomainInfo, $domain);
         } catch (RegistrarUnavailable $e) {
-            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown($e->reason === 'credential_missing' ? DomainReading::CREDENTIAL_MISSING : DomainReading::REGISTRAR_ERROR);
         }
         $status = $response->status;
         if ($status === 404) {
-            return JobOutcome::needsStaff('domain_not_at_registrar');
+            return DomainReading::notAtRegistrar();
         }
         if (in_array($status, [301, 302, 401, 403], true)) {
-            return JobOutcome::needsStaff('registrar_unauthorised');
+            return DomainReading::unknown(DomainReading::UNAUTHORISED);
         }
         if ($status === 429) {
-            return JobOutcome::retry('rate_limited');
+            return DomainReading::unknown(DomainReading::RATE_LIMITED);
         }
         $info = self::success($status) ? self::read($response) : [];
         $name = $info['name'] ?? null;
         $expiry = self::expirationDate($info['expirationDate'] ?? null);
-        if (is_string($name) && strtolower($name) === $request->domain && $expiry !== null && $request->confirmedBy($expiry)) {
-            return JobOutcome::succeeded();
-        }
 
-        return JobOutcome::retryUncertain('renewal_unconfirmed');
+        return is_string($name) && strtolower($name) === $domain && $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
     }
 
     /** PV-182: ISO-8601 with an offset and a real date and time; anything else is no date. */

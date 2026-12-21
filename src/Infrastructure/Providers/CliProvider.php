@@ -18,6 +18,9 @@ use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Operations\Switches\SwitchedRegistrars;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainSync;
+use PaxofiCloud\Application\Domains\Sync\SyncDomain;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
@@ -114,6 +117,7 @@ use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrarCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\NameServers;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainSyncStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRegistrationStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlRenewalStore;
 use PaxofiCloud\Application\Domains\TransferIn\DomainTransferIn;
@@ -669,6 +673,8 @@ final readonly class CliProvider implements Provider
                 $changers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainPrivacyChanger));
                 // PV-171: only the registrars whose name server call is built.
                 $nameServerChangers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainNameServerChanger));
+                // PV-302: every registrar reads its domains, unwrapped: the sync never counts against a breaker.
+                $readers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainReader));
                 $alerts = self::provisioningAlerts($c);
 
                 return new ProvisioningWorker(
@@ -735,6 +741,23 @@ final readonly class CliProvider implements Provider
                         $lockers,
                         Resolve::get($c, EmailOutbox::class),
                         Resolve::get($c, AuditTrail::class),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // Section 4.36: each domain read at its registrar once a day (on staging, the simulator). It only waits for
+                    // the registrar breakers and never reports to them (PV-303).
+                    sync: new DomainSync(
+                        new MysqlDomainSyncStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                        $readers,
+                        new RegistrarCircuit(Resolve::get($c, RedisClient::class), Resolve::get($c, AuditTrail::class), Resolve::get($c, Logger::class), $alerts),
+                        Resolve::get($c, AuditTrail::class),
+                        new SystemClock(),
+                        static function (string $finding, SyncDomain $domain, ?\DateTimeImmutable $registryExpiry) use ($alerts): void {
+                            $alerts->domainRegistryFinding($domain->id, $domain->name, $domain->registrar, $domain->expiresAt, $finding === 'gone' ? null : $registryExpiry);
+                        },
+                        static function (int $milliseconds): void {
+                            usleep($milliseconds * 1000);
+                        },
+                        static fn (): float => hrtime(true) / 1e9,
                         Resolve::get($c, Logger::class),
                     ),
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;

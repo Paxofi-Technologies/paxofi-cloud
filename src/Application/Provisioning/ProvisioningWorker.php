@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
+use PaxofiCloud\Application\Domains\Sync\DomainSync;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
@@ -50,6 +51,7 @@ final readonly class ProvisioningWorker
      * @param TransferCodePurge|null $transferCodes purges transfer codes that will never be sent, at most every 15 minutes (PV-262)
      * @param DomainLockWorker|null $locks lock, unlock and transfer code requests (PV-277)
      * @param TransferOutWatch|null $transferOut locks new domains, watches unlocked ones, at most every 15 minutes (PV-280, PV-281)
+     * @param DomainSync|null $sync reads each domain at its registrar once a day, at most every 15 minutes (PV-302, PV-303)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -66,6 +68,7 @@ final readonly class ProvisioningWorker
         private ?TransferCodePurge $transferCodes = null,
         private ?DomainLockWorker $locks = null,
         private ?TransferOutWatch $transferOut = null,
+        private ?DomainSync $sync = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -91,6 +94,8 @@ final readonly class ProvisioningWorker
         $this->transferCodes?->runOnce();
         // PV-280, PV-281: never throws and is not counted as work.
         $this->transferOut?->runOnce();
+        // PV-303: never throws and is not counted as work.
+        $this->sync?->runOnce();
         if ($this->handlers === []) {
             return $ran;
         }

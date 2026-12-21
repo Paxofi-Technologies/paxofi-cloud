@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -162,5 +163,35 @@ final class DomainNameApiRenewalTest extends TestCase
         }
         self::assertNull(DomainNameApiRenewalReply::date(1797253649));
         self::assertNull(DomainNameApiRenewalReply::date(null));
+    }
+
+    public function testTheDailyReadKeepsTheExpiryAndSaysWhenTheDomainIsNotOurs(): void
+    {
+        // PV-302: the same read and checks as confirm; nothing is renewed.
+        $this->transport
+            ->expect('GET', '/domains/info', 200, ['domainName' => 'paxofi-test.com', 'expirationDate' => '2028-12-14T16:07:32'], ['DomainName' => 'paxofi-test.com'])
+            ->expect('GET', '/domains/info', 404, self::error(DomainNameApiRenewalReply::DOMAIN_NOT_FOUND))
+            ->expect('GET', '/domains/info', 200, ['domainName' => 'other.com', 'expirationDate' => '2028-12-14T16:07:32'])
+            ->expect('GET', '/domains/info', 429, null)
+            ->expect('GET', '/domains/info', 403, null);
+        $expected = [
+            ['found', '2028-12-14', null],
+            ['not_at_registrar', null, null],
+            ['unknown', null, 'registrar_error'],
+            ['unknown', null, 'rate_limited'],
+            ['unknown', null, 'registrar_unauthorised'],
+        ];
+        foreach ($expected as $i => $want) {
+            self::assertSame($want, self::shown($this->registrar()->readDomain('paxofi-test.com', new \DateTimeImmutable('2027-12-14'))), "reply {$i}");
+        }
+        foreach ($this->transport->sent as $sent) {
+            self::assertSame('GET', $sent['request']->method);
+        }
+    }
+
+    /** @return array{string, ?string, ?string} */
+    private static function shown(DomainReading $r): array
+    {
+        return [$r->outcome, $r->expiry?->format('Y-m-d'), $r->code];
     }
 }

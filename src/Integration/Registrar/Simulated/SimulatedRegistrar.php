@@ -6,6 +6,8 @@ namespace PaxofiCloud\Integration\Registrar\Simulated;
 
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLocker;
 use PaxofiCloud\Application\Domains\TransferOut\TransferCodeRead;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutStatus;
@@ -39,8 +41,11 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * It locks, unlocks and reads transfer codes (PV-283): `simulate-timeout-`
  * times out; the code is random for each read. `simulate-pending-out-` shows a
  * transfer out under way and `simulate-gone-` one that has left us.
+ * It answers the daily sync (PV-309): our own expiry, except that
+ * `simulate-gone-` is not at the registrar, `simulate-expiry-differs-` is
+ * held 30 days longer, and `simulate-timeout-` cannot be read.
  */
-final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker
+final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainTransferrer, DomainLocker, DomainReader
 {
     public const string TRANSFER_OUT_PENDING = 'simulate-pending-out-';
     public const string TRANSFER_OUT_GONE = 'simulate-gone-';
@@ -50,6 +55,7 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
     public const string PRIVACY_REFUSED = 'simulate-privacy-refused-';
     public const string TAKEN = 'simulate-taken-';
     public const string TIMEOUT = 'simulate-timeout-';
+    public const string EXPIRY_DIFFERS = 'simulate-expiry-differs-';
 
     public function __construct(private string $provider, string $appEnv)
     {
@@ -108,6 +114,17 @@ final readonly class SimulatedRegistrar implements DomainRegistrar, DomainPrivac
             : $request->newExpiry();
 
         return $request->confirmedBy($registryExpiry) ? JobOutcome::succeeded(self::reference($request->domain)) : JobOutcome::retryUncertain('renewal_unconfirmed');
+    }
+
+    /** PV-309: answers from our own expiry, with test names for each other case. */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
+        return match (true) {
+            str_starts_with($domain, self::TRANSFER_OUT_GONE) => DomainReading::notAtRegistrar(),
+            str_starts_with($domain, self::TIMEOUT) => DomainReading::unknown(DomainReading::REGISTRAR_ERROR),
+            str_starts_with($domain, self::EXPIRY_DIFFERS) => DomainReading::found($recordedExpiry->modify('+30 days')),
+            default => DomainReading::found($recordedExpiry),
+        };
     }
 
     public function changePrivacy(string $domain, WhoisPrivacy $privacy, ?string $contactEmail = null): JobOutcome
