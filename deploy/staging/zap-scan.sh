@@ -2,7 +2,9 @@
 # OWASP ZAP baseline scan (SRS SEC-010; Domains-first Launch Plan A9).
 # Spiders the target (classic and AJAX spider, so the single-page app's own API
 # calls are seen), runs ZAP's passive rules only, and fails when any alert is
-# High risk. Medium and lower are reported, not blocking. It sends no attack
+# High risk on the target's own host. Medium and lower, and alerts on other
+# hosts the pages load (such as Cloudflare's Turnstile challenge), are
+# reported, not blocking: we cannot change those pages. It sends no attack
 # payloads, so it is safe against staging.
 #   deploy/staging/zap-scan.sh <base-url> [report-dir]
 # The repository is public, so CI prints alert names and counts, plus the page
@@ -62,9 +64,12 @@ if [ -n "${CF_ACCESS_ORIGIN:-}" ] && [ ! -s "$out/cf-access-admitted" ]; then
   exit 1
 fi
 
+# The target's own host: only its alerts can fail the scan.
+own_host="$(printf '%s' "$target" | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+).*$#\2#' | tr 'A-Z' 'a-z')"
 # One line per alert type: risk, count, name, rule id.
 jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.count)\t\(.name) [\(.pluginid)]"' "$out/zap.json" | sort -r || true
-high="$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
+high="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) == $h) | .alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
+other_high="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) != $h) | .alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
 # Where each High risk alert was seen: scheme, host and path only. Query
 # strings, fragments and any user info are cut, and the evidence (the matched
 # text itself) never leaves the runner.
@@ -84,8 +89,11 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     if [ -n "$high_pages" ]; then echo; echo "High risk alert pages:"; echo; printf '%s\n' "$high_pages" | sed 's/^/- `/; s/$/`/'; fi
   } >> "$GITHUB_STEP_SUMMARY" || true
 fi
+if [ "$other_high" -gt 0 ]; then
+  echo "::warning::ZAP found $other_high High risk alert type(s) on other hosts the pages load; reported, not blocking (we cannot change those pages)."
+fi
 if [ "$high" -gt 0 ]; then
   echo "::error::ZAP found $high High risk alert type(s). Run deploy/staging/zap-scan.sh against a local stack for the details."
   exit 1
 fi
-echo "OK: ZAP baseline found no High risk alerts ($medium Medium alert type(s) reported)"
+echo "OK: ZAP baseline found no High risk alerts on $own_host ($medium Medium alert type(s) reported)"

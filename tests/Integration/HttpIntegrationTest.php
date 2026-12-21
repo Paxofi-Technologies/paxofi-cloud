@@ -30,7 +30,7 @@ final class HttpIntegrationTest extends IntegrationTestCase
                 self::assertNotNull($response->header($header), $path . ' missing ' . $header);
             }
             self::assertSame('nosniff', $response->header('x-content-type-options'));
-            self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', (string) $response->header('x-request-id'));
+            self::assertMatchesRegularExpression('/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/', (string) $response->header('x-request-id'));
         }
     }
 

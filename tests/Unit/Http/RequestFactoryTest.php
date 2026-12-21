@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Http;
 
 use PaxofiCloud\Http\RequestFactory;
+use PaxofiCloud\Http\RequestId;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -40,11 +41,24 @@ final class RequestFactoryTest extends TestCase
     }
 
     #[DataProvider('invalidRequestIds')]
-    public function testDropsInvalidClientRequestIdSoPcfGeneratesOne(string $id): void
+    public function testReplacesAnInvalidClientRequestIdWithAFreshOne(string $id): void
     {
         $request = (new RequestFactory())->fromGlobals(['HTTP_X_REQUEST_ID' => $id], []);
 
-        self::assertNull($request->header('x-request-id'));
+        self::assertMatchesRegularExpression('/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/', (string) $request->header('x-request-id'));
+    }
+
+    public function testAFreshRequestIdNeverHoldsADigitRunLongEnoughForACardNumber(): void
+    {
+        $seen = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $id = (new RequestFactory())->fromGlobals([], [])->header('x-request-id');
+            self::assertIsString($id);
+            self::assertTrue(RequestId::isValid($id));
+            self::assertDoesNotMatchRegularExpression('/\d{9}/', $id);
+            $seen[$id] = true;
+        }
+        self::assertCount(2000, $seen, 'unique');
     }
 
     public function testFlagsOversizedBodyWithoutBufferingIt(): void

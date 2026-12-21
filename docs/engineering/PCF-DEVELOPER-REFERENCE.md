@@ -186,7 +186,7 @@ Middleware runs in list order around the router. Short-circuit by returning a re
 
 1. Moves the app from BOOTSTRAPPED to RUNNING on the first request.
 2. **Enters a container scope** (scoped bindings are per request) and always leaves it.
-3. Uses `X-Request-Id` from the client or generates 32 hex chars, and stores it as `_request_id`.
+3. Uses `X-Request-Id` from the request and stores it as `_request_id` (it would generate 32 hex chars, but our `RequestFactory` always supplies a valid one: the client's, or `RequestId::generate()`, four dash-separated groups of 8 hex, so no ID holds a card-number-length digit run).
 4. Runs middleware → router. **Any `Throwable` goes to the exception handler.**
 5. Adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `X-Request-Id`.
 
