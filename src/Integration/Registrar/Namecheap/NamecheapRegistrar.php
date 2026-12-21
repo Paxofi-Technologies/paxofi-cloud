@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Namecheap;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -31,7 +33,7 @@ use PaxofiCloud\Integration\Registrar\Privacy\PrivacyReply;
  * PV-158 to PV-164). Name servers are set with `namecheap.domains.dns.setCustom`
  * (§4.26, PV-212, PV-213).
  */
-final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger
+final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivacyChanger, DomainRenewer, DomainNameServerChanger, DomainReader
 {
     private const array CONTACT_BLOCKS = ['Registrant', 'Tech', 'Admin', 'AuxBilling'];
     /** PV-132: at most this many getList pages of 100 are read per change. */
@@ -204,38 +206,44 @@ final readonly class NamecheapRegistrar implements DomainRegistrar, DomainPrivac
     /** PV-145, PV-162: reads the expiry Namecheap holds; never sends a renewal. */
     public function confirm(RenewalRequest $request): JobOutcome
     {
+        return $this->readDomain($request->domain, $request->expiresBefore)->renewalOutcome($request);
+    }
+
+    /** PV-302: `domains.getInfo`, read only; a domain we do not own is not ours. */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
         try {
-            $response = $this->client->post(NamecheapOperation::DomainsGetInfo, ['DomainName' => $request->domain]);
+            $response = $this->client->post(NamecheapOperation::DomainsGetInfo, ['DomainName' => $domain]);
         } catch (RegistrarUnavailable $e) {
-            return $e->reason === 'credential_missing' ? JobOutcome::needsStaff('credential_missing') : JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown($e->reason === 'credential_missing' ? DomainReading::CREDENTIAL_MISSING : DomainReading::REGISTRAR_ERROR);
         }
         if (self::refusedCredential($response->status)) {
-            return JobOutcome::needsStaff('registrar_unauthorised');
+            return DomainReading::unknown(DomainReading::UNAUTHORISED);
         }
         if ($response->status === 429) {
-            return JobOutcome::retry('rate_limited');
+            return DomainReading::unknown(DomainReading::RATE_LIMITED);
         }
         $reply = $response->status >= 200 && $response->status <= 299 ? self::reply($response, 'DomainGetInfoResult', ['DomainName', 'IsOwner'], ['ExpiredDate']) : null;
         if ($reply === null) {
-            return JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
         }
         if (!$reply->ok) {
             return match (true) {
-                self::unauthorised($reply->errors) => JobOutcome::needsStaff('registrar_unauthorised'),
-                array_intersect($reply->errors, self::INFO_NOT_OURS) !== [] => JobOutcome::needsStaff('domain_not_at_registrar'),
-                default => JobOutcome::retryUncertain('renewal_unconfirmed'),
+                self::unauthorised($reply->errors) => DomainReading::unknown(DomainReading::UNAUTHORISED),
+                array_intersect($reply->errors, self::INFO_NOT_OURS) !== [] => DomainReading::notAtRegistrar(),
+                default => DomainReading::unknown(DomainReading::REGISTRAR_ERROR),
             };
         }
         $result = $reply->result ?? [];
-        if (strtolower($result['DomainName'] ?? '') !== $request->domain) {
-            return JobOutcome::retryUncertain('renewal_unconfirmed');
+        if (strtolower($result['DomainName'] ?? '') !== $domain) {
+            return DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
         }
         if (strtolower($result['IsOwner'] ?? '') !== 'true') {
-            return JobOutcome::needsStaff('domain_not_at_registrar');
+            return DomainReading::notAtRegistrar();
         }
         $expiry = self::expiredDate($reply->texts['ExpiredDate'] ?? null);
 
-        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+        return $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
     }
 
     /** PV-160: `M/D/YYYY`, optionally with `h:mm:ss AM|PM`, read as UTC; anything else is no date. */

@@ -131,6 +131,10 @@ final class AuditEventType
     public const string PROVISIONING_CIRCUIT_OPENED = 'provisioning.circuit_opened';
     /** PV-319: a paid registration moved to another registrar because its own was down. */
     public const string PROVISIONING_REGISTRAR_FAILOVER = 'provisioning.registrar_failover';
+    /** PV-310: the daily sync marked a domain gone at its registrar, saw it again, or found a different expiry there. */
+    public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
+    public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';
+    public const string DOMAIN_REGISTRY_EXPIRY_DIFFERS = 'domain.registry_expiry_differs';
     // Staff Orders screen (payments PY-21, PT-35, PT-37): the kind of search, never the term; the order viewed.
     public const string ORDER_SEARCHED = 'order.searched';
     public const string ORDER_VIEWED = 'order.viewed';

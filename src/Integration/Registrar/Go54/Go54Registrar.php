@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\Go54;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReader;
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrationRequest;
@@ -28,7 +30,7 @@ use PaxofiCloud\Integration\Provider\Http\TransportFailure;
  * (§4.24, PV-195 to PV-202). Name servers are set with the approved update
  * call (§4.26, PV-214, PV-215).
  */
-final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer, DomainNameServerChanger
+final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer, DomainNameServerChanger, DomainReader
 {
     /** serialize([]) base64-encoded: "no extra registry fields", as the module sends them. */
     private const string NO_DOMAIN_FIELDS = 'YTowOnt9';
@@ -177,23 +179,33 @@ final readonly class Go54Registrar implements DomainRegistrar, DomainRenewer, Do
     /** PV-199: the sync must show the renewed expiry; never sends a renewal. */
     public function confirm(RenewalRequest $request): JobOutcome
     {
+        return $this->readDomain($request->domain, $request->expiresBefore)->renewalOutcome($request);
+    }
+
+    /**
+     * PV-302: go54's domain sync, read only. go54's replies for a domain that is
+     * not ours are undocumented (GO-10), so go54 never answers "not at registrar"
+     * here: anything but a readable expiry is unknown.
+     */
+    public function readDomain(string $domain, \DateTimeImmutable $recordedExpiry): DomainReading
+    {
         try {
-            $response = $this->client->call(Go54Operation::DomainSync, $request->domain, ['domain' => $request->domain]);
+            $response = $this->client->call(Go54Operation::DomainSync, $domain, ['domain' => $domain]);
         } catch (RegistrarUnavailable) {
-            return JobOutcome::needsStaff('credential_missing');
+            return DomainReading::unknown(DomainReading::CREDENTIAL_MISSING);
         } catch (TransportFailure) {
-            return JobOutcome::retryUncertain('renewal_unconfirmed');
+            return DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
         }
         if ($response->status === 401 || $response->status === 403) {
-            return JobOutcome::needsStaff('registrar_unauthorised');
+            return DomainReading::unknown(DomainReading::UNAUTHORISED);
         }
         if ($response->status === 429) {
-            return JobOutcome::retry('rate_limited');
+            return DomainReading::unknown(DomainReading::RATE_LIMITED);
         }
         $body = $response->status >= 200 && $response->status <= 299 ? self::json($response) : null;
         $expiry = $body === null || array_is_list($body) || array_key_exists('error', $body) ? null : self::expiryDate($body['expirydate'] ?? null);
 
-        return $expiry !== null && $request->confirmedBy($expiry) ? JobOutcome::succeeded() : JobOutcome::retryUncertain('renewal_unconfirmed');
+        return $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
     }
 
     /** PV-214, PV-215: a write, behind the DR-4 guard; only the name and the hosts are sent. */

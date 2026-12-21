@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Namecheap;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -180,5 +181,28 @@ final class NamecheapRenewalTest extends TestCase
         foreach (['', '30/04/2021', '2/30/2021', '2021-04-30', '4/30/2021 13:00:00 PM', '4/30/2021 11:31:13', '4/30/21', null] as $bad) {
             self::assertNull($at($bad), (string) $bad);
         }
+    }
+
+    public function testTheDailyReadKeepsTheExpiryAndSaysWhenTheDomainIsNotOurs(): void
+    {
+        // PV-302: the same read and checks as confirm, allowed with writes off.
+        $cases = [
+            [self::info(), ['found', '2028-04-30', null]],
+            [self::info(owner: 'false'), ['not_at_registrar', null, null]],
+            [self::error('2030166'), ['not_at_registrar', null, null]],
+            [self::info('other.com'), ['unknown', null, 'registrar_error']],
+            [self::error('5050900'), ['unknown', null, 'registrar_error']],
+        ];
+        foreach ($cases as $i => [$body, $want]) {
+            $this->transport->expectRaw('POST', self::PATH, 200, $body);
+            self::assertSame($want, self::shown($this->registrar(writes: false)->readDomain('example.com', new \DateTimeImmutable('2027-04-30'))), "case {$i}");
+            self::assertSame('namecheap.domains.getInfo', $this->form($i)['Command'] ?? null);
+        }
+    }
+
+    /** @return array{string, ?string, ?string} */
+    private static function shown(DomainReading $r): array
+    {
+        return [$r->outcome, $r->expiry?->format('Y-m-d'), $r->code];
     }
 }

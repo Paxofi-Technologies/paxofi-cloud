@@ -38,6 +38,8 @@ final class ProvisioningStaffAlerts
     public const string COMPENSATION = 'compensation';
     public const string REGISTRAR = 'registrar';
     public const string FAILOVER = 'failover';
+    public const string REGISTRY_GONE = 'registry_gone';
+    public const string REGISTRY_DIFFERS = 'registry_differs';
     public const string FRAUD_HOLD = 'fraud_hold';
     public const string PRIVACY_CHANGE = 'privacy_change';
     public const string NAMESERVER_CHANGE = 'nameserver_change';
@@ -158,6 +160,33 @@ final class ProvisioningStaffAlerts
             $this->record(['alert' => self::FAILOVER, 'from' => $from, 'to' => $to, 'members' => $sent]);
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::FAILOVER, 'registrar' => $from, 'error' => $e::class]);
+        }
+    }
+
+    /**
+     * PV-306, PV-307: the daily sync found a domain gone at its registrar ($registryExpiry null),
+     * or a different expiry there. Once per domain and finding per UTC day, under the hourly cap.
+     */
+    public function domainRegistryFinding(string $domainId, string $domain, string $registrar, \DateTimeImmutable $ourExpiry, ?\DateTimeImmutable $registryExpiry): void
+    {
+        $type = $registryExpiry === null ? self::REGISTRY_GONE : self::REGISTRY_DIFFERS;
+        try {
+            if (preg_match('/^[a-f0-9]{32}$/', $domainId) !== 1 || preg_match('/^[a-z0-9_-]{1,32}$/', $registrar) !== 1) {
+                throw new \InvalidArgumentException('Domain alerts take a domain ID and a registrar code.');
+            }
+            $now = $this->utcNow();
+            if (!$this->claim($type, $domainId, $now)) {
+                return;
+            }
+            $parameters = ['domain' => $domain, 'registrar' => $registrar];
+            if ($registryExpiry !== null) {
+                $parameters['ours'] = $ourExpiry->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d');
+                $parameters['registry'] = $registryExpiry->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d');
+            }
+            $sent = $this->send([Permission::ProvisioningJobManage], $registryExpiry === null ? EmailTemplates::DOMAIN_NOT_AT_REGISTRAR : EmailTemplates::DOMAIN_EXPIRY_DIFFERS, $parameters);
+            $this->record(['alert' => $type, 'domain' => $domainId, 'registrar' => $registrar, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => $type, 'error' => $e::class]);
         }
     }
 

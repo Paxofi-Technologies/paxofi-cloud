@@ -570,6 +570,40 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** Provisioning PV-306, PV-307: the domain, its registrar and dates only. */
+    public function testDomainRegistryAlerts(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+
+        $gone = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, ['name' => 'Olu', 'domain' => 'example.com', 'registrar' => 'namecheap'], 'k1');
+        self::assertSame('example.com is no longer in our Namecheap account', $gone->subject);
+        self::assertStringContainsString('twice, at least 12 hours apart', $gone->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/orders', $gone->textBody);
+
+        $differs = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::DOMAIN_EXPIRY_DIFFERS, [
+            'name' => 'Olu', 'domain' => 'example.com', 'registrar' => 'dynadot', 'ours' => '2027-12-20', 'registry' => '2028-12-20',
+        ], 'k2');
+        self::assertSame('Expiry differs at Dynadot: example.com', $differs->subject);
+        self::assertStringContainsString('expires on 20 Dec 2028; we hold 20 Dec 2027', $differs->textBody);
+        self::assertStringContainsString('never recorded as a renewal', $differs->textBody);
+
+        foreach ([
+            [EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, ['domain' => 'not a domain']],
+            [EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, ['registrar' => 'connectreseller']],
+            [EmailTemplates::DOMAIN_EXPIRY_DIFFERS, ['ours' => '2027-02-30']],
+            [EmailTemplates::DOMAIN_EXPIRY_DIFFERS, ['registry' => '']],
+        ] as $i => [$template, $bad]) {
+            try {
+                $templates->render(new EmailAddress('olu@example.ng'), $template, $bad + [
+                    'name' => 'Olu', 'domain' => 'example.com', 'registrar' => 'dynadot', 'ours' => '2027-12-20', 'registry' => '2028-12-20',
+                ], 'k3' . $i);
+                self::fail('rendered a domain alert it should refuse');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     /** THREAT-MODEL-OPERATING-SWITCHES.md OS-11: switch, registrar, action and time only; never a reason or a person. */
     public function testOperatingSwitchChangedAlert(): void
     {

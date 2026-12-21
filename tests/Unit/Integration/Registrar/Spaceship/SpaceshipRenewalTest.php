@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
@@ -304,5 +305,25 @@ final class SpaceshipRenewalTest extends TestCase
         $date = SpaceshipRegistrar::expirationDate($value);
 
         self::assertSame($utc, $date?->setTimezone(new \DateTimeZone('UTC'))->format(\DATE_ATOM), 'PV-182');
+    }
+
+    public function testTheDailyReadKeepsTheExpiryAndSaysWhenTheDomainIsNotOurs(): void
+    {
+        // PV-302: the same read and checks as confirm.
+        $domain = self::request()->domain;
+        $this->transport->expect('GET', self::INFO, 200, self::info(expiry: self::RENEWED));
+        self::assertSame('found', $this->registrar()->readDomain($domain, self::request()->expiresBefore)->outcome);
+        $this->transport->expect('GET', self::INFO, 404, ['detail' => 'x']);
+        self::assertSame(['not_at_registrar', null, null], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+        $this->transport->expect('GET', self::INFO, 200, self::info(name: 'other.com', expiry: self::RENEWED));
+        self::assertSame(['unknown', null, 'registrar_error'], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+        $this->transport->expect('GET', self::INFO, 403, ['detail' => 'x']);
+        self::assertSame(['unknown', null, 'registrar_unauthorised'], self::shown($this->registrar()->readDomain($domain, self::request()->expiresBefore)));
+    }
+
+    /** @return array{string, ?string, ?string} */
+    private static function shown(DomainReading $r): array
+    {
+        return [$r->outcome, $r->expiry?->format('Y-m-d'), $r->code];
     }
 }

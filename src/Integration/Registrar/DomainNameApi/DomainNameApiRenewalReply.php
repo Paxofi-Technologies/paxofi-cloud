@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Registrar\DomainNameApi;
 
+use PaxofiCloud\Application\Domains\Sync\DomainReading;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Integration\Provider\Http\ExactJson;
@@ -53,23 +54,26 @@ final class DomainNameApiRenewalReply
         };
     }
 
-    public static function ofInfo(ProviderResponse $response, RenewalRequest $request): JobOutcome
+    /** PV-302: a `domains/info` reply as a reading; the reply must name the domain and carry a readable expiry. */
+    public static function reading(ProviderResponse $response, string $domain): DomainReading
     {
         $status = $response->status;
         $body = self::json($response);
         if ($status >= 200 && $status <= 299) {
             $name = $body['domainName'] ?? $body['name'] ?? null;
-            $expiry = is_string($name) && strtolower($name) === $request->domain ? self::date($body['expirationDate'] ?? null) : null;
+            $expiry = is_string($name) && strtolower($name) === $domain ? self::date($body['expirationDate'] ?? null) : null;
 
-            return $expiry !== null && $request->confirmedBy($expiry)
-                ? JobOutcome::succeeded()
-                : JobOutcome::retryUncertain('renewal_unconfirmed');
+            return $expiry !== null ? DomainReading::found($expiry) : DomainReading::unknown(DomainReading::REGISTRAR_ERROR);
         }
         if ($status === 404 || self::errorCode($body) === self::DOMAIN_NOT_FOUND) {
-            return JobOutcome::needsStaff('domain_not_at_registrar');
+            return DomainReading::notAtRegistrar();
         }
 
-        return self::common($status, 'renewal_unconfirmed');
+        return match (true) {
+            in_array($status, [301, 302, 401, 403], true) => DomainReading::unknown(DomainReading::UNAUTHORISED),
+            $status === 429 => DomainReading::unknown(DomainReading::RATE_LIMITED),
+            default => DomainReading::unknown(DomainReading::REGISTRAR_ERROR),
+        };
     }
 
     /** PV-153: the only date shapes accepted; anything else is "no date". */
