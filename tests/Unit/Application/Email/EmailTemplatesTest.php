@@ -904,4 +904,31 @@ final class EmailTemplatesTest extends TestCase
             }
         }
     }
+
+    /** PV-330: names the registrar and the deadline, says there is no link of ours, and refuses anything unreadable. */
+    public function testVerificationReminderNamesTheRegistrarAndTheDeadline(): void
+    {
+        $templates = new EmailTemplates('https://app.paxoficloud.test');
+        $to = new EmailAddress('owner@example.ng');
+        $base = ['name' => 'Ada Obi', 'domain' => 'example.com', 'registrar' => 'namecheap', 'stage' => 'd1', 'deadline' => '2027-01-05T09:00:00Z'];
+
+        $first = $templates->render($to, EmailTemplates::DOMAIN_VERIFICATION_REMINDER, $base, 'k1');
+        self::assertSame('Confirm your email address for example.com', $first->subject);
+        self::assertStringContainsString('Look for an email from Namecheap', $first->textBody);
+        self::assertStringContainsString('before 5 Jan 2027', $first->textBody);
+        self::assertStringContainsString('this email has no confirmation link of its own', $first->textBody);
+        self::assertSame(1, preg_match_all('/https?:\/\//', $first->textBody), 'one link only: My domains');
+        self::assertSame(EmailTemplates::DOMAIN_VERIFICATION_REMINDER, $first->tag);
+
+        $second = $templates->render($to, EmailTemplates::DOMAIN_VERIFICATION_REMINDER, ['stage' => 'd7'] + $base, 'k2');
+        self::assertSame('Reminder: confirm your email address for example.com by 5 Jan 2027', $second->subject);
+
+        foreach ([['registrar' => 'connectreseller'], ['stage' => 'd3'], ['deadline' => '2027-01-05'], ['domain' => 'evil.com/x']] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::DOMAIN_VERIFICATION_REMINDER, $bad + $base, 'kb' . $i);
+                self::fail('rendered a verification reminder it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Provisioning;
 
+use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
@@ -52,6 +53,7 @@ final readonly class ProvisioningWorker
      * @param DomainLockWorker|null $locks lock, unlock and transfer code requests (PV-277)
      * @param TransferOutWatch|null $transferOut locks new domains, watches unlocked ones, at most every 15 minutes (PV-280, PV-281)
      * @param DomainSync|null $sync reads each domain at its registrar once a day, at most every 15 minutes (PV-302, PV-303)
+     * @param RegistrantVerificationReminders|null $verification day 1 and day 7 reminders to confirm the registrant email, at most every 15 minutes (PV-330)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -69,6 +71,7 @@ final readonly class ProvisioningWorker
         private ?DomainLockWorker $locks = null,
         private ?TransferOutWatch $transferOut = null,
         private ?DomainSync $sync = null,
+        private ?RegistrantVerificationReminders $verification = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -120,6 +123,12 @@ final readonly class ProvisioningWorker
             $this->reminders?->runOnce();
         } catch (\Throwable $e) {
             $this->logger?->error('domains.expiry_reminders_failed', ['exception' => $e::class]);
+        }
+        // PV-330: the same rules as expiry reminders.
+        try {
+            $this->verification?->runOnce();
+        } catch (\Throwable $e) {
+            $this->logger?->error('domains.verification_reminders_failed', ['exception' => $e::class]);
         }
     }
 

@@ -81,6 +81,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_AUTO_RENEW = 'domain-auto-renew';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
+    /** PV-330: look for the registrar's email and confirm the registrant address. */
+    public const string DOMAIN_VERIFICATION_REMINDER = 'domain-verification-reminder';
     /** PV-339: a domain was put on abuse hold, or the hold was lifted. */
     public const string DOMAIN_ABUSE_HOLD = 'domain-abuse-hold';
     /** PV-339: the hold categories in plain words; never the reporter or the evidence. */
@@ -195,7 +197,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -231,6 +233,7 @@ final readonly class EmailTemplates
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_ABUSE_HOLD => $this->domainAbuseHold($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_VERIFICATION_REMINDER => $this->domainVerificationReminder($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
@@ -1868,6 +1871,52 @@ final readonly class EmailTemplates
             $footer,
             ['Domain' => $domain],
         ), self::DOMAIN_TRANSFER_OUT, $key);
+    }
+
+    /**
+     * PV-330: the registrar emails the registrant to confirm their address;
+     * we only remind the owner to look for it, name the registrar and the
+     * deadline, and never link to anything that stands in for theirs.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainVerificationReminder(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $stage = $parameters['stage'] ?? '';
+        $registrar = self::REGISTRARS[$parameters['registrar'] ?? ''] ?? null;
+        $deadline = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $parameters['deadline'] ?? '', new \DateTimeZone('UTC'));
+        if (!DomainNames::isValid($domain) || !in_array($stage, ['d1', 'd7'], true) || $registrar === null || $deadline === false) {
+            throw new \InvalidArgumentException('Unreadable verification reminder.');
+        }
+        $date = $deadline->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->format('j M Y');
+        $subject = $stage === 'd1' ? "Confirm your email address for {$domain}" : "Reminder: confirm your email address for {$domain} by {$date}";
+        $lead = "{$registrar}, the registrar for {$domain}, has emailed the domain's contact address asking you to confirm it. This is required by ICANN, the body that oversees domain names. Look for an email from {$registrar} (check your spam folder too) and click its link before {$date}, or the domain will be suspended and your website and email will stop working.";
+        $footer = "If you have already confirmed it, you can ignore this email. We never ask for your password by email, and this email has no confirmation link of its own: only the link in {$registrar}'s email counts.";
+        $link = $this->appUrl . '/my-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            My domains:
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to My domains',
+            $link,
+            $footer,
+            ['Domain' => $domain, 'Registrar' => $registrar, 'Confirm by' => $date],
+        ), self::DOMAIN_VERIFICATION_REMINDER, $key);
     }
 
     /**

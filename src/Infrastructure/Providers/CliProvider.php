@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
+use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
@@ -758,6 +760,13 @@ final readonly class CliProvider implements Provider
                             usleep($milliseconds * 1000);
                         },
                         static fn (): float => hrtime(true) / 1e9,
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // PV-330: day 1 and day 7 reminders to confirm the registrant email; our records only, no registrar call.
+                    verification: new RegistrantVerificationReminders(
+                        new MysqlVerificationReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        Resolve::get($c, EmailOutbox::class),
+                        new SystemClock(),
                         Resolve::get($c, Logger::class),
                     ),
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
