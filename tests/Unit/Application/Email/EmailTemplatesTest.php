@@ -509,7 +509,15 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('1 paid order is held for review: release or cancel and refund.', $heldOnly->textBody);
         self::assertStringNotContainsString('provisioning job', $heldOnly->textBody);
 
-        foreach ([['waiting' => '0', 'held' => '0'], ['waiting' => '1', 'held' => 'x']] as $i => $bad) {
+        // PV-308: domains not read for three days, counted only.
+        $unreadOnly = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '0', 'unread' => '4',
+        ], 'k2e');
+        self::assertSame('Domains not read from their registrar: 4', $unreadOnly->subject);
+        self::assertStringContainsString('4 domains have not been read from their registrar for three days or more', $unreadOnly->textBody);
+        self::assertStringNotContainsString('held for review', $unreadOnly->textBody);
+
+        foreach ([['waiting' => '0', 'held' => '0'], ['waiting' => '1', 'held' => 'x'], ['waiting' => '0', 'held' => '0', 'unread' => '-1']] as $i => $bad) {
             try {
                 $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, $bad + ['name' => 'Olu', 'uncertain' => '0', 'since' => '2026-12-11T09:30:00Z'], 'k2d' . $i);
                 self::fail('rendered a summary it should refuse');

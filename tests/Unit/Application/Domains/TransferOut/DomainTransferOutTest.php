@@ -137,6 +137,21 @@ final class DomainTransferOutTest extends TestCase
         self::assertSame(LockRequest::UNLOCK, $view->state->openLockKind);
     }
 
+    /** PV-306: gone at the registrar, so unlock and codes wait for staff; locking is still allowed. */
+    public function testADomainGoneAtTheRegistrarGivesNoUnlockAndNoCode(): void
+    {
+        $this->store->gone[self::DOMAIN] = true;
+
+        $unlock = $this->refusal(fn () => $this->service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => false]));
+        $code = $this->refusal(fn () => $this->service->requestCode(self::OWNER, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN]));
+
+        self::assertSame([DomainTransferOutRefused::CONTACT_SUPPORT, DomainTransferOutRefused::CONTACT_SUPPORT], [$unlock->reason, $code->reason]);
+        self::assertSame([AuditEventType::DOMAIN_LOCK_REQUEST_REFUSED, AuditEventType::DOMAIN_LOCK_REQUEST_REFUSED], $this->audit->types());
+        self::assertSame([], $this->outbox->queued);
+        $view = $this->service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => true]);
+        self::assertSame(LockRequest::LOCK, $view->state->openLockKind);
+    }
+
     public function testAnotherAccountsDomainAndBadInputAreRefused(): void
     {
         self::assertNull($this->service->view(self::OTHER, self::DOMAIN));

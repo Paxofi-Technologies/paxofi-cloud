@@ -165,6 +165,21 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     expect(screen.getAllByRole('button', { name: 'Renew' })).toHaveLength(1);
   });
 
+  it('shows a domain gone at its registrar as being checked, with no Renew (PV-306)', async () => {
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () =>
+        json(200, { domains: [domain(), domain({ id: 'f1000000000000000000000000000002', name: 'gone.com.ng', gone_at_registrar: true })] }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
+    const gone = (await screen.findByText('gone.com.ng')).closest('tr') as HTMLElement;
+    expect(within(gone).getByText('Being checked')).toBeInTheDocument();
+    expect(within(gone).getByText(/renewal and transfer codes are paused/)).toBeInTheDocument();
+    expect(within(gone).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
+    const fine = screen.getByText('shop.com.ng').closest('tr') as HTMLElement;
+    expect(within(fine).queryByText('Being checked')).not.toBeInTheDocument();
+    expect(within(fine).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
+  });
+
   it('pushes Renew only from 60 days before expiry; earlier, a quiet Renew early link opens the same dialog', async () => {
     const user = userEvent.setup();
     const fetchImpl = server({

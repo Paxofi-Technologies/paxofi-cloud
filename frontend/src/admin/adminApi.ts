@@ -1551,6 +1551,8 @@ export interface AdminOrderDomain extends OwnedDomain {
   registrar: string;
   simulated: boolean;
   lastCode: string | null;
+  /** PV-305: the expiry we hold; expiresAt is the earlier of it and a recent registrar date. */
+  ourExpiresAt: string;
 }
 
 function orderDomainRow(raw: unknown): AdminOrderDomain | null {
@@ -1559,7 +1561,7 @@ function orderDomainRow(raw: unknown): AdminOrderDomain | null {
   if (domain === null || r === null || typeof r.registrar !== 'string') return null;
   const change = typeof r.change === 'object' && r.change !== null ? (r.change as Record<string, unknown>) : null;
   const code = change !== null && typeof change.code === 'string' && /^[a-z][a-z_]{0,31}$/.test(change.code) ? change.code : null;
-  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code };
+  return { ...domain, registrar: r.registrar, simulated: r.simulated === true, lastCode: code, ourExpiresAt: typeof r.our_expires_at === 'string' ? r.our_expires_at : domain.expiresAt };
 }
 
 /** Provisioning PV-123: ask for a registered domain to be made private, with a reason. There is no switch to public. */

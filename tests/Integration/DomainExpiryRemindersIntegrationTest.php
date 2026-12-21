@@ -123,6 +123,23 @@ final class DomainExpiryRemindersIntegrationTest extends IntegrationTestCase
         self::assertNull($due[self::ORPHAN]->ownerEmail, 'PV-222: no active owner');
     }
 
+    /** PV-305: an earlier day from a registrar read in the last 72 hours brings the reminder forward. */
+    public function testAnEarlierRecentRegistrarExpiryBringsTheReminderForward(): void
+    {
+        $read = self::pdo()->prepare("INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry) VALUES (?, ?, 'found', ?)");
+        $read->execute([self::LATER, '2026-12-14 09:00:00', '2027-01-10']);
+
+        $due = $this->due();
+        self::assertArrayHasKey(self::LATER, $due);
+        self::assertSame('2027-01-10 09:00:00', $due[self::LATER]->expiresAt->format('Y-m-d H:i:s'), 'the registrar day, at our time of day');
+
+        self::pdo()->prepare('UPDATE domain_registry_reads SET read_at = ? WHERE domain_id = ?')->execute(['2026-12-11 09:00:00', self::LATER]);
+        self::assertArrayNotHasKey(self::LATER, $this->due(), 'a read older than 72 hours does not count');
+
+        self::pdo()->prepare('UPDATE domain_registry_reads SET read_at = ?, registry_expiry = ? WHERE domain_id = ?')->execute(['2026-12-15 08:00:00', '2027-05-01', self::LATER]);
+        self::assertArrayNotHasKey(self::LATER, $this->due(), 'a later registrar day changes nothing');
+    }
+
     public function testAStageIsRecordedOnceWithItsEmailInOneTransaction(): void
     {
         $soon = $this->due()[self::SOON];

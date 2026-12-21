@@ -46,13 +46,20 @@ final readonly class MysqlDomainExpiryReminderStore implements DomainExpiryRemin
         $rows = $this->repository->fetchAll(
             'SELECT x.id, x.name, x.expires_at, x.grace_days, idn.email, idn.full_name
              FROM (
+                SELECT y.id, y.account_id, y.name, y.grace_days,
+                    -- PV-305: an earlier day from a registrar read in the last 72 hours wins, kept at our time of day.
+                    CASE WHEN g.code = 'found' AND g.read_at >= DATE_SUB(:now_r, INTERVAL 72 HOUR) AND g.registry_expiry < DATE(y.ours)
+                        THEN TIMESTAMP(g.registry_expiry, TIME(y.ours)) ELSE y.ours END AS expires_at
+                FROM (
                 SELECT d.id, d.account_id, d.name,
-                    COALESCE((SELECT MAX(r.expires_at) FROM domain_renewals r WHERE r.domain_id = d.id), d.expires_at) AS expires_at,
+                    COALESCE((SELECT MAX(r.expires_at) FROM domain_renewals r WHERE r.domain_id = d.id), d.expires_at) AS ours,
                     COALESCE(es.grace_days, ' . ExtensionSettings::DEFAULT_GRACE_DAYS . ") AS grace_days
                 FROM domains d
                 LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
                 -- PV-282: a domain that has left us is never reminded about or renewed.
                 WHERE NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)
+                ) y
+                LEFT JOIN domain_registry_reads g ON g.domain_id = y.id
              ) x
              LEFT JOIN identities idn ON idn.id = (
                 SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
@@ -68,7 +75,7 @@ final readonly class MysqlDomainExpiryReminderStore implements DomainExpiryRemin
                     SELECT 1 FROM domain_expiry_reminders er
                     WHERE er.domain_id = x.id AND er.expires_at = x.expires_at AND er.stage = " . self::STAGE . ')
              ORDER BY x.expires_at, x.id LIMIT ' . max(1, min(500, $limit)),
-            ['now_h' => $at, 'now_g' => $at, 'now_s0' => $at, 'now_s1' => $at, 'now_s7' => $at, 'now_s30' => $at],
+            ['now_r' => $at, 'now_h' => $at, 'now_g' => $at, 'now_s0' => $at, 'now_s1' => $at, 'now_s7' => $at, 'now_s30' => $at],
         );
 
         $due = [];

@@ -1007,6 +1007,40 @@ describe('OrdersPage (PY-21)', () => {
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ domain_id: 'f1000000000000000000000000000001', reason: 'Customer asked by phone', code: '123456' });
     });
 
+    it('shows a domain gone at its registrar and a registrar expiry that differs from ours (PV-305, PV-306)', async () => {
+      const user = userEvent.setup();
+      const registered = (over: Record<string, unknown>) => ({
+        id: 'f1000000000000000000000000000001',
+        name: 'paxofi-test.com',
+        expires_at: '2027-11-20T10:00:00+00:00',
+        privacy: 'private',
+        change: null,
+        changeable: true,
+        unchangeable_reason: null,
+        registrar: 'namecheap',
+        simulated: false,
+        ...over,
+      });
+      const domains = [
+        registered({ registry_expires_at: '2027-11-20T00:00:00+00:00', our_expires_at: '2027-12-01T10:00:00+00:00' }),
+        registered({ id: 'f2000000000000000000000000000002', name: 'paxofi-gone.com', gone_at_registrar: true, our_expires_at: '2027-11-20T10:00:00+00:00' }),
+        registered({ id: 'f3000000000000000000000000000003', name: 'paxofi-same.com', registry_expires_at: '2027-11-20T00:00:00+00:00', our_expires_at: '2027-11-20T10:00:00+00:00' }),
+      ];
+      const fetchImpl = api({
+        'GET /admin-api/v1/orders': { status: 200, body: list() },
+        'GET /admin-api/v1/orders/detail': { status: 200, body: { ...detail, domains } },
+      });
+      render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });
+      const row = (name: string) => within(table).getByText(name).closest('tr') as HTMLElement;
+      expect(within(row('paxofi-test.com')).getByText('Registrar expiry 2027-11-20')).toBeInTheDocument();
+      expect(row('paxofi-test.com')).toHaveTextContent('ours 2027-12-01');
+      expect(within(row('paxofi-test.com')).queryByText('Not at registrar')).toBeNull();
+      expect(within(row('paxofi-gone.com')).getByText('Not at registrar')).toBeInTheDocument();
+      expect(within(row('paxofi-same.com')).queryByText(/Registrar expiry/)).toBeNull();
+    });
+
     it('shows each domain\'s name servers and any change, with no way to change them (PV-176)', async () => {
       const user = userEvent.setup();
       const registered = (id: string, name: string, nameservers: Record<string, unknown>) => ({

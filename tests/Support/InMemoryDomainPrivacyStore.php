@@ -32,6 +32,10 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $redemptionDays = [];
     /** @var array<string, array{expires: \DateTimeImmutable, at: \DateTimeImmutable, actor: string, account: string}> PV-230: restore requests, domain id => the newest */
     public array $restoreRequests = [];
+    /** @var array<string, \DateTimeImmutable> PV-305: domain id => a registrar expiry read in the last 72 hours */
+    public array $registryExpiry = [];
+    /** @var array<string, true> PV-306: domains the daily sync found gone at their registrar */
+    public array $gone = [];
     /** @var array<string, OpenRenewal> domain id => open renewal order */
     public array $openRenewals = [];
     /**
@@ -191,6 +195,8 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             NameServerHosts::unchangeableReason($d['registrar']),
             $this->redemptionDays[$id] ?? 30,
             $this->restoreRequestedFor($id),
+            $this->registryExpiry[$id] ?? null,
+            isset($this->gone[$id]),
         );
     }
 

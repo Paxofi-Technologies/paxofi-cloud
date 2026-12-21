@@ -112,8 +112,12 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             }
             // PV-274: a registrar with lock calls here, and not past the grace period.
             if (!in_array(DomainTransferOut::key($domain->registrar, $domain->simulated), $available, true)
-                || $request->now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
+                || $request->now >= RenewalWindow::graceEnds($domain->windowExpiry(), $domain->graceDays)) {
                 return new LockRequestResult(LockRequestResult::UNAVAILABLE);
+            }
+            // PV-306: gone at the registrar; locking stays allowed, unlock and codes wait for staff.
+            if ($domain->goneAtRegistrar && $request->kind !== LockRequest::LOCK) {
+                return new LockRequestResult(LockRequestResult::CONTACT_SUPPORT);
             }
             $isCode = $request->kind === LockRequest::AUTH_CODE;
             if ($isCode ? $state->codeOpen : $state->openLockKind !== null) {

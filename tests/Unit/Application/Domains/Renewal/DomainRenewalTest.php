@@ -249,6 +249,33 @@ final class DomainRenewalTest extends TestCase
         self::assertSame(DomainRenewalRefused::WINDOW_CLOSED, $quote['reason']);
     }
 
+    /** PV-305: an earlier registrar day moves the window; our date still sets the new expiry. */
+    public function testAnEarlierRegistrarExpiryOpensGraceSooner(): void
+    {
+        $this->domains->expiry[self::DOMAIN] = new \DateTimeImmutable('2026-12-20T08:00:00Z');
+        $this->domains->registryExpiry[self::DOMAIN] = new \DateTimeImmutable('2026-12-10T00:00:00Z');
+
+        $quote = $this->renewal()->quote(self::ALICE, self::DOMAIN);
+        self::assertSame('grace', $quote['state'], 'the registrar says it has already expired');
+        self::assertSame('2026-12-10T08:00:00+00:00', $quote['expires_at'], 'the registrar day, at our time of day');
+        self::assertSame('2027-12-20T08:00:00+00:00', $quote['new_expires_at']);
+
+        $this->domains->registryExpiry[self::DOMAIN] = new \DateTimeImmutable('2026-12-30T00:00:00Z');
+        $quote = $this->renewal()->quote(self::ALICE, self::DOMAIN);
+        self::assertSame('2026-12-20T08:00:00+00:00', $quote['expires_at'], 'a later registrar day changes nothing');
+    }
+
+    /** PV-306: a domain gone at the registrar is neither renewed nor offered auto-renew until staff look. */
+    public function testADomainGoneAtTheRegistrarIsRefusedWithContactSupport(): void
+    {
+        $this->domains->gone[self::DOMAIN] = true;
+
+        self::assertSame(DomainRenewalRefused::CONTACT_SUPPORT, $this->renewal()->quote(self::ALICE, self::DOMAIN)['reason']);
+        $this->refusedWith(DomainRenewalRefused::CONTACT_SUPPORT, fn () => $this->place());
+        self::assertFalse($this->renewal()->autoRenewOffered($this->domains->find(self::ALICE, self::DOMAIN) ?? self::fail('domain')));
+        self::assertSame([], $this->orders->orders);
+    }
+
     public function testTheTenYearLimit(): void
     {
         $this->domains->expiry[self::DOMAIN] = new \DateTimeImmutable('2036-06-01T00:00:00Z');

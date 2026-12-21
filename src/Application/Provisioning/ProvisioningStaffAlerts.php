@@ -210,7 +210,7 @@ final class ProvisioningStaffAlerts
                 return false;
             }
             $waiting = $this->store->waitingJobs();
-            if ($waiting->count === 0 && $waiting->held === 0) {
+            if ($waiting->nothing()) {
                 return false;
             }
             $sent = $this->send([Permission::ProvisioningJobManage], EmailTemplates::ORDER_JOBS_WAITING, [
@@ -218,8 +218,9 @@ final class ProvisioningStaffAlerts
                 'uncertain' => (string) $waiting->uncertain,
                 'since' => $waiting->oldestSince?->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT) ?? '',
                 'held' => (string) $waiting->held,
+                'unread' => (string) $waiting->unread,
             ]);
-            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'held_orders' => $waiting->held, 'members' => $sent]);
+            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'held_orders' => $waiting->held, 'unread_domains' => $waiting->unread, 'members' => $sent]);
 
             return $sent > 0;
         } catch (\Throwable $e) {

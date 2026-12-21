@@ -131,6 +131,7 @@ export const RENEWAL_ERRORS: Readonly<Record<string, string>> = {
   terms_not_accepted: 'Please accept the Terms of Service.',
   idempotency_key_reused: 'This renewal was already submitted. Refresh the page to see it.',
   renewal_busy: 'We are already placing a renewal for this domain. One moment.',
+  contact_support: 'We need to check this domain with its registrar before it can be renewed. Contact support and we will sort it out.',
 };
 
 export const renewalMessage = (code: string | null): string => (code !== null ? RENEWAL_ERRORS[code] : undefined) ?? 'We could not renew this domain. Please try again.';

@@ -45,7 +45,29 @@ final readonly class OwnedDomain
         public int $redemptionDays = RenewalWindow::DEFAULT_REDEMPTION_DAYS,
         /** PV-230: when a restore was asked for the current expiry; null when not asked. */
         public ?\DateTimeImmutable $restoreRequestedAt = null,
+        /** PV-305: the registrar's expiry, when a read found the domain in the last 72 hours. */
+        public ?\DateTimeImmutable $registryExpiry = null,
+        /** PV-306: the daily sync marked the domain gone at its registrar. */
+        public bool $goneAtRegistrar = false,
     ) {
+    }
+
+    /**
+     * PV-305: the expiry the renewal window, grace and redemption follow: the
+     * earlier of ours and the registrar's recent one, so a customer is never
+     * told late or allowed to renew late because of a stale date. Registrars
+     * give a day, so only an earlier day counts, kept at our time of day.
+     */
+    public function windowExpiry(): \DateTimeImmutable
+    {
+        $utc = new \DateTimeZone('UTC');
+        $ours = $this->expiresAt->setTimezone($utc);
+        if ($this->registryExpiry === null || $this->registryExpiry->setTimezone($utc)->format('Y-m-d') >= $ours->format('Y-m-d')) {
+            return $this->expiresAt;
+        }
+        [$y, $m, $d] = array_map(intval(...), explode('-', $this->registryExpiry->setTimezone($utc)->format('Y-m-d')));
+
+        return $ours->setDate($y, $m, $d);
     }
 
     public function tld(): string
@@ -65,17 +87,20 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'expires_at' => $this->expiresAt->format(\DATE_ATOM),
+            'expires_at' => $this->windowExpiry()->format(\DATE_ATOM),
             // PV-148: the client works out the state from these two dates.
-            'grace_ends_at' => RenewalWindow::graceEnds($this->expiresAt, $this->graceDays)->format(\DATE_ATOM),
+            'grace_ends_at' => RenewalWindow::graceEnds($this->windowExpiry(), $this->graceDays)->format(\DATE_ATOM),
             // PV-227, PV-228: the redemption end, and what the page needs to offer a restore request.
-            'redemption_ends_at' => RenewalWindow::redemptionEnds($this->expiresAt, $this->graceDays, $this->redemptionDays)->format(\DATE_ATOM),
+            'redemption_ends_at' => RenewalWindow::redemptionEnds($this->windowExpiry(), $this->graceDays, $this->redemptionDays)->format(\DATE_ATOM),
+            // PV-305: what the registrar holds, when it was read recently; PV-306: gone at the registrar.
+            'registry_expires_at' => $this->registryExpiry?->format(\DATE_ATOM),
+            'gone_at_registrar' => $this->goneAtRegistrar,
             'restore' => [
                 'renews_after_expiry' => RestoreOffer::renewsAfterExpiry($this->registrar),
                 'requested_at' => $this->restoreRequestedAt?->format(\DATE_ATOM),
@@ -107,6 +132,7 @@ final readonly class OwnedDomain
      */
     public function toStaffArray(): array
     {
-        return $this->toArray() + ['registrar' => $this->registrar, 'simulated' => $this->simulated];
+        // PV-305: staff also see the date we hold, which can be later than the one shown.
+        return $this->toArray() + ['registrar' => $this->registrar, 'simulated' => $this->simulated, 'our_expires_at' => $this->expiresAt->format(\DATE_ATOM)];
     }
 }

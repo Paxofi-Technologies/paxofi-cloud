@@ -1165,6 +1165,18 @@ function OrderDetailBody({
                     </td>
                     <td>
                       {d.registrar}
+                      {/* PV-306: the daily sync found it gone at the registrar; renewal and transfer codes are refused until staff act. */}
+                      {d.goneAtRegistrar && (
+                        <div className="pc-small">
+                          <Badge tone="danger">Not at registrar</Badge> Check where the domain is held.
+                        </div>
+                      )}
+                      {/* PV-305: the registrar's recent date, shown when it is not the day we hold. */}
+                      {d.registryExpiresAt !== null && d.registryExpiresAt.slice(0, 10) !== d.ourExpiresAt.slice(0, 10) && (
+                        <div className="pc-small">
+                          <Badge tone="warning">Registrar expiry {d.registryExpiresAt.slice(0, 10)}</Badge> ours {d.ourExpiresAt.slice(0, 10)}
+                        </div>
+                      )}
                       {/* PV-232: staff see when a customer asked for a restore; they quote and act at the registrar. */}
                       {d.restore.requestedAt !== null && (
                         <div className="pc-small">
