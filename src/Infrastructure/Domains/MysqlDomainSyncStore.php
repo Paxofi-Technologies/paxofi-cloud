@@ -57,7 +57,7 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
             $params,
         );
 
-        return array_values(array_map(static function (array $row): SyncDomain {
+        return array_map(static function (array $row): SyncDomain {
             $id = Row::string($row, 'id');
             $readAt = self::time($row, 'read_at');
             $last = $readAt === null ? null : new RegistryRead(
@@ -81,7 +81,7 @@ final readonly class MysqlDomainSyncStore implements DomainSyncStore
                 self::time($row, 'expires_at') ?? throw new \UnexpectedValueException('A domain has no expiry.'),
                 $last,
             );
-        }, $rows));
+        }, $rows);
     }
 
     public function save(RegistryRead $read): void
