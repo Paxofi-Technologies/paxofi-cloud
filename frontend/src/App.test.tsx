@@ -19,15 +19,16 @@ describe('App routing and session (§6.11)', () => {
     expect((fetchImpl.mock.calls as [string][]).map(([path]) => path)).not.toContain('/api/v1/auth/session');
   });
 
-  it('shows a visitor at / the public landing page, after only the session call (PW-4)', async () => {
+  it('shows a visitor at / the public landing page, after the session call and only the public price reads (PW-4)', async () => {
     const navigate = vi.fn();
     const fetchImpl = vi.fn(() => Promise.resolve(json(401, { code: 'not_signed_in' }))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     render(<App path="/" fetchImpl={fetchImpl} navigate={navigate} />);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your business name, online today' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Put your business online. Keep it running.' })).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
-    expect((fetchImpl.mock.calls as [string][]).map(([path]) => path)).toEqual(['/api/v1/auth/session']);
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect((fetchImpl.mock.calls as [string][]).map(([path]) => path).sort()).toEqual(['/api/v1/auth/session', '/api/v1/catalogue', '/api/v1/domains/prices']);
   });
 
   it('still sends a visitor at a portal page to the sign-in page', async () => {

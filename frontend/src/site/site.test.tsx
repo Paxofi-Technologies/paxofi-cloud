@@ -153,3 +153,66 @@ describe('legal version and security.txt (PW-8, PW-9)', () => {
     expect(expires - Date.now()).toBeLessThan(366 * day);
   });
 });
+
+describe('homepage (PW-1, PW-4, PW-6)', () => {
+  const featured = [
+    { tld: 'ng', featured: true, label: 'none', category: 'geographic', register: { usd: 1000, ngn: 1500000 }, renew: { usd: 1000, ngn: 1600000 }, transfer: null },
+    { tld: 'com', featured: true, label: 'none', category: 'business', register: { usd: 1200, ngn: 2000000 }, renew: { usd: 1200, ngn: 2000000 }, transfer: null },
+  ];
+  const catalogue = {
+    currencies: ['NGN', 'USD'],
+    products: [
+      {
+        slug: 'cloud-vps', kind: 'vps', name: 'Cloud servers', description: '',
+        plans: [
+          { slug: 'vps-small', name: 'Starter', description: '1 vCPU, 2 GB RAM', cycles: [{ cycle: 'monthly', months: 1, prices: { NGN: { first_term: 900000, renewal: 900000 }, USD: { first_term: 600, renewal: 600 } } }], options: [] },
+          { slug: 'vps-medium', name: 'Business', description: '<b>2 vCPU</b>', cycles: [{ cycle: 'monthly', months: 1, prices: { NGN: { first_term: 1800000, renewal: 2000000 } } }], options: [] },
+          { slug: 'BAD SLUG', name: 'Hidden', description: '', cycles: [], options: [] },
+        ],
+      },
+      { slug: 'reseller', kind: 'reseller', name: 'Not a homepage kind', description: '', plans: [{ slug: 'x', name: 'X', description: '', cycles: [] }] },
+    ],
+  };
+
+  function api(path: string) {
+    if (path === '/api/v1/auth/session') return Promise.resolve(json(401, { code: 'not_signed_in' }));
+    if (path.startsWith('/api/v1/domains/prices')) return Promise.resolve(json(200, { featured, rows: featured, categories: {}, total: 2, page: 1, page_size: 25 }));
+    if (path === '/api/v1/catalogue') return Promise.resolve(json(200, catalogue));
+    return Promise.resolve(json(500, {}));
+  }
+
+  it('shows live extension prices and server plans from the public API, as text', async () => {
+    const fetchImpl = vi.fn(api) as unknown as typeof fetch;
+    render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
+
+    const cards = await screen.findByRole('list', { name: 'Featured extensions' });
+    expect(within(cards).getByRole('link', { name: /\.ng/ })).toHaveAttribute('href', '/search?name=yourname.ng');
+    expect(within(cards).getByText(/15,000\.00/)).toBeInTheDocument();
+    expect(within(cards).getByText(/Renews .*16,000\.00/)).toBeInTheDocument();
+
+    const plans = screen.getByRole('list', { name: 'Cloud servers plans' });
+    expect(within(plans).getByRole('heading', { name: 'Starter' })).toBeInTheDocument();
+    expect(within(plans).getByText('<b>2 vCPU</b>')).toBeInTheDocument();
+    expect(within(plans).getByText(/Renews at .*20,000\.00/)).toBeInTheDocument();
+    expect(within(plans).queryByText('Hidden')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not a homepage kind')).not.toBeInTheDocument();
+  });
+
+  it('shows no prices, never made-up ones, when the price API is down', async () => {
+    const fetchImpl = vi.fn((path: string) => (path === '/api/v1/auth/session' ? api(path) : Promise.resolve(json(503, {})))) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
+
+    expect(await screen.findByText(/Server plans and prices appear here/)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Featured extensions' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/₦\s?\d|\d,\d{3}\.\d{2}|\[₦/)).not.toBeInTheDocument();
+  });
+
+  it('loads every photo from this site only (PW-1)', async () => {
+    const { container } = render(<App path="/" fetchImpl={vi.fn(api) as unknown as typeof fetch} navigate={vi.fn()} />);
+    await screen.findByRole('list', { name: 'Featured extensions' });
+
+    const images = [...container.querySelectorAll('img')];
+    expect(images.length).toBeGreaterThan(0);
+    for (const img of images) expect(img.getAttribute('src') ?? '').not.toMatch(/^(https?:)?\/\//);
+  });
+});
