@@ -187,14 +187,14 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
     render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
 
     const cards = await screen.findByRole('list', { name: 'Featured extensions' });
-    expect(within(cards).getByRole('link', { name: /\.ng/ })).toHaveAttribute('href', '/search?name=yourname.ng');
-    expect(within(cards).getByText(/15,000\.00/)).toBeInTheDocument();
-    expect(within(cards).getByText(/Renews .*16,000\.00/)).toBeInTheDocument();
+    expect(within(cards).getByRole('link', { name: /^\.ng/ })).toHaveAttribute('href', '/search?name=yourname.ng');
+    expect(within(cards).getByText(/15,000/)).toBeInTheDocument();
+    expect(within(cards).getByText(/Renews .*16,000/)).toBeInTheDocument();
 
     const plans = screen.getByRole('list', { name: 'Cloud servers plans' });
     expect(within(plans).getByRole('heading', { name: 'Starter' })).toBeInTheDocument();
     expect(within(plans).getByText('<b>2 vCPU</b>')).toBeInTheDocument();
-    expect(within(plans).getByText(/Renews at .*20,000\.00/)).toBeInTheDocument();
+    expect(within(plans).getByText(/Renews at .*20,000/)).toBeInTheDocument();
     expect(within(plans).queryByText('Hidden')).not.toBeInTheDocument();
     expect(screen.queryByText('Not a homepage kind')).not.toBeInTheDocument();
   });
@@ -206,6 +206,24 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
     expect(await screen.findByText(/server plans and prices appear here/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Featured extensions' })).not.toBeInTheDocument();
     expect(screen.queryByText(/₦\s?\d|\d,\d{3}\.\d{2}|\[₦/)).not.toBeInTheDocument();
+  });
+
+  it('adds the chosen ending only to a name that has none', async () => {
+    const navigate = vi.fn();
+    render(<App path="/" fetchImpl={vi.fn(api) as unknown as typeof fetch} navigate={navigate} />);
+    const input = await screen.findByLabelText('Find your domain');
+    await userEvent.selectOptions(await screen.findByLabelText('Ending'), 'ng');
+    await userEvent.type(input, 'Acme{Enter}');
+    expect(navigate).toHaveBeenLastCalledWith('/search?name=acme.ng');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'acme.com{Enter}');
+    expect(navigate).toHaveBeenLastCalledWith('/search?name=acme.com');
+  });
+
+  it('sends a transfer to My domains through sign-in', async () => {
+    render(<App path="/" fetchImpl={vi.fn(api) as unknown as typeof fetch} navigate={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Transfer' }));
+    expect(screen.getByRole('link', { name: 'Sign in to transfer' })).toHaveAttribute('href', '/sign-in?next=%2Fmy-domains');
   });
 
   it('loads every photo from this site only (PW-1)', async () => {
