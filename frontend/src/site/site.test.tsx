@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, searchedName, searchPath } from '../App';
 import identityConfig from '../../../config/identity.php?raw';
 import securityTxt from '../../public/.well-known/security.txt?raw';
+import { REGISTRARS } from '../lib/registrars';
 import { COOKIES, COOKIE_NOTICE_KEY, LEGAL_PAGES, LEGAL_TEXT_APPROVED, LEGAL_VERSION } from './legalInfo';
 
 /** THREAT-MODEL-PUBLIC-WEBSITE.md PW-1 to PW-11; PW-T1 to PW-T9. */
@@ -19,15 +20,16 @@ function calls(fetchImpl: ReturnType<typeof vi.fn>): string[] {
 afterEach(() => window.localStorage.clear());
 
 describe('public pages need no session (PW-4)', () => {
-  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and no draft notice once approved', (path, title) => {
+  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and the draft notice until approved', (path, title) => {
     const fetchImpl = vi.fn();
     render(<App path={path} fetchImpl={fetchImpl as unknown as typeof fetch} navigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: counsel approved version 2026-12-19 (CEO, 19 Dec 2026), so the draft notice is gone.
-    expect(LEGAL_TEXT_APPROVED).toBe(true);
-    expect(screen.queryByText(/Draft: under legal review/)).not.toBeInTheDocument();
+    // PW-8: version 2026-12-22 (PV-356) waits for counsel, so every page says it is a draft. When the CEO records
+    // counsel's approval, LEGAL_TEXT_APPROVED goes back to true and this expects no draft notice again.
+    expect(LEGAL_TEXT_APPROVED).toBe(false);
+    expect(screen.getAllByText(/Draft: under legal review/).length).toBeGreaterThan(0);
     expect(fetchImpl).not.toHaveBeenCalled();
     // Every page links to every legal page and the security contact.
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });
@@ -233,5 +235,15 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
     const images = [...container.querySelectorAll('img')];
     expect(images.length).toBeGreaterThan(0);
     for (const img of images) expect(img.getAttribute('src') ?? '').not.toMatch(/^(https?:)?\/\//);
+  });
+});
+
+describe('registrant details sent outside Nigeria (provisioning PV-356, PV-357)', () => {
+  it('the Privacy Policy names every registrar and its country', () => {
+    render(<App path="/legal/privacy" fetchImpl={vi.fn() as unknown as typeof fetch} navigate={vi.fn()} />);
+
+    const section = screen.getByRole('heading', { name: '5. Registrant details sent outside Nigeria' }).closest('section') as HTMLElement;
+    for (const r of REGISTRARS) expect(within(section).getByText(`${r.name}: ${r.country}`)).toBeInTheDocument();
+    expect(within(section).getByText(/registrar and the registry still receive them/)).toBeInTheDocument();
   });
 });

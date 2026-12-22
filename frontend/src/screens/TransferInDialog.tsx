@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Alert, Button, Checkbox, Modal, TextField } from '../components';
+import { Alert, Button, Checkbox, Modal, RegistrantDataNotice, TextField } from '../components';
 import { formatRate } from '../lib/billing';
 import { newIdempotencyKey } from '../lib/checkout';
 import { formatMoney, money } from '../lib/money';
@@ -167,6 +167,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
                 {privacy === 'public' && <Checkbox label={publicConsentText(quote.domain)} checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
               </div>
             )}
+            <RegistrantDataNotice />
             <TextField
               label="Transfer code (EPP code)"
               hint="Ask your current registrar for it. Also make sure the domain is unlocked there."
