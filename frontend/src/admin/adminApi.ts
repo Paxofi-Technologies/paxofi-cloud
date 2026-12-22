@@ -2223,23 +2223,32 @@ export interface MfaResetRow {
   id: string;
   email: string;
   staffId: string;
+  /** T-81: the second member who approved it, or null while it awaits approval. */
+  approvedBy: string | null;
   checks: string[];
   reference: string;
   createdAt: string;
-  effectiveAt: string;
-  state: 'pending' | 'cancelled' | 'done';
+  /** Null until a second member approves it: no clock runs before then. */
+  effectiveAt: string | null;
+  state: 'awaiting_approval' | 'lapsed' | 'pending' | 'cancelled' | 'done';
+  /** The signed-in member asked for it, so they cannot approve it. */
+  mine: boolean;
 }
+
+const MFA_RESET_STATES: readonly MfaResetRow['state'][] = ['awaiting_approval', 'lapsed', 'pending', 'cancelled', 'done'];
 
 export type MfaResetsResult = { kind: 'loaded'; resets: MfaResetRow[] } | { kind: 'forbidden' } | { kind: 'failed' };
 
 function mfaResetRow(value: unknown): MfaResetRow | null {
   const r = obj(value);
   if (!r) return null;
-  const { id, email, staff_id: staffId, reference, created_at: createdAt, effective_at: effectiveAt, state } = r;
+  const { id, email, staff_id: staffId, approved_by: approvedBy, reference, created_at: createdAt, effective_at: effectiveAt, state, mine } = r;
   if (typeof id !== 'string' || typeof email !== 'string' || typeof staffId !== 'string' || typeof reference !== 'string') return null;
-  if (typeof createdAt !== 'string' || typeof effectiveAt !== 'string') return null;
-  if (state !== 'pending' && state !== 'cancelled' && state !== 'done') return null;
-  return { id, email, staffId, checks: strings(r.checks), reference, createdAt, effectiveAt, state };
+  if (typeof createdAt !== 'string' || (typeof effectiveAt !== 'string' && effectiveAt !== null)) return null;
+  if (approvedBy !== null && typeof approvedBy !== 'string') return null;
+  const known = MFA_RESET_STATES.find((s) => s === state);
+  if (known === undefined) return null;
+  return { id, email, staffId, approvedBy, checks: strings(r.checks), reference, createdAt, effectiveAt, state: known, mine: mine === true };
 }
 
 /** §6.35: two-step resets of the last 30 days, addresses masked. */
@@ -2251,9 +2260,13 @@ export async function fetchMfaResets(fetchImpl: typeof fetch = fetch): Promise<M
   return { kind: 'loaded', resets: body.resets.map(mfaResetRow).filter((r): r is MfaResetRow => r !== null) };
 }
 
-/** §6.35: schedules a two-step reset with the member's fresh code; it takes effect 24 hours later unless cancelled. */
+/** §6.35, T-81: asks for a two-step reset with the member's fresh code; nothing happens until a different member approves it. */
 export const scheduleMfaReset = (csrfToken: string, body: { email: string; checks: string[]; reference: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/customer-mfa-resets`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** T-81: a different member approves a request with their fresh code; the customer is emailed and the 24 hours start. */
+export const approveMfaReset = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-mfa-resets/approve`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** §6.35: cancels an open reset with the member's fresh code. */
 export const cancelStaffMfaReset = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>

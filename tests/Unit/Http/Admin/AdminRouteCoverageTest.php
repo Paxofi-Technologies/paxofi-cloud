@@ -126,6 +126,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/orders/cancel' => 'billing.refund.issue',
         'GET /admin-api/v1/customer-mfa-resets' => 'customer.mfa_reset',
         'POST /admin-api/v1/customer-mfa-resets' => 'customer.mfa_reset',
+        'POST /admin-api/v1/customer-mfa-resets/approve' => 'customer.mfa_reset',
         'POST /admin-api/v1/customer-mfa-resets/cancel' => 'customer.mfa_reset',
         'GET /admin-api/v1/operating-switches' => 'operations.switches.view',
         'POST /admin-api/v1/operating-switches/request-on' => 'operations.switches.manage',
@@ -168,6 +169,45 @@ final class AdminRouteCoverageTest extends TestCase
         $this->audit = new InMemoryAuditLog();
         $this->sessions = new StaffSessions(new InMemoryStaffSessionStore(), $this->directory, new MutableClock(new \DateTimeImmutable('2026-10-26 09:00:00 UTC')));
         $this->gate = new AdminGate($this->sessions, new StaffAuthorizer($this->directory, AuditFixtures::trail($this->audit)), $this->directory);
+    }
+
+    /**
+     * Staff domain-control policy (THREAT-MODEL-PROVISIONING §4.40, PV-343, PV-346; DM-18): every staff
+     * write that touches a customer's domains, orders or sign-in, with what it can do. None of them moves
+     * control of a domain to another person; the one that could help someone into an account (two-step
+     * recovery) needs a second member (T-81). Adding a route here is a policy change, reviewed as one.
+     */
+    private const array CUSTOMER_WRITES = [
+        'POST /admin-api/v1/orders/cancel' => 'cancels an unfulfilled order and refunds it',
+        'POST /admin-api/v1/orders/jobs/action' => 'retry, approve a price, register again or give up on the customer\'s own order',
+        'POST /admin-api/v1/orders/jobs/make-private' => 'turns WHOIS privacy on for an order',
+        'POST /admin-api/v1/orders/release' => 'releases an order held by the fraud check',
+        'POST /admin-api/v1/domains/make-private' => 'turns WHOIS privacy on for a domain',
+        'POST /admin-api/v1/domains/abuse-hold' => 'freezes changes to a domain (PV-334)',
+        'POST /admin-api/v1/domains/abuse-hold/registrar' => 'records the registrar\'s own hold',
+        'POST /admin-api/v1/domains/abuse-hold/release' => 'lifts a hold: a second member (PV-338)',
+        'POST /admin-api/v1/customer-mfa-resets' => 'asks for a two-step recovery: nothing happens yet',
+        'POST /admin-api/v1/customer-mfa-resets/approve' => 'a second member approves; the customer is told and has 24 hours',
+        'POST /admin-api/v1/customer-mfa-resets/cancel' => 'cancels a recovery',
+    ];
+
+    /** Words that would name a way to move a domain or an account to someone else (DM-18). */
+    private const string FORBIDDEN = '/(^|[\/_-])(unlock|lock|transfer-code|auth-code|epp|contacts?|registrant|nameservers?|name-servers|transfer-out|transfer|push|move|owner|change-email|customer-email|customer-password|impersonat\w*|sign-in-as)([\/_-]|$)/';
+
+    public function testNoStaffRouteCanMoveControlOfACustomersDomain(): void
+    {
+        $writes = [];
+        foreach (self::table() as $route) {
+            $key = $route->method . ' ' . $route->path;
+            self::assertDoesNotMatchRegularExpression(self::FORBIDDEN, $route->path, $key . ' looks like a domain-control action (PV-346)');
+            if ($route->method !== 'GET' && preg_match('#^/admin-api/v1/(domains|orders|customer-)#', $route->path) === 1) {
+                $writes[] = $key;
+            }
+        }
+        sort($writes);
+        $listed = array_keys(self::CUSTOMER_WRITES);
+        sort($listed);
+        self::assertSame($listed, $writes, 'a staff write on customer domains, orders or sign-in was added or removed: update the policy (PV-346)');
     }
 
     /** @return iterable<string, array{AdminRoute}> */

@@ -20,6 +20,9 @@ final class AuditEventType
     public const string EMAIL_CHANGED = 'identity.email_changed';
     public const string EMAIL_CHANGE_REVERTED = 'identity.email_change_reverted';
     // Support-led two-step recovery (IAM-013, threat model §6.35): the actor, the checks and the reference; never a link.
+    // T-81: a request by one member of staff (no subject: the customer is not told yet), then
+    // `scheduled` when a different member approves it, which is when the customer is told.
+    public const string MFA_RESET_REQUESTED = 'identity.mfa_reset_requested';
     public const string MFA_RESET_SCHEDULED = 'identity.mfa_reset_scheduled';
     public const string MFA_RESET_REFUSED = 'identity.mfa_reset_refused';
     public const string MFA_RESET_CANCELLED = 'identity.mfa_reset_cancelled';

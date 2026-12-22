@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\RecentEmailChanges;
+use PaxofiCloud\Application\Contracts\RecentRecoveries;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 
@@ -43,6 +44,7 @@ final readonly class DomainTransferOut
         private array $available,
         private ?SignInAlerts $alerts = null,
         private ?RecentEmailChanges $emailChanges = null,
+        private ?RecentRecoveries $recoveries = null,
     ) {
     }
 
@@ -128,6 +130,12 @@ final readonly class DomainTransferOut
             $this->audit->record(AuditEventType::DOMAIN_LOCK_REQUEST_REFUSED, AuditEvent::FAILURE, $client, $identityId, $accountId, $details + ['reason' => DomainTransferOutRefused::RECENT_EMAIL_CHANGE]);
 
             throw new DomainTransferOutRefused(DomainTransferOutRefused::RECENT_EMAIL_CHANGE);
+        }
+        // PV-345, T-81: likewise after support turned off the owner's two-step verification.
+        if ($kind !== LockRequest::LOCK && $this->recoveries?->ownerRecentlyRecovered($accountId, $this->clock->now()) === true) {
+            $this->audit->record(AuditEventType::DOMAIN_LOCK_REQUEST_REFUSED, AuditEvent::FAILURE, $client, $identityId, $accountId, $details + ['reason' => DomainTransferOutRefused::RECENT_RECOVERY]);
+
+            throw new DomainTransferOutRefused(DomainTransferOutRefused::RECENT_RECOVERY);
         }
         $result = $this->store->add(new NewLockRequest($domainId, $accountId, $kind, $identityId, $this->clock->now()), $this->available, $limit, self::WINDOW_SECONDS);
         if ($result->result !== LockRequestResult::ADDED || $result->requestId === null) {

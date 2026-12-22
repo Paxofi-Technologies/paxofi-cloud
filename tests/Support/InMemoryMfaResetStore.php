@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\MfaResetStore;
+use PaxofiCloud\Application\Contracts\RecentRecoveries;
 
 /** Mirrors MysqlMfaResetStore in memory over the in-memory identity and MFA stores (integration tests prove the SQL). */
-final class InMemoryMfaResetStore implements MfaResetStore
+final class InMemoryMfaResetStore implements MfaResetStore, RecentRecoveries
 {
-    /** @var array<string, array{id: string, identity_id: string, staff_id: string, checks: list<string>, reference: string, token_hash: string, created_at: \DateTimeImmutable, effective_at: \DateTimeImmutable, cancelled_at: ?\DateTimeImmutable, cancelled_by: ?string, completed_at: ?\DateTimeImmutable}> */
+    /** @var array<string, array{id: string, identity_id: string, staff_id: string, approved_by: ?string, checks: list<string>, reference: string, token_hash: ?string, created_at: \DateTimeImmutable, approved_at: ?\DateTimeImmutable, effective_at: ?\DateTimeImmutable, cancelled_at: ?\DateTimeImmutable, cancelled_by: ?string, completed_at: ?\DateTimeImmutable}> */
     public array $resets = [];
 
     public function __construct(private InMemoryIdentityStore $identities, private InMemoryMfaStore $mfa)
@@ -27,24 +28,73 @@ final class InMemoryMfaResetStore implements MfaResetStore
         return null;
     }
 
-    public function hasOpenReset(string $identityId): bool
+    public function hasOpenReset(string $identityId, \DateTimeImmutable $requestCutoff): bool
     {
-        return $this->open($identityId) !== null;
+        foreach ($this->resets as $row) {
+            if ($row['identity_id'] === $identityId && self::isOpen($row) && ($row['approved_at'] !== null || $row['created_at'] > $requestCutoff)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    public function schedule(string $id, string $identityId, string $staffId, array $checks, string $reference, string $cancelTokenHash, \DateTimeImmutable $now, \DateTimeImmutable $effectiveAt): void
+    public function request(string $id, string $identityId, string $staffId, array $checks, string $reference, \DateTimeImmutable $now): void
     {
         $this->resets[$id] = [
-            'id' => $id, 'identity_id' => $identityId, 'staff_id' => $staffId, 'checks' => $checks, 'reference' => $reference,
-            'token_hash' => $cancelTokenHash, 'created_at' => $now, 'effective_at' => $effectiveAt,
+            'id' => $id, 'identity_id' => $identityId, 'staff_id' => $staffId, 'approved_by' => null, 'checks' => $checks, 'reference' => $reference,
+            'token_hash' => null, 'created_at' => $now, 'approved_at' => null, 'effective_at' => null,
             'cancelled_at' => null, 'cancelled_by' => null, 'completed_at' => null,
         ];
+    }
+
+    public function awaitingApprovalForUpdate(string $id, \DateTimeImmutable $requestCutoff): ?array
+    {
+        $row = $this->resets[$id] ?? null;
+        if ($row === null || !self::isOpen($row) || $row['approved_at'] !== null || $row['created_at'] <= $requestCutoff) {
+            return null;
+        }
+        $identity = $this->identities->identities[$row['identity_id']] ?? null;
+        if ($identity === null || $identity['status'] !== 'active' || !($this->mfa->totp[$row['identity_id']]['confirmed'] ?? false)) {
+            return null;
+        }
+
+        return [
+            'id' => $id, 'staff_id' => $row['staff_id'], 'identity_id' => $row['identity_id'],
+            'account_id' => $identity['account_id'], 'email' => $identity['email'], 'full_name' => $identity['full_name'],
+        ];
+    }
+
+    public function approve(string $id, string $approverId, string $cancelTokenHash, \DateTimeImmutable $now, \DateTimeImmutable $effectiveAt): void
+    {
+        $row = $this->resets[$id] ?? throw new \LogicException('No reset ' . $id . '.');
+        if ($approverId === $row['staff_id']) {
+            throw new \LogicException('chk_mfa_resets_second_person');
+        }
+        $row['approved_by'] = $approverId;
+        $row['approved_at'] = $now;
+        $row['effective_at'] = $effectiveAt;
+        $row['token_hash'] = $cancelTokenHash;
+        $this->resets[$id] = $row;
+    }
+
+    public function ownerRecentlyRecovered(string $accountId, \DateTimeImmutable $now): bool
+    {
+        $since = $now->modify('-' . RecentRecoveries::HOLD_SECONDS . ' seconds');
+        foreach ($this->resets as $row) {
+            $identity = $this->identities->identities[$row['identity_id']] ?? null;
+            if ($identity !== null && $identity['account_id'] === $accountId && $row['completed_at'] !== null && $row['completed_at'] > $since) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function cancelByToken(string $cancelTokenHash, \DateTimeImmutable $now): ?array
     {
         foreach ($this->resets as $id => $row) {
-            if ($row['token_hash'] === $cancelTokenHash && self::isOpen($row)) {
+            if ($row['token_hash'] !== null && $row['token_hash'] === $cancelTokenHash && self::isOpen($row) && $row['approved_at'] !== null) {
                 return $this->cancel($id, 'customer', $now);
             }
         }
@@ -61,7 +111,12 @@ final class InMemoryMfaResetStore implements MfaResetStore
 
     public function cancelById(string $id, string $cancelledBy, \DateTimeImmutable $now): ?array
     {
-        return isset($this->resets[$id]) && self::isOpen($this->resets[$id]) ? $this->cancel($id, $cancelledBy, $now) : null;
+        if (!isset($this->resets[$id]) || !self::isOpen($this->resets[$id])) {
+            return null;
+        }
+        $approved = $this->resets[$id]['approved_at'] !== null;
+
+        return $this->cancel($id, $cancelledBy, $now) + ['approved' => $approved];
     }
 
     public function openResetEffectiveAt(string $identityId): ?\DateTimeImmutable
@@ -74,7 +129,8 @@ final class InMemoryMfaResetStore implements MfaResetStore
     public function completeDue(string $identityId, \DateTimeImmutable $now): ?string
     {
         $id = $this->open($identityId);
-        if ($id === null || $this->resets[$id]['effective_at'] > $now) {
+        $effective = $id === null ? null : $this->resets[$id]['effective_at'];
+        if ($id === null || $effective === null || $effective > $now) {
             return null;
         }
         unset($this->mfa->totp[$identityId]);
@@ -99,9 +155,11 @@ final class InMemoryMfaResetStore implements MfaResetStore
                     'id' => $row['id'],
                     'email' => $this->identities->identities[$row['identity_id']]['email'] ?? '',
                     'staff_id' => $row['staff_id'],
+                    'approved_by' => $row['approved_by'],
                     'checks' => $row['checks'],
                     'reference' => $row['reference'],
                     'created_at' => $row['created_at'],
+                    'approved_at' => $row['approved_at'],
                     'effective_at' => $row['effective_at'],
                     'cancelled_at' => $row['cancelled_at'],
                     'cancelled_by' => $row['cancelled_by'],
@@ -117,7 +175,7 @@ final class InMemoryMfaResetStore implements MfaResetStore
     private function open(string $identityId): ?string
     {
         foreach ($this->resets as $id => $row) {
-            if ($row['identity_id'] === $identityId && self::isOpen($row)) {
+            if ($row['identity_id'] === $identityId && self::isOpen($row) && $row['approved_at'] !== null) {
                 return $id;
             }
         }

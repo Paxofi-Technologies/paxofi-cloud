@@ -202,7 +202,8 @@ final readonly class DomainsController
             $status = match ($e->reason) {
                 DomainNameServersRefused::MALFORMED => 400,
                 DomainNameServersRefused::NOT_FOUND => 404,
-                DomainNameServersRefused::PENDING, DomainNameServersRefused::UNCHANGED, DomainNameServersRefused::UNAVAILABLE, DomainNameServersRefused::SUSPENDED => 409,
+                DomainNameServersRefused::PENDING, DomainNameServersRefused::UNCHANGED, DomainNameServersRefused::UNAVAILABLE, DomainNameServersRefused::SUSPENDED,
+                DomainNameServersRefused::RECENT_EMAIL_CHANGE, DomainNameServersRefused::RECENT_RECOVERY => 409,
                 DomainNameServersRefused::TOO_MANY => 429,
                 default => 422,
             };

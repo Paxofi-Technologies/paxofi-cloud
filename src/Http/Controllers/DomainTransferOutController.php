@@ -124,7 +124,7 @@ final readonly class DomainTransferOutController
         $status = match ($e->reason) {
             DomainTransferOutRefused::MALFORMED => 400,
             DomainTransferOutRefused::NOT_FOUND => 404,
-            DomainTransferOutRefused::PENDING, DomainTransferOutRefused::UNCHANGED, DomainTransferOutRefused::UNAVAILABLE, DomainTransferOutRefused::RECENT_EMAIL_CHANGE, DomainTransferOutRefused::CONTACT_SUPPORT,
+            DomainTransferOutRefused::PENDING, DomainTransferOutRefused::UNCHANGED, DomainTransferOutRefused::UNAVAILABLE, DomainTransferOutRefused::RECENT_EMAIL_CHANGE, DomainTransferOutRefused::RECENT_RECOVERY, DomainTransferOutRefused::CONTACT_SUPPORT,
             DomainTransferOutRefused::SUSPENDED => 409,
             DomainTransferOutRefused::TOO_MANY => 429,
             default => 422,

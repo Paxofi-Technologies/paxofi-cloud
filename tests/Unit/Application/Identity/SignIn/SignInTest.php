@@ -435,7 +435,8 @@ final class SignInTest extends TestCase
     private function scheduleReset(): void
     {
         $now = $this->clock->now();
-        $this->resetStore->schedule('r1', 'id-1', 'staff-1', ['sign_in_inbox', 'phone_call'], 'TKT-1', hash('sha256', 'token'), $now, $now->modify('+24 hours'));
+        $this->resetStore->request('r1', 'id-1', 'staff-1', ['sign_in_inbox', 'phone_call'], 'TKT-1', $now);
+        $this->resetStore->approve('r1', 'staff-2', hash('sha256', 'token'), $now, $now->modify('+24 hours'));
     }
 
     public function testAnUnconfirmedTotpSetupDoesNotChangeSignIn(): void
