@@ -61,6 +61,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS domain_restore_requests');
         $pdo->exec('DROP TABLE IF EXISTS domain_expiry_reminders');
         $pdo->exec('DROP TABLE IF EXISTS domain_nameserver_changes');
+        $pdo->exec('DROP TABLE IF EXISTS dns_record_flags');
+        $pdo->exec('DROP TABLE IF EXISTS dns_zone_departures');
         $pdo->exec('DROP TABLE IF EXISTS dns_changes');
         $pdo->exec('DROP TABLE IF EXISTS dns_records');
         $pdo->exec('DROP TABLE IF EXISTS domain_abuse_holds');

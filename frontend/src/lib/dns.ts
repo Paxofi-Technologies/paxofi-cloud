@@ -38,6 +38,8 @@ export interface DnsRecord {
   port?: number;
   flags?: number;
   tag?: string;
+  /** It points at a PaxofiCloud name that is not one of our services (dangling DNS). */
+  flagged?: boolean;
 }
 
 export interface DnsZone {
@@ -101,6 +103,7 @@ function parseRecord(value: unknown): DnsRecord | null {
   const type = RECORD_TYPES.find((t) => t === r?.type);
   if (!r || !type || typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.value !== 'string' || int(r.ttl) === undefined) return null;
   const record: DnsRecord = { id: r.id, name: r.name, type, ttl: int(r.ttl) ?? DEFAULT_TTL, value: r.value };
+  if (r.flagged === true) record.flagged = true;
   for (const field of TYPE_FIELDS[type]) {
     if (field === 'tag') {
       if (typeof r.tag === 'string') record.tag = r.tag;

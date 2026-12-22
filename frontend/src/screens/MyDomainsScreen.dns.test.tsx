@@ -143,4 +143,21 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
     expect(await within(dialog).findByText('DNS hosting is not available for this domain yet.')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
   });
+
+  it('marks a record that points at an unused PaxofiCloud name (provisioning PV-352)', async () => {
+    const user = userEvent.setup();
+    const STALE = { id: 'r3000000000000000000000000000003', name: 'shop', type: 'CNAME', ttl: 3600, value: 'old-site.paxoficloud.com', flagged: true };
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () => json(200, { domains: [DOMAIN] }),
+      [ZONE_PATH]: () => json(200, zone([WWW, STALE])),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+
+    const dialog = await openDns(user);
+    expect(await within(dialog).findByText(/points at a PaxofiCloud name that is not in use/)).toBeInTheDocument();
+    const staleRow = within(dialog).getByText('shop.example.com').closest('tr') as HTMLElement;
+    expect(within(staleRow).getByText('Check this')).toBeInTheDocument();
+    const wwwRow = within(dialog).getByText('www.example.com').closest('tr') as HTMLElement;
+    expect(within(wwwRow).queryByText('Check this')).not.toBeInTheDocument();
+  });
 });

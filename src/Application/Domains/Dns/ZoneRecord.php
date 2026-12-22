@@ -9,13 +9,14 @@ use PaxofiCloud\Domain\Dns\DnsRecord;
 /** One stored record of a customer's zone. */
 final readonly class ZoneRecord
 {
-    public function __construct(public string $id, public DnsRecord $record)
+    /** @param bool $flagged PV-352: it sends traffic to a PaxofiCloud host name that is not one of our services */
+    public function __construct(public string $id, public DnsRecord $record, public bool $flagged = false)
     {
     }
 
-    /** @return array<string, string|int> */
+    /** @return array<string, string|int|bool> */
     public function toArray(): array
     {
-        return ['id' => $this->id] + $this->record->fields();
+        return ['id' => $this->id] + $this->record->fields() + ['flagged' => $this->flagged];
     }
 }

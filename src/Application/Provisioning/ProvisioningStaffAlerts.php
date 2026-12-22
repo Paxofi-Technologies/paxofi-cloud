@@ -226,8 +226,10 @@ final class ProvisioningStaffAlerts
                 'since' => $waiting->oldestSince?->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME_FORMAT) ?? '',
                 'held' => (string) $waiting->held,
                 'unread' => (string) $waiting->unread,
+                'flagged' => (string) $waiting->flagged,
+                'stale_zones' => (string) $waiting->staleZones,
             ]);
-            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'held_orders' => $waiting->held, 'unread_domains' => $waiting->unread, 'members' => $sent]);
+            $this->record(['alert' => 'summary', 'waiting' => $waiting->count, 'uncertain_jobs' => $waiting->uncertain, 'held_orders' => $waiting->held, 'unread_domains' => $waiting->unread, 'flagged_records' => $waiting->flagged, 'stale_zones' => $waiting->staleZones, 'members' => $sent]);
 
             return $sent > 0;
         } catch (\Throwable $e) {

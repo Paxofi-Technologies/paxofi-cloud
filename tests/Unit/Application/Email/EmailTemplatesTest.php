@@ -517,7 +517,15 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('4 domains have not been read from their registrar for three days or more', $unreadOnly->textBody);
         self::assertStringNotContainsString('held for review', $unreadOnly->textBody);
 
-        foreach ([['waiting' => '0', 'held' => '0'], ['waiting' => '1', 'held' => 'x'], ['waiting' => '0', 'held' => '0', 'unread' => '-1']] as $i => $bad) {
+        // PV-354: dangling-DNS counts, counted only.
+        $dns = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, [
+            'name' => 'Olu', 'waiting' => '0', 'uncertain' => '0', 'since' => '', 'flagged' => '1', 'stale_zones' => '2',
+        ], 'k2f');
+        self::assertSame('DNS clean-up needs a look: 3', $dns->subject);
+        self::assertStringContainsString('1 DNS record points at a PaxofiCloud name that is not in use.', $dns->textBody);
+        self::assertStringContainsString('2 DNS zones of domains that left us more than 30 days ago could not be removed', $dns->textBody);
+
+        foreach ([['waiting' => '0', 'held' => '0'], ['waiting' => '1', 'held' => 'x'], ['waiting' => '0', 'held' => '0', 'unread' => '-1'], ['waiting' => '0', 'flagged' => 'x']] as $i => $bad) {
             try {
                 $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::ORDER_JOBS_WAITING, $bad + ['name' => 'Olu', 'uncertain' => '0', 'since' => '2026-12-11T09:30:00Z'], 'k2d' . $i);
                 self::fail('rendered a summary it should refuse');
@@ -862,6 +870,7 @@ final class EmailTemplatesTest extends TestCase
         self::assertSame('example.com is being transferred to another registrar', $started->subject);
         $left = $templates->render($to, EmailTemplates::DOMAIN_TRANSFER_OUT, ['name' => 'Ada Obi', 'domain' => 'example.com', 'outcome' => 'left'], 'k3');
         self::assertSame('example.com has moved to another registrar', $left->subject);
+        self::assertStringContainsString('move it to the new registrar\'s name servers within 30 days', $left->textBody, 'PV-351');
 
         foreach ([
             [EmailTemplates::DOMAIN_TRANSFER_CODE, ['name' => 'A', 'domain' => 'example.com', 'code' => 'has space']],

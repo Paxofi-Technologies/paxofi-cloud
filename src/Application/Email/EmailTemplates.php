@@ -517,8 +517,8 @@ final readonly class EmailTemplates
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
-        $parameters += ['held' => '0', 'unread' => '0'];
-        foreach (['waiting', 'uncertain', 'held', 'unread'] as $count) {
+        $parameters += ['held' => '0', 'unread' => '0', 'flagged' => '0', 'stale_zones' => '0'];
+        foreach (['waiting', 'uncertain', 'held', 'unread', 'flagged', 'stale_zones'] as $count) {
             if (preg_match('/^\d{1,9}$/', $parameters[$count] ?? '') !== 1) {
                 throw new \InvalidArgumentException('Counts must be whole numbers.');
             }
@@ -526,7 +526,9 @@ final readonly class EmailTemplates
         $waiting = (int) $parameters['waiting'];
         $held = (int) $parameters['held'];
         $unread = (int) $parameters['unread'];
-        if ($waiting === 0 && $held === 0 && $unread === 0) {
+        $flagged = (int) $parameters['flagged'];
+        $staleZones = (int) $parameters['stale_zones'];
+        if ($waiting === 0 && $held === 0 && $unread === 0 && $flagged === 0 && $staleZones === 0) {
             throw new \InvalidArgumentException('A summary needs something waiting.');
         }
         $lines = [];
@@ -554,6 +556,18 @@ final readonly class EmailTemplates
                 $unread === 1 ? 'its' : 'their',
             );
         }
+        if ($flagged > 0) {
+            // PV-354: counted only; the customer sees the warning on their DNS page.
+            $lines[] = sprintf('%d DNS %s at a PaxofiCloud name that is not in use.', $flagged, $flagged === 1 ? 'record points' : 'records point');
+        }
+        if ($staleZones > 0) {
+            // PV-354: usually DNS writes are off or the DNS servers are not answering.
+            $lines[] = sprintf(
+                '%d DNS %s of domains that left us more than 30 days ago could not be removed: check DNS writes and the DNS servers.',
+                $staleZones,
+                $staleZones === 1 ? 'zone' : 'zones',
+            );
+        }
         $summary = implode(' ', $lines);
         $link = $this->adminUrl . '/orders';
         $text = <<<TXT
@@ -570,7 +584,8 @@ final readonly class EmailTemplates
         [$subject, $heading] = match (true) {
             $waiting > 0 => ['Provisioning jobs waiting for staff: ' . $waiting, 'Provisioning jobs are waiting'],
             $held > 0 => ['Orders held for review: ' . $held, 'Orders are held for review'],
-            default => ['Domains not read from their registrar: ' . $unread, 'Domains could not be read'],
+            $unread > 0 => ['Domains not read from their registrar: ' . $unread, 'Domains could not be read'],
+            default => ['DNS clean-up needs a look: ' . ($flagged + $staleZones), 'DNS clean-up needs a look'],
         };
 
         return new EmailMessage($to, $subject, $text, $this->html(
@@ -1848,7 +1863,8 @@ final readonly class EmailTemplates
             $footer = "If you did not ask for this, lock the domain on My domains straight away and change your password: a locked domain cannot be transferred.";
         } else {
             $subject = "{$domain} has moved to another registrar";
-            $lead = "{$domain} has been transferred to another registrar and is no longer managed in your {$this->productName} account. Renewals and changes are now made at the new registrar.";
+            // PV-351: our DNS records for the domain are removed once the registry no longer uses our name servers, or after 30 days.
+            $lead = "{$domain} has been transferred to another registrar and is no longer managed in your {$this->productName} account. Renewals and changes are now made at the new registrar. If the domain still uses our name servers, move it to the new registrar's name servers within 30 days: after that we remove its DNS records and it stops resolving.";
             $footer = "If you did not ask for this, contact the new registrar and our support straight away.";
         }
         $link = $this->appUrl . '/my-domains';

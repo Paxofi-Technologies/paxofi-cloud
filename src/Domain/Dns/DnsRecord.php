@@ -165,6 +165,17 @@ final readonly class DnsRecord
         }
     }
 
+    /** The host name a CNAME, MX or SRV record sends traffic to (no final dot), or null for other types (dangling-DNS scan, PV-352). */
+    public function targetHost(): ?string
+    {
+        return match ($this->type) {
+            RecordType::CNAME => $this->content,
+            RecordType::MX => explode(' ', $this->content, 2)[1] ?? null,
+            RecordType::SRV => explode(' ', $this->content, 4)[3] ?? null,
+            default => null,
+        };
+    }
+
     /**
      * The record as the API shows it, in the same fields a request uses.
      *

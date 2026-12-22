@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
+use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
+use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
 use PaxofiCloud\Application\Domains\Contacts\CircuitBreakingContactChanger;
@@ -793,6 +798,18 @@ final readonly class CliProvider implements Provider
                         new SystemClock(),
                         Resolve::get($c, Logger::class),
                     ),
+                    // Section 4.41: a departed domain's zone leaves our DNS servers once the registry no longer
+                    // sends the domain to them, or after 30 days; records naming an unused PaxofiCloud host are flagged.
+                    zoneCleanup: new DnsZoneCleanup(
+                        new MysqlZoneCleanupStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                        $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
+                        $appEnv === 'production' ? new RdapNameServers(CommerceProvider::rdapDirectory(Resolve::get($c, RedisClient::class))) : null,
+                        $appEnv === 'production' ? null : new SimulatedRegistryNameServers(),
+                        new PaxofiHosts(self::appHost()),
+                        Resolve::get($c, AuditTrail::class),
+                        new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
                     // production sends them to our PowerDNS primary once its private API address is set (ADR-003).
                     dns: new DnsChangeWorker(
@@ -984,6 +1001,14 @@ final readonly class CliProvider implements Provider
 
     public function boot(Application $application): void
     {
+    }
+
+    /** @return list<string> the app's own host from APP_URL, a live PaxofiCloud name (PV-352) */
+    private static function appHost(): array
+    {
+        $host = parse_url((string) getenv('APP_URL'), PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? [strtolower($host)] : [];
     }
 
     /**

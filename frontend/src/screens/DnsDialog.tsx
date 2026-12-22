@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Alert, Button, Modal, TextField } from '../components';
+import { Alert, Badge, Button, Modal, TextField } from '../components';
 import { describeWait } from '../lib/api';
 import {
   blankDraft,
@@ -188,6 +188,12 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
         {problem && <Alert tone="danger">{problem}</Alert>}
         {zone && zone.unavailableReason && <Alert tone="warning">{UNAVAILABLE_TEXT[zone.unavailableReason] ?? DNS_ERRORS.dns_unavailable}</Alert>}
         {zone && zoneProblem(zone) && <Alert tone="warning">{zoneProblem(zone)}</Alert>}
+        {zone && zone.records.some((r) => r.flagged) && (
+          <Alert tone="warning">
+            A record marked “Check this” points at a PaxofiCloud name that is not in use. Change or remove it, or
+            someone else could receive that traffic later.
+          </Alert>
+        )}
         {zone?.pending && (
           <p className="pc-small pc-muted" role="status">
             Sending your latest changes to our DNS servers…
@@ -216,7 +222,15 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
                   <tr key={r.id}>
                     <td>{fullName(r.name, domain.name)}</td>
                     <td>{r.type}</td>
-                    <td className="pc-dns-value">{valueText(r)}</td>
+                    <td className="pc-dns-value">
+                      {valueText(r)}
+                      {r.flagged && (
+                        <>
+                          {' '}
+                          <Badge tone="warning">Check this</Badge>
+                        </>
+                      )}
+                    </td>
                     <td>{r.ttl}</td>
                     {editable && (
                       <td>

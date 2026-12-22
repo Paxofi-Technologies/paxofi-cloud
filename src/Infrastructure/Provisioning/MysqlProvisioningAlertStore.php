@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Provisioning;
 
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Contracts\ProvisioningAlertStore;
 use PaxofiCloud\Application\Provisioning\WaitingJobs;
@@ -39,6 +40,12 @@ final readonly class MysqlProvisioningAlertStore implements ProvisioningAlertSto
              WHERE g.unknown_since <= UTC_TIMESTAMP(6) - INTERVAL 3 DAY
                AND NOT EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = g.domain_id AND tx.left_at IS NOT NULL)',
         );
+        // PV-354: counted only.
+        $flagged = $this->repository->fetchAll('SELECT COUNT(*) AS flagged FROM dns_record_flags');
+        $stale = $this->repository->fetchAll(
+            'SELECT COUNT(*) AS stale FROM dns_zone_departures WHERE done_at IS NULL AND left_at <= UTC_TIMESTAMP(6) - INTERVAL '
+            . (DnsZoneCleanup::DEADLINE_DAYS + 1) . ' DAY',
+        );
 
         return new WaitingJobs(
             Row::int($row, 'waiting'),
@@ -46,6 +53,8 @@ final readonly class MysqlProvisioningAlertStore implements ProvisioningAlertSto
             is_string($oldest) ? new \DateTimeImmutable($oldest, new \DateTimeZone('UTC')) : null,
             Row::int($held[0] ?? ['held' => 0], 'held'),
             Row::int($unread[0] ?? ['unread' => 0], 'unread'),
+            Row::int($flagged[0] ?? ['flagged' => 0], 'flagged'),
+            Row::int($stale[0] ?? ['stale' => 0], 'stale'),
         );
     }
 }
