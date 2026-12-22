@@ -14,6 +14,8 @@ final class MfaResetRefused extends \RuntimeException
     public const string PENDING = 'mfa_reset_pending';
     public const string NO_OPEN_RESET = 'mfa_reset_not_found';
     public const string LINK_INVALID = 'mfa_reset_link_invalid';
+    /** T-81: the member who asked for a reset cannot also approve it. */
+    public const string SAME_PERSON = 'second_person_required';
 
     /** @param array<string, string> $errors */
     public function __construct(public readonly string $reason, public readonly array $errors = [], public readonly int $retryAfterSeconds = 0)

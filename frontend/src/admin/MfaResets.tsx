@@ -3,10 +3,12 @@ import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../compo
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
-import { cancelStaffMfaReset, fetchMfaResets, MFA_RESET_CHECKS, scheduleMfaReset, type MfaResetRow, type MfaResetsResult, type StaffSession } from './adminApi';
+import { approveMfaReset, cancelStaffMfaReset, fetchMfaResets, MFA_RESET_CHECKS, scheduleMfaReset, type MfaResetRow, type MfaResetsResult, type StaffSession } from './adminApi';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
 const STATE_LABELS: Record<MfaResetRow['state'], { label: string; tone: Tone }> = {
+  awaiting_approval: { label: 'Needs a second person', tone: 'info' },
+  lapsed: { label: 'Not approved in time', tone: 'neutral' },
   pending: { label: 'Waiting 24 hours', tone: 'warning' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   done: { label: 'Done', tone: 'success' },
@@ -30,7 +32,9 @@ export function mfaResetRefusal(result: ApiResult): string {
         case 'mfa_reset_pending':
           return 'This customer already has a reset waiting. Cancel it first if it is wrong.';
         case 'mfa_reset_not_found':
-          return 'That reset is no longer waiting: it was cancelled or is already done.';
+          return 'That reset is no longer waiting: it was cancelled, not approved within a day, already done, or the customer no longer uses two-step verification.';
+        case 'second_person_required':
+          return 'You asked for this reset, so a different member of staff must approve it.';
         case 'permission_denied':
           return 'Your roles do not include two-step resets.';
         default:
@@ -43,14 +47,16 @@ export function mfaResetRefusal(result: ApiResult): string {
 
 /**
  * Support-led two-step reset (SRS IAM-013; THREAT-MODEL-IDENTITY §6.35). For a
- * customer who lost both the authenticator and the recovery codes. Nothing
- * happens for 24 hours: the customer is emailed a cancel link at once, and the
- * reset is applied only at their next password sign-in after that.
+ * customer who lost both the authenticator and the recovery codes. One member
+ * asks and a different member approves (T-81). From approval nothing happens for
+ * 24 hours: the customer is emailed a cancel link, and the reset is applied only
+ * at their next password sign-in after that.
  */
 export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [result, setResult] = useState<MfaResetsResult | 'loading'>('loading');
   const [reload, setReload] = useState(0);
   const [cancelling, setCancelling] = useState<MfaResetRow | null>(null);
+  const [approving, setApproving] = useState<MfaResetRow | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -68,8 +74,8 @@ export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; f
         <div>
           <h1>Two-step resets</h1>
           <p className="pc-muted">
-            For a customer who lost both their authenticator app and their recovery codes. Record how you checked who they are. The customer is emailed at once and has 24
-            hours to cancel; the reset happens only at their next sign-in with their password after that.
+            For a customer who lost both their authenticator app and their recovery codes. Record how you checked who they are. A different member of staff must then approve
+            it within a day. Only then is the customer emailed; they have 24 hours to cancel, and the reset happens only at their next sign-in with their password after that.
           </p>
         </div>
       </div>
@@ -87,7 +93,7 @@ export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; f
                 <tr>
                   <th scope="col">Customer</th>
                   <th scope="col">Checks</th>
-                  <th scope="col">Scheduled</th>
+                  <th scope="col">Asked</th>
                   <th scope="col">Takes effect</th>
                   <th scope="col">State</th>
                 </tr>
@@ -102,11 +108,19 @@ export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; f
                     </td>
                     <td className="pc-small">{r.checks.map((c) => CHECK_LABELS[c] ?? c).join('; ')}</td>
                     <td>{formatWhen(r.createdAt)}</td>
-                    <td>{formatWhen(r.effectiveAt)}</td>
+                    <td>{r.effectiveAt === null ? <span className="pc-muted">After approval</span> : formatWhen(r.effectiveAt)}</td>
                     <td>
                       <Badge tone={STATE_LABELS[r.state].tone}>{STATE_LABELS[r.state].label}</Badge>
-                      {r.state === 'pending' && (
+                      {r.state === 'awaiting_approval' && r.mine && <div className="pc-small pc-muted">You asked: another member must approve.</div>}
+                      {(r.state === 'pending' || r.state === 'awaiting_approval') && (
                         <div>
+                          {r.state === 'awaiting_approval' && !r.mine && (
+                            <>
+                              <button type="button" className="pc-link-button" onClick={() => setApproving(r)}>
+                                Approve
+                              </button>{' '}
+                            </>
+                          )}
                           <button type="button" className="pc-link-button" onClick={() => setCancelling(r)}>
                             Cancel
                           </button>
@@ -120,6 +134,24 @@ export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; f
           </div>
         )}
       </Card>
+      <Modal
+        open={approving !== null}
+        title="Approve this reset"
+        description="The customer is emailed now and has 24 hours to cancel. Approve only if the checks recorded are enough for you too."
+        onClose={() => setApproving(null)}
+      >
+        {approving && (
+          <ApproveForm
+            reset={approving}
+            session={session}
+            fetchImpl={fetchImpl}
+            onDone={() => {
+              setApproving(null);
+              setReload((n) => n + 1);
+            }}
+          />
+        )}
+      </Modal>
       <Modal open={cancelling !== null} title="Cancel this reset" description="Two-step verification stays on for the customer." onClose={() => setCancelling(null)}>
         {cancelling && (
           <CancelForm
@@ -161,8 +193,7 @@ function ScheduleForm({ session, fetchImpl, onScheduled }: { session: StaffSessi
     setLoading(false);
     setCode('');
     if (result.kind === 'ok') {
-      const data = result.data as { effective_at?: unknown } | null;
-      setDone(typeof data?.effective_at === 'string' ? formatWhen(data.effective_at) : 'in 24 hours');
+      setDone('asked');
       setEmail('');
       setChecks([]);
       setReference('');
@@ -173,9 +204,9 @@ function ScheduleForm({ session, fetchImpl, onScheduled }: { session: StaffSessi
   }
 
   return (
-    <Card title="Schedule a reset">
+    <Card title="Ask for a reset">
       <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate>
-        {done && <Alert tone="success">Scheduled. The customer has been emailed a cancel link. It takes effect at their next sign-in after {done}.</Alert>}
+        {done && <Alert tone="success">Asked. A different member of staff must approve it within a day; until then nothing is sent to the customer.</Alert>}
         {problem && <Alert tone="danger">{problem}</Alert>}
         <TextField
           label="Customer sign-in email"
@@ -204,11 +235,49 @@ function ScheduleForm({ session, fetchImpl, onScheduled }: { session: StaffSessi
         <StepUpCodeField value={code} onChange={setCode} error={errors.code} />
         <div>
           <Button type="submit" loading={loading}>
-            Schedule reset
+            Ask for reset
           </Button>
         </div>
       </form>
     </Card>
+  );
+}
+
+function ApproveForm({ reset, session, fetchImpl, onDone }: { reset: MfaResetRow; session: StaffSession; fetchImpl?: typeof fetch | undefined; onDone: () => void }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!isStepUpCode(code)) {
+      setError(STEP_UP_CODE_MISSING);
+      return;
+    }
+    setError(undefined);
+    setLoading(true);
+    setProblem(null);
+    const result = await approveMfaReset(session.csrfToken, { id: reset.id, code }, fetchImpl);
+    setLoading(false);
+    setCode('');
+    if (result.kind === 'ok') onDone();
+    else setProblem(mfaResetRefusal(result));
+  }
+
+  return (
+    <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate>
+      <p>
+        Reset for <strong>{reset.email}</strong>, ticket {reset.reference}. Checks recorded: {reset.checks.map((c) => CHECK_LABELS[c] ?? c).join('; ')}.
+      </p>
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <StepUpCodeField value={code} onChange={setCode} error={error} />
+      <div>
+        <Button type="submit" loading={loading}>
+          Approve reset
+        </Button>
+      </div>
+    </form>
   );
 }
 

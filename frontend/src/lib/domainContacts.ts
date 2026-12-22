@@ -176,6 +176,7 @@ export const VERIFICATION_NOTE =
 export const CONTACT_ERRORS: Readonly<Record<string, string>> = {
   owner_or_admin_only: 'Only the account owner or an admin can change the owner contact.',
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. To keep your domain safe, you can change this after that.',
+  recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. To keep your domain safe, you can change this after that.',
   contact_support: 'Contact support to change the owner contact of this domain.',
   contacts_change_unavailable: 'Contact support to change the owner contact of this domain.',
   contacts_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',

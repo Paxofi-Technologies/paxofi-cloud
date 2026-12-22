@@ -14,14 +14,16 @@ use PaxofiCloud\Http\RequestFactory;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Email\OutboxSealer;
+use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 
 /**
  * Support-led two-step reset through the real HTTP stack, MySQL 8.4 and Redis 7
- * (SRS IAM-013; THREAT-MODEL-IDENTITY §6.35, T-76..T-80). Staff scheduling is covered
- * by unit tests; here the rows are written directly and the customer's side is exercised.
+ * (SRS IAM-013; THREAT-MODEL-IDENTITY §6.35, T-76..T-82). Staff scheduling is covered
+ * by unit tests; here the rows are written directly and the customer's side is exercised,
+ * with the second-person approval (migration 0071) proved against the real store.
  */
 final class MfaResetIntegrationTest extends IntegrationTestCase
 {
@@ -95,6 +97,72 @@ final class MfaResetIntegrationTest extends IntegrationTestCase
         self::assertSame(1, self::rowCount("SELECT COUNT(*) FROM identity_totp WHERE identity_id = '{$identity}'"));
     }
 
+    public function testARequestNobodyApprovedNeverAppliesAndTheDatabaseRefusesASelfApproval(): void
+    {
+        $email = $this->activeCustomer();
+        $identity = $this->turnOnTwoStep($email);
+        $store = $this->store();
+        $id = bin2hex(random_bytes(16));
+        $long = new \DateTimeImmutable('-3 days', new \DateTimeZone('UTC'));
+        $store->request($id, $identity, str_repeat('b', 32), ['sign_in_inbox', 'phone_call'], 'TKT-9', $long);
+
+        // T-81: an unapproved request has no wait, no link and no effect, however old.
+        self::assertNull($store->openResetEffectiveAt($identity));
+        self::assertSame('{"status":"mfa_required"}', $this->post('/api/v1/auth/sign-in', ['email' => $email, 'password' => self::PASSWORD])->body());
+        self::assertSame(1, self::rowCount("SELECT COUNT(*) FROM identity_totp WHERE identity_id = '{$identity}'"));
+        // Lapsed after a day: it neither blocks a new request nor can be approved.
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $cutoff = $now->modify('-1 day');
+        self::assertFalse($store->hasOpenReset($identity, $cutoff));
+        self::assertNull($store->awaitingApprovalForUpdate($id, $cutoff));
+
+        foreach ([
+            // The requester approving their own request (chk_mfa_resets_second_person).
+            "UPDATE mfa_resets SET approved_by = staff_id, approved_at = UTC_TIMESTAMP(6), effective_at = UTC_TIMESTAMP(6) + INTERVAL 1 DAY, cancel_token_hash = REPEAT('a', 64) WHERE id = '{$id}'",
+            // Half an approval: a wait without a link (chk_mfa_resets_approval).
+            "UPDATE mfa_resets SET approved_by = REPEAT('c', 32), approved_at = UTC_TIMESTAMP(6), effective_at = UTC_TIMESTAMP(6) + INTERVAL 1 DAY WHERE id = '{$id}'",
+        ] as $sql) {
+            try {
+                self::pdo()->exec($sql);
+                self::fail('The database accepted: ' . $sql);
+            } catch (\PDOException $e) {
+                self::assertSame(3819, $e->errorInfo[1] ?? null, $e->getMessage());
+            }
+        }
+    }
+
+    public function testASecondMemberApprovesThenTheResetAppliesAndHoldsDomainControlForTwoDays(): void
+    {
+        $email = $this->activeCustomer();
+        $identity = $this->turnOnTwoStep($email);
+        $store = $this->store();
+        $id = bin2hex(random_bytes(16));
+        $now = new \DateTimeImmutable('-26 hours', new \DateTimeZone('UTC'));
+        $store->request($id, $identity, str_repeat('b', 32), ['sign_in_inbox', 'phone_call'], 'TKT-10', $now);
+        self::assertTrue($store->hasOpenReset($identity, $now->modify('-1 day')));
+
+        $waiting = $store->awaitingApprovalForUpdate($id, $now->modify('-1 day'));
+        self::assertNotNull($waiting);
+        self::assertSame(str_repeat('b', 32), $waiting['staff_id']);
+        self::assertSame($identity, $waiting['identity_id']);
+        $store->approve($id, str_repeat('c', 32), hash('sha256', 'link'), $now->modify('+1 hour'), $now->modify('+25 hours'));
+        self::assertNull($store->awaitingApprovalForUpdate($id, $now->modify('-1 day')), 'approved once');
+        self::assertNotNull($store->openResetEffectiveAt($identity));
+        $account = $waiting['account_id'];
+        self::assertFalse($store->ownerRecentlyRecovered($account, new \DateTimeImmutable('now', new \DateTimeZone('UTC'))));
+
+        // Due: the next password sign-in applies it, and domain control is held for 48 hours (PV-345).
+        $this->signIn($email);
+        self::assertSame(0, self::rowCount("SELECT COUNT(*) FROM identity_totp WHERE identity_id = '{$identity}'"));
+        $later = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        self::assertTrue($store->ownerRecentlyRecovered($account, $later));
+        self::assertTrue($store->ownerRecentlyRecovered($account, $later->modify('+47 hours')));
+        self::assertFalse($store->ownerRecentlyRecovered($account, $later->modify('+49 hours')));
+        $list = $store->recent($now->modify('-1 hour'));
+        self::assertSame(str_repeat('c', 32), $list[0]['approved_by']);
+        self::assertNotNull($list[0]['completed_at']);
+    }
+
     public function testTheSecurityPageEndpointsNeedASession(): void
     {
         self::assertSame(401, $this->get('/api/v1/account/mfa/reset', null)->status());
@@ -113,15 +181,22 @@ final class MfaResetIntegrationTest extends IntegrationTestCase
         return $identity;
     }
 
+    private function store(): MysqlMfaResetStore
+    {
+        $app = AppFactory::create(self::basePath());
+
+        return new MysqlMfaResetStore(Resolve::get($app->container(), Connection::class), Resolve::get($app->container(), Repository::class));
+    }
+
     private function insertReset(string $identity, string $token, bool $due): void
     {
         $times = $due
-            ? 'UTC_TIMESTAMP(6) - INTERVAL 25 HOUR, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR'
-            : 'UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 24 HOUR';
+            ? 'UTC_TIMESTAMP(6) - INTERVAL 26 HOUR, UTC_TIMESTAMP(6) - INTERVAL 25 HOUR, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR'
+            : 'UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 24 HOUR';
         self::pdo()->prepare(
-            "INSERT INTO mfa_resets (id, identity_id, staff_id, checks, reference, created_at, effective_at, cancel_token_hash)
-             VALUES (:id, :identity, :staff, 'sign_in_inbox,phone_call', 'TKT-1', {$times}, :hash)",
-        )->execute(['id' => bin2hex(random_bytes(16)), 'identity' => $identity, 'staff' => str_repeat('b', 32), 'hash' => hash('sha256', $token)]);
+            "INSERT INTO mfa_resets (id, identity_id, staff_id, approved_by, checks, reference, created_at, approved_at, effective_at, cancel_token_hash)
+             VALUES (:id, :identity, :staff, :approver, 'sign_in_inbox,phone_call', 'TKT-1', {$times}, :hash)",
+        )->execute(['id' => bin2hex(random_bytes(16)), 'identity' => $identity, 'staff' => str_repeat('b', 32), 'approver' => str_repeat('c', 32), 'hash' => hash('sha256', $token)]);
     }
 
     private function signIn(string $email): string

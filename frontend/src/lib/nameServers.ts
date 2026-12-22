@@ -90,6 +90,8 @@ export const NAMESERVER_ERRORS: Readonly<Record<string, string>> = {
   validation_failed: 'One of the name servers is not valid. Enter host names such as ns1.example.net.',
   nameserver_needs_glue: 'Name servers inside the domain itself are not supported; use your DNS provider’s name servers.',
   nameservers_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',
+  recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. For safety, name server changes are paused until then.',
+  recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. For safety, name server changes are paused until then.',
   domain_suspended: 'This domain is suspended after an abuse report. Contact support and quote the domain name.',
   nameservers_unchanged: 'This domain already uses these name servers.',
   nameservers_change_unavailable: 'Name servers cannot be changed for this domain.',

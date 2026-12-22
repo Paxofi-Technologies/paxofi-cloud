@@ -137,6 +137,21 @@ final class DomainTransferOutTest extends TestCase
         self::assertSame(LockRequest::UNLOCK, $view->state->openLockKind);
     }
 
+    public function testUnlockAndCodesWaitFortyEightHoursAfterASupportRecoveryButALockDoesNot(): void
+    {
+        $flags = new \PaxofiCloud\Tests\Support\FlagRecentSignInChanges();
+        $flags->recovered[self::ACCOUNT] = true;
+        $service = new DomainTransferOut($this->store, $this->clock, AuditFixtures::trail($this->audit), DomainTransferOut::availableIn('staging'), null, $flags, $flags);
+
+        $unlock = $this->refusal(fn () => $service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => false]));
+        $code = $this->refusal(fn () => $service->requestCode(self::OWNER, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN]));
+
+        self::assertSame([DomainTransferOutRefused::RECENT_RECOVERY, DomainTransferOutRefused::RECENT_RECOVERY], [$unlock->reason, $code->reason], 'PV-345, T-81');
+        self::assertSame('recent_sign_in_recovery', $this->audit->events[0]->details['reason'] ?? null);
+        $view = $service->setLock(self::ME, self::ACCOUNT, $this->client(), ['domain_id' => self::DOMAIN, 'locked' => true]);
+        self::assertSame(LockRequest::LOCK, $view->state->openLockKind, 'locking stays possible: it only protects');
+    }
+
     /** PV-306: gone at the registrar, so unlock and codes wait for staff; locking is still allowed. */
     public function testADomainGoneAtTheRegistrarGivesNoUnlockAndNoCode(): void
     {

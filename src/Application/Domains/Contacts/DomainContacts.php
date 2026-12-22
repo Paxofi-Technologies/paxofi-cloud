@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\RecentEmailChanges;
+use PaxofiCloud\Application\Contracts\RecentRecoveries;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -45,6 +46,7 @@ final readonly class DomainContacts
         private array $available,
         private ?SignInAlerts $alerts = null,
         private ?RecentEmailChanges $emailChanges = null,
+        private ?RecentRecoveries $recoveries = null,
     ) {
     }
 
@@ -105,6 +107,10 @@ final readonly class DomainContacts
         // PV-323, T-70: a change of registrant is a way to take a domain; wait out an owner address change.
         if ($this->emailChanges?->ownerAddressRecentlyChanged($accountId, $this->clock->now()) === true) {
             throw $this->refused($client, $accountId, $actor, DomainContactsRefused::RECENT_EMAIL_CHANGE);
+        }
+        // PV-345, T-81: and a support-led two-step recovery.
+        if ($this->recoveries?->ownerRecentlyRecovered($accountId, $this->clock->now()) === true) {
+            throw $this->refused($client, $accountId, $actor, DomainContactsRefused::RECENT_RECOVERY);
         }
         $state = $this->store->state($accountId, $domainId);
         if ($state === null) {

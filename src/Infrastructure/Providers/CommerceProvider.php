@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
+use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainRestoreRequestStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningAlertStore;
 use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
@@ -308,6 +309,9 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 Resolve::get($c, SignInAlerts::class),
+                // PV-345: held for 48 hours after an owner address change (T-70) or a support-led two-step recovery (T-81).
+                new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, MfaSettings::class), new DomainRestoreRequests(
                 // Restore requests (THREAT-MODEL-PROVISIONING.md §4.28): a row and a staff alert, no money, no registrar call.
                 $domains,
@@ -341,8 +345,9 @@ final class CommerceProvider implements Provider
                 // PV-328, PV-333, OS-1: confirmed calls only, and only while the registrar's contact switch is on.
                 self::switchedOn($c, OperatingSwitch::ContactChanges, DomainContacts::availableIn(is_string($env) ? $env : '')),
                 Resolve::get($c, SignInAlerts::class),
-                // PV-323, T-70: held for 48 hours after the owner's address changed.
+                // PV-323, T-70: held for 48 hours after the owner's address changed; PV-345, T-81: or after a support-led two-step recovery.
                 new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
         $container->singleton(DomainTransferOutController::class, static function (Container $c): DomainTransferOutController {
@@ -355,8 +360,9 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 self::switchedOn($c, OperatingSwitch::TransfersOut, DomainTransferOut::availableIn(is_string($env) ? $env : '')),
                 Resolve::get($c, SignInAlerts::class),
-                // THREAT-MODEL-IDENTITY §6.34, T-70: held for 48 hours after the owner's address changed.
+                // THREAT-MODEL-IDENTITY §6.34, T-70: held for 48 hours after the owner's address changed; PV-345, T-81: or after a support-led two-step recovery.
                 new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
         // DNS records (domain management DM-1, DM-2): edits are queued here and sent by the provider worker.

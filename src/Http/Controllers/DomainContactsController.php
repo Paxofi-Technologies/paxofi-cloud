@@ -81,7 +81,7 @@ final readonly class DomainContactsController
                 DomainContactsRefused::MALFORMED => 400,
                 DomainContactsRefused::NOT_ALLOWED => 403,
                 DomainContactsRefused::NOT_FOUND => 404,
-                DomainContactsRefused::PENDING, DomainContactsRefused::UNCHANGED, DomainContactsRefused::UNAVAILABLE, DomainContactsRefused::RECENT_EMAIL_CHANGE,
+                DomainContactsRefused::PENDING, DomainContactsRefused::UNCHANGED, DomainContactsRefused::UNAVAILABLE, DomainContactsRefused::RECENT_EMAIL_CHANGE, DomainContactsRefused::RECENT_RECOVERY,
                 DomainContactsRefused::CONTACT_SUPPORT, DomainContactsRefused::SUSPENDED => 409,
                 DomainContactsRefused::TOO_MANY => 429,
                 default => 422,

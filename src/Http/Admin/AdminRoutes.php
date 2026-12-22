@@ -174,6 +174,7 @@ final class AdminRoutes
             // Support-led two-step reset (§6.35): exact address, two checks, a ticket reference and a fresh code; 24 hours to cancel.
             new AdminRoute('GET', '/admin-api/v1/customer-mfa-resets', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-mfa-resets', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->schedule($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-mfa-resets/approve', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-mfa-resets/cancel', $mfaReset, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $mfaResets()->cancel($r, $c)),
             // THREAT-MODEL-OPERATING-SWITCHES: two people to turn on, one to turn off, each with step-up.
             new AdminRoute('GET', '/admin-api/v1/operating-switches', $switchesView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->board($r, $c)),

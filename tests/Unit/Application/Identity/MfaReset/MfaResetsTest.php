@@ -28,10 +28,11 @@ use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
 
-/** Support-led two-step reset (SRS IAM-013; THREAT-MODEL-IDENTITY §6.35, T-76 to T-80). */
+/** Support-led two-step reset (SRS IAM-013; THREAT-MODEL-IDENTITY §6.35, T-76 to T-82). */
 final class MfaResetsTest extends TestCase
 {
     private const string SUPPORT = 'b2000000000000000000000000000002';
+    private const string SUPPORT_2 = 'b3000000000000000000000000000003';
     private const string BILLING = 'b1000000000000000000000000000001';
     private const string GOOD_CODE = '123456';
     private const string CUSTOMER = 'id-1';
@@ -60,6 +61,7 @@ final class MfaResetsTest extends TestCase
         $this->sessions = new Sessions(new InMemorySessionStore(), $this->clock);
         $directory = new InMemoryStaffDirectory();
         $directory->add(self::SUPPORT, 'active', StaffRole::Support);
+        $directory->add(self::SUPPORT_2, 'active', StaffRole::Support);
         $directory->add(self::BILLING, 'active', StaffRole::Billing);
         $trail = AuditFixtures::trail($this->audit);
 
@@ -105,7 +107,7 @@ final class MfaResetsTest extends TestCase
 
     /**
      * @param array<string, mixed> $overrides
-     * @return array{id: string, effective_at: \DateTimeImmutable}
+     * @return array{id: string}
      */
     private function schedule(array $overrides = [], string $staffId = self::SUPPORT): array
     {
@@ -115,6 +117,14 @@ final class MfaResetsTest extends TestCase
             'reference' => 'TKT-1042',
             'code' => self::GOOD_CODE,
         ], ...$overrides]);
+    }
+
+    /** @return array{id: string, effective_at: \DateTimeImmutable} */
+    private function approved(): array
+    {
+        $request = $this->schedule();
+
+        return $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]);
     }
 
     private function refusal(callable $call): MfaResetRefused
@@ -137,15 +147,40 @@ final class MfaResetsTest extends TestCase
         self::fail('No reset email was queued.');
     }
 
-    public function testSchedulesAResetThatTakesEffectInTwentyFourHoursAndEmailsTheCustomer(): void
+    public function testARequestTellsNobodyAndStartsNoClockUntilASecondMemberApproves(): void
     {
-        $reset = $this->schedule();
+        $request = $this->schedule();
 
-        self::assertSame('2026-12-21T09:00:00+00:00', $reset['effective_at']->format(\DateTimeInterface::ATOM));
+        // T-81: no email, no cancel link, no wait yet, and nothing in the customer's activity.
+        self::assertSame([], $this->outbox->queued);
+        $row = $this->store->resets[$request['id']];
+        self::assertNull($row['token_hash']);
+        self::assertNull($row['effective_at']);
+        self::assertNull($row['approved_by']);
+        self::assertNull($this->resets->pendingUntil(self::CUSTOMER));
+        $event = array_slice($this->audit->events, -1)[0] ?? null;
+        self::assertNotNull($event);
+        self::assertSame(AuditEventType::MFA_RESET_REQUESTED, $event->type);
+        self::assertNull($event->identityId);
+        self::assertSame(['actor' => self::SUPPORT, 'reset' => $request['id'], 'checks' => 'sign_in_inbox.recent_payment', 'reference' => 'tkt-1042'], $event->details);
+        // Even a day later nothing happens without approval.
+        $this->clock->advance('+2 days');
+        self::assertFalse($this->resets->completeAtSignIn(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client()));
+        self::assertArrayHasKey(self::CUSTOMER, $this->mfa->totp);
+    }
+
+    public function testApprovalByAnotherMemberStartsTheTwentyFourHoursAndEmailsTheCustomer(): void
+    {
+        $request = $this->schedule();
+        $this->clock->advance('+2 hours');
+
+        $reset = $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]);
+
+        self::assertSame('2026-12-21T11:00:00+00:00', $reset['effective_at']->format(\DateTimeInterface::ATOM));
         $mail = $this->outbox->queued[0];
         self::assertSame('ada@example.ng', $mail['to']);
         self::assertSame(EmailTemplates::MFA_RESET_SCHEDULED, $mail['template']);
-        self::assertSame('2026-12-21T09:00:00Z', $mail['parameters']['effective_at']);
+        self::assertSame('2026-12-21T11:00:00Z', $mail['parameters']['effective_at']);
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]{43}$/', $mail['parameters']['token']);
         // D-1: only the hash of the cancel token is stored.
         $row = $this->store->resets[$reset['id']];
@@ -153,12 +188,87 @@ final class MfaResetsTest extends TestCase
         self::assertSame(['sign_in_inbox', 'recent_payment'], $row['checks']);
         self::assertSame('TKT-1042', $row['reference']);
         self::assertSame(self::SUPPORT, $row['staff_id']);
+        self::assertSame(self::SUPPORT_2, $row['approved_by']);
         // Nothing changes yet: two-step is still on.
         self::assertTrue($this->mfa->totp[self::CUSTOMER]['confirmed']);
-        self::assertContains(AuditEventType::MFA_RESET_SCHEDULED, $this->audit->types());
         $event = array_slice($this->audit->events, -1)[0] ?? null;
         self::assertNotNull($event);
-        self::assertSame(['actor' => self::SUPPORT, 'reset' => $reset['id'], 'checks' => 'sign_in_inbox.recent_payment', 'reference' => 'tkt-1042'], $event->details);
+        self::assertSame(AuditEventType::MFA_RESET_SCHEDULED, $event->type);
+        self::assertSame(self::CUSTOMER, $event->identityId);
+        self::assertSame(['actor' => self::SUPPORT_2, 'requested_by' => self::SUPPORT, 'reset' => $reset['id']], $event->details);
+    }
+
+    public function testTheMemberWhoAskedCannotApprove(): void
+    {
+        $request = $this->schedule();
+
+        $e = $this->refusal(fn () => $this->resets->approve(self::SUPPORT, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]));
+
+        self::assertSame(MfaResetRefused::SAME_PERSON, $e->reason);
+        self::assertNull($this->store->resets[$request['id']]['approved_at']);
+        self::assertSame([], $this->outbox->queued);
+        self::assertContains(AuditEventType::MFA_RESET_REFUSED, $this->audit->types());
+    }
+
+    public function testApprovalNeedsThePermissionAndAFreshCode(): void
+    {
+        $request = $this->schedule();
+
+        self::assertSame(MfaResetRefused::STEP_UP, $this->refusal(fn () => $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => '000000']))->reason);
+        self::assertSame(MfaResetRefused::INVALID, $this->refusal(fn () => $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => 'nope', 'code' => self::GOOD_CODE]))->reason);
+        self::assertSame([], $this->outbox->queued);
+        $this->expectException(StaffPermissionDenied::class);
+        $this->resets->approve(self::BILLING, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]);
+    }
+
+    public function testAnUnapprovedRequestLapsesAfterADayAndFreesTheCustomer(): void
+    {
+        $request = $this->schedule();
+        $this->clock->advance('+24 hours');
+
+        self::assertSame(MfaResetRefused::NO_OPEN_RESET, $this->refusal(fn () => $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]))->reason);
+        $list = $this->resets->recent(self::SUPPORT, AuditFixtures::client());
+        self::assertSame('lapsed', $list[0]['state']);
+        // A fresh request is allowed once the old one has lapsed.
+        $this->schedule();
+        self::assertCount(2, $this->store->resets);
+    }
+
+    public function testApprovalIsRefusedWhenTheCustomerNoLongerHasTwoStep(): void
+    {
+        $request = $this->schedule();
+        unset($this->mfa->totp[self::CUSTOMER]);
+
+        self::assertSame(MfaResetRefused::NO_OPEN_RESET, $this->refusal(fn () => $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]))->reason);
+    }
+
+    public function testCancellingAnUnapprovedRequestDoesNotEmailTheCustomer(): void
+    {
+        $request = $this->schedule();
+
+        $this->resets->cancelByStaff(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]);
+
+        self::assertSame([], $this->outbox->queued);
+        $event = array_slice($this->audit->events, -1)[0] ?? null;
+        self::assertNotNull($event);
+        self::assertSame(AuditEventType::MFA_RESET_CANCELLED, $event->type);
+        self::assertNull($event->identityId);
+        self::assertSame(MfaResetRefused::NO_OPEN_RESET, $this->refusal(fn () => $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]))->reason);
+    }
+
+    public function testARecoveryHoldsDomainControlForFortyEightHours(): void
+    {
+        $this->approved();
+        $this->clock->advance('+24 hours');
+        self::assertFalse($this->store->ownerRecentlyRecovered('acct-' . self::CUSTOMER, $this->clock->now()));
+        self::assertTrue($this->resets->completeAtSignIn(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client()));
+
+        self::assertTrue($this->store->ownerRecentlyRecovered('acct-' . self::CUSTOMER, $this->clock->now()));
+        self::assertFalse($this->store->ownerRecentlyRecovered('acct-other', $this->clock->now()));
+        $this->clock->advance('+47 hours 59 minutes');
+        self::assertTrue($this->store->ownerRecentlyRecovered('acct-' . self::CUSTOMER, $this->clock->now()));
+        $this->clock->advance('+1 minute');
+        self::assertFalse($this->store->ownerRecentlyRecovered('acct-' . self::CUSTOMER, $this->clock->now()));
     }
 
     public function testStaffWithoutThePermissionAreRefusedBeforeAnyCodeIsChecked(): void
@@ -213,9 +323,14 @@ final class MfaResetsTest extends TestCase
 
     public function testASecondOpenResetIsRefused(): void
     {
+        // T-81: an unapproved request blocks a second one, and so does an approved reset.
         $this->schedule();
+        $whileAsked = $this->refusal(fn () => $this->schedule());
+        $this->store->resets = [];
+        $this->approved();
+        $whileWaiting = $this->refusal(fn () => $this->schedule());
 
-        self::assertSame(MfaResetRefused::PENDING, $this->refusal(fn () => $this->schedule())->reason);
+        self::assertSame([MfaResetRefused::PENDING, MfaResetRefused::PENDING], [$whileAsked->reason, $whileWaiting->reason]);
         self::assertCount(1, $this->store->resets);
     }
 
@@ -232,7 +347,7 @@ final class MfaResetsTest extends TestCase
 
     public function testTheResetIsAppliedOnlyAtTheFirstSignInAfterTheDelay(): void
     {
-        $this->schedule();
+        $this->approved();
         $this->sessions->issue(self::CUSTOMER, 'acct-' . self::CUSTOMER, AuditFixtures::client());
 
         $this->clock->advance('+23 hours 59 minutes');
@@ -257,7 +372,7 @@ final class MfaResetsTest extends TestCase
 
     public function testTheCustomerCancelsWithTheLinkAndTheLinkWorksOnce(): void
     {
-        $this->schedule();
+        $this->approved();
         $token = $this->cancelToken();
 
         $this->resets->cancelByLink(['token' => $token], AuditFixtures::client());
@@ -286,7 +401,7 @@ final class MfaResetsTest extends TestCase
 
     public function testTheSignedInCustomerCancelsFromSecurity(): void
     {
-        $this->schedule();
+        $this->approved();
         self::assertNotNull($this->resets->pendingUntil(self::CUSTOMER));
 
         $this->resets->cancelByCustomer(self::CUSTOMER, AuditFixtures::client());
@@ -297,7 +412,7 @@ final class MfaResetsTest extends TestCase
 
     public function testStaffCancelWithAFreshCode(): void
     {
-        $reset = $this->schedule();
+        $reset = $this->approved();
 
         self::assertSame(MfaResetRefused::STEP_UP, $this->refusal(fn () => $this->resets->cancelByStaff(self::SUPPORT, AuditFixtures::client(), ['id' => $reset['id'], 'code' => '000000']))->reason);
         $this->resets->cancelByStaff(self::SUPPORT, AuditFixtures::client(), ['id' => $reset['id'], 'code' => self::GOOD_CODE]);
@@ -308,14 +423,21 @@ final class MfaResetsTest extends TestCase
 
     public function testTheStaffListMasksTheAddressAndShowsState(): void
     {
-        $this->schedule();
+        $request = $this->schedule();
 
         $list = $this->resets->recent(self::SUPPORT, AuditFixtures::client());
-
         self::assertCount(1, $list);
         self::assertStringNotContainsString('ada@example.ng', $list[0]['email']);
-        self::assertSame('pending', $list[0]['state']);
+        self::assertSame('awaiting_approval', $list[0]['state']);
+        self::assertNull($list[0]['effective_at']);
+        self::assertTrue($list[0]['mine']);
+        self::assertFalse($this->resets->recent(self::SUPPORT_2, AuditFixtures::client())[0]['mine']);
         self::assertSame('TKT-1042', $list[0]['reference']);
+
+        $this->resets->approve(self::SUPPORT_2, AuditFixtures::client(), ['id' => $request['id'], 'code' => self::GOOD_CODE]);
+        $list = $this->resets->recent(self::SUPPORT, AuditFixtures::client());
+        self::assertSame('pending', $list[0]['state']);
+        self::assertSame(self::SUPPORT_2, $list[0]['approved_by']);
         $this->expectException(StaffPermissionDenied::class);
         $this->resets->recent(self::BILLING, AuditFixtures::client());
     }

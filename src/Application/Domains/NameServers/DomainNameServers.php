@@ -9,6 +9,8 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\RecentEmailChanges;
+use PaxofiCloud\Application\Contracts\RecentRecoveries;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
@@ -34,6 +36,8 @@ final readonly class DomainNameServers
         private Clock $clock,
         private AuditTrail $audit,
         private ?SignInAlerts $alerts = null,
+        private ?RecentEmailChanges $emailChanges = null,
+        private ?RecentRecoveries $recoveries = null,
     ) {
     }
 
@@ -54,6 +58,15 @@ final readonly class DomainNameServers
         $domain = $this->domains->find($accountId, $domainId);
         if ($domain === null) {
             throw $this->refused($client, $accountId, $actor, DomainNameServersRefused::NOT_FOUND);
+        }
+        // PV-345: name servers decide where the website and email go, so they wait out
+        // an owner address change (T-70) and a support-led two-step recovery (T-81).
+        $now = $this->clock->now();
+        if ($this->emailChanges?->ownerAddressRecentlyChanged($accountId, $now) === true) {
+            throw $this->refused($client, $accountId, $actor, DomainNameServersRefused::RECENT_EMAIL_CHANGE);
+        }
+        if ($this->recoveries?->ownerRecentlyRecovered($accountId, $now) === true) {
+            throw $this->refused($client, $accountId, $actor, DomainNameServersRefused::RECENT_RECOVERY);
         }
         try {
             $hosts = NameServerHosts::parse($input['nameservers'], $domain->name);

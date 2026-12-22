@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Domains\NameServers\DomainNameServersRefused;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FlagRecentSignInChanges;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainNameServerStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
@@ -71,6 +72,34 @@ final class DomainNameServersTest extends TestCase
     private function ask(array $hosts = ['ns1.host.net', 'ns2.host.net']): \PaxofiCloud\Application\Domains\Privacy\OwnedDomain
     {
         return $this->service->request(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'nameservers' => $hosts]);
+    }
+
+    public function testChangesWaitFortyEightHoursAfterAnAddressChangeOrASupportRecovery(): void
+    {
+        $flags = new FlagRecentSignInChanges();
+        $service = new DomainNameServers(new InMemoryDomainNameServerStore($this->domains), $this->domains, $this->clock, AuditFixtures::trail($this->audit), null, $flags, $flags);
+        $ask = static fn () => $service->request(self::ME, self::ACCOUNT, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'nameservers' => ['ns1.host.net', 'ns2.host.net']]);
+        $refusal = static function (callable $call): string {
+            try {
+                $call();
+            } catch (DomainNameServersRefused $e) {
+                return $e->reason;
+            }
+            self::fail('accepted');
+        };
+
+        $flags->emailChanged[self::ACCOUNT] = true;
+        self::assertSame(DomainNameServersRefused::RECENT_EMAIL_CHANGE, $refusal($ask), 'PV-345, T-70');
+        $flags->emailChanged[self::ACCOUNT] = false;
+        $flags->recovered[self::ACCOUNT] = true;
+        self::assertSame(DomainNameServersRefused::RECENT_RECOVERY, $refusal($ask), 'PV-345, T-81');
+        self::assertSame('recent_sign_in_recovery', array_slice($this->audit->events, -1)[0]->details['reason'] ?? null);
+        // Another account's domain still answers as unknown, so the hold reveals nothing.
+        self::assertSame(DomainNameServersRefused::NOT_FOUND, $refusal(static fn () => $service->request(self::ME, self::OTHER, AuditFixtures::client(), ['domain_id' => self::DOMAIN, 'nameservers' => ['ns1.host.net', 'ns2.host.net']])));
+
+        $flags->recovered[self::ACCOUNT] = false;
+        $ask();
+        self::assertSame(AuditEventType::DOMAIN_NAMESERVERS_CHANGE_REQUESTED, array_slice($this->audit->events, -1)[0]->type ?? null);
     }
 
     public function testARequestIsQueuedAuditedAndTheMemberIsEmailed(): void

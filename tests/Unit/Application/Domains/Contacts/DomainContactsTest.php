@@ -135,6 +135,16 @@ final class DomainContactsTest extends TestCase
         self::assertCount(1, $this->store->changes);
     }
 
+    public function testNothingChangesForFortyEightHoursAfterASupportRecovery(): void
+    {
+        $flags = new \PaxofiCloud\Tests\Support\FlagRecentSignInChanges();
+        $flags->recovered[self::ACCOUNT] = true;
+        $this->service = new DomainContacts($this->store, $this->roles, $this->clock, AuditFixtures::trail($this->audit), DomainContacts::availableIn('staging'), null, $flags, $flags);
+
+        self::assertSame(DomainContactsRefused::RECENT_RECOVERY, $this->refusal(self::input())->reason, 'PV-345, T-81');
+        self::assertSame([], $this->store->changes);
+    }
+
     public function testNothingChangesForFortyEightHoursAfterTheOwnersAddressChanged(): void
     {
         $this->recent->changed = true;
