@@ -65,7 +65,7 @@ final class DomainDnsTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    /** @return array<string, string|int> */
+    /** @return array<string, string|int|bool> */
     private static function only(DnsZoneView $zone): array
     {
         $records = $zone->toArray()['records'];
@@ -84,7 +84,7 @@ final class DomainDnsTest extends TestCase
         self::assertTrue($view['editable']);
         self::assertSame(DomainDns::MAX_RECORDS, $view['max_records']);
         $record = self::only($zone);
-        self::assertSame(['name' => 'www', 'type' => 'A', 'ttl' => 600, 'value' => '192.0.2.1'], array_diff_key($record, ['id' => true]));
+        self::assertSame(['name' => 'www', 'type' => 'A', 'ttl' => 600, 'value' => '192.0.2.1', 'flagged' => false], array_diff_key($record, ['id' => true]));
 
         // DM-1: one queued change for the record set; nothing reaches a DNS server here.
         self::assertCount(1, $this->store->changes);

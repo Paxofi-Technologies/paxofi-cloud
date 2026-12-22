@@ -81,6 +81,10 @@ final readonly class RuntimeGrants
         'dns_records' => ['SELECT', 'INSERT', 'UPDATE (name, type, ttl, content, updated_at)', 'DELETE'],
         // DNS changes (DM-1): which record set and who asked are written once; only the job columns move.
         'dns_changes' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, next_attempt_at, lease_token, lease_expires_at, last_code, state_changed_at)'],
+        // Dangling DNS (PV-348): a departure is found once; only the check, the outcome and the time it ended move.
+        'dns_zone_departures' => ['SELECT', 'INSERT', 'UPDATE (checked_at, last_code, done_at, outcome)'],
+        // Flagged records (PV-352): rewritten by the daily scan.
+        'dns_record_flags' => ['SELECT', 'INSERT', 'DELETE'],
         // Domain expiry reminders (PV-221): one row per domain, expiry and stage, written once.
         'domain_expiry_reminders' => ['SELECT', 'INSERT'],
         // Restore requests (PV-230): one row per domain and expiry, written once.

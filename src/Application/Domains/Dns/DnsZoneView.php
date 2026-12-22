@@ -19,7 +19,7 @@ final readonly class DnsZoneView
     }
 
     /**
-     * @return array{domain_id: string, domain: string, records: list<array<string, string|int>>, pending: bool,
+     * @return array{domain_id: string, domain: string, records: list<array<string, string|int|bool>>, pending: bool,
      *     problem: ?string, editable: bool, unavailable_reason: ?string, max_records: int}
      */
     public function toArray(): array

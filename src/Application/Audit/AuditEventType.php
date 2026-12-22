@@ -241,6 +241,10 @@ final class AuditEventType
     public const string DOMAIN_DNS_ZONE_NOT_CREATED = 'domain.dns_zone_not_created';
     /** DM-16: the registrar refused the name after its zone was created, and the zone could not be removed. */
     public const string DOMAIN_DNS_ZONE_LEFT = 'domain.dns_zone_left';
+    /** PV-351: a departed domain's zone was removed from our DNS servers. */
+    public const string DOMAIN_DNS_ZONE_REMOVED = 'domain.dns_zone_removed';
+    /** PV-352: a record points at one of our host names that is not a live service. */
+    public const string DOMAIN_DNS_RECORD_FLAGGED = 'domain.dns_record_flagged';
     // Transfer in (THREAT-MODEL-PROVISIONING.md PV-271): order, line, domain id and fixed codes only; never the name or the transfer code.
     public const string DOMAIN_TRANSFER_IN_SENT = 'domain.transfer_in_sent';
     public const string DOMAIN_TRANSFER_IN_COMPLETED = 'domain.transfer_in_completed';

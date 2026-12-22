@@ -264,8 +264,8 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertTrue($alerts->dailySummary());
         self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
         self::assertSame(EmailTemplates::ORDER_JOBS_WAITING, $this->outbox->queued[0]['template']);
-        self::assertSame(['waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z', 'held' => '0', 'unread' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
-        self::assertSame(['alert' => 'summary', 'waiting' => 3, 'uncertain_jobs' => 1, 'held_orders' => 0, 'unread_domains' => 0, 'members' => 2], $this->audit->events[0]->details ?? null);
+        self::assertSame(['waiting' => '3', 'uncertain' => '1', 'since' => '2026-12-11T09:30:00Z', 'held' => '0', 'unread' => '0', 'flagged' => '0', 'stale_zones' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'summary', 'waiting' => 3, 'uncertain_jobs' => 1, 'held_orders' => 0, 'unread_domains' => 0, 'flagged_records' => 0, 'stale_zones' => 0, 'members' => 2], $this->audit->events[0]->details ?? null);
 
         self::assertFalse($alerts->dailySummary());
         $this->clock->advance('+5 hours');
@@ -354,8 +354,8 @@ final class ProvisioningStaffAlertsTest extends TestCase
         $this->store->waiting = new WaitingJobs(0, 0, null, 2);
 
         self::assertTrue($this->alerts()->dailySummary(), 'PV-70');
-        self::assertSame(['waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '2', 'unread' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
-        self::assertSame(['alert' => 'summary', 'waiting' => 0, 'uncertain_jobs' => 0, 'held_orders' => 2, 'unread_domains' => 0, 'members' => 2], $this->audit->events[0]->details ?? null);
+        self::assertSame(['waiting' => '0', 'uncertain' => '0', 'since' => '', 'held' => '2', 'unread' => '0', 'flagged' => '0', 'stale_zones' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['alert' => 'summary', 'waiting' => 0, 'uncertain_jobs' => 0, 'held_orders' => 2, 'unread_domains' => 0, 'flagged_records' => 0, 'stale_zones' => 0, 'members' => 2], $this->audit->events[0]->details ?? null);
     }
 
     public function testAPrivacyChangeThatNeedsStaffEmailsOperatorsWithTheOrderNumberAndCodeOnly(): void

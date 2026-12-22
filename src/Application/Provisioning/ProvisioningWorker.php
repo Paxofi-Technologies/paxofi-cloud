@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Domains\Contacts\DomainContactWorker;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\TransferOut\DomainLockWorker;
 use PaxofiCloud\Application\Domains\Sync\DomainSync;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Application\Contracts\ProvisioningJobStore;
@@ -55,6 +56,7 @@ final readonly class ProvisioningWorker
      * @param TransferOutWatch|null $transferOut locks new domains, watches unlocked ones, at most every 15 minutes (PV-280, PV-281)
      * @param DomainSync|null $sync reads each domain at its registrar once a day, at most every 15 minutes (PV-302, PV-303)
      * @param DomainContactWorker|null $contacts registrant contact changes (PV-325)
+     * @param DnsZoneCleanup|null $zoneCleanup removes the zones of domains that have left us and flags records naming unused PaxofiCloud hosts (PV-348 to PV-352)
      * @param RegistrantVerificationReminders|null $verification day 1 and day 7 reminders to confirm the registrant email, at most every 15 minutes (PV-330)
      */
     public function __construct(
@@ -75,6 +77,7 @@ final readonly class ProvisioningWorker
         private ?DomainSync $sync = null,
         private ?RegistrantVerificationReminders $verification = null,
         private ?DomainContactWorker $contacts = null,
+        private ?DnsZoneCleanup $zoneCleanup = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -102,6 +105,8 @@ final readonly class ProvisioningWorker
         $this->transferOut?->runOnce();
         // PV-303: never throws and is not counted as work.
         $this->sync?->runOnce();
+        // PV-348 to PV-352: never throws and is not counted as work.
+        $this->zoneCleanup?->runOnce();
         if ($this->handlers === []) {
             return $ran;
         }
