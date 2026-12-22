@@ -83,25 +83,6 @@ export async function fetchHomeData(fetchImpl: typeof fetch = fetch): Promise<Ho
   return { extensions: (prices?.featured ?? []).slice(0, 8), products };
 }
 
-/** The lowest monthly first-term NGN price among a kind's plans, or null. */
-export function lowestMonthly(products: HomeProduct[], kind: HomeProduct['kind']): number | null {
-  let low: number | null = null;
-  for (const product of products) {
-    if (product.kind !== kind) continue;
-    for (const plan of product.plans) {
-      if (plan.monthly && (low === null || plan.monthly.firstTerm < low)) low = plan.monthly.firstTerm;
-    }
-  }
-  return low;
-}
-
-/** The lowest one-year NGN registration price among the featured extensions, or null. */
-export function lowestDomain(extensions: PriceRow[]): number | null {
-  let low: number | null = null;
-  for (const row of extensions) if (row.register && (low === null || row.register.ngn < low)) low = row.register.ngn;
-  return low;
-}
-
 /** A same-origin search path for an extension: /search?name=yourname.<tld> (PW-6). */
 export function extensionSearchPath(tld: string): string {
   return `/search?${new URLSearchParams({ name: `yourname.${tld}` }).toString()}`;

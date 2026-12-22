@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 520" fill="none">
+  <defs>
+    <linearGradient id="suit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#C9D5F0"/></linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2B4BC4"/><stop offset="1" stop-color="#081440"/></linearGradient>
+    <linearGradient id="flag" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#FF8A3D"/><stop offset="1" stop-color="#FF6A13"/></linearGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#9FB6F2"/></linearGradient>
+  </defs>
+  <!-- flag -->
+  <path d="M318 92v262" stroke="#E6ECFB" stroke-width="8" stroke-linecap="round"/>
+  <path d="M322 96c28-14 52 12 84-2v72c-32 14-56-12-84 2z" fill="url(#flag)"/>
+  <circle cx="341" cy="143" r="5" fill="#fff"/>
+  <path d="M354 148v-21m0 9c0-12 17-12 17 0v12M397 136c0-12-18-12-18 0s18 12 18 0v14c0 11-14 12-18 5M397 126v10" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- backpack -->
+  <rect x="112" y="212" width="150" height="136" rx="34" fill="#8FA5DC"/>
+  <!-- legs over the cloud -->
+  <path d="M164 356c-6 34-26 44-46 58M212 356c8 34 24 44 42 60" stroke="#DCE5F8" stroke-width="46" stroke-linecap="round"/>
+  <!-- left arm resting, right arm holding the flag -->
+  <path d="M136 258c-34 14-48 40-46 74" stroke="#DCE5F8" stroke-width="38" stroke-linecap="round"/>
+  <path d="M236 258c34 22 58 12 78-26" stroke="#EDF2FD" stroke-width="38" stroke-linecap="round"/>
+  <circle cx="90" cy="338" r="21" fill="#FF6A13"/><circle cx="317" cy="226" r="21" fill="#FF6A13"/>
+  <!-- body -->
+  <rect x="126" y="214" width="124" height="158" rx="48" fill="url(#suit)"/>
+  <rect x="156" y="280" width="64" height="42" rx="10" fill="#0B1B4D"/>
+  <circle cx="172" cy="301" r="6" fill="#FF6A13"/><path d="M186 295h22M186 307h14" stroke="#7FA0FF" stroke-width="5" stroke-linecap="round"/>
+  <!-- helmet -->
+  <circle cx="188" cy="146" r="90" fill="url(#suit)"/>
+  <rect x="86" y="124" width="22" height="50" rx="10" fill="#FF6A13"/><rect x="268" y="124" width="22" height="50" rx="10" fill="#FF6A13"/>
+  <rect x="120" y="92" width="138" height="108" rx="50" fill="url(#visor)"/>
+  <path d="M140 134c4-16 14-24 28-26" stroke="#A9C0FF" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="226" cy="168" r="4" fill="#fff"/><circle cx="208" cy="126" r="2.5" fill="#fff"/><circle cx="170" cy="174" r="2.5" fill="#FFD23F"/>
+  <!-- cloud seat -->
+  <path d="M66 490c-36 0-56-22-52-48 4-24 26-36 48-32 10-32 60-40 82-12 22-24 66-20 78 8 20-18 60-14 68 14 34-8 64 12 62 38-2 20-20 32-44 32z" fill="url(#cloud)"/>
+  <path d="M96 392c-4 14-2 26-2 34M272 396c4 12 2 22 2 32" stroke="#FF6A13" stroke-width="0"/>
+  <ellipse cx="112" cy="424" rx="36" ry="21" fill="#FF6A13"/><ellipse cx="260" cy="424" rx="36" ry="21" fill="#FF6A13"/>
+</svg>
