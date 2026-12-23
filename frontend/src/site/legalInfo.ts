@@ -9,12 +9,11 @@
  * 2026-12-19 and authorised publishing them as final (recorded on PR #288).
  * Any change to a legal text needs a new version and a new approval.
  *
- * 22 Dec 2026: version 2026-12-22 adds Privacy Policy section 5 (registrant
- * details sent outside Nigeria; provisioning PV-356). It waits for counsel;
- * the pull request that brings it is merged only once the CEO records that
- * approval and sets this back to true.
+ * 23 Dec 2026: version 2026-12-22 adds Privacy Policy section 5 (registrant
+ * details sent outside Nigeria; provisioning PV-356). The CEO confirmed in
+ * chat that counsel approves it (recorded on PR #305).
  */
-export const LEGAL_TEXT_APPROVED = false;
+export const LEGAL_TEXT_APPROVED = true;
 
 /**
  * The version of the Terms of Service and Privacy Policy. It must equal the

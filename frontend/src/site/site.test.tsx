@@ -20,16 +20,15 @@ function calls(fetchImpl: ReturnType<typeof vi.fn>): string[] {
 afterEach(() => window.localStorage.clear());
 
 describe('public pages need no session (PW-4)', () => {
-  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and the draft notice until approved', (path, title) => {
+  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and no draft notice once approved', (path, title) => {
     const fetchImpl = vi.fn();
     render(<App path={path} fetchImpl={fetchImpl as unknown as typeof fetch} navigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: version 2026-12-22 (PV-356) waits for counsel, so every page says it is a draft. When the CEO records
-    // counsel's approval, LEGAL_TEXT_APPROVED goes back to true and this expects no draft notice again.
-    expect(LEGAL_TEXT_APPROVED).toBe(false);
-    expect(screen.getAllByText(/Draft: under legal review/).length).toBeGreaterThan(0);
+    // PW-8: counsel approved version 2026-12-22 (CEO, 23 Dec 2026, PR #305), so the draft notice is gone.
+    expect(LEGAL_TEXT_APPROVED).toBe(true);
+    expect(screen.queryByText(/Draft: under legal review/)).not.toBeInTheDocument();
     expect(fetchImpl).not.toHaveBeenCalled();
     // Every page links to every legal page and the security contact.
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });

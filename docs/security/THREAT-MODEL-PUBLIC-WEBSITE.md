@@ -102,3 +102,4 @@ Boundaries:
 | 2026-12-19 | Baseline, written before code (launch plan item B) | Claude (security engineering) |
 | 2026-12-19 | PW-R1 closed: counsel's approval of the legal texts confirmed by the CEO; draft notice removed | Claude (security engineering) |
 | 2026-12-22 | Version 2026-12-22: Privacy Policy section 5, registrant details sent outside Nigeria (provisioning PV-356). Draft notice back on until counsel approves it and the CEO records that approval | Claude (security engineering) |
+| 2026-12-23 | Counsel's approval of version 2026-12-22 confirmed by the CEO in chat (recorded on PR #305); draft notice removed | Claude (security engineering) |
