@@ -136,9 +136,31 @@ for n in ns1 ns2 ns3; do dc "$n" exec -T dnsdist env | grep -Eq 'TSIG|KEY|SECRET
 ok "no secret in the internet-facing container"
 
 say "Rate limit"
-truncated="$(seq 1 1500 | sed 's/.*/www.customer.example A/' > "$work/q"; dig "@$PUB.12" +time=1 +tries=1 +norecurse +ignore -f "$work/q" 2>/dev/null | grep -c 'flags:.* tc' || true)"
-[ "$truncated" -gt 100 ] || die "no limit after 1500 quick questions ($truncated)"
-ok "one source is limited ($truncated of 1500 told to use TCP)"
+read -r normal limited < <(python3 -I - "$PUB.12" <<'PY'
+import socket, struct, sys
+name = b"".join(bytes([len(p)]) + p for p in b"www.customer.example".split(b".")) + b"\0"
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
+sock.connect((sys.argv[1], 53))
+for n in range(1500):
+    sock.send(struct.pack("!6H", n, 0, 1, 0, 0, 0) + name + struct.pack("!2H", 1, 1))
+sock.settimeout(2)
+normal = limited = 0
+try:
+    while normal + limited < 1500:
+        flags = struct.unpack("!H", sock.recv(512)[2:4])[0]
+        if flags & 0x0200:
+            limited += 1
+        else:
+            normal += 1
+except TimeoutError:
+    pass
+print(normal, limited)
+PY
+)
+[ "$normal" -ge 100 ] || die "a source within the limit is not answered ($normal answers)"
+[ "$limited" -ge 100 ] || die "no limit after 1500 quick questions ($limited limited, $normal answered)"
+ok "one source is limited ($normal answered, $limited told to use TCP)"
 answers ns3 www.customer.example 192.0.2.10 || die "another server was affected"
 
 say "Backup"
