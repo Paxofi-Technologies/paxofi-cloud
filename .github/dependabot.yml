@@ -29,3 +29,13 @@ updates:
       # One PR per week for all action bumps instead of one PR per action.
       github-actions:
         patterns: ["*"]
+
+  # The DNS servers' images (ADR-003 rule 12). A merged update changes no
+  # server until the DNS Servers workflow is run and approved.
+  - package-ecosystem: docker-compose
+    directories: ["/deploy/dns/primary", "/deploy/dns/public"]
+    schedule:
+      interval: monthly
+    groups:
+      dns-servers:
+        patterns: ["*"]
