@@ -33,6 +33,14 @@ interface DnsZoneStore
      */
     public function apply(DnsEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult;
 
+    /**
+     * Applies an email set-up, all of it or nothing (PV-372): under the same
+     * lock it plans again with EmailSetupPlan, refuses if that is not the plan
+     * the customer saw, counts every record set against the window, then
+     * writes the records and queues one change per record set.
+     */
+    public function applyEmailSetup(EmailSetupEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult;
+
     /** @return list<ReclaimedDnsChange> */
     public function reclaimExpired(\DateTimeImmutable $now, int $maxAttempts): array;
 

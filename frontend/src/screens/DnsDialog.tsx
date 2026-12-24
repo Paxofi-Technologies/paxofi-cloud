@@ -23,6 +23,7 @@ import {
   type RecordDraft,
   type RecordType,
 } from '../lib/dns';
+import { EmailSetupPanel } from './EmailSetupPanel';
 
 export interface DnsDialogProps {
   domain: { id: string; name: string } | null;
@@ -74,6 +75,7 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<DnsRecord | null>(null);
   const [busy, setBusy] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const domainId = domain?.id ?? null;
 
   useEffect(() => {
@@ -101,6 +103,7 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
     setProblem(null);
     setNotice(null);
     setDeleting(null);
+    setEmailOpen(false);
   }
 
   const editable = canManage && zone !== null && zone.editable;
@@ -242,6 +245,7 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
                             disabled={busy}
                             onClick={() => {
                               setEditing(r.id);
+                              setEmailOpen(false);
                               setDraft(draftOf(r));
                               setErrors({});
                               setProblem(null);
@@ -289,7 +293,41 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
 
         {zone && !canManage && <p className="pc-small pc-muted">Your role can view these records. An owner, admin or technical member can change them.</p>}
 
-        {editable && domain && (editing !== null || !full) && (
+        {editable && domain && emailOpen && (
+          <EmailSetupPanel
+            key={domain.id}
+            domain={domain}
+            csrfToken={csrfToken}
+            fetchImpl={fetchImpl}
+            onBusy={setBusy}
+            onCancel={() => setEmailOpen(false)}
+            onDone={(data, message) => {
+              setEmailOpen(false);
+              setProblem(null);
+              accepted(data, message);
+            }}
+          />
+        )}
+        {editable && !emailOpen && editing === null && (
+          <div className="pc-row">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setEmailOpen(true);
+                setDeleting(null);
+                setNotice(null);
+                setProblem(null);
+              }}
+            >
+              Set up email
+            </Button>
+            <span className="pc-small pc-muted">Google Workspace, Microsoft 365 or Zoho Mail, in one step.</span>
+          </div>
+        )}
+
+        {editable && domain && !emailOpen && (editing !== null || !full) && (
           <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate aria-label={editing === null ? 'Add a DNS record' : 'Edit DNS record'}>
             <h3>{editing === null ? 'Add a record' : 'Edit record'}</h3>
             <div className="pc-field">
@@ -385,7 +423,7 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
             </div>
           </form>
         )}
-        {editable && full && editing === null && <p className="pc-small pc-muted">{DNS_ERRORS.dns_zone_full}</p>}
+        {editable && full && !emailOpen && editing === null && <p className="pc-small pc-muted">{DNS_ERRORS.dns_zone_full}</p>}
 
         <div className="pc-row pc-form-actions">
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>

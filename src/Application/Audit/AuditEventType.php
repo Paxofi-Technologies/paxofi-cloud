@@ -229,6 +229,8 @@ final class AuditEventType
     public const string DOMAIN_DNS_RECORD_ADDED = 'domain.dns_record_added';
     public const string DOMAIN_DNS_RECORD_UPDATED = 'domain.dns_record_updated';
     public const string DOMAIN_DNS_RECORD_DELETED = 'domain.dns_record_deleted';
+    /** PV-373: the provider code and counts only. */
+    public const string DOMAIN_DNS_EMAIL_SET_UP = 'domain.dns_email_set_up';
     public const string DOMAIN_DNS_CHANGE_REFUSED = 'domain.dns_change_refused';
     public const string DOMAIN_DNS_CHANGE_SUCCEEDED = 'domain.dns_change_succeeded';
     public const string DOMAIN_DNS_CHANGE_FAILED = 'domain.dns_change_failed';
