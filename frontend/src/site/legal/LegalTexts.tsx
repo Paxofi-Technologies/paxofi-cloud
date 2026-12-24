@@ -1,5 +1,6 @@
 import { COOKIES, COOKIE_NOTICE_KEY, LEGAL_VERSION } from '../legalInfo';
 import { LegalPage, Section } from './LegalPage';
+import { REGISTRARS } from '../../lib/registrars';
 
 /*
  * Draft legal texts (THREAT-MODEL-PUBLIC-WEBSITE.md PW-8). They describe only
@@ -105,7 +106,10 @@ export function PrivacyPage() {
       <Section title="4. Who we share it with">
         <p>Only with the providers needed to run the service, each for its own task:</p>
         <ul>
-          <li>Domain registrars and registries (DomainNameAPI, go54, Namecheap, Dynadot, Spaceship, and the registry of each extension), to register your domains.</li>
+          <li>
+            Domain registrars ({REGISTRARS.map((r) => r.name).join(', ')}) and the registry of each extension, to register, renew, transfer and manage your
+            domains. Section 5 says where they are.
+          </li>
           <li>Payment providers (Paystack and Flutterwave), to take payments and refunds.</li>
           <li>Email delivery providers (Brevo, Postmark and Resend), to send you service emails.</li>
           <li>Cloudflare, which protects and delivers our website and runs the bot check on our forms.</li>
@@ -116,25 +120,45 @@ export function PrivacyPage() {
           never the password. Some of these providers are outside Nigeria; we use them only with safeguards the law requires. We do not sell personal data.
         </p>
       </Section>
-      <Section title="5. Public WHOIS data">
+      <Section title="5. Registrant details sent outside Nigeria">
+        <p>
+          Registering, renewing, transferring or changing a domain needs the registrant&apos;s contact details: name, organisation if any, postal address,
+          email address and phone number. We send them to the registrar that holds the domain, which passes them to the registry for the extension. We
+          cannot register or manage a domain without doing so.
+        </p>
+        <ul>
+          {REGISTRARS.map((r) => (
+            <li key={r.id}>
+              {r.name}: {r.country}
+            </li>
+          ))}
+        </ul>
+        <p>
+          We choose the registrar for each domain, and if one is unavailable we may register it with another on this list. Each registry is in the country
+          that runs its extension. We send these details only for your domains and nothing else, under data-processing terms with each registrar, and
+          otherwise because the transfer is necessary to provide the domain you asked for, as the Nigeria Data Protection Act 2023 allows. WHOIS privacy
+          (section 6) hides the details from public lookups, but the registrar and the registry still receive them.
+        </p>
+      </Section>
+      <Section title="6. Public WHOIS data">
         <p>
           Registries may publish registrant details for a domain. Where the registrar offers WHOIS privacy, you can turn it on from your account to hide your
           details from public lookups.
         </p>
       </Section>
-      <Section title="6. How long we keep it">
+      <Section title="7. How long we keep it">
         <p>
           We keep account data while your account is open. Invoices and payment records are kept for as long as tax and accounting law requires. Security
           context such as full IP addresses is deleted after 180 days.
         </p>
       </Section>
-      <Section title="7. Your rights">
+      <Section title="8. Your rights">
         <p>
           You can ask to see, correct or delete your personal data, to object to or restrict its use, and to receive a copy of it. Some data we must keep by
           law, such as invoices. You can also complain to the Nigeria Data Protection Commission.
         </p>
       </Section>
-      <Section title="8. Security">
+      <Section title="9. Security">
         <p>
           Data is encrypted in transit. Passwords are hashed, two-step verification protects accounts, and staff access is limited by role and recorded.
         </p>
