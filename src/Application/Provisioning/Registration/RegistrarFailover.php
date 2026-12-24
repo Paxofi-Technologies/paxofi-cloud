@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Contracts\DomainCostReport;
 use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Domain\Registrar\CostAmount;
@@ -26,7 +27,7 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  * line's registrar's breaker is open or no registrar can check the name for
  * it (PV-376). Breakers are only read here, never claimed (PV-375). The next registrar is the
  * first in the CEO order (RegistrarChoice::RANKING) that the line has not
- * been at, that we register with, that is of the same kind (real or
+ * been at, that we register with, that is On or Backup only for new orders (OS-17), that is of the same kind (real or
  * simulated, PV-321), whose breaker is closed and name check usable (PV-377), that offers free privacy when
  * the line is private, and whose healthy register cost, in the order
  * currency and rounded up, is not above the price paid (PV-315, PV-316).
@@ -47,6 +48,7 @@ final readonly class RegistrarFailover
         private FxRateStore $rates,
         private AuditTrail $audit,
         private Clock $clock,
+        private OrderLevels $levels,
         private ?\Closure $moved = null,
     ) {
     }
@@ -85,6 +87,7 @@ final readonly class RegistrarFailover
                 $adapter === null
                 || in_array($candidate, $left, true)
                 || !RegistrarChoice::canRegister($candidate)
+                || !$this->levels->level($candidate, $tld)->takesFailover()
                 || $adapter->simulated() !== $current->simulated()
                 || ($line->privacy === WhoisPrivacy::Private && !in_array($candidate, WhoisPrivacy::FREE_PRIVACY, true))
                 || $circuit->state($candidate) !== CircuitState::Closed

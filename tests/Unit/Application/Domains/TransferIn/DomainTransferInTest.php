@@ -27,6 +27,7 @@ use PaxofiCloud\Domain\Registrar\TldCostList;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FakeTransferCodes;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
@@ -102,7 +103,7 @@ final class DomainTransferInTest extends TestCase
     {
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-20T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $this->costs, $this->settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $this->costs, $this->settings, $rates, $this->clock, new FixedOrderLevels());
 
         return new DomainTransferIn($this->transfers, $quotes, $this->billing, new InMemoryTaxRateStore(), $this->orders, $this->lock, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, '2026-10-01', $transferable ?? ['domainnameapi', 'go54'], $sealer ? $this->codes : null);
     }

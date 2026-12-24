@@ -18,6 +18,7 @@ use PaxofiCloud\Domain\Pricing\ExchangeRates;
 use PaxofiCloud\Domain\Pricing\FxRateVerdict;
 use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainAutoRenewStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
@@ -205,7 +206,7 @@ final class DomainsControllerTest extends TestCase
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-14T01:00:00Z'));
         $orders = new InMemoryOrderStore();
-        $renewal = new DomainRenewal($this->store, new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock), $billing, new InMemoryTaxRateStore(), $orders, new RecordingLock(), new ScriptedRateLimiter(), $trail, $clock, '2026-12-15', ['domainnameapi']);
+        $renewal = new DomainRenewal($this->store, new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock, new FixedOrderLevels()), $billing, new InMemoryTaxRateStore(), $orders, new RecordingLock(), new ScriptedRateLimiter(), $trail, $clock, '2026-12-15', ['domainnameapi']);
         $credit = new ScriptedAccountCredit($orders);
         $credit->balances[self::ACCOUNT . '|NGN'] = 2_500_000;
         $choices = new InMemoryDomainAutoRenewStore();

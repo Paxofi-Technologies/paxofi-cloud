@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
@@ -337,6 +339,11 @@ final class IdentityProvider implements Provider
             static fn (): array => (new MysqlSwitchStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)))->onSwitches(),
             new SystemClock(),
         ));
+        // OS-14, OS-18: the "New domain orders" settings, Paused when they cannot be read.
+        $container->singleton(OrderLevels::class, static fn (Container $c): OrderLevels => new CachedOrderLevels(
+            static fn (): array => (new MysqlSwitchStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)))->orderLevels(),
+            new SystemClock(),
+        ));
         $container->singleton(OperatingSwitches::class, static function (Container $c): OperatingSwitches {
             $appEnv = Resolve::get($c, Configuration::class)->get('app.env');
             $appEnv = is_string($appEnv) ? $appEnv : '';
@@ -353,11 +360,12 @@ final class IdentityProvider implements Provider
 
                     return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
                 },
-                static function (string $action, OperatingSwitch $switch, string $scope) use ($alerts): void {
+                static function (string $action, OperatingSwitch $switch, string $scope, string $level) use ($alerts): void {
                     $alerts->send(EmailTemplates::OPERATING_SWITCH_CHANGED, [
                         'switch' => $switch->value,
                         'scope' => $scope,
                         'action' => $action,
+                        'level' => $level,
                         'time' => gmdate('Y-m-d\\TH:i:s\\Z'),
                     ], Permission::OperationsSwitchesManage);
                 },
@@ -786,6 +794,7 @@ final class IdentityProvider implements Provider
                 static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, OrderLevels::class),
             ));
         });
 

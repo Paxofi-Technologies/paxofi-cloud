@@ -24,6 +24,7 @@ use PaxofiCloud\Domain\Pricing\FxRateVerdict;
 use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
@@ -92,7 +93,7 @@ final class CheckoutTest extends TestCase
         ScriptedPriceFeed::saveSplit($costs, $this->costs, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock, new FixedOrderLevels());
 
         return new Checkout(
             new DomainCart($this->redis, $quotes, $this->limiter),
@@ -123,7 +124,7 @@ final class CheckoutTest extends TestCase
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
 
-        return new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock);
+        return new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, $this->clock, new FixedOrderLevels());
     }
 
     /**

@@ -13,6 +13,7 @@ final class SwitchRefused extends \RuntimeException
     public const string UNAVAILABLE = 'switch_unavailable';
     public const string ALREADY_ON = 'already_on';
     public const string ALREADY_OFF = 'already_off';
+    public const string ALREADY_SET = 'already_set';
     public const string PENDING = 'request_pending';
     public const string NOT_FOUND = 'request_not_found';
     public const string EXPIRED = 'request_expired';

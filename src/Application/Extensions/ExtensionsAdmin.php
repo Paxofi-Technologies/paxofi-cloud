@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Extensions;
 
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
@@ -60,6 +62,7 @@ final readonly class ExtensionsAdmin
         private \Closure $verifyCode,
         private Clock $clock,
         private AuditTrail $audit,
+        private OrderLevels $levels,
     ) {
     }
 
@@ -70,7 +73,7 @@ final readonly class ExtensionsAdmin
      *     fx: ?array{fetched_at: string, source: string}, total: int, page: int, page_size: int,
      *     rows: list<array{
      *         tld: string, featured_order: ?int, label: string, pinned_registrar: ?string, pin_unavailable: bool,
-     *         chosen_registrar: ?string, only_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string}>,
+     *         chosen_registrar: ?string, only_registrar: ?string, offers: list<array{registrar: string, register: int, renew: int, currency: string, new_orders: string}>,
      *         cost: ?array<string, ?int>, usd: ?array<string, ?int>, ngn: ?array<string, ?int>, grace_days: int, grace_fee: int,
      *         redemption_days: int, redemption_fee: ?int, lifecycle_set: bool, category: ?string, category_shown: string,
      *         overrides: array{usd: array<string, ?int>, ngn: array<string, ?int>}, overrides_ignored: list<string>,
@@ -116,7 +119,9 @@ final readonly class ExtensionsAdmin
         foreach (array_slice($tlds, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE) as $tld) {
             $tld = (string) $tld;
             $own = $settings[$tld] ?? new ExtensionSettings(new TldName($tld));
-            $choice = RegistrarChoice::choose($offers[$tld] ?? [], $own->pinnedRegistrar, $now, $rates?->rates);
+            // OS-17: chosen among the registrars that are On for new orders; every healthy offer is still shown.
+            $choice = RegistrarChoice::choose($this->taking($offers[$tld] ?? []), $own->pinnedRegistrar, $now, $rates?->rates);
+            $healthy = RegistrarChoice::choose($offers[$tld] ?? [], null, $now, $rates?->rates)->healthy;
             $prices = $choice->chosen !== null && $pricing !== null && $rates !== null
                 ? ExtensionPrices::for($choice->chosen->cost, $pricing, $rates->rates, $own)
                 : null;
@@ -128,12 +133,13 @@ final readonly class ExtensionsAdmin
                 'pin_unavailable' => $choice->pinUnavailable,
                 'chosen_registrar' => $choice->chosen?->registrar,
                 'only_registrar' => RegistrarChoice::onlyRegistrar($tld),
-                'offers' => array_map(static fn (RegistrarOffer $o): array => [
+                'offers' => array_map(fn (RegistrarOffer $o): array => [
                     'registrar' => $o->registrar,
                     'register' => $o->cost->register->minor,
                     'renew' => $o->cost->renew->minor,
                     'currency' => $o->cost->register->currency->value,
-                ], $choice->healthy),
+                    'new_orders' => $this->levels->level($o->registrar, $tld)->value,
+                ], $healthy),
                 'cost' => $choice->chosen === null ? null : self::costs($choice->chosen, $rates?->rates),
                 'usd' => $prices?->usd,
                 'ngn' => $prices?->ngn,
@@ -326,7 +332,9 @@ final readonly class ExtensionsAdmin
                 }
             }
         }
-        $choice = RegistrarChoice::choose($offers, $next->pinnedRegistrar, $this->clock->now(), $rates?->rates);
+        // With no registrar On, the floor is still checked against the cost we would compare.
+        $taking = $this->taking($offers);
+        $choice = RegistrarChoice::choose($taking === [] ? $offers : $taking, $next->pinnedRegistrar, $this->clock->now(), $rates?->rates);
         if ($pricing === null || $rates === null || $choice->chosen === null) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::BELOW_FLOOR);
         }
@@ -334,6 +342,17 @@ final readonly class ExtensionsAdmin
         if ($prices->ignored !== []) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::BELOW_FLOOR);
         }
+    }
+
+    /**
+     * OS-17: the offers of registrars that are On for new orders of their extension.
+     *
+     * @param list<RegistrarOffer> $offers
+     * @return list<RegistrarOffer>
+     */
+    private function taking(array $offers): array
+    {
+        return array_values(array_filter($offers, fn (RegistrarOffer $o): bool => $this->levels->level($o->registrar, $o->cost->tld->value) === OrderLevel::On));
     }
 
     /** @return array{usd: array<string, ?int>, ngn: array<string, ?int>} */

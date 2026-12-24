@@ -22,6 +22,8 @@ use PaxofiCloud\Domain\Staff\Permission;
  * staff member with their own fresh step-up within 24 hours (OS-7). Every
  * action is audited and emailed to every staff member who can manage switches
  * (OS-11). Only registrars whose calls are built can be switched (OS-3).
+ * "New domain orders" has a setting instead (setLevel, OS-14): a tighter one
+ * is one person, a looser one is a request that a second person approves.
  */
 final readonly class OperatingSwitches
 {
@@ -34,7 +36,7 @@ final readonly class OperatingSwitches
 
     /**
      * @param \Closure(string, string, ClientContext): bool $verifyStaffCode
-     * @param \Closure(string, OperatingSwitch, string): void $alert action, switch, scope
+     * @param \Closure(string, OperatingSwitch, string, string): void $alert action, switch, scope, new setting ('' for an on/off switch)
      */
     public function __construct(
         private SwitchStore $store,
@@ -83,6 +85,9 @@ final readonly class OperatingSwitches
                     'help' => $switch->help(),
                     'per_registrar' => $switch->perRegistrar(),
                     'on' => $state !== null && $state['on'],
+                    // OS-14: the setting and the ones it may have, loosest first; null for an on/off switch.
+                    'level' => $switch->hasLevels() ? ($state['level'] ?? OrderLevel::Off->value) : null,
+                    'levels' => $switch->hasLevels() ? array_column(OrderScope::levels($scope), 'value') : [],
                     'changed_at' => $state === null ? null : self::iso($state['changed_at']),
                     'changed_by' => $state['changed_by'] ?? null,
                     'request' => $request === null ? null : [
@@ -91,6 +96,7 @@ final readonly class OperatingSwitches
                         'requested_at' => self::iso($request['requested_at']),
                         'expires_at' => $request['expires_at'] === null ? null : self::iso($request['expires_at']),
                         'reason' => $request['reason'],
+                        'level' => $request['level'],
                     ],
                 ];
             }
@@ -102,6 +108,7 @@ final readonly class OperatingSwitches
                 'switch' => $change['switch'],
                 'scope' => $change['scope'],
                 'action' => $change['action'],
+                'level' => $change['level'],
                 'reason' => $change['reason'],
                 'requested_by' => $change['requested_by'],
                 'requested_at' => self::iso($change['requested_at']),
@@ -123,7 +130,7 @@ final readonly class OperatingSwitches
      */
     public function requestOn(string $staffId, ClientContext $client, array $input): array
     {
-        [$switch, $scope, $reason] = $this->begin($staffId, $client, $input, ['code', 'reason', 'scope', 'switch']);
+        [$switch, $scope, $reason] = $this->begin($staffId, $client, $input, ['code', 'reason', 'scope', 'switch'], false);
         $now = $this->clock->now();
         $expires = $now->modify('+' . self::REQUEST_HOURS . ' hours');
         $id = bin2hex(random_bytes(16));
@@ -146,51 +153,128 @@ final readonly class OperatingSwitches
             throw $this->refused($staffId, $client, new SwitchRefused($refusal));
         }
         $this->audited(AuditEventType::OPERATING_SWITCH_REQUESTED, $client, $switch, $scope, ['actor' => $staffId, 'change' => $id]);
-        ($this->alert)('requested', $switch, $scope);
+        ($this->alert)('requested', $switch, $scope, '');
 
         return ['id' => $id, 'expires_at' => $expires];
     }
 
     /**
-     * OS-7: a different staff member approves, and the switch is on.
+     * OS-16: change the "New domain orders" setting of a registrar. A tighter
+     * setting applies at once and cancels open requests; a looser one waits
+     * for a different staff member.
      *
-     * @param array<array-key, mixed> $input id, code
+     * @param array<array-key, mixed> $input switch, scope, level, reason, code
+     * @return array{applied: bool, id: string, expires_at: ?\DateTimeImmutable}
      * @throws SwitchRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
      */
-    public function approve(string $staffId, ClientContext $client, array $input): void
+    public function setLevel(string $staffId, ClientContext $client, array $input): array
+    {
+        [$switch, $scope, $reason, $level] = $this->begin($staffId, $client, $input, ['code', 'level', 'reason', 'scope', 'switch'], true);
+        if ($level === null) {
+            throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::INVALID, ['level' => 'unknown']));
+        }
+        $now = $this->clock->now();
+        $expires = $now->modify('+' . self::REQUEST_HOURS . ' hours');
+        $id = bin2hex(random_bytes(16));
+        /** @var array{0: ?string, 1: bool} $result */
+        $result = $this->transactions->transaction(function () use ($switch, $scope, $level, $reason, $staffId, $now, $expires, $id, $client): array {
+            $current = OrderLevel::from($this->store->lockLevel($scope, $now));
+            $open = $this->store->openRequests($switch->value, $scope);
+            if ($level->looserThan($current)) {
+                foreach ($open as $openId) {
+                    $change = $this->store->changeForUpdate($openId);
+                    if ($change !== null && !self::expired($change, $now)) {
+                        return [SwitchRefused::PENDING, false];
+                    }
+                    $this->expire($openId, $switch, $scope, $now, $client);
+                }
+                $this->store->addChange($id, $switch->value, $scope, 'turn_on', $reason, $staffId, $now, $expires, 'open', $level->value);
+
+                return [null, false];
+            }
+            if ($level === $current && $open === []) {
+                return [SwitchRefused::ALREADY_SET, false];
+            }
+            foreach ($open as $openId) {
+                // OS-T8: an earlier request never undoes a tighter setting.
+                $this->store->decide($openId, 'cancelled', $staffId, $now);
+            }
+            $this->store->addChange($id, $switch->value, $scope, 'turn_off', $reason, $staffId, $now, null, 'done', $level->value);
+            $this->store->setLevel($scope, $level->value, $staffId, $now, $id);
+
+            return [null, true];
+        });
+        [$refusal, $applied] = $result;
+        if ($refusal !== null) {
+            throw $this->refused($staffId, $client, new SwitchRefused($refusal));
+        }
+        $this->audited($applied ? AuditEventType::OPERATING_SWITCH_SET : AuditEventType::OPERATING_SWITCH_REQUESTED, $client, $switch, $scope, ['actor' => $staffId, 'change' => $id, 'level' => $level->value]);
+        ($this->alert)($applied ? 'set' : 'requested', $switch, $scope, $level->value);
+
+        return ['applied' => $applied, 'id' => $id, 'expires_at' => $applied ? null : $expires];
+    }
+
+    /**
+     * OS-7, OS-16: a different staff member approves, and the switch is on or
+     * has the setting that was asked for.
+     *
+     * @param array<array-key, mixed> $input id, code
+     * @return string 'on', or the new setting
+     * @throws SwitchRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function approve(string $staffId, ClientContext $client, array $input): string
     {
         $id = $this->beginWithId($staffId, $client, $input);
         $now = $this->clock->now();
-        /** @var array{0: ?string, 1: ?OperatingSwitch, 2: string, 3: ?string} $result */
+        /** @var array{0: ?string, 1: ?OperatingSwitch, 2: string, 3: ?string, 4: ?OrderLevel} $result */
         $result = $this->transactions->transaction(function () use ($id, $staffId, $now, $client): array {
             $change = $this->store->changeForUpdate($id);
             $switch = $change === null ? null : OperatingSwitch::tryFrom($change['switch']);
             if ($change === null || $switch === null || $change['action'] !== 'turn_on' || $change['state'] !== 'open') {
-                return [SwitchRefused::NOT_FOUND, null, '', null];
+                return [SwitchRefused::NOT_FOUND, null, '', null, null];
             }
             if (self::expired($change, $now)) {
                 $this->expire($id, $switch, $change['scope'], $now, $client);
 
-                return [SwitchRefused::EXPIRED, null, '', null];
+                return [SwitchRefused::EXPIRED, null, '', null, null];
             }
             if ($change['requested_by'] === $staffId) {
-                return [SwitchRefused::SELF_APPROVAL, null, '', null];
+                return [SwitchRefused::SELF_APPROVAL, null, '', null, null];
             }
             if (!$switch->allows($change['scope'], $this->appEnv)) {
-                return [SwitchRefused::UNAVAILABLE, null, '', null];
+                return [SwitchRefused::UNAVAILABLE, null, '', null, null];
+            }
+            if ($switch->hasLevels()) {
+                $level = OrderLevel::tryFrom($change['level'] ?? '');
+                if ($level === null || !in_array($level, OrderScope::levels($change['scope']), true)) {
+                    return [SwitchRefused::UNAVAILABLE, null, '', null, null];
+                }
+                $this->store->lockLevel($change['scope'], $now);
+                $this->store->decide($id, 'approved', $staffId, $now);
+                $this->store->setLevel($change['scope'], $level->value, $staffId, $now, $id);
+
+                return [null, $switch, $change['scope'], $change['requested_by'], $level];
             }
             $this->store->lockSwitch($switch->value, $change['scope'], $now);
             $this->store->decide($id, 'approved', $staffId, $now);
             $this->store->setSwitch($switch->value, $change['scope'], true, $staffId, $now, $id);
 
-            return [null, $switch, $change['scope'], $change['requested_by']];
+            return [null, $switch, $change['scope'], $change['requested_by'], null];
         });
-        [$refusal, $switch, $scope, $requestedBy] = $result;
+        [$refusal, $switch, $scope, $requestedBy, $level] = $result;
         if ($refusal !== null || $switch === null) {
             throw $this->refused($staffId, $client, new SwitchRefused($refusal ?? SwitchRefused::NOT_FOUND));
         }
+        if ($level !== null) {
+            $this->audited(AuditEventType::OPERATING_SWITCH_SET, $client, $switch, $scope, ['actor' => $staffId, 'requested_by' => (string) $requestedBy, 'change' => $id, 'level' => $level->value]);
+            ($this->alert)('approved', $switch, $scope, $level->value);
+
+            return $level->value;
+        }
         $this->audited(AuditEventType::OPERATING_SWITCH_ON, $client, $switch, $scope, ['actor' => $staffId, 'requested_by' => (string) $requestedBy, 'change' => $id]);
-        ($this->alert)('turned_on', $switch, $scope);
+        ($this->alert)('turned_on', $switch, $scope, '');
+
+        return 'on';
     }
 
     /**
@@ -222,7 +306,7 @@ final readonly class OperatingSwitches
             throw $this->refused($staffId, $client, new SwitchRefused($refusal ?? SwitchRefused::NOT_FOUND));
         }
         $this->audited(AuditEventType::OPERATING_SWITCH_REQUEST_CANCELLED, $client, $switch, $scope, ['actor' => $staffId, 'change' => $id]);
-        ($this->alert)('request_cancelled', $switch, $scope);
+        ($this->alert)('request_cancelled', $switch, $scope, '');
     }
 
     /**
@@ -233,7 +317,7 @@ final readonly class OperatingSwitches
      */
     public function turnOff(string $staffId, ClientContext $client, array $input): void
     {
-        [$switch, $scope, $reason] = $this->begin($staffId, $client, $input, ['code', 'reason', 'scope', 'switch']);
+        [$switch, $scope, $reason] = $this->begin($staffId, $client, $input, ['code', 'reason', 'scope', 'switch'], false);
         $now = $this->clock->now();
         $id = bin2hex(random_bytes(16));
         $refusal = $this->transactions->transaction(function () use ($switch, $scope, $reason, $staffId, $now, $id): ?string {
@@ -254,17 +338,17 @@ final readonly class OperatingSwitches
             throw $this->refused($staffId, $client, new SwitchRefused($refusal));
         }
         $this->audited(AuditEventType::OPERATING_SWITCH_OFF, $client, $switch, $scope, ['actor' => $staffId, 'change' => $id]);
-        ($this->alert)('turned_off', $switch, $scope);
+        ($this->alert)('turned_off', $switch, $scope, '');
     }
 
     /**
-     * The shared checks for requestOn and turnOff: permission, limits, shape, scope, then the step-up.
+     * The shared checks for requestOn, turnOff and setLevel: permission, limits, shape, scope, then the step-up.
      *
      * @param array<array-key, mixed> $input
      * @param list<string> $fields
-     * @return array{0: OperatingSwitch, 1: string, 2: string}
+     * @return array{0: OperatingSwitch, 1: string, 2: string, 3: ?OrderLevel}
      */
-    private function begin(string $staffId, ClientContext $client, array $input, array $fields): array
+    private function begin(string $staffId, ClientContext $client, array $input, array $fields, bool $levels): array
     {
         $this->authorizer->authorize($staffId, Permission::OperationsSwitchesManage, $client);
         $this->limit('staff:switch:' . $staffId, self::ACTIONS_PER_HOUR, 3600);
@@ -280,6 +364,10 @@ final readonly class OperatingSwitches
         if ($switch === null) {
             $errors['switch'] = 'unknown';
         }
+        $level = is_string($input['level'] ?? null) ? OrderLevel::tryFrom($input['level']) : null;
+        if ($levels && $level === null) {
+            $errors['level'] = 'unknown';
+        }
         if (!is_string($scope)) {
             $errors['scope'] = 'invalid';
         }
@@ -289,13 +377,15 @@ final readonly class OperatingSwitches
         if ($errors !== [] || $switch === null || !is_string($scope)) {
             throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::INVALID, $errors));
         }
-        if (!$switch->allows($scope, $this->appEnv)) {
+        // OS-14, OS-15: a setting only where the switch has settings, and only one this scope may have.
+        $fits = $switch->hasLevels() === $levels && ($level === null || in_array($level, OrderScope::levels($scope), true));
+        if (!$fits || !$switch->allows($scope, $this->appEnv)) {
             // OS-3, OS-T6: a registrar whose call is not built cannot be switched.
             throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::UNAVAILABLE));
         }
         $this->stepUp($staffId, $client, $input);
 
-        return [$switch, $scope, $reason];
+        return [$switch, $scope, $reason, $level];
     }
 
     /** @param array<array-key, mixed> $input */

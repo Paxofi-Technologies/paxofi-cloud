@@ -145,7 +145,7 @@ final readonly class RuntimeGrants
         'email_changes' => self::CRUD,
         'mfa_resets' => self::CRUD,
         // Operating switches (OS-10): the current state moves in place, never removed; the history is append-only apart from its decision.
-        'operating_switches' => ['SELECT', 'INSERT', 'UPDATE (is_on, changed_at, changed_by, change_id)'],
+        'operating_switches' => ['SELECT', 'INSERT', 'UPDATE (is_on, order_level, changed_at, changed_by, change_id)'],
         'operating_switch_changes' => ['SELECT', 'INSERT', 'UPDATE (state, decided_by, decided_at)'],
         'identities' => self::CRUD,
         'identity_devices' => self::CRUD,

@@ -24,13 +24,14 @@ enum OperatingSwitch: string
     case TransfersIn = 'transfers_in';
     case TransfersOut = 'transfers_out';
     case ContactChanges = 'contact_changes';
+    case NewOrders = 'new_orders';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
             self::RegistrarWrites, self::DnsWrites => false,
-            self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges => true,
+            self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
 
@@ -43,6 +44,7 @@ enum OperatingSwitch: string
             self::TransfersIn => 'Transfers in',
             self::TransfersOut => 'Transfers out (lock and transfer code)',
             self::ContactChanges => 'Owner contact changes',
+            self::NewOrders => 'New domain orders',
         };
     }
 
@@ -55,6 +57,7 @@ enum OperatingSwitch: string
             self::TransfersIn => 'Customers can order a transfer of a domain to us at this registrar.',
             self::TransfersOut => 'Customers can unlock their domains at this registrar and have the transfer code emailed to the account owner.',
             self::ContactChanges => 'Customers can change the owner contact details of their domains at this registrar. The registrar then emails the new owner address to confirm it.',
+            self::NewOrders => 'Which registrars get new domain orders. On: the cheapest registrar that is on gets the order. Backup only: used only when the chosen registrar is down. Off: no new orders; paid orders still complete. Paused: no new orders, and paid orders not yet sent wait. Domains customers already own are not affected.',
         };
     }
 
@@ -73,7 +76,14 @@ enum OperatingSwitch: string
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,
             self::ContactChanges => $appEnv === 'production' ? DomainContacts::PRODUCTION_CONTACTS : RegistrarChoice::REGISTERS,
+            self::NewOrders => OrderScope::all(),
         };
+    }
+
+    /** OS-14: this switch has a setting (OrderLevel), not on or off. */
+    public function hasLevels(): bool
+    {
+        return $this === self::NewOrders;
     }
 
     /** True when the scope is valid for this switch here (OS-3, OS-T6). */

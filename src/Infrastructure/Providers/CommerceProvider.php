@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
 use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
@@ -496,6 +497,7 @@ final class CommerceProvider implements Provider
             new MysqlExtensionSettingsStore(Resolve::get($c, Connection::class), $repository),
             Resolve::get($c, FxRateStore::class),
             new SystemClock(),
+            Resolve::get($c, OrderLevels::class),
         );
     }
 

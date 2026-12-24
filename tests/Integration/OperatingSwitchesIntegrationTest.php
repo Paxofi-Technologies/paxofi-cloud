@@ -8,6 +8,8 @@ use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Infrastructure\Container\Resolve;
@@ -23,6 +25,7 @@ final class OperatingSwitchesIntegrationTest extends IntegrationTestCase
     private MysqlSwitchStore $store;
     private TransactionManager $transactions;
     private SwitchReader $reader;
+    private OrderLevels $levels;
 
     protected function setUp(): void
     {
@@ -35,6 +38,7 @@ final class OperatingSwitchesIntegrationTest extends IntegrationTestCase
         $this->store = new MysqlSwitchStore($connection, $repository);
         $this->transactions = Resolve::get($container, TransactionManager::class);
         $this->reader = Resolve::get($container, SwitchReader::class);
+        $this->levels = Resolve::get($container, OrderLevels::class);
     }
 
     public function testRenewalsCarryOverAsOnAndEverythingElseStartsOff(): void
@@ -85,11 +89,58 @@ final class OperatingSwitchesIntegrationTest extends IntegrationTestCase
     {
         $refused = 0;
         foreach ([
-            "INSERT INTO operating_switches VALUES ('renewals', 'x', 2, NOW(6), 'x', NULL)",
-            "INSERT INTO operating_switches VALUES ('renewals', 'namecheap', 1, NOW(6), 'x', NULL)",
-            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'explode', 'r', REPEAT('1', 32), NOW(6), NULL, 'open', NULL, NULL)",
-            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'turn_on', '', REPEAT('1', 32), NOW(6), NULL, 'open', NULL, NULL)",
-            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'turn_on', 'r', REPEAT('1', 32), NOW(6), NULL, 'maybe', NULL, NULL)",
+            "INSERT INTO operating_switches VALUES ('renewals', 'x', 2, NULL, NOW(6), 'x', NULL)",
+            "INSERT INTO operating_switches VALUES ('renewals', 'namecheap', 1, NULL, NOW(6), 'x', NULL)",
+            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'explode', NULL, 'r', REPEAT('1', 32), NOW(6), NULL, 'open', NULL, NULL)",
+            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'turn_on', NULL, '', REPEAT('1', 32), NOW(6), NULL, 'open', NULL, NULL)",
+            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'renewals', 'x', 'turn_on', NULL, 'r', REPEAT('1', 32), NOW(6), NULL, 'maybe', NULL, NULL)",
+        ] as $sql) {
+            try {
+                self::pdo()->exec($sql);
+            } catch (PDOException) {
+                $refused++;
+            }
+        }
+
+        self::assertSame(5, $refused);
+    }
+
+    /** OS-19: the CEO's starting settings, and OS-15: go54's two scopes. */
+    public function testTheStartingOrderSettings(): void
+    {
+        self::assertSame(OrderLevel::On, $this->levels->level('domainnameapi', 'com'));
+        self::assertSame(OrderLevel::On, $this->levels->level('go54', 'com.ng'));
+        self::assertSame(OrderLevel::On, $this->levels->level('go54', 'com'));
+        foreach (['namecheap', 'dynadot', 'spaceship'] as $registrar) {
+            self::assertSame(OrderLevel::Backup, $this->levels->level($registrar, 'com'));
+        }
+    }
+
+    public function testAnOrderSettingIsStoredWithItsHistory(): void
+    {
+        $at = new \DateTimeImmutable('2026-12-24T09:00:00Z');
+        $id = str_repeat('e', 32);
+        $this->transactions->transaction(function () use ($at, $id): void {
+            self::assertSame('on', $this->store->lockLevel('go54', $at));
+            $this->store->addChange($id, 'new_orders', 'go54', 'turn_off', 'Stop', str_repeat('1', 32), $at, null, 'done', 'paused');
+            $this->store->setLevel('go54', 'paused', str_repeat('1', 32), $at, $id);
+            self::assertSame('paused', $this->store->lockLevel('go54', $at));
+            self::assertSame('off', $this->store->lockLevel('newregistrar', $at), 'OS-18: never set is Off');
+        });
+
+        self::assertSame('paused', $this->store->changes(1)[0]['level']);
+        self::assertSame(['renewals'], array_values(array_unique(array_column($this->store->onSwitches(), 'switch'))), 'settings are not on/off switches');
+    }
+
+    public function testTheDatabaseRefusesBadOrderSettings(): void
+    {
+        $refused = 0;
+        foreach ([
+            "UPDATE operating_switches SET order_level = 'backup', is_on = 0 WHERE scope = 'go54-ng'",
+            "UPDATE operating_switches SET order_level = 'off' WHERE switch_key = 'new_orders' AND scope = 'domainnameapi'",
+            "UPDATE operating_switches SET order_level = NULL WHERE switch_key = 'new_orders' AND scope = 'domainnameapi'",
+            "UPDATE operating_switches SET order_level = 'on' WHERE switch_key = 'renewals' AND scope = 'namecheap'",
+            "INSERT INTO operating_switch_changes VALUES (REPEAT('c', 32), 'new_orders', 'x', 'turn_on', NULL, 'r', REPEAT('1', 32), NOW(6), NULL, 'open', NULL, NULL)",
         ] as $sql) {
             try {
                 self::pdo()->exec($sql);

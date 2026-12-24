@@ -14,6 +14,7 @@ import {
   type ExtensionRow,
   type StaffSession,
 } from './adminApi';
+import { ORDER_LEVEL_NAMES } from './orderLevels';
 
 const REGISTRARS: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', go54: 'go54', spaceship: 'Spaceship' };
 const LABELS: Record<string, string> = { none: 'No label', ...PROMO_LABELS };
@@ -232,7 +233,7 @@ function ExtensionRowView({ row, canManage, priced, onEdit }: { row: ExtensionRo
         <small className="pc-muted">{CATEGORY_NAMES[row.categoryShown] ?? row.categoryShown}</small>
       </td>
       <td>
-        {row.chosenRegistrar ? (REGISTRARS[row.chosenRegistrar] ?? row.chosenRegistrar) : <span className="pc-muted">No fresh price</span>}
+        {row.chosenRegistrar ? (REGISTRARS[row.chosenRegistrar] ?? row.chosenRegistrar) : <span className="pc-muted">{row.offers.length > 0 ? 'No registrar is on' : 'No fresh price'}</span>}
         {row.pinnedRegistrar && !row.pinUnavailable && <span className="pc-muted"> (pinned)</span>}
         {row.pinUnavailable && <Badge tone="danger">Pin unavailable</Badge>}
       </td>
@@ -414,7 +415,7 @@ function ExtensionForm({
         ) : (
           <>
             {row.chosenRegistrar === null && (
-              <p className="pc-muted">None of these is a registrar we can register with automatically, so this extension is not on sale.</p>
+              <p className="pc-muted">None of these registrars is on for new orders, so this extension is not on sale. Change it on the Switches page.</p>
             )}
             <table className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
               <thead>
@@ -429,6 +430,7 @@ function ExtensionForm({
                   <tr key={o.registrar}>
                     <td>
                       {REGISTRARS[o.registrar] ?? o.registrar} {o.registrar === row.chosenRegistrar && <Badge tone="success">Chosen</Badge>}
+                      {o.newOrders !== null && o.newOrders !== 'on' && <Badge tone="neutral">{ORDER_LEVEL_NAMES[o.newOrders]}</Badge>}
                       {!data.registrars.includes(o.registrar) && <span className="pc-muted">Comparison only</span>}
                     </td>
                     <td>{formatMinor(o.register, o.currency)}</td>

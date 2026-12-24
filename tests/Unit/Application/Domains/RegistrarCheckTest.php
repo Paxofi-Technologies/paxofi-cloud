@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Contracts\DnsProbe;
 use PaxofiCloud\Application\Contracts\WhoisLookup;
 use PaxofiCloud\Application\Domains\LookupSettings;
 use PaxofiCloud\Application\Domains\WhoisAvailability;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryDomainSearchSettingsStore;
 use PaxofiCloud\Application\Domains\WhoisServerDirectory;
 use PaxofiCloud\Application\Domains\WhoisUnavailable;
@@ -64,7 +65,7 @@ final class RegistrarCheckTest extends TestCase
     {
         $costs = new InMemoryDomainCostStore();
         ScriptedPriceFeed::saveSplit($costs, ['com' => 1000, 'ng' => 900, 'com.ng' => 900], new \DateTimeImmutable('2026-10-25T02:30:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $this->rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')));
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $this->rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), new FixedOrderLevels());
 
         return new RegistrarCheck($quotes, $this->redis, $limiter ?? new ScriptedRateLimiter());
     }

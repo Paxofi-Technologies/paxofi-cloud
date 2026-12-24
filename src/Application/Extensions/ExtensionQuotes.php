@@ -9,6 +9,8 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainCostReport;
 use PaxofiCloud\Application\Contracts\ExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Pricing\CostCurrency;
 use PaxofiCloud\Domain\Pricing\Decimal;
@@ -39,6 +41,7 @@ final class ExtensionQuotes
         private readonly ExtensionSettingsStore $store,
         private readonly FxRateStore $rates,
         private readonly Clock $clock,
+        private readonly OrderLevels $levels,
     ) {
     }
 
@@ -58,7 +61,7 @@ final class ExtensionQuotes
         if ($this->pricing === null || $this->exchange === null || $this->rateSetId === null) {
             return null;
         }
-        $choice = RegistrarChoice::choose($this->offers()[$tld] ?? [], ($this->settings()[$tld] ?? null)?->pinnedRegistrar, $this->clock->now(), $this->exchange);
+        $choice = RegistrarChoice::choose($this->taking($tld), ($this->settings()[$tld] ?? null)?->pinnedRegistrar, $this->clock->now(), $this->exchange);
         if ($choice->chosen === null) {
             return null;
         }
@@ -164,6 +167,16 @@ final class ExtensionQuotes
             $byRegistry || WhoisPrivacy::offered($chosen->registrar, $own === null ? true : $own->privacyOffered),
             $byRegistry,
         );
+    }
+
+    /**
+     * OS-17: the offers of registrars that are On for new orders of this extension.
+     *
+     * @return list<RegistrarOffer>
+     */
+    private function taking(string $tld): array
+    {
+        return array_values(array_filter($this->offers()[$tld] ?? [], fn (RegistrarOffer $offer): bool => $this->levels->level($offer->registrar, $tld) === OrderLevel::On));
     }
 
     private function load(): void

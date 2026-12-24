@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitches;
+use PaxofiCloud\Application\Operations\Switches\OrderScope;
 use PaxofiCloud\Application\Operations\Switches\SwitchRefused;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
@@ -34,7 +35,7 @@ final class OperatingSwitchesTest extends TestCase
     private MutableClock $clock;
     private InMemoryAuditLog $audit;
     private OperatingSwitches $switches;
-    /** @var list<array{string, string, string}> */
+    /** @var list<list<string>> */
     private array $alerts = [];
 
     protected function setUp(): void
@@ -60,8 +61,8 @@ final class OperatingSwitchesTest extends TestCase
             $this->clock,
             new StaffAuthorizer($directory, $trail),
             static fn (string $staffId, string $code, ClientContext $client): bool => $code === self::GOOD_CODE,
-            function (string $action, OperatingSwitch $switch, string $scope): void {
-                $this->alerts[] = [$action, $switch->value, $scope];
+            function (string $action, OperatingSwitch $switch, string $scope, string $level): void {
+                $this->alerts[] = $level === '' ? [$action, $switch->value, $scope] : [$action, $switch->value, $scope, $level];
             },
             $trail,
             $appEnv,
@@ -270,5 +271,118 @@ final class OperatingSwitchesTest extends TestCase
         }
 
         self::assertCount($expected, $board['switches']);
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     * @return array{applied: bool, id: string, expires_at: ?\DateTimeImmutable}
+     */
+    private function setLevel(string $scope, string $level, string $staffId = self::ADA, array $overrides = []): array
+    {
+        return $this->switches->setLevel($staffId, AuditFixtures::client(), [...[
+            'switch' => 'new_orders', 'scope' => $scope, 'level' => $level, 'reason' => 'Prices', 'code' => self::GOOD_CODE,
+        ], ...$overrides]);
+    }
+
+    private function seedLevel(string $scope, string $level): void
+    {
+        $this->store->setLevel($scope, $level, 'migration', $this->clock->now(), 'x');
+    }
+
+    private function level(string $scope): ?string
+    {
+        return $this->store->switches['new_orders:' . $scope]['level'] ?? null;
+    }
+
+    /** OS-16: On, Backup only, Off, Paused; every step down is one person, at once. */
+    public function testATighterSettingIsOnePersonAtOnce(): void
+    {
+        $this->seedLevel('namecheap', 'on');
+        foreach (['backup', 'off', 'paused'] as $level) {
+            self::assertTrue($this->setLevel('namecheap', $level)['applied']);
+            self::assertSame($level, $this->level('namecheap'));
+        }
+
+        self::assertSame(['set', 'new_orders', 'namecheap', 'paused'], $this->alerts[2]);
+        self::assertContains(AuditEventType::OPERATING_SWITCH_SET, $this->audit->types());
+        self::assertSame(SwitchRefused::ALREADY_SET, $this->refusal(fn () => $this->setLevel('namecheap', 'paused')));
+    }
+
+    /** OS-16, OS-T9: every step up needs a different person, leaving a pause for Off included. */
+    public function testALooserSettingNeedsASecondPerson(): void
+    {
+        foreach ([['backup', 'on'], ['off', 'on'], ['off', 'backup'], ['paused', 'off'], ['paused', 'backup'], ['paused', 'on']] as [$from, $to]) {
+            $this->seedLevel('dynadot', $from);
+            $result = $this->setLevel('dynadot', $to);
+            self::assertFalse($result['applied']);
+            self::assertSame($from, $this->level('dynadot'), 'a request alone changes nothing');
+            self::assertSame(SwitchRefused::PENDING, $this->refusal(fn () => $this->setLevel('dynadot', $to, self::BOLA)));
+            self::assertSame(SwitchRefused::SELF_APPROVAL, $this->refusal(fn () => $this->switches->approve(self::ADA, AuditFixtures::client(), ['id' => $result['id'], 'code' => self::GOOD_CODE])));
+
+            self::assertSame($to, $this->switches->approve(self::BOLA, AuditFixtures::client(), ['id' => $result['id'], 'code' => self::GOOD_CODE]));
+            self::assertSame($to, $this->level('dynadot'));
+            $this->clock->advance('+1 hour');
+            $this->limiter = new ScriptedRateLimiter();
+            $this->setUpKeepingStore();
+        }
+    }
+
+    private function setUpKeepingStore(): void
+    {
+        $store = $this->store;
+        $this->setUp();
+        $this->store = $store;
+        $directory = new InMemoryStaffDirectory();
+        $directory->add(self::ADA, 'active', StaffRole::SecurityAdmin);
+        $directory->add(self::BOLA, 'active', StaffRole::SecurityAdmin);
+        $this->switches = $this->service('production', $directory, AuditFixtures::trail($this->audit));
+    }
+
+    /** OS-T8: a request made earlier never undoes a tighter setting. */
+    public function testATighterSettingCancelsAnOpenRequest(): void
+    {
+        $this->seedLevel('spaceship', 'backup');
+        $id = $this->setLevel('spaceship', 'on')['id'];
+
+        self::assertTrue($this->setLevel('spaceship', 'paused', self::BOLA)['applied']);
+        self::assertSame('cancelled', $this->store->changes[$id]['state']);
+        self::assertSame(SwitchRefused::NOT_FOUND, $this->refusal(fn () => $this->switches->approve(self::BOLA, AuditFixtures::client(), ['id' => $id, 'code' => self::GOOD_CODE])));
+        self::assertSame('paused', $this->level('spaceship'));
+    }
+
+    public function testSettingsAreRefusedWhereTheyDoNotFit(): void
+    {
+        $this->seedLevel(OrderScope::GO54_NIGERIAN, 'on');
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->setLevel(OrderScope::GO54_NIGERIAN, 'backup')), 'OS-15: nobody else may sell Nigerian extensions');
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->setLevel('connectreseller', 'off')));
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->setLevel('namecheap', 'off', overrides: ['switch' => 'renewals'])));
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->request(['switch' => 'new_orders', 'scope' => 'namecheap'])), 'no on/off for a switch with settings');
+        self::assertSame(SwitchRefused::INVALID, $this->refusal(fn () => $this->setLevel('namecheap', 'sometimes')));
+        self::assertSame(SwitchRefused::STEP_UP, $this->refusal(fn () => $this->setLevel('namecheap', 'paused', overrides: ['code' => '000000'])));
+        self::assertSame('on', $this->level(OrderScope::GO54_NIGERIAN));
+
+        $this->expectException(StaffPermissionDenied::class);
+        $this->setLevel('namecheap', 'paused', self::SUPPORT);
+    }
+
+    public function testTheBoardShowsTheSettingAndWhatItMayBe(): void
+    {
+        $this->seedLevel('namecheap', 'backup');
+        $this->setLevel('namecheap', 'on');
+
+        $rows = [];
+        $board = $this->switches->board(self::SUPPORT, AuditFixtures::client());
+        foreach ($board['switches'] as $row) {
+            if ($row['switch'] === 'new_orders' && is_string($row['scope'])) {
+                $rows[$row['scope']] = $row;
+            }
+        }
+        self::assertSame(['domainnameapi', 'go54-ng', 'go54', 'namecheap', 'dynadot', 'spaceship'], array_keys($rows));
+        self::assertSame('backup', $rows['namecheap']['level']);
+        self::assertIsArray($rows['namecheap']['request']);
+        self::assertSame('on', $rows['namecheap']['request']['level']);
+        self::assertSame('off', $rows['dynadot']['level'], 'OS-18: never set is Off');
+        self::assertSame(['on', 'off', 'paused'], $rows['go54-ng']['levels']);
+        self::assertSame('on', $board['history'][0]['level']);
     }
 }

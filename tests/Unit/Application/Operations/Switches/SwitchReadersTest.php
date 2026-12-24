@@ -7,8 +7,10 @@ namespace PaxofiCloud\Tests\Unit\Application\Operations\Switches;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Domains\Dns\DnsWriteAction;
 use PaxofiCloud\Application\Domains\Dns\DnsWriteGuard;
+use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\CachedSwitchReader;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\RenewalRequest;
@@ -218,13 +220,36 @@ final class SwitchReadersTest extends TestCase
                 if ($switch->perRegistrar()) {
                     self::assertNotContains('', $scopes, $switch->value);
                     foreach ($scopes as $scope) {
-                        self::assertMatchesRegularExpression('/^[a-z0-9]{2,20}$/', $scope);
+                        self::assertMatchesRegularExpression('/^[a-z0-9-]{2,20}$/', $scope);
                     }
                 } else {
                     self::assertSame([''], $scopes);
                 }
             }
         }
-        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes'], array_column(OperatingSwitch::cases(), 'value'));
+        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes', 'new_orders'], array_column(OperatingSwitch::cases(), 'value'));
+    }
+
+    /** OS-15, OS-18, OS-T10, OS-T11. */
+    public function testOrderSettingsAreCachedScopedAndPausedWhenUnreadable(): void
+    {
+        $store = new InMemorySwitchStore();
+        $store->setLevel('go54', 'off', 'x', $this->clock->now(), 'c');
+        $store->setLevel('go54-ng', 'on', 'x', $this->clock->now(), 'c');
+        $levels = new CachedOrderLevels(static fn (): array => $store->orderLevels(), $this->clock);
+
+        self::assertSame(OrderLevel::On, $levels->level('go54', 'com.ng'));
+        self::assertSame(OrderLevel::On, $levels->level('go54', 'ng'));
+        self::assertSame(OrderLevel::Off, $levels->level('go54', 'com'));
+        self::assertSame(OrderLevel::Off, $levels->level('namecheap', 'com'), 'never set is Off');
+
+        $store->fail = true;
+        self::assertSame(OrderLevel::On, $levels->level('go54', 'ng'), 'cached');
+        $this->clock->advance('+30 seconds');
+        self::assertSame(OrderLevel::Paused, $levels->level('go54', 'ng'));
+        self::assertSame(OrderLevel::Paused, $levels->level('namecheap', 'com'));
+        $store->fail = false;
+        $this->clock->advance('+30 seconds');
+        self::assertSame(OrderLevel::On, $levels->level('go54', 'ng'));
     }
 }

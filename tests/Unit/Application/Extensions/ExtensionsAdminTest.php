@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Extensions\ExtensionChangeRefused;
 use PaxofiCloud\Application\Extensions\ExtensionSettings;
 use PaxofiCloud\Application\Extensions\ExtensionsAdmin;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Domain\Money\BasisPoints;
@@ -21,6 +22,7 @@ use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryExtensionSettingsStore;
@@ -70,6 +72,7 @@ final class ExtensionsAdminTest extends TestCase
             static fn (string $staffId, string $code): bool => $code === '123456',
             $clock,
             $trail,
+            $this->levels = new FixedOrderLevels(),
         );
         $at = new \DateTimeImmutable('2026-10-25T02:30:00Z');
         $this->costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900]), null, $at);
@@ -77,6 +80,8 @@ final class ExtensionsAdminTest extends TestCase
         $this->costs->saveSnapshot('namecheap', ScriptedPriceFeed::list(['com' => 1100]), null, $at);
         $this->costs->saveSnapshot('compare-only', ScriptedPriceFeed::list(['com' => 900, 'xyz' => 199]), null, $at);
     }
+
+    private FixedOrderLevels $levels;
 
     private function price(): void
     {
@@ -136,6 +141,7 @@ final class ExtensionsAdminTest extends TestCase
             static fn (string $staffId, string $code): bool => false,
             new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')),
             AuditFixtures::trail($this->audit),
+            new FixedOrderLevels(),
         );
         $this->costs->saveSnapshot('go54', ScriptedPriceFeed::list(['ng' => 120_000], 'live', CostCurrency::NGN), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
 
@@ -148,7 +154,7 @@ final class ExtensionsAdminTest extends TestCase
         $this->price();
         $row = $admin->overview(self::CATALOGUE, AuditFixtures::client(), 'ng')['rows'][0];
         self::assertSame('go54', $row['chosen_registrar']);
-        self::assertSame([['registrar' => 'go54', 'register' => 120_000, 'renew' => 120_100, 'currency' => 'NGN']], $row['offers'], 'DomainNameAPI is not offered for .ng');
+        self::assertSame([['registrar' => 'go54', 'register' => 120_000, 'renew' => 120_100, 'currency' => 'NGN', 'new_orders' => 'on']], $row['offers'], 'DomainNameAPI is not offered for .ng');
         self::assertSame(80, $row['cost']['register'] ?? null, 'the grey cost hint is in USD cents, rounded up');
         self::assertSame(81, $row['cost']['renew'] ?? null, 'NGN 1,201.00 is 80.07 cents, rounded up');
         self::assertSame(100, $row['usd']['register'] ?? null, '25% markup on 80 cents');
@@ -184,6 +190,7 @@ final class ExtensionsAdminTest extends TestCase
             static fn (string $staffId, string $code): bool => false,
             new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')),
             AuditFixtures::trail($this->audit),
+            new FixedOrderLevels(),
         );
         $this->costs->saveSnapshot('go54', ScriptedPriceFeed::list(['com' => 1200]), null, new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $admin->saveExtension(self::CATALOGUE, AuditFixtures::client(), ['tld' => 'com', 'pinned_registrar' => 'go54', 'featured_order' => 3, 'label' => 'sale', 'grace_days' => 40, 'grace_fee' => 0, 'redemption_days' => 30, 'redemption_fee' => 8000]);
@@ -351,5 +358,21 @@ final class ExtensionsAdminTest extends TestCase
         }
         $this->expectExceptionObject(new ExtensionChangeRefused(ExtensionChangeRefused::THROTTLED, 900));
         $this->admin->savePricing(self::CATALOGUE, AuditFixtures::client(), $input + ['code' => '123456']);
+    }
+
+    /** Operating switches OS-17: chosen among the registrars that are On; every offer still shown with its setting. */
+    public function testARegistrarThatIsNotOnForNewOrdersIsShownButNotChosen(): void
+    {
+        $this->price();
+        $this->levels->levels = ['domainnameapi' => OrderLevel::Backup];
+        $com = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
+        self::assertSame('namecheap', $com['chosen_registrar']);
+        self::assertSame(['backup', 'on'], array_column($com['offers'], 'new_orders'));
+
+        $this->levels->levels['namecheap'] = OrderLevel::Paused;
+        $com = $this->admin->overview(self::CATALOGUE, AuditFixtures::client(), 'com')['rows'][0];
+        self::assertNull($com['chosen_registrar']);
+        self::assertNull($com['usd']);
+        self::assertCount(2, $com['offers']);
     }
 }
