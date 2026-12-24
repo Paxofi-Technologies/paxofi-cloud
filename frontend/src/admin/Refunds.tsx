@@ -564,15 +564,23 @@ function DecisionForm({
 
   return (
     <form onSubmit={(e) => void submit(e)} aria-label={DECISION_TITLES[action]}>
-      <dl className="pc-totals">
-        <dt>Order</dt>
-        <dd>{refund.orderNumber}</dd>
-        <dt>Amount</dt>
-        <dd className="pc-table__primary">{amount}</dd>
-        <dt>Refund to</dt>
-        <dd>{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</dd>
-        <dt>Requested by</dt>
-        <dd>{refund.requestedByName}</dd>
+      <dl className="pc-facts">
+        <div>
+          <dt>Order</dt>
+          <dd>{refund.orderNumber}</dd>
+        </div>
+        <div>
+          <dt>Amount</dt>
+          <dd className="pc-table__primary">{amount}</dd>
+        </div>
+        <div>
+          <dt>Refund to</dt>
+          <dd>{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</dd>
+        </div>
+        <div>
+          <dt>Requested by</dt>
+          <dd>{refund.requestedByName}</dd>
+        </div>
       </dl>
       {action === 'approve' && refund.outside && <p>This refund was already made in the gateway’s dashboard. Approving records it: it issues the credit note and updates the ledger. Nothing is sent to the gateway and the customer is not emailed.</p>}
       {action === 'approve' && !refund.outside && <p>Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.</p>}

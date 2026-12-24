@@ -8,10 +8,12 @@ namespace PaxofiCloud\Application\Documents;
  * A small PDF 1.4 writer for invoices and credit notes (payments threat
  * model PD-3). It draws text in the two built-in fonts Helvetica and
  * Helvetica-Bold (WinAnsi), horizontal rules and filled boxes on A4 pages,
- * and nothing else: no JavaScript, actions, links, forms, annotations,
+ * plus the PaxofiCloud logo mark as fixed shapes (never an image file), and
+ * nothing else: no JavaScript, actions, links, forms, annotations,
  * images or embedded files, and it parses no input format. Every string is
  * converted to WinAnsi, stripped of control characters and escaped, so text
  * from a customer can never become PDF syntax. Output is deterministic.
+ * Text, rules and boxes may have a colour, given as #RRGGBB.
  *
  * Coordinates are in points from the top-left corner of the page.
  */
@@ -39,7 +41,7 @@ final class PdfWriter
      * Writes one line of text with its baseline at $y. Text wider than
      * $maxWidth (when given) is cut and ends with "...".
      */
-    public function text(float $x, float $y, string $text, float $size = 9.0, bool $bold = false, string $align = 'left', ?float $maxWidth = null): void
+    public function text(float $x, float $y, string $text, float $size = 9.0, bool $bold = false, string $align = 'left', ?float $maxWidth = null, ?string $color = null): void
     {
         $text = self::winAnsi($text);
         if ($maxWidth !== null) {
@@ -54,20 +56,50 @@ final class PdfWriter
             'center' => $x - $width / 2,
             default => $x,
         };
-        $this->append(sprintf("BT /%s %s Tf %s %s Td (%s) Tj ET\n", $bold ? 'F2' : 'F1', self::num($size), self::num($left), self::num(self::HEIGHT - $y), self::escape($text)));
+        $line = sprintf('BT /%s %s Tf %s %s Td (%s) Tj ET', $bold ? 'F2' : 'F1', self::num($size), self::num($left), self::num(self::HEIGHT - $y), self::escape($text));
+        $this->append($color === null ? $line . "\n" : self::rgb($color) . " rg\n" . $line . "\n0 g\n");
     }
 
     /** A horizontal rule from $x1 to $x2 at $y. */
-    public function rule(float $x1, float $x2, float $y, float $thickness = 0.5, float $gray = 0.75): void
+    public function rule(float $x1, float $x2, float $y, float $thickness = 0.5, float $gray = 0.75, ?string $color = null): void
     {
-        $this->append(sprintf("%s G %s w %s %s m %s %s l S\n", self::num($gray), self::num($thickness), self::num($x1), self::num(self::HEIGHT - $y), self::num($x2), self::num(self::HEIGHT - $y)));
+        $this->append(sprintf("%s %s w %s %s m %s %s l S\n", $color === null ? self::num($gray) . ' G' : self::rgb($color) . ' RG', self::num($thickness), self::num($x1), self::num(self::HEIGHT - $y), self::num($x2), self::num(self::HEIGHT - $y)));
     }
 
     /** A filled box whose top-left corner is ($x, $y). */
-    public function box(float $x, float $y, float $width, float $height, float $gray = 0.94): void
+    public function box(float $x, float $y, float $width, float $height, float $gray = 0.94, ?string $color = null): void
     {
-        $this->append(sprintf("%s g %s %s %s %s re f 0 g\n", self::num($gray), self::num($x), self::num(self::HEIGHT - $y - $height), self::num($width), self::num($height)));
+        $this->append(sprintf("%s %s %s %s %s re f 0 g\n", $color === null ? self::num($gray) . ' g' : self::rgb($color) . ' rg', self::num($x), self::num(self::HEIGHT - $y - $height), self::num($width), self::num($height)));
     }
+
+    /**
+     * The PaxofiCloud logo mark, $size points square, its top-left corner at
+     * ($x, $y): the same shapes and gradient as the website's logo
+     * (frontend/src/components/Logo.tsx). Every operator is a constant, so
+     * nothing but the position and size comes from outside.
+     */
+    public function logoMark(float $x, float $y, float $size): void
+    {
+        // The logo is drawn on a 32-point square with y going down, as in the SVG.
+        $scale = $size / 32;
+        $this->append(sprintf(
+            "q %s 0 0 %s %s %s cm\n%s W n /S1 sh\n1 g %s f\nQ\n",
+            sprintf('%.4F', $scale),
+            sprintf('%.4F', -$scale),
+            self::num($x),
+            self::num(self::HEIGHT - $y),
+            self::LOGO_SQUARE,
+            self::LOGO_CLOUD,
+        ));
+    }
+
+    /** A 32-point square with corners of radius 8. */
+    private const string LOGO_SQUARE = '8 0 m 24 0 l 28.42 0 32 3.58 32 8 c 32 24 l 32 28.42 28.42 32 24 32 c 8 32 l 3.58 32 0 28.42 0 24 c 0 8 l 0 3.58 3.58 0 8 0 c h';
+    private const string LOGO_CLOUD = '10 21.5 m 22.2 21.5 l 24.57 21.61 26.59 19.77 26.7 17.4 c 26.81 15.03 24.97 13.01 22.6 12.9 c '
+        . '21.49 10.47 18.9 9.07 16.26 9.47 c 13.62 9.86 11.56 11.95 11.2 14.6 c 9.29 14.27 7.48 15.54 7.15 17.45 c 6.82 19.36 8.09 21.17 10 21.5 c h';
+    /** The logo's gradient: brand blue #2F6BFF at the top left to brand teal #00BFA6 at the bottom right. */
+    private const string LOGO_GRADIENT = '<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 32 32] /Extend [true true] '
+        . '/Function << /FunctionType 2 /Domain [0 1] /C0 [0.184 0.42 1] /C1 [0 0.749 0.651] /N 1 >> >>';
 
     /** The width of $text in points, as it would be drawn. */
     public static function width(string $text, float $size = 9.0, bool $bold = false): float
@@ -97,9 +129,10 @@ final class PdfWriter
             $next += 2;
             $kids[] = $pageId . ' 0 R';
             $objects[$pageId] = sprintf(
-                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>',
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /Shading << /S1 %s >> >> /Contents %d 0 R >>',
                 self::num(self::WIDTH),
                 self::num(self::HEIGHT),
+                self::LOGO_GRADIENT,
                 $contentId,
             );
             $objects[$contentId] = sprintf("<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream", strlen($stream), $stream);
@@ -201,6 +234,16 @@ final class PdfWriter
         }
 
         return $units * $size / 1000;
+    }
+
+    /** "#0B1F3A" to the three numbers a PDF colour operator takes; nothing but digits, dots and spaces can come out. */
+    private static function rgb(string $color): string
+    {
+        if (preg_match('/^#[0-9A-Fa-f]{6}$/D', $color) !== 1) {
+            throw new \InvalidArgumentException('A colour is written #RRGGBB.');
+        }
+
+        return implode(' ', array_map(static fn (string $pair): string => self::num(hexdec($pair) / 255), str_split(substr($color, 1), 2)));
     }
 
     private static function num(float $value): string

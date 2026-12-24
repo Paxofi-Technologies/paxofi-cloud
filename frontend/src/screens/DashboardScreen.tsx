@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, OrderItems } from '../components';
+import { CheckIcon, GlobeIcon, ReceiptIcon } from '../components/icons';
 import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 
@@ -91,9 +92,9 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
       {orders !== null && (
         <>
           <div className="pc-stats" role="list" aria-label="Account summary">
-            <Stat label="Awaiting payment" value={String(unpaid.length)} />
-            <Stat label="Paid orders" value={String(paid.length)} />
-            <Stat label="Domains ordered" value={String(domainsOrdered)} />
+            <Stat label="Awaiting payment" value={String(unpaid.length)} icon={<ReceiptIcon />} tone="warning" />
+            <Stat label="Paid orders" value={String(paid.length)} icon={<CheckIcon />} tone="success" />
+            <Stat label="Domains ordered" value={String(domainsOrdered)} icon={<GlobeIcon />} />
           </div>
           {hasMore && <p className="pc-small pc-muted">Figures cover your 20 most recent orders. Billing lists them all.</p>}
           {/* PV-66: staging's simulated registrar; never shown in production (PV-16). */}
@@ -156,7 +157,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
               )}
             </Card>
 
-            <Card title="Next invoice">
+            <Card title="Next invoice" className={next ? 'pc-card--due' : undefined}>
               {next ? (
                 <>
                   <p className="pc-amount">{formatMoney({ minor: next.total, currency: next.currency })}</p>
@@ -166,7 +167,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                   </p>
                   <div className="pc-card__footer">
                     {canPay && onBilling && (
-                      <Button variant="secondary" block onClick={onBilling}>
+                      <Button block onClick={onBilling}>
                         Pay now
                       </Button>
                     )}
@@ -185,9 +186,12 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, icon, tone }: { label: string; value: string; icon: ReactNode; tone?: 'warning' | 'success' }) {
   return (
-    <div className="pc-stat" role="listitem">
+    <div className={`pc-stat${tone ? ` pc-stat--${tone}` : ''}`} role="listitem">
+      <span className="pc-stat__icon" aria-hidden="true">
+        {icon}
+      </span>
       <p className="pc-stat__label">{label}</p>
       <p className="pc-stat__value">{value}</p>
     </div>

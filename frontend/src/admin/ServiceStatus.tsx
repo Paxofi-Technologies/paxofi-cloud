@@ -150,7 +150,7 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
         {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The service status could not be loaded. Try again shortly.</Alert>}
         {loaded && (
           <div className="pc-table-scroll">
-            <table className="pc-table">
+            <table className="pc-table pc-table--wrap">
               <caption className="pc-visually-hidden">Outside services and their status</caption>
               <thead>
                 <tr>

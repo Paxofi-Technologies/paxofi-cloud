@@ -26,6 +26,8 @@
   --pc-color-green-700: #1A6E3C;
   --pc-color-amber-50: #FFF6E0;
   --pc-color-amber-700: #8A5300;
+  --pc-color-orange-400: #FF9457;
+  --pc-color-orange-500: #FF6A13;
   --pc-color-orange-600: #C2410C;
   --pc-color-red-50: #FDEDEE;
   --pc-color-red-600: #C62F3E;
@@ -33,6 +35,7 @@
   --pc-color-navyTint-200: #C9D6EA;
   --pc-color-navyTint-300: #9FB4D3;
   --pc-color-navyTint-400: #8FA6C7;
+  --pc-color-navyTint-700: #1D3A66;
   --pc-semantic-text-primary: #1B2433;
   --pc-semantic-text-secondary: #5B6678;
   --pc-semantic-text-inverse: #FFFFFF;
@@ -45,8 +48,8 @@
   --pc-semantic-border-default: #DDE3EC;
   --pc-semantic-border-strong: #C4CDDA;
   --pc-semantic-border-input: #8592A6;
-  --pc-semantic-action-primary: #1F56E0;
-  --pc-semantic-action-primaryHover: #1B47B8;
+  --pc-semantic-action-primary: #0B1F3A;
+  --pc-semantic-action-primaryHover: #1D3A66;
   --pc-semantic-action-onPrimary: #FFFFFF;
   --pc-semantic-action-secondary: #FFFFFF;
   --pc-semantic-action-secondaryHover: #EBEFF5;
@@ -68,8 +71,9 @@
   --pc-semantic-nav-textMuted: #8FA6C7;
   --pc-semantic-nav-textActive: #FFFFFF;
   --pc-semantic-nav-hover: rgba(255, 255, 255, 0.06);
-  --pc-semantic-nav-active: rgba(47, 107, 255, 0.22);
-  --pc-semantic-nav-brandSuffix: #9FB4D3;
+  --pc-semantic-nav-active: rgba(255, 255, 255, 0.1);
+  --pc-semantic-nav-brandSuffix: #FF9457;
+  --pc-semantic-nav-marker: #FF6A13;
   --pc-semantic-promo-hot: #C62F3E;
   --pc-semantic-promo-promo: #C62F3E;
   --pc-semantic-promo-sale: #C2410C;
@@ -105,12 +109,12 @@
   --pc-radius-md: 10px;
   --pc-radius-lg: 16px;
   --pc-radius-pill: 999px;
-  --pc-shadow-sm: 0 1px 2px rgba(11, 31, 58, 0.06), 0 1px 3px rgba(11, 31, 58, 0.08);
-  --pc-shadow-md: 0 4px 12px rgba(11, 31, 58, 0.08), 0 2px 4px rgba(11, 31, 58, 0.06);
+  --pc-shadow-sm: 0 1px 2px rgba(11, 31, 58, 0.05);
+  --pc-shadow-md: 0 12px 28px rgba(11, 31, 58, 0.1), 0 2px 6px rgba(11, 31, 58, 0.05);
   --pc-shadow-focus: 0 0 0 3px rgba(47, 107, 255, 0.35);
   --pc-motion-fast: 120ms;
   --pc-motion-base: 200ms;
   --pc-size-control: 2.75rem;
   --pc-size-sidebar: 16rem;
-  --pc-size-content: 72rem;
+  --pc-size-content: 80rem;
 }

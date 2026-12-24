@@ -983,33 +983,43 @@ function OrderDetailBody({
       {/* PV-341: what helps the person checking a transfer decide; none of it refuses anything by itself (PV-342). */}
       {detail.transferCheck !== null && (
         <Card title="Transfer check">
-          <dl className="pc-totals" aria-label="Transfer check signals">
-            <dt>Account opened</dt>
-            <dd>{formatWhen(detail.transferCheck.accountCreatedAt)}</dd>
-            <dt>First paid order</dt>
-            <dd>{detail.transferCheck.firstPaidOrder ? <Badge tone="warning">Yes</Badge> : 'No'}</dd>
-            <dt>Billing country / IP country</dt>
-            <dd>
-              {detail.transferCheck.billingCountry} / {detail.transferCheck.ipCountry ?? 'unknown'}
-              {detail.transferCheck.ipCountry !== null && detail.transferCheck.ipCountry !== detail.transferCheck.billingCountry && (
-                <>
-                  {' '}
-                  <Badge tone="warning">Different</Badge>
-                </>
-              )}
-            </dd>
-            <dt>Transfers in placed in 24 hours</dt>
-            <dd>
-              {detail.transferCheck.transfersIn24h}
-              {detail.transferCheck.transfersIn24h > 3 && (
-                <>
-                  {' '}
-                  <Badge tone="warning">Many</Badge>
-                </>
-              )}
-            </dd>
-            <dt>Account domains on abuse hold</dt>
-            <dd>{detail.transferCheck.domainsOnHold > 0 ? <Badge tone="danger">{detail.transferCheck.domainsOnHold}</Badge> : '0'}</dd>
+          <dl className="pc-facts" aria-label="Transfer check signals">
+            <div>
+              <dt>Account opened</dt>
+              <dd>{formatWhen(detail.transferCheck.accountCreatedAt)}</dd>
+            </div>
+            <div>
+              <dt>First paid order</dt>
+              <dd>{detail.transferCheck.firstPaidOrder ? <Badge tone="warning">Yes</Badge> : 'No'}</dd>
+            </div>
+            <div>
+              <dt>Billing country / IP country</dt>
+              <dd>
+                {detail.transferCheck.billingCountry} / {detail.transferCheck.ipCountry ?? 'unknown'}
+                {detail.transferCheck.ipCountry !== null && detail.transferCheck.ipCountry !== detail.transferCheck.billingCountry && (
+                  <>
+                    {' '}
+                    <Badge tone="warning">Different</Badge>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Transfers in placed in 24 hours</dt>
+              <dd>
+                {detail.transferCheck.transfersIn24h}
+                {detail.transferCheck.transfersIn24h > 3 && (
+                  <>
+                    {' '}
+                    <Badge tone="warning">Many</Badge>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Account domains on abuse hold</dt>
+              <dd>{detail.transferCheck.domainsOnHold > 0 ? <Badge tone="danger">{detail.transferCheck.domainsOnHold}</Badge> : '0'}</dd>
+            </div>
           </dl>
           <p className="pc-small pc-muted">None of these refuses a transfer by itself. If several point the same way, ask the customer before releasing it.</p>
         </Card>
@@ -1020,15 +1030,21 @@ function OrderDetailBody({
       {mismatch && <Alert tone="danger">A payment arrived for a different amount than the invoice. The invoice stays unpaid and the money is held as unallocated until someone resolves it.</Alert>}
 
       <Card title="Customer">
-        <dl className="pc-totals">
-          <dt>Owner</dt>
-          <dd>{customer.ownerName ?? 'No owner'}</dd>
-          <dt>Email</dt>
-          <dd>{customer.ownerEmail ?? '—'}</dd>
-          <dt>Account ID</dt>
-          <dd>
-            <code>{customer.accountId}</code>
-          </dd>
+        <dl className="pc-facts">
+          <div>
+            <dt>Owner</dt>
+            <dd>{customer.ownerName ?? 'No owner'}</dd>
+          </div>
+          <div>
+            <dt>Email</dt>
+            <dd>{customer.ownerEmail ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>Account ID</dt>
+            <dd>
+              <code>{customer.accountId}</code>
+            </dd>
+          </div>
         </dl>
       </Card>
 
@@ -1090,24 +1106,36 @@ function OrderDetailBody({
         {invoice === null ? (
           <p className="pc-muted">No invoice.</p>
         ) : (
-          <dl className="pc-totals">
-            <dt>Number</dt>
-            <dd>
-              {invoice.number} <PdfButton path={adminInvoicePdfPath(order.id)} number={invoice.number} label={`Download invoice ${invoice.number} as PDF`} fetchImpl={fetchImpl} />
-            </dd>
-            <dt>Status</dt>
-            <dd>{INVOICE_STATUS_LABELS[invoice.status] ?? invoice.status}</dd>
-            <dt>Amount</dt>
-            <dd>{money(invoice.totalMinor)}</dd>
-            <dt>Billed to</dt>
-            <dd>
-              {invoice.billToName}
-              {invoice.billToCompany !== null && `, ${invoice.billToCompany}`} ({invoice.billToCountry})
-            </dd>
-            <dt>Issued</dt>
-            <dd>{formatWhen(invoice.issuedAt)}</dd>
-            <dt>Due</dt>
-            <dd>{formatWhen(invoice.dueAt)}</dd>
+          <dl className="pc-facts">
+            <div>
+              <dt>Number</dt>
+              <dd>
+                {invoice.number} <PdfButton path={adminInvoicePdfPath(order.id)} number={invoice.number} label={`Download invoice ${invoice.number} as PDF`} fetchImpl={fetchImpl} />
+              </dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>{INVOICE_STATUS_LABELS[invoice.status] ?? invoice.status}</dd>
+            </div>
+            <div>
+              <dt>Amount</dt>
+              <dd>{money(invoice.totalMinor)}</dd>
+            </div>
+            <div>
+              <dt>Billed to</dt>
+              <dd>
+                {invoice.billToName}
+                {invoice.billToCompany !== null && `, ${invoice.billToCompany}`} ({invoice.billToCountry})
+              </dd>
+            </div>
+            <div>
+              <dt>Issued</dt>
+              <dd>{formatWhen(invoice.issuedAt)}</dd>
+            </div>
+            <div>
+              <dt>Due</dt>
+              <dd>{formatWhen(invoice.dueAt)}</dd>
+            </div>
           </dl>
         )}
       </Card>

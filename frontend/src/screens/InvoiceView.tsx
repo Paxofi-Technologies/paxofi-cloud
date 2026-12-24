@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button } from '../components';
+import { Alert, Badge, Button, Logo } from '../components';
 import { countryName } from '../lib/activity';
 import { formatRate } from '../lib/billing';
 import { fetchInvoice, INVOICE_STATUS_LABELS, type Invoice } from '../lib/invoice';
@@ -72,13 +72,53 @@ export function InvoiceView({
     <article className="pc-invoice" aria-label={`Invoice ${invoice.number}`}>
       <header className="pc-invoice__head">
         <div>
-          <p className="pc-invoice__brand">PaxofiCloud</p>
-          <p className="pc-muted">Paxofi Technologies LTD</p>
+          <p className="pc-invoice__brand">
+            <Logo inverse />
+          </p>
+          <p className="pc-invoice__seller">Paxofi Technologies LTD</p>
         </div>
-        <div className="pc-invoice__meta">
+        <div className="pc-invoice__title">
           <h3>Invoice {invoice.number}</h3>
           <Badge tone={invoice.status === 'paid' ? 'success' : invoice.status === 'unpaid' ? 'warning' : 'neutral'}>{INVOICE_STATUS_LABELS[invoice.status] ?? invoice.status}</Badge>
-          <dl>
+        </div>
+      </header>
+
+      <div className="pc-invoice__parties">
+        <section className="pc-invoice__billto" aria-label="Billed to">
+          <h4>Billed to</h4>
+          <p>
+            {b.name}
+            {b.company && (
+              <>
+                <br />
+                {b.company}
+              </>
+            )}
+            <br />
+            {b.line1}
+            {b.line2 && (
+              <>
+                <br />
+                {b.line2}
+              </>
+            )}
+            <br />
+            {[b.city, b.region, b.postcode].filter((x) => x).join(', ')}
+            <br />
+            {countryName(b.country)}
+            <br />
+            {b.phone}
+            {b.tin && (
+              <>
+                <br />
+                TIN: {b.tin}
+              </>
+            )}
+          </p>
+        </section>
+        <section aria-label="Invoice details">
+          <h4>Details</h4>
+          <dl className="pc-invoice__facts">
             <dt>Order</dt>
             <dd>{invoice.orderNumber}</dd>
             <dt>Issued</dt>
@@ -92,41 +132,8 @@ export function InvoiceView({
               </>
             )}
           </dl>
-        </div>
-      </header>
-
-      <section className="pc-invoice__billto" aria-label="Billed to">
-        <h4>Billed to</h4>
-        <p>
-          {b.name}
-          {b.company && (
-            <>
-              <br />
-              {b.company}
-            </>
-          )}
-          <br />
-          {b.line1}
-          {b.line2 && (
-            <>
-              <br />
-              {b.line2}
-            </>
-          )}
-          <br />
-          {[b.city, b.region, b.postcode].filter((x) => x).join(', ')}
-          <br />
-          {countryName(b.country)}
-          <br />
-          {b.phone}
-          {b.tin && (
-            <>
-              <br />
-              TIN: {b.tin}
-            </>
-          )}
-        </p>
-      </section>
+        </section>
+      </div>
 
       <div className="pc-table-scroll">
         <table className="pc-table" aria-label="Invoice lines">
@@ -164,8 +171,8 @@ export function InvoiceView({
           {invoice.taxName} ({formatRate(invoice.taxRateBp)}, {countryName(invoice.taxCountry)})
         </dt>
         <dd>{money(invoice.tax)}</dd>
-        <dt>Total</dt>
-        <dd>
+        <dt className="pc-invoice__due">Total</dt>
+        <dd className="pc-invoice__due">
           <strong>{money(invoice.total)}</strong>
         </dd>
       </dl>
@@ -189,7 +196,7 @@ export function InvoiceView({
       {canPay && invoice.status === 'unpaid' && <PayPanel orderId={orderId} csrfToken={csrfToken} fetchImpl={fetchImpl} {...(navigate ? { navigate } : {})} />}
 
       <div className="pc-invoice__actions">
-        <Button variant="primary" disabled={downloading !== null} onClick={() => download(invoicePdfPath(orderId), invoice.number)}>
+        <Button variant={canPay && invoice.status === 'unpaid' ? 'secondary' : 'primary'} disabled={downloading !== null} onClick={() => download(invoicePdfPath(orderId), invoice.number)}>
           {downloading === invoice.number ? 'Downloading…' : 'Download PDF'}
         </Button>
         <Button variant="secondary" onClick={() => window.print()}>

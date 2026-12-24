@@ -4,24 +4,28 @@
 .pc-small { font-size: var(--pc-font-size-sm); }
 .pc-page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pc-space-4); flex-wrap: wrap; }
 .pc-page-header h1 + p { margin-top: var(--pc-space-1); }
+.pc-content .pc-page-header { align-items: center; }
+.pc-content .pc-page-header > div:first-child { flex: 1 1 20rem; min-width: 0; max-width: 52rem; }
+.pc-content .pc-page-header h1 { font-size: var(--pc-font-size-2xl); letter-spacing: -0.02em; }
+.pc-content .pc-page-header h1 .pc-badge { vertical-align: middle; letter-spacing: 0; }
+.pc-content .pc-page-header p { font-size: var(--pc-font-size-sm); }
 .pc-grid-2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--pc-space-6); align-items: start; }
 @media (max-width: 1100px) { .pc-grid-2 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Sign-in ---------- */
 .pc-auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; }
-.pc-auth__panel { display: grid; align-content: center; gap: var(--pc-space-8); width: 100%; max-width: 26rem; margin: 0 auto; padding: var(--pc-space-12) var(--pc-space-6); }
+.pc-auth__panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: var(--pc-space-8); width: 100%; max-width: 26rem; margin: 0 auto; padding: var(--pc-space-12) var(--pc-space-6); }
 .pc-auth__form { display: grid; gap: var(--pc-space-5); }
 .pc-auth__form h1 + p { margin-top: var(--pc-space-2); }
 .pc-auth__row { display: flex; justify-content: flex-end; font-size: var(--pc-font-size-sm); margin-top: calc(-1 * var(--pc-space-2)); }
 .pc-auth__footer { text-align: center; font-size: var(--pc-font-size-sm); color: var(--pc-semantic-text-secondary); }
 .pc-auth__aside {
-  background: radial-gradient(circle at 80% 10%, rgba(47, 107, 255, 0.45), transparent 55%),
-    radial-gradient(circle at 10% 90%, rgba(0, 191, 166, 0.3), transparent 50%), var(--pc-semantic-surface-inverse);
+  background: var(--pc-semantic-surface-inverse); border-left: 4px solid var(--pc-semantic-nav-marker);
   color: var(--pc-semantic-text-inverse);
   display: grid; align-content: center; padding: var(--pc-space-16);
 }
 .pc-auth__aside-inner { max-width: 28rem; display: grid; gap: var(--pc-space-5); }
-.pc-auth__eyebrow { font-size: var(--pc-font-size-sm); font-weight: var(--pc-font-weight-semibold); color: var(--pc-color-brand-teal); letter-spacing: 0.06em; text-transform: uppercase; }
+.pc-auth__eyebrow { font-size: var(--pc-font-size-sm); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-nav-brandSuffix); }
 .pc-auth__headline { font-size: var(--pc-font-size-3xl); font-weight: var(--pc-font-weight-bold); line-height: var(--pc-font-lineHeight-tight); letter-spacing: -0.02em; }
 .pc-auth__points { margin: 0; padding-left: var(--pc-space-5); display: grid; gap: var(--pc-space-2); color: var(--pc-semantic-nav-text); }
 @media (max-width: 860px) {
@@ -30,20 +34,33 @@
 }
 
 /* ---------- Dashboard ---------- */
-.pc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--pc-space-4); }
+.pc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--pc-space-4); }
 @media (max-width: 900px) { .pc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.pc-stat { background: var(--pc-semantic-surface-card); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); padding: var(--pc-space-5); box-shadow: var(--pc-shadow-sm); }
+.pc-stat { background: var(--pc-semantic-surface-card); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); padding: var(--pc-space-5); box-shadow: var(--pc-shadow-sm); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--pc-space-4); align-items: center; }
+.pc-stat__icon { grid-row: span 2; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--pc-radius-md); background: var(--pc-color-blue-50); color: var(--pc-color-blue-700); }
+.pc-stat--warning .pc-stat__icon { background: var(--pc-semantic-feedback-warningSurface); color: var(--pc-semantic-feedback-warningText); }
+.pc-stat--success .pc-stat__icon { background: var(--pc-semantic-feedback-successSurface); color: var(--pc-semantic-feedback-successText); }
 .pc-stat__label { font-size: var(--pc-font-size-sm); color: var(--pc-semantic-text-secondary); }
-.pc-stat__value { font-size: var(--pc-font-size-2xl); font-weight: var(--pc-font-weight-bold); color: var(--pc-semantic-text-brand); margin-top: var(--pc-space-1); font-variant-numeric: tabular-nums; }
+.pc-stat__value { font-size: var(--pc-font-size-2xl); font-weight: var(--pc-font-weight-bold); color: var(--pc-semantic-text-brand); line-height: 1.2; font-variant-numeric: tabular-nums; }
 /* Two tiles per row on phones: a long amount (₦1,234,500.00) must shrink or wrap, never widen the page. */
 @media (max-width: 480px) {
-  .pc-stat { min-width: 0; padding: var(--pc-space-4); }
+  .pc-stat { min-width: 0; padding: var(--pc-space-4); grid-template-columns: minmax(0, 1fr); row-gap: var(--pc-space-1); }
+  .pc-stat__icon { grid-row: auto; width: 2.25rem; height: 2.25rem; }
   .pc-stat__value { font-size: var(--pc-font-size-xl); overflow-wrap: anywhere; }
 }
 .pc-table { width: 100%; border-collapse: collapse; font-size: var(--pc-font-size-sm); }
-.pc-table th { text-align: left; font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-secondary); padding: 0 var(--pc-space-3) var(--pc-space-3) 0; border-bottom: 1px solid var(--pc-semantic-border-default); }
-.pc-table td { padding: var(--pc-space-3) var(--pc-space-3) var(--pc-space-3) 0; border-bottom: 1px solid var(--pc-semantic-border-default); vertical-align: middle; }
-.pc-table tr:last-child td { border-bottom: 0; }
+.pc-table th, .pc-table td { padding: var(--pc-space-3) 0.625rem; border-bottom: 1px solid var(--pc-semantic-border-default); text-align: left; vertical-align: middle; }
+.pc-table thead th { padding-block: 0.625rem; border-bottom: 0; background: var(--pc-semantic-surface-page); font-size: var(--pc-font-size-xs); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-secondary); white-space: nowrap; }
+.pc-table thead th:first-child { border-radius: var(--pc-radius-sm) 0 0 var(--pc-radius-sm); }
+.pc-table thead th:last-child { border-radius: 0 var(--pc-radius-sm) var(--pc-radius-sm) 0; }
+.pc-table tbody th { font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-primary); }
+.pc-table tbody th[scope='colgroup'] { padding-top: var(--pc-space-5); padding-bottom: var(--pc-space-2); font-size: var(--pc-font-size-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--pc-semantic-text-secondary); }
+.pc-table tr:last-child > :is(td, th) { border-bottom: 0; }
+.pc-table .pc-num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Row actions stay quieter than the page's own buttons, and a red one is outlined until pointed at. */
+.pc-table .pc-button { min-height: 2.25rem; padding-inline: var(--pc-space-3); font-size: var(--pc-font-size-sm); }
+.pc-table .pc-button--danger { background: transparent; color: var(--pc-semantic-feedback-dangerText); border-color: currentColor; }
+.pc-table .pc-button--danger:hover:not(:disabled) { background: var(--pc-semantic-feedback-dangerSurface); }
 .pc-table__primary { font-weight: var(--pc-font-weight-medium); color: var(--pc-semantic-text-primary); }
 .pc-amount { font-size: var(--pc-font-size-3xl); font-weight: var(--pc-font-weight-bold); color: var(--pc-semantic-text-brand); font-variant-numeric: tabular-nums; }
 .pc-card__footer { display: grid; gap: var(--pc-space-3); margin-top: var(--pc-space-6); }
@@ -84,6 +101,13 @@
 /* position: relative keeps absolutely positioned children (screen-reader labels) inside the scroll box on phones. */
 .pc-table-scroll { overflow-x: auto; position: relative; }
 .pc-table-scroll .pc-table td { white-space: nowrap; }
+/* Notes inside a cell wrap instead of pushing the last columns out of view. */
+.pc-table-scroll .pc-table td :is(p, .pc-small:not(button), br + .pc-muted) { white-space: normal; }
+.pc-table-scroll .pc-table td :is(code, br + .pc-muted code) { white-space: normal; word-break: break-all; }
+.pc-table-scroll .pc-table td br + .pc-muted code { display: block; }
+.pc-table-scroll .pc-table td:has(br + .pc-muted, br + .pc-small) { min-width: 7rem; }
+.pc-table-scroll .pc-table td:has(p, code, br + .pc-small) { min-width: 10rem; }
+.pc-table-scroll .pc-table--wrap td { white-space: normal; min-width: 7.5rem; }
 /* A go54 reply shape (GO-10) can be long: let it wrap inside its cell. */
 .pc-table-scroll .pc-table td:has(> .pc-shape) { white-space: normal; min-width: 24rem; }
 .pc-shape { font-size: 0.8125rem; overflow-wrap: anywhere; word-break: break-all; }
@@ -100,8 +124,15 @@
 .pc-admin__list > li:first-child { padding-top: 0; border-top: 0; }
 .pc-admin__tabs { display: flex; flex-wrap: wrap; gap: var(--pc-space-2); margin-bottom: var(--pc-space-4); }
 .pc-admin__row { display: flex; align-items: center; justify-content: space-between; gap: var(--pc-space-4); flex-wrap: wrap; }
-.pc-admin__filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--pc-space-4); align-items: end; }
-.pc-admin__filters .pc-field { margin: 0; }
+.pc-admin__filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--pc-space-4); align-items: start; }
+.pc-admin__filters > * { min-width: 0; }
+.pc-admin__filters .pc-field { margin: 0; max-width: 22rem; }
+.pc-admin__filters > :is(.pc-button, .pc-checkbox, .pc-check, .pc-row) { justify-self: start; min-height: var(--pc-size-control); }
+@media (min-width: 561px) { .pc-admin__filters > :is(.pc-button, .pc-checkbox, .pc-check, .pc-row) { margin-top: 1.8125rem; } }
+.pc-admin__filters > .pc-check { align-items: center; }
+/* Forms inside the portal and staff console: a comfortable width, buttons as wide as their words. */
+.pc-content .pc-card .pc-auth__form { max-width: 34rem; }
+.pc-content .pc-card .pc-auth__form > .pc-button { justify-self: start; }
 .pc-admin__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--pc-space-4); align-items: end; margin: var(--pc-space-2) 0; }
 .pc-admin__form > p, .pc-admin__form > .pc-alert, .pc-admin__form > .pc-admin__row { grid-column: 1 / -1; }
 .pc-admin__form .pc-field { margin: 0; }
@@ -153,33 +184,59 @@
 .pc-form-actions { margin-top: var(--pc-space-5); }
 /* Checkout totals (CMP-010): figures right-aligned, the total emphasised. */
 .pc-num { text-align: right; }
-.pc-totals { margin: var(--pc-space-5) 0 var(--pc-space-3) auto; max-width: 22rem; display: grid; gap: var(--pc-space-2); }
+.pc-card > p + .pc-stack { margin-top: var(--pc-space-5); gap: var(--pc-space-4); }
+.pc-invoice .pc-table-scroll .pc-table td:first-child { white-space: normal; min-width: 9rem; }
+.pc-totals { font-size: var(--pc-font-size-sm); margin: var(--pc-space-5) 0 var(--pc-space-3) auto; max-width: 22rem; display: grid; gap: var(--pc-space-2); }
 .pc-totals > div { display: flex; justify-content: space-between; gap: var(--pc-space-4); }
 .pc-totals dt { color: var(--pc-semantic-text-secondary); }
 .pc-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
-.pc-totals__total { border-top: 1px solid var(--pc-semantic-border-default); padding-top: var(--pc-space-2); font-weight: var(--pc-font-weight-semibold); }
+.pc-totals:not(:has(> div)) { grid-template-columns: minmax(0, 1fr) auto; gap: var(--pc-space-2) var(--pc-space-6); }
+.pc-totals:not(:has(> div)) dd { text-align: right; }
+/* Facts about one record: a label over its value, side by side while there is room. */
+.pc-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--pc-space-5) var(--pc-space-6); margin: 0; }
+.pc-facts dt { font-size: var(--pc-font-size-xs); font-weight: var(--pc-font-weight-medium); color: var(--pc-semantic-text-secondary); }
+.pc-facts dd { margin: 2px 0 0; font-size: var(--pc-font-size-sm); font-weight: var(--pc-font-weight-medium); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pc-totals__total { border-top: 1px solid var(--pc-semantic-border-default); padding-top: var(--pc-space-3); font-size: var(--pc-font-size-lg); font-weight: var(--pc-font-weight-bold); color: var(--pc-semantic-text-brand); }
 .pc-totals__total dt { color: var(--pc-semantic-text-primary); }
 
 /* Invoice (INV-001): readable on screen, clean when printed or saved as PDF. */
-.pc-invoice { display: grid; gap: var(--pc-space-5); }
-.pc-invoice__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--pc-space-4); }
-.pc-invoice__brand { margin: 0; font-size: var(--pc-font-size-lg); font-weight: 700; color: var(--pc-color-navy, #0B1F3A); }
-.pc-invoice__meta h3 { margin: 0 0 var(--pc-space-2); }
+.pc-invoice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pc-space-6); }
+.pc-invoice__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--pc-space-4); padding: var(--pc-space-5) var(--pc-space-6); border-radius: var(--pc-radius-md); border-bottom: 4px solid var(--pc-semantic-nav-marker); background: var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); print-color-adjust: exact; }
+.pc-invoice__brand { margin: 0 0 var(--pc-space-1); }
+.pc-invoice__brand .pc-logo { font-size: var(--pc-font-size-xl); }
+.pc-invoice__brand .pc-logo__mark { width: 2.25rem; height: 2.25rem; }
+.pc-invoice__head .pc-invoice__seller { color: var(--pc-semantic-nav-text); font-size: var(--pc-font-size-sm); }
+.pc-invoice__title { display: grid; justify-items: end; gap: var(--pc-space-2); text-align: right; }
+.pc-invoice__title h3 { margin: 0; font-size: var(--pc-font-size-lg); overflow-wrap: anywhere; }
+.pc-invoice__parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--pc-space-6); }
+.pc-invoice__parties h4 { margin: 0 0 var(--pc-space-2); font-size: var(--pc-font-size-xs); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-secondary); }
+@media (max-width: 560px) {
+  .pc-invoice__parties { grid-template-columns: minmax(0, 1fr); }
+  .pc-invoice__title { justify-items: start; text-align: left; }
+  .pc-invoice__head { padding: var(--pc-space-4); }
+}
 /* A label and value per row, e.g. a domain's owner contact. */
 .pc-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--pc-space-1) var(--pc-space-4); margin: 0; }
 .pc-details > div { display: contents; }
 .pc-details dt { color: var(--pc-text-muted, inherit); }
 .pc-details dd { margin: 0; overflow-wrap: anywhere; }
-.pc-invoice__meta dl, .pc-invoice__totals { display: grid; grid-template-columns: auto auto; gap: var(--pc-space-1) var(--pc-space-4); margin: var(--pc-space-2) 0 0; }
-.pc-invoice__meta dd, .pc-invoice__totals dd { margin: 0; text-align: right; }
-.pc-invoice__billto h4 { margin: 0 0 var(--pc-space-1); }
-.pc-invoice__billto p { margin: 0; }
-.pc-invoice__totals { justify-content: end; }
+.pc-invoice__facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pc-space-1) var(--pc-space-4); margin: 0; font-size: var(--pc-font-size-sm); }
+.pc-invoice__facts dt { color: var(--pc-semantic-text-secondary); }
+.pc-invoice__facts dd { margin: 0; text-align: right; font-weight: var(--pc-font-weight-medium); }
+.pc-invoice__billto p { margin: 0; font-size: var(--pc-font-size-sm); }
+.pc-invoice__totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0 0 0 auto; width: 100%; max-width: 21rem; font-size: var(--pc-font-size-sm); font-variant-numeric: tabular-nums; }
+.pc-invoice__totals :is(dt, dd) { margin: 0; padding: var(--pc-space-1) var(--pc-space-3); }
+.pc-invoice__totals dt { color: var(--pc-semantic-text-secondary); }
+.pc-invoice__totals dd { text-align: right; }
+.pc-invoice__totals :is(dt, dd).pc-invoice__due { margin-top: var(--pc-space-2); padding-block: var(--pc-space-3); background: var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); font-size: var(--pc-font-size-md); font-weight: var(--pc-font-weight-semibold); print-color-adjust: exact; }
+.pc-invoice__totals dt.pc-invoice__due { border-radius: var(--pc-radius-sm) 0 0 var(--pc-radius-sm); }
+.pc-invoice__totals dd.pc-invoice__due { border-radius: 0 var(--pc-radius-sm) var(--pc-radius-sm) 0; }
 .pc-invoice__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--pc-space-3); }
 .pc-invoice__credits h4 { margin: 0 0 var(--pc-space-1); }
 .pc-invoice__credits ul { margin: 0; padding-left: var(--pc-space-5); display: grid; gap: var(--pc-space-2); }
 /* Pay an invoice (PY-6): the gateway buttons wrap on phones; never printed. */
-.pc-pay { display: grid; gap: var(--pc-space-3); padding: var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); }
+.pc-pay { display: grid; gap: var(--pc-space-3); padding: var(--pc-space-5); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-md); background: var(--pc-semantic-surface-page); }
+.pc-pay h4 { margin: 0; font-size: var(--pc-font-size-lg); }
 .pc-pay__actions { display: flex; flex-wrap: wrap; gap: var(--pc-space-3); }
 .pc-pay__option { display: flex; flex-direction: column; gap: var(--pc-space-1); }
 .pc-pay__option p { margin: 0; }
@@ -189,6 +246,27 @@
   .pc-invoice { position: absolute; inset: 0; padding: 24px; background: #fff; color: #000; }
   .pc-invoice__actions, .pc-pay, .pc-invoice__credits .pc-button { display: none; }
 }
+
+/* ---------- Staff console home ---------- */
+.pc-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pc-space-5); padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); border-bottom: 4px solid var(--pc-semantic-nav-marker); background: var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); }
+.pc-hero h1 { font-size: var(--pc-font-size-2xl); letter-spacing: -0.02em; color: inherit; }
+.pc-hero p { color: var(--pc-semantic-nav-text); font-size: var(--pc-font-size-sm); overflow-wrap: anywhere; }
+.pc-hero h2 { font-size: var(--pc-font-size-xs); font-weight: var(--pc-font-weight-medium); color: var(--pc-semantic-nav-text); margin-bottom: var(--pc-space-2); }
+.pc-hero__roles { display: flex; flex-wrap: wrap; gap: var(--pc-space-2); }
+.pc-tiles h2 { font-size: var(--pc-font-size-md); margin-bottom: var(--pc-space-3); }
+.pc-tiles ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--pc-space-4); }
+.pc-tiles li { display: grid; }
+.pc-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; align-content: start; gap: var(--pc-space-1) var(--pc-space-4); padding: var(--pc-space-5); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); background: var(--pc-semantic-surface-card); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--pc-motion-base), box-shadow var(--pc-motion-base); }
+.pc-tile:hover { border-color: var(--pc-semantic-text-brand); box-shadow: var(--pc-shadow-md); }
+.pc-tile:focus-visible { outline: none; box-shadow: var(--pc-shadow-focus); }
+.pc-tile { grid-template-rows: auto 1fr; }
+.pc-tile__icon { grid-row: span 2; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--pc-radius-md); background: var(--pc-color-blue-50); color: var(--pc-color-blue-700); }
+.pc-tile__label { font-weight: var(--pc-font-weight-semibold); }
+.pc-tile__about { font-size: var(--pc-font-size-sm); color: var(--pc-semantic-text-secondary); }
+@media (max-width: 560px) { .pc-hero { padding: var(--pc-space-5); } }
+
+/* The invoice to pay next: the one thing on the page that asks for action. */
+.pc-card.pc-card--due { border-top: 4px solid var(--pc-semantic-nav-marker); }
 
 /* Domains on an order: one per line and wrapped within the column, never a sideways scroll. */
 .pc-table-scroll .pc-table td.pc-table__items { white-space: normal; min-width: 10rem; max-width: 22rem; }

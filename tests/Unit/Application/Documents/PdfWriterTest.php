@@ -53,6 +53,46 @@ final class PdfWriterTest extends TestCase
         }
     }
 
+    public function testColoursAreNumbersOnlyAndNeverLeakIntoTheNextText(): void
+    {
+        $pdf = new PdfWriter();
+        $pdf->box(0, 0, 10, 10, color: '#0B1F3A');
+        $pdf->rule(0, 10, 20, color: '#FF6A13');
+        $pdf->text(40, 60, 'White', 9, false, 'left', null, '#FFFFFF');
+        $pdf->text(40, 80, 'Plain');
+
+        self::assertSame(
+            "0.04 0.12 0.23 rg 0 831.89 10 10 re f 0 g\n"
+            . "1 0.42 0.07 RG 0.5 w 0 821.89 m 10 821.89 l S\n"
+            . "1 1 1 rg\nBT /F1 9 Tf 40 781.89 Td (White) Tj ET\n0 g\n"
+            . "BT /F1 9 Tf 40 761.89 Td (Plain) Tj ET\n",
+            PdfInspector::streams($pdf->render())[0],
+        );
+    }
+
+    public function testTheLogoIsDrawnAsShapesAndNeverAsAnImage(): void
+    {
+        $pdf = new PdfWriter();
+        $pdf->logoMark(48, 40, 32);
+        $pdf->text(40, 80, 'After');
+        $bytes = $pdf->render();
+        $stream = PdfInspector::streams($bytes)[0];
+
+        self::assertTrue(PdfInspector::xrefIsValid($bytes));
+        self::assertStringStartsWith("q 1.0000 0 0 -1.0000 48 801.89 cm\n", $stream);
+        self::assertStringContainsString("Q\nBT /F1 9 Tf", $stream, 'the logo leaves the page state as it was');
+        self::assertStringContainsString('/ShadingType 2', $bytes);
+        foreach (['/XObject', '/Image', '/Pattern'] as $name) {
+            self::assertStringNotContainsString($name, $bytes);
+        }
+    }
+
+    public function testAnythingButAHexColourIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new PdfWriter())->text(40, 60, 'x', color: "#FFFFFF rg /JS\n");
+    }
+
     public function testNigerianLettersAndTheNairaSignAreTransliterated(): void
     {
         // Accents WinAnsi has are kept; dots below and stacked tone marks are dropped.
