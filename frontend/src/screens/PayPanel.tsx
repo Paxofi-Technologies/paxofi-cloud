@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button } from '../components';
+import { Alert, Button, GatewayLogo } from '../components';
 import { formatMoney } from '../lib/money';
 import {
   fetchPayment,
@@ -110,6 +110,7 @@ export function PayPanel({ orderId, csrfToken, fetchImpl, navigate = (url) => wi
                 : `Pay with ${GATEWAY_LABELS[gateway]}`;
               return (
                 <div key={gateway} className="pc-pay__option">
+                  <GatewayLogo gateway={gateway} decorative />
                   <Button onClick={() => void pay(gateway)} disabled={busy !== null && busy !== gateway} loading={busy === gateway}>
                     {busy === gateway ? 'Opening payment page…' : label}
                   </Button>

@@ -55,6 +55,8 @@ describe('PayPanel (PY-5, PY-6, PY-17)', () => {
     expect(screen.getByRole('button', { name: 'Pay ₦18,104.60 with Paystack' })).toBeInTheDocument();
     expect(screen.getByText('Includes a ₦367.10 payment processing fee.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pay with Flutterwave' })).toBeInTheDocument();
+    // Each choice carries the provider's logo; the button already names it, so the logo is decorative.
+    expect(document.querySelectorAll('.pc-pay__option img.pc-gateway-logo[alt=""]')).toHaveLength(2);
   });
 
   it('ignores a fee whose total does not add up', async () => {

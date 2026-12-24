@@ -77,7 +77,9 @@ describe('untrusted input stays text (PW-5, PW-6)', () => {
     const { container } = render(<App path="/search" search={`?${new URLSearchParams({ name: hostile }).toString()}`} fetchImpl={fetchImpl} navigate={vi.fn()} />);
 
     expect(screen.getByRole('textbox', { name: 'Domain name' })).toHaveValue(hostile);
-    expect(container.querySelector('img')).toBeNull();
+    // The footer's provider logos are the only images; nothing came from the address bar.
+    expect([...container.querySelectorAll('img')].map((img) => img.alt)).toEqual(['Paystack', 'Flutterwave']);
+    expect(container.querySelector('img[src="x"], [onerror]')).toBeNull();
   });
 
   it('ignores an over-long name and builds only same-origin search paths', () => {

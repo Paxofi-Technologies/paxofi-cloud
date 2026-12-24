@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, OrderItems } from '../components';
+import { Alert, Badge, Button, Card, GatewayLogos, OrderItems } from '../components';
 import { CheckIcon, GlobeIcon, ReceiptIcon } from '../components/icons';
 import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
@@ -173,6 +173,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                     )}
                     {unpaid.length > 1 && <p className="pc-small pc-muted">You have {unpaid.length} unpaid invoices.</p>}
                     <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
+                    <GatewayLogos />
                   </div>
                 </>
               ) : (
