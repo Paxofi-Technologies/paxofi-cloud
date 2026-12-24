@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, PromoLabel, TextField } from '../components';
 import { CheckIcon, SearchIcon } from '../components/icons';
 import { describeWait, postJson } from '../lib/api';
 import { addDomainToCart, fetchCart, removeFromCart, type Cart, type CartResult } from '../lib/cart';
 import { formatMoney } from '../lib/money';
+import { PageHero } from '../site/PublicLayout';
 import { DomainPriceListView } from './DomainPriceList';
 
 /** One searched name with its selling price (THREAT-MODEL-DOMAIN-SEARCH.md DS-9). Minor units only. */
@@ -214,6 +215,27 @@ export function mergeAnswers(results: readonly SearchResult[], answers: readonly
     if (a.premium) next.renew = null;
     return next;
   });
+}
+
+function SearchIntro({ visitor, children }: { visitor: boolean; children: ReactNode }) {
+  const lead = 'Search .ng, .com.ng, .com and more. Prices are for the first year.';
+  if (visitor) {
+    return (
+      <PageHero title="Find your domain">
+        <p>{lead}</p>
+        {children}
+      </PageHero>
+    );
+  }
+  return (
+    <>
+      <div>
+        <h1>Find your domain</h1>
+        <p className="pc-muted">{lead}</p>
+      </div>
+      <Card>{children}</Card>
+    </>
+  );
 }
 
 /**
@@ -430,13 +452,9 @@ export function DomainSearchScreen({
   }
 
   return (
-    <div className="pc-stack" ref={top}>
-      <div>
-        <h1>Find your domain</h1>
-        <p className="pc-muted">Search .ng, .com.ng, .com and more. Prices are for the first year.</p>
-      </div>
-
-      <Card>
+    <div className={visitor ? 'pc-publicpage' : 'pc-stack'} ref={top}>
+      {/* On the public website the title and the search box sit in the navy page band. */}
+      <SearchIntro visitor={visitor}>
         <form onSubmit={(e) => void search(e)} role="search" noValidate>
           <TextField
             label="Domain name"
@@ -454,7 +472,7 @@ export function DomainSearchScreen({
             }
           />
         </form>
-      </Card>
+      </SearchIntro>
 
       <div aria-live="polite" className="pc-stack">
         {results && (

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, Button, Logo, ResendVerification, TextField, Turnstile } from '../components';
+import { Alert, AuthLayout, Button, ResendVerification, TextField, Turnstile } from '../components';
 import { describeWait } from '../lib/api';
 import { challengeProblem, useChallengeSiteKey } from '../lib/challenge';
 import { completeSignIn } from '../lib/mfa';
@@ -95,18 +95,18 @@ export function SignInScreen({ onSignedIn, fetchImpl }: SignInScreenProps) {
 
   if (mfaStep) {
     return (
-      <AuthShell>
+      <AuthLayout>
         <MfaStep fetchImpl={fetchImpl} onSignedIn={onSignedIn} onRestart={() => setMfaStep(false)} />
-      </AuthShell>
+      </AuthLayout>
     );
   }
 
   return (
-    <AuthShell>
+    <AuthLayout>
       <form className="pc-auth__form" onSubmit={submit} noValidate>
         <div>
           <h1>Sign in</h1>
-          <p className="pc-muted">Manage your domains, hosting and servers.</p>
+          <p className="pc-muted">Manage your domains, orders and payments.</p>
         </div>
         {problem && (
           <Alert tone={problem.tone}>
@@ -132,7 +132,7 @@ export function SignInScreen({ onSignedIn, fetchImpl }: SignInScreenProps) {
           error={errors.password}
           required
         />
-        <p className="pc-auth__footer">
+        <p className="pc-auth__row">
           <a href="/reset-password">Forgot your password?</a>
         </p>
         {challenged && typeof siteKey === 'string' && (
@@ -146,29 +146,7 @@ export function SignInScreen({ onSignedIn, fetchImpl }: SignInScreenProps) {
         </p>
       </form>
       {problem?.extra}
-    </AuthShell>
-  );
-}
-
-function AuthShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="pc-auth">
-      <div className="pc-auth__panel">
-        <Logo />
-        {children}
-      </div>
-      <div className="pc-auth__aside" aria-hidden="true">
-        <div className="pc-auth__aside-inner">
-          <p className="pc-auth__eyebrow">PaxofiCloud</p>
-          <p className="pc-auth__headline">Domains, hosting and cloud servers — built for Nigerian businesses.</p>
-          <ul className="pc-auth__points">
-            <li>.ng and .com.ng domains in minutes</li>
-            <li>Pay in naira or dollars</li>
-            <li>Your account protected by strong security</li>
-          </ul>
-        </div>
-      </div>
-    </div>
+    </AuthLayout>
   );
 }
 

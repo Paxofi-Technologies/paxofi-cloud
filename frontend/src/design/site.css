@@ -7,7 +7,7 @@
  * public colour comes from the --pc-hx-* variables below, so the accent can be
  * swapped in one place.
  */
-.pc-site {
+.pc-site, .pc-auth--public {
   --pc-hx-accent: #FF6A13;
   /* Behind white text: 4.5:1. The brighter accent is for artwork and for text on navy. */
   --pc-hx-accent-fill: #D4450C;
@@ -56,6 +56,93 @@
 .pc-site__footer .pc-site__pay { display: flex; gap: var(--pc-space-2); margin-top: var(--pc-space-5); }
 .pc-site__pay li { background: #fff; border: 1px solid var(--pc-hx-accent-line); border-radius: 6px; padding: 0.35rem 0.7rem; font-weight: var(--pc-font-weight-bold); color: var(--pc-hx-ink); font-size: 0.8rem; }
 .pc-site__copyright { max-width: calc(77.5rem - 2 * var(--pc-space-6)); margin: 3rem var(--pc-space-6) 0; margin-inline: max(var(--pc-space-6), calc((100% - 77.5rem) / 2 + var(--pc-space-6))); padding-top: var(--pc-space-5); border-top: 1px solid var(--pc-hx-accent-line); text-align: center; }
+
+/* Inner public pages (search, prices, legal). The shared components take the
+ * public accent through their own tokens, so the customer portal is untouched. */
+.pc-site__main, .pc-cookie-notice, .pc-auth--public {
+  --pc-semantic-action-primary: var(--pc-hx-accent-fill);
+  --pc-semantic-action-primaryHover: var(--pc-hx-accent-hover);
+  --pc-semantic-text-link: var(--pc-hx-accent-text);
+  --pc-semantic-focus-ring: var(--pc-hx-accent-fill);
+  --pc-shadow-focus: 0 0 0 3px rgba(255, 106, 19, 0.4);
+  --pc-color-blue-50: var(--pc-hx-accent-soft);
+}
+.pc-publicpage { display: grid; grid-template-columns: minmax(var(--pc-hx-gutter, 1.5rem), 1fr) minmax(0, 74.5rem) minmax(var(--pc-hx-gutter, 1.5rem), 1fr); row-gap: 2rem; padding-bottom: 5rem; background: #fff; color: var(--pc-hx-ink); }
+.pc-publicpage > * { grid-column: 2; }
+.pc-publicpage > div:empty { display: none; }
+.pc-publicpage .pc-card { border-color: #E4E8F2; box-shadow: none; border-radius: 14px; }
+.pc-publicpage__empty { padding: 3rem 0; text-align: center; color: var(--pc-hx-muted); }
+.pc-pagehero { grid-column: 1 / -1; margin-bottom: 1rem; background: url('../site/images/hero-ground.svg') bottom / 100% 6rem no-repeat, linear-gradient(180deg, #071038 0%, #0D1F63 100%); color: #fff; }
+.pc-pagehero__inner { max-width: 77.5rem; margin: 0 auto; padding: 3.5rem 1.5rem 4.5rem; }
+.pc-pagehero h1 { color: #fff; font-size: clamp(2rem, 4.2vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; font-weight: 750; text-wrap: balance; }
+.pc-pagehero p { margin-top: 0.75rem; max-width: 38rem; color: #D5DEF8; font-size: 1.1rem; line-height: 1.55; }
+.pc-site .pc-pagehero a:focus-visible { outline-color: #fff; }
+
+/* Search band */
+.pc-pagehero form { max-width: 48rem; margin-top: 1.75rem; }
+.pc-pagehero .pc-field__control { padding: 0.5rem; background: #fff; border-radius: 12px; }
+.pc-pagehero .pc-field__control:focus-within { box-shadow: 0 0 0 4px var(--pc-hx-accent); }
+.pc-pagehero .pc-input, .pc-pagehero .pc-input:focus-visible { flex: 1; min-width: 0; min-height: 3.25rem; border: 0; box-shadow: none; font-size: 1.15rem; }
+.pc-pagehero .pc-button { min-height: 3.25rem; padding-inline: 1.9rem; font-size: 1.05rem; }
+.pc-pagehero .pc-button:focus-visible { box-shadow: 0 0 0 3px var(--pc-hx-navy); }
+.pc-pagehero .pc-field__error { color: #FFC3A1; font-size: 1rem; max-width: none; margin: 0; }
+.pc-publicpage .pc-result { padding-block: 1.25rem; }
+.pc-publicpage .pc-result__domain { font-size: 1.2rem; overflow-wrap: anywhere; }
+.pc-publicpage .pc-result__price { font-size: 1.1rem; }
+
+/* Price list */
+.pc-publicpage .pc-tldcards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; }
+.pc-publicpage .pc-tldcard { align-items: flex-start; padding: 1.5rem; border-color: var(--pc-hx-accent-line); border-radius: 12px; box-shadow: none; text-align: left; transition: border-color 0.15s, background 0.15s; }
+.pc-publicpage .pc-tldcard:hover { transform: none; border-color: var(--pc-hx-accent-fill); background: var(--pc-hx-accent-soft); }
+.pc-publicpage .pc-tldcard__name { line-height: 1.15; font-weight: 750; letter-spacing: -0.03em; color: var(--pc-hx-navy); }
+.pc-publicpage .pc-tldcard__price { margin: 0; padding: 0; background: none; color: var(--pc-hx-ink); text-align: left; font-size: 1.25rem; font-weight: 700; }
+.pc-publicpage .pc-tldcard__price small { font-size: 0.925rem; font-weight: 400; }
+.pc-publicpage .pc-tldcard__usd { position: static; color: var(--pc-hx-muted); font-size: 0.925rem; }
+.pc-publicpage .pc-pricelist__tab { min-height: 2.75rem; padding-inline: 1rem; background: #fff; border-radius: 8px; }
+.pc-publicpage .pc-pricelist__tab:hover { transform: none; }
+.pc-publicpage .pc-pricelist__tab[aria-selected='true'] { background: var(--pc-hx-accent-fill); }
+.pc-publicpage .pc-pricelist__count { opacity: 1; }
+.pc-publicpage .pc-pricelist__filter { margin: 1.25rem 0 1.75rem; }
+.pc-publicpage .pc-pricelist { font-size: 1rem; }
+.pc-publicpage .pc-pricelist th, .pc-publicpage .pc-pricelist td { padding-block: 0.9rem; }
+.pc-publicpage .pc-pricelist tbody tr:hover { background: var(--pc-hx-accent-soft); }
+.pc-publicpage .pc-pricelist__tld { min-height: 1.75rem; font-size: 1.1rem; font-weight: 700; }
+.pc-publicpage .pc-pricelist__sub { font-size: 0.875rem; }
+
+/* Legal pages: contents beside the text */
+.pc-policies { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.75rem; }
+.pc-policies a { padding: 0.6rem 1rem; border-radius: 8px; background: rgba(255, 255, 255, 0.12); color: #fff; text-decoration: none; font-weight: var(--pc-font-weight-medium); }
+.pc-policies a:hover { background: rgba(255, 255, 255, 0.22); }
+.pc-policies a[aria-current='page'] { background: #fff; color: var(--pc-hx-navy); }
+.pc-legalgrid { display: grid; grid-template-columns: 16rem minmax(0, 46rem); gap: 4.5rem; padding-top: 1rem; }
+.pc-toc { position: sticky; top: 6.5rem; align-self: start; max-height: calc(100vh - 8rem); overflow-y: auto; }
+.pc-toc h2 { margin-bottom: 0.75rem; font-size: 1rem; }
+.pc-toc ul { list-style: none; margin: 0; padding: 0; }
+.pc-toc a { display: block; padding: 0.4rem 0; color: var(--pc-hx-muted); text-decoration: none; }
+.pc-toc a:hover { color: var(--pc-hx-accent-text); text-decoration: underline; }
+.pc-publicpage .pc-legal { gap: 2.5rem; font-size: 1.05rem; line-height: 1.75; }
+.pc-publicpage .pc-legal section { scroll-margin-top: 6.5rem; }
+.pc-publicpage .pc-legal h2 { font-size: 1.45rem; letter-spacing: -0.015em; }
+
+/* Sign-in, sign-up and the other account pages. The staff console keeps the plain .pc-auth. */
+.pc-auth--public { background: #fff; color: var(--pc-hx-ink); }
+.pc-auth--public .pc-auth__panel { max-width: 29rem; }
+.pc-auth__home { --pc-semantic-text-link: #1F56E0; justify-self: start; text-decoration: none; border-radius: 4px; }
+.pc-auth__home:focus-visible { outline: 2px solid var(--pc-hx-accent); outline-offset: 3px; }
+.pc-auth--public h1 { font-size: 2.25rem; line-height: 1.15; letter-spacing: -0.03em; font-weight: 750; color: var(--pc-hx-navy); }
+.pc-auth--public .pc-auth__panel, .pc-auth--public .pc-auth__form, .pc-auth--public .pc-field { grid-template-columns: minmax(0, 1fr); }
+.pc-auth--public .pc-input { min-height: 3.1rem; }
+.pc-auth--public .pc-button--block { min-height: 3.1rem; font-size: 1.05rem; }
+.pc-auth--public .pc-checkbox input, .pc-auth--public input[type='checkbox'] { accent-color: var(--pc-hx-accent-fill); }
+.pc-auth--public .pc-auth__aside {
+  position: relative; overflow: hidden; align-content: start; padding: clamp(3rem, 12vh, 7rem) 4rem 0;
+  background: url('../site/images/hero-ground.svg') bottom / 200% 11rem no-repeat, linear-gradient(180deg, #071038 0%, #0D1F63 100%);
+}
+.pc-auth--public .pc-auth__aside-inner { position: relative; z-index: 1; max-width: 30rem; }
+.pc-auth--public .pc-auth__headline { font-size: clamp(2rem, 3.2vw, 2.9rem); line-height: 1.12; letter-spacing: -0.03em; text-wrap: balance; }
+.pc-auth--public .pc-auth__points { font-size: 1.05rem; color: #D5DEF8; }
+.pc-auth--public .pc-auth__points li::marker { color: var(--pc-hx-accent); }
+.pc-auth__art { position: absolute; right: 3rem; bottom: 2.5rem; width: auto; height: min(44vh, 26rem); }
 
 /* Shared homepage parts */
 .pc-hx-wrap { max-width: 77.5rem; margin: 0 auto; padding: 0 var(--pc-space-6); }
@@ -227,7 +314,43 @@
   .pc-hx-panel > img { display: none; }
   .pc-site__footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 860px) {
+  .pc-auth--public { align-content: start; background: linear-gradient(180deg, #071038 0, #0D1F63 15rem, #fff 15rem); }
+  .pc-auth--public .pc-auth__panel { width: calc(100% - 2rem); margin: 2rem auto; padding: 2rem 1.5rem; gap: 1.75rem; background: #fff; border: 1px solid #E4E8F2; border-radius: 16px; }
+  .pc-auth--public h1 { font-size: 1.85rem; }
+  .pc-auth--public .pc-field__control { flex-wrap: nowrap; }
+  .pc-auth--public .pc-field__control > .pc-input { flex: 1; min-width: 0; }
+  .pc-auth--public .pc-field__control > .pc-button { flex: none; }
+}
+@media (max-width: 900px) {
+  .pc-publicpage .pc-tldcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-legalgrid { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .pc-toc { position: static; max-height: none; padding: 1.25rem 1.5rem; border-radius: 12px; background: var(--pc-hx-accent-soft); }
+}
 @media (max-width: 640px) {
+  .pc-publicpage { --pc-hx-gutter: 1.25rem; padding-bottom: 3.5rem; }
+  .pc-pagehero__inner { padding: 2.5rem 1.25rem 3.25rem; }
+  .pc-pagehero .pc-field { grid-template-columns: minmax(0, 1fr); }
+  .pc-pagehero .pc-field__control { flex-wrap: nowrap; }
+  .pc-pagehero .pc-field__control > .pc-input { flex: 1; padding-inline: 0.6rem; }
+  .pc-pagehero .pc-field__control > .pc-button { flex: none; padding-inline: 1.1rem; }
+  .pc-policies { flex-wrap: nowrap; overflow-x: auto; margin-inline: -1.25rem; padding: 0.25rem 1.25rem; }
+  .pc-policies a { flex: none; }
+  .pc-publicpage .pc-card { padding: 1.25rem 1rem; }
+  .pc-publicpage .pc-card__header { flex-wrap: wrap; gap: 0.25rem 1rem; }
+  .pc-publicpage .pc-result--exact { margin-inline: -1rem; padding-inline: 1rem; }
+  .pc-publicpage .pc-result__buy { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 0.6rem; }
+  .pc-publicpage .pc-tldcards { gap: 0.75rem; }
+  .pc-publicpage .pc-tldcard { padding: 1.1rem; }
+  .pc-publicpage .pc-tldcard__name { font-size: 1.6rem; }
+  .pc-publicpage .pc-tldcard__price { font-size: 1.05rem; }
+  .pc-publicpage .pc-pricelist__tabs { flex-wrap: nowrap; overflow-x: auto; margin-inline: -1rem; padding: 0.25rem 1rem; }
+  .pc-publicpage .pc-pricelist__tab { flex: none; }
+  .pc-publicpage .pc-pricelist { font-size: 0.8125rem; }
+  .pc-publicpage .pc-pricelist th, .pc-publicpage .pc-pricelist td { padding-right: 0.5rem; }
+  .pc-publicpage .pc-pricelist__tld { font-size: 1rem; }
+  .pc-publicpage .pc-pricelist__sub { font-size: 0.8125rem; }
+  .pc-publicpage .pc-pricelist__term { display: none; }
   .pc-site__topbar p { font-size: 0.8125rem; padding-inline: 1rem; }
   .pc-hx-wrap, .pc-site__bar { padding-inline: 1.25rem; }
   .pc-hx-section { padding: 4rem 0; }
