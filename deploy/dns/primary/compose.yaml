@@ -26,7 +26,7 @@ services:
 
   mysql:
     <<: *hardening
-    image: mysql:8.4@sha256:6ea90827b1100f8f2ae306a539f86d2c264a26ed435a2a9f75551dd5c3aeb242
+    image: mysql:26.7@sha256:625f74ddf93652d9d0f8d4ea7d741b9189554a5e96d27bb770abd0902d89c6e3
     user: "999:999"
     command: ["--bind-address=127.0.0.1", "--mysqlx=OFF", "--skip-log-bin", "--innodb-buffer-pool-size=256M"]
     depends_on:
@@ -79,7 +79,7 @@ services:
   # TLS on the private address, for the provider worker only (NS-7).
   api-proxy:
     <<: *hardening
-    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     user: "101:101"
     depends_on:
       pdns: { condition: service_healthy }
