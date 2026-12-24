@@ -185,10 +185,11 @@ final readonly class DynadotClient implements DomainPriceFeed
      * response goes back for the registrar to classify.
      *
      * @param array<string, mixed>|null $json
+     * @param array<string, string|int> $query
      * @throws RegistrarWritesDisabled when the operation is a write and writes are off (DR-4)
      * @throws RegistrarUnavailable credential_missing, credential_invalid or transport
      */
-    public function call(DynadotOperation $operation, string $domain, ?array $json = null): ProviderResponse
+    public function call(DynadotOperation $operation, string $domain, ?array $json = null, array $query = []): ProviderResponse
     {
         [$method, $template, $action] = $operation->spec();
         if (!$operation->needsDomain()) {
@@ -199,13 +200,13 @@ final readonly class DynadotClient implements DomainPriceFeed
 
         $path = str_replace('{domain}', $domain, $template);
         // PV-86: the body is encoded once, by the function the HTTP client sends with, and that text is signed.
-        $body = (new ProviderRequest($method, $path, [], $json))->encodedJson() ?? '';
+        $body = (new ProviderRequest($method, $path, $query, $json))->encodedJson() ?? '';
         $requestId = ($this->requestId)();
-        $signedPath = substr($this->endpoint->url($path, []), strlen('https://' . $this->endpoint->host));
+        $signedPath = substr($this->endpoint->url($path, $query), strlen('https://' . $this->endpoint->host));
         try {
             return $this->transport->send(
                 $this->environment->baseUrl(),
-                new ProviderRequest($method, $path, [], $json, [
+                new ProviderRequest($method, $path, $query, $json, [
                     'X-Request-ID' => $requestId,
                     'X-Signature' => $credential->sign($signedPath, $requestId, $body),
                 ]),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Support;
 
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 
@@ -21,6 +22,11 @@ final class RecordingCircuit implements ProviderCircuit
     public function wait(string $provider): int
     {
         return $this->open[$provider] ?? 0;
+    }
+
+    public function state(string $provider): CircuitState
+    {
+        return $this->wait($provider) > 0 ? CircuitState::Open : CircuitState::Closed;
     }
 
     public function record(string $provider, ?JobOutcome $outcome): void

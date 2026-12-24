@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Integration;
 
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrarCircuit;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -30,7 +31,7 @@ final class RegistrarCircuitIntegrationTest extends IntegrationTestCase
         $this->audit = new InMemoryAuditLog();
         $this->logger = new RecordingLogger();
         // A fresh name per test, so no state is shared between tests or runs.
-        $this->registrar = 'test-' . bin2hex(random_bytes(6));
+        $this->registrar = 'test' . bin2hex(random_bytes(6));
     }
 
     protected function tearDown(): void
@@ -150,5 +151,20 @@ final class RegistrarCircuitIntegrationTest extends IntegrationTestCase
 
         self::assertSame(0, $circuit->wait($this->registrar), 'PV-54, PV-T35: calls go ahead');
         self::assertContains('provisioning.circuit_failed', array_column($this->logger->records, 'message'));
+    }
+
+    public function testReadingTheStateClaimsNothing(): void
+    {
+        // PV-375, PV-T165.
+        $circuit = $this->circuit();
+        self::assertSame(CircuitState::Closed, $circuit->state($this->registrar));
+        $this->failTimes($circuit, RegistrarCircuit::FAILURES_TO_OPEN);
+        self::assertSame(CircuitState::Open, $circuit->state($this->registrar));
+
+        $this->redis->delete('pc:circuit:registrar:' . $this->registrar . ':open');
+        self::assertSame([CircuitState::HalfOpen, CircuitState::HalfOpen], [$circuit->state($this->registrar), $circuit->state($this->registrar)]);
+        self::assertSame(0, $circuit->wait($this->registrar), 'the probe is still free');
+
+        self::assertSame(CircuitState::Closed, $this->circuit(new FailingRedis())->state($this->registrar), 'PV-54');
     }
 }

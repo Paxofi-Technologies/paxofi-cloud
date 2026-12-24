@@ -9,6 +9,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Application\Contracts\DomainCostStore;
@@ -22,6 +23,7 @@ use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
+use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 
 /**
@@ -39,7 +41,8 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  * unless a domain of that name is held with us, whose zone it would be.
  *
  * Section 4.37: before the loss guard, a job that is not uncertain moves to
- * the next registrar when its own is down (RegistrarFailover).
+ * the next registrar when its own is down (RegistrarFailover). Section 4.45:
+ * the name is then checked by the registrar it moved to.
  */
 final readonly class DomainRegisterHandler implements ProvisioningHandler
 {
@@ -56,6 +59,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
      * @param ProviderCircuit|null $checkCircuit PV-288: the registrar breakers, which also guard the check before registration
      * @param (\Closure(int, int): int)|null $random inclusive random integer, for tests
      * @param RegistrarFailover|null $failover section 4.37: moves the line when its registrar is down
+     * @param array<string, AvailabilityChecker> $ownChecks PV-378: registrar => its own name check, beside the default one
      */
     public function __construct(
         private RegistrationStore $store,
@@ -71,6 +75,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         private ?ProviderCircuit $checkCircuit = null,
         private ?\Closure $random = null,
         private ?RegistrarFailover $failover = null,
+        private array $ownChecks = [],
     ) {
         $byProvider = [];
         foreach ($registrars as $registrar) {
@@ -114,7 +119,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
             return JobOutcome::needsStaff('registrant_invalid');
         }
         // PV-312 to PV-318: a job that cannot have reached its registrar leaves it while it is down.
-        $moved = $this->failover?->moveIfDown($line, $this->registrars);
+        $moved = $this->failover?->moveIfDown($line, $this->registrars, fn (string $registrar): ?CircuitState => $this->nameCheckState($line->domain, $registrar));
         if ($moved !== null) {
             $line = $moved;
             $registrar = $this->registrars[$line->registrar] ?? null;
@@ -240,22 +245,56 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         return null;
     }
 
-    /** PV-72 to PV-75: null only for an available, non-premium answer for this name. */
+    /** PV-72 to PV-75, PV-378: null only for an available, non-premium answer for this name. */
     private function stillAvailable(RegistrationLine $line): ?JobOutcome
     {
-        if ($this->availability === null) {
+        $checks = $this->checksFor($line->domain, $line->registrar, $this->hasMoved($line));
+        if ($checks === []) {
             return JobOutcome::needsStaff('availability_unchecked');
         }
-        // PV-288, PV-289: the check waits behind the breaker of the registrar that answers it, keeping its attempt.
-        $checkedBy = RoutedAvailabilityChecker::checkedBy($line->domain);
-        $wait = $this->checkCircuit?->wait($checkedBy) ?? 0;
-        if ($wait > 0) {
-            $spread = ($this->random ?? static fn (int $min, int $max): int => random_int($min, $max))(0, CircuitBreakingRegistrar::MAX_SPREAD_SECONDS);
+        $circuit = $this->checkCircuit();
+        $undecided = null;
+        $shortest = null;
+        foreach ($checks as $checkedBy => $check) {
+            // PV-288, PV-289: a check waits behind the breakers of the registrar that answers it.
+            $wait = $circuit?->wait($checkedBy) ?? 0;
+            if ($wait > 0) {
+                $shortest = min($shortest ?? $wait, $wait);
+                continue;
+            }
+            $answer = $this->ask($check, $checkedBy, $line->domain, $circuit);
+            if ($answer instanceof JobOutcome) {
+                $undecided ??= $answer;
+                continue;
+            }
+            if ($answer->premium) {
+                $this->premiumHold($line, $answer->premiumCost);
 
-            return JobOutcome::deferred(CircuitBreakingRegistrar::CODE, $wait + $spread);
+                return JobOutcome::needsStaff('premium_name');
+            }
+            // PV-74: nothing was sent for this job, so a taken name is refunded; never looked up in our account.
+            if ($answer->status !== 'unknown') {
+                return match ($answer->status) {
+                    'available' => null,
+                    'taken' => JobOutcome::failed('domain_taken'),
+                    default => JobOutcome::failed('domain_unavailable'),
+                };
+            }
+            $undecided ??= JobOutcome::retry('availability_unknown');
         }
+        if ($undecided !== null) {
+            return $undecided;
+        }
+        $spread = ($this->random ?? static fn (int $min, int $max): int => random_int($min, $max))(0, CircuitBreakingRegistrar::MAX_SPREAD_SECONDS);
+
+        return JobOutcome::deferred(CircuitBreakingRegistrar::CODE, ($shortest ?? 0) + $spread);
+    }
+
+    /** One check's answer for the name, or the outcome when it gave none (PV-75, PV-290). */
+    private function ask(AvailabilityChecker $check, string $checkedBy, string $domain, ?ProviderCircuit $circuit): AvailabilityAnswer|JobOutcome
+    {
         try {
-            $answer = $this->availability->checkAvailability([$line->domain])[$line->domain] ?? null;
+            $answer = $check->checkAvailability([$domain])[$domain] ?? null;
         } catch (RegistrarUnavailable $e) {
             // PV-290: an outage counts against the breaker; a credential problem does not.
             $failure = match ($e->reason) {
@@ -266,7 +305,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
                 default => null,
             };
             if ($failure !== null) {
-                $this->checkCircuit?->record($checkedBy, JobOutcome::retry($failure));
+                $circuit?->record($checkedBy, JobOutcome::retry($failure));
             }
 
             return match (true) {
@@ -278,23 +317,44 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
             return JobOutcome::retry('availability_unknown');
         }
         // PV-290: the registrar answered, whatever it said about the name.
-        $this->checkCircuit?->record($checkedBy, JobOutcome::succeeded());
-        if ($answer === null) {
-            return JobOutcome::needsStaff('availability_unchecked');
-        }
-        if ($answer->premium) {
-            $this->premiumHold($line, $answer->premiumCost);
+        $circuit?->record($checkedBy, JobOutcome::succeeded());
 
-            return JobOutcome::needsStaff('premium_name');
+        return $answer ?? JobOutcome::needsStaff('availability_unchecked');
+    }
+
+    /**
+     * PV-378: the checks that can answer this name for a registrar, in the order they are asked.
+     *
+     * @return array<string, AvailabilityChecker> the registrar that answers => its check
+     */
+    private function checksFor(string $domain, string $registrar, bool $moved): array
+    {
+        $default = $this->availability === null ? [] : [RoutedAvailabilityChecker::checkedBy($domain) => $this->availability];
+        $own = isset($this->ownChecks[$registrar]) ? [$registrar => $this->ownChecks[$registrar]] : [];
+
+        return $moved ? $own + $default : $default + $own;
+    }
+
+    /** PV-376, PV-377: the best breaker state among a registrar's checks, or null when none is connected. */
+    private function nameCheckState(string $domain, string $registrar): ?CircuitState
+    {
+        $best = null;
+        foreach (array_keys($this->checksFor($domain, $registrar, false)) as $checkedBy) {
+            $state = $this->checkCircuit()?->state($checkedBy) ?? CircuitState::Closed;
+            $best = $best?->better($state) ?? $state;
         }
 
-        // PV-74: nothing was sent for this job, so a taken name is refunded; never looked up in our account.
-        return match ($answer->status) {
-            'available' => null,
-            'taken' => JobOutcome::failed('domain_taken'),
-            'unavailable' => JobOutcome::failed('domain_unavailable'),
-            default => JobOutcome::retry('availability_unknown'),
-        };
+        return $best;
+    }
+
+    private function checkCircuit(): ?ProviderCircuit
+    {
+        return $this->checkCircuit === null ? null : new OperationCircuit($this->checkCircuit, OperationCircuit::CHECK);
+    }
+
+    private function hasMoved(RegistrationLine $line): bool
+    {
+        return isset($this->ownChecks[$line->registrar]) && $this->store->failedOverFrom($line->orderId, $line->lineNo) !== [];
     }
 
     private function premiumHold(RegistrationLine $line, ?CostAmount $cost): void

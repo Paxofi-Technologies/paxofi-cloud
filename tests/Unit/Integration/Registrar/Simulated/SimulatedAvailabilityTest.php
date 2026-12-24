@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Simulated;
 
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
+use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
 use PHPUnit\Framework\TestCase;
@@ -47,5 +48,13 @@ final class SimulatedAvailabilityTest extends TestCase
         $answers = (new SimulatedAvailability(null, 'staging'))->checkAvailability(['example.com.ng']);
 
         self::assertSame(['available', false], [$answers['example.com.ng']->status, $answers['example.com.ng']->premium]);
+    }
+
+    public function testAnOutageOfTheDefaultCheckCanBeShown(): void
+    {
+        // PV-382: a registrar's own check still answers.
+        self::assertSame('available', (new SimulatedAvailability(null, 'staging', false))->checkAvailability(['simulate-check-down-a.com'])['simulate-check-down-a.com']->status);
+        $this->expectException(RegistrarUnavailable::class);
+        (new SimulatedAvailability(null, 'staging'))->checkAvailability(['simulate-check-down-a.com']);
     }
 }

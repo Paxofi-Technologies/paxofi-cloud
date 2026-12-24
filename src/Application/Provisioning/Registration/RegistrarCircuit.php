@@ -10,12 +10,14 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 
 /**
- * One circuit breaker per registrar, shared by every worker through Redis
+ * One circuit breaker per registrar, and one per registrar and operation
+ * (`namecheap-register`, PV-374), shared by every worker through Redis
  * (THREAT-MODEL-PROVISIONING.md PV-49 to PV-55). Each step is one Lua
  * script, so two workers can never both open, or both probe, at once.
  * Redis faults fail open: the call goes ahead and the fault is logged.
@@ -47,6 +49,17 @@ final readonly class RegistrarCircuit implements ProviderCircuit
           return 0
         end
         return tonumber(ARGV[3])
+        LUA;
+
+    /** Returns a CircuitState value and claims nothing (PV-375). KEYS: open, failures. ARGV: threshold. */
+    private const string STATE = <<<'LUA'
+        if redis.call('EXISTS', KEYS[1]) == 1 then
+          return 2
+        end
+        if tonumber(redis.call('GET', KEYS[2]) or '0') >= tonumber(ARGV[1]) then
+          return 1
+        end
+        return 0
         LUA;
 
     /**
@@ -101,6 +114,20 @@ final readonly class RegistrarCircuit implements ProviderCircuit
         }
     }
 
+    /** PV-375: reads the breaker without claiming the probe; a Redis fault reads as closed (PV-54). */
+    public function state(string $provider): CircuitState
+    {
+        try {
+            $reply = $this->redis->evaluate(self::STATE, $this->keys($provider, 'open', 'failures'), [(string) self::FAILURES_TO_OPEN]);
+
+            return is_numeric($reply) ? CircuitState::from((int) $reply) : throw new \UnexpectedValueException('Unexpected breaker reply.');
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.circuit_failed', ['registrar' => $provider, 'error' => $e::class]);
+
+            return CircuitState::Closed;
+        }
+    }
+
     /** PV-50: record what one call to the registrar returned; null when the adapter threw. */
     public function record(string $provider, ?JobOutcome $outcome): void
     {
@@ -132,10 +159,16 @@ final readonly class RegistrarCircuit implements ProviderCircuit
             return;
         }
         // PV-55: opened just now, by this worker only (the script decides atomically).
-        $details = ['registrar' => $registrar, 'open_seconds' => $seconds, 'level' => (int) $reply[2]];
+        // PV-374: a registrar code has no dash; what follows one is the operation.
+        $parts = explode('-', $registrar, 2);
+        $name = $parts[0];
+        $details = ['registrar' => $name, 'open_seconds' => $seconds, 'level' => (int) $reply[2]];
+        if (isset($parts[1])) {
+            $details['operation'] = $parts[1];
+        }
         $this->logger->warning('provisioning.circuit_opened', $details);
         $this->audit->record(AuditEventType::PROVISIONING_CIRCUIT_OPENED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), details: $details);
-        $this->alerts?->registrarUnavailable($registrar, $seconds);
+        $this->alerts?->registrarUnavailable($name, $seconds);
     }
 
     private function answered(string $registrar): void

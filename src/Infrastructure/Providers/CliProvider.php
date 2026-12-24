@@ -160,15 +160,18 @@ use PaxofiCloud\Infrastructure\Registrar\MysqlProviderSyncRequests;
 use PaxofiCloud\Integration\Provider\Http\ProviderHttpClient;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiEnvironment;
+use PaxofiCloud\Integration\Registrar\Dynadot\DynadotAvailability;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotClient;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotEnvironment;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipAvailability;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRegistrar;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
 use PaxofiCloud\Infrastructure\Registrar\MysqlApiCheckStore;
+use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapAvailability;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapClient;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapEnvironment;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapRegistrar;
@@ -519,6 +522,33 @@ final readonly class CliProvider implements Provider
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
                     $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit, Resolve::get($c, SwitchReader::class));
+                    // PV-77: registration gets its own client, with the normal 1 MiB cap (the 16 MiB cap is for the price sheet only).
+                    $namecheap = new NamecheapClient(
+                        $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint(NamecheapEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap]]),
+                        $credentials,
+                        ProviderConnection::Namecheap->credentialId(ProviderConnection::environmentFor($appEnv)),
+                        NamecheapEnvironment::Live,
+                        $guard,
+                    );
+                    // PV-85, PV-92: the live Dynadot API, with its own client for the longer register call.
+                    $dynadot = new DynadotClient(
+                        $calls->watch(new ProviderHttpClient([DynadotClient::endpoint(DynadotEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[DynadotClient::endpoint(DynadotEnvironment::Live), MonitoredService::Dynadot]]),
+                        $credentials,
+                        ProviderConnection::Dynadot->credentialId(ProviderConnection::environmentFor($appEnv)),
+                        DynadotEnvironment::Live,
+                        $guard,
+                        static function (int $milliseconds): void {
+                            usleep($milliseconds * 1000);
+                        },
+                        DynadotSignature::requestId(...),
+                    );
+                    // PV-93, PV-101: Spaceship registration with its own client for the longer register call.
+                    $spaceship = new SpaceshipClient(
+                        $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                        $credentials,
+                        ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                        $guard,
+                    );
                     $registrars = [
                         new DomainNameApiRegistrar($domainNameApi($credentials, $guard)),
                         new Go54Registrar(new Go54Client(
@@ -529,36 +559,18 @@ final readonly class CliProvider implements Provider
                             $guard,
                             new SystemClock(),
                         )),
-                        // PV-77: registration gets its own client, with the normal 1 MiB cap (the 16 MiB cap is for the price sheet only).
-                        new NamecheapRegistrar(new NamecheapClient(
-                            $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint(NamecheapEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap]]),
-                            $credentials,
-                            ProviderConnection::Namecheap->credentialId(ProviderConnection::environmentFor($appEnv)),
-                            NamecheapEnvironment::Live,
-                            $guard,
-                        )),
-                        // PV-85, PV-92: the live Dynadot API, with its own client for the longer register call.
-                        new DynadotRegistrar(new DynadotClient(
-                            $calls->watch(new ProviderHttpClient([DynadotClient::endpoint(DynadotEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: 1_048_576), [[DynadotClient::endpoint(DynadotEnvironment::Live), MonitoredService::Dynadot]]),
-                            $credentials,
-                            ProviderConnection::Dynadot->credentialId(ProviderConnection::environmentFor($appEnv)),
-                            DynadotEnvironment::Live,
-                            $guard,
-                            static function (int $milliseconds): void {
-                                usleep($milliseconds * 1000);
-                            },
-                            DynadotSignature::requestId(...),
-                        )),
-                        // PV-93, PV-101: Spaceship registration with its own client for the longer register call.
-                        new SpaceshipRegistrar(new SpaceshipClient(
-                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 60_000, maxResponseBytes: SpaceshipClient::MAX_RESPONSE_BYTES), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
-                            $credentials,
-                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
-                            $guard,
-                        )),
+                        new NamecheapRegistrar($namecheap),
+                        new DynadotRegistrar($dynadot),
+                        new SpaceshipRegistrar($spaceship),
                     ];
                     // PV-72: the same check customer search uses, asked once more just before buying.
                     $availability = $availabilityChecker();
+                    // PV-378: after a failover the new registrar checks the name itself. go54 has no approved check (GO-16).
+                    $ownChecks = [
+                        NamecheapClient::PROVIDER => new NamecheapAvailability($namecheap),
+                        DynadotClient::PROVIDER => new DynadotAvailability($dynadot),
+                        SpaceshipClient::PROVIDER => new SpaceshipAvailability($spaceship),
+                    ];
                 } else {
                     $registrars = [
                         new SimulatedRegistrar(DomainNameApiClient::PROVIDER, $appEnv),
@@ -569,6 +581,8 @@ final readonly class CliProvider implements Provider
                     ];
                     // PV-76: the real check where connected, with the simulate-premium- and simulate-taken- names answered here.
                     $availability = new SimulatedAvailability($availabilityChecker(), $appEnv);
+                    // PV-382: the own checks are simulated too.
+                    $ownChecks = array_fill_keys([NamecheapClient::PROVIDER, DynadotClient::PROVIDER, SpaceshipClient::PROVIDER], new SimulatedAvailability(null, $appEnv, false));
                 }
 
                 $privacyChangers = $registrars;
@@ -654,6 +668,7 @@ final readonly class CliProvider implements Provider
                             $alerts->registrarFailover($from, $to);
                         },
                     ),
+                    $ownChecks,
                 );
             };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.

@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
 enum SpaceshipOperation: string
 {
     case DomainPricing = 'domain_pricing';
+    case DomainAvailable = 'domain_available';
     case ContactSave = 'contact_save';
     case DomainCreate = 'domain_create';
     case DomainInfo = 'domain_info';
@@ -29,6 +30,8 @@ enum SpaceshipOperation: string
     {
         return match ($this) {
             self::DomainPricing => ['GET', '/domains/{domain}/pricing', RegistrarAction::Availability],
+            // THREAT-MODEL-PROVISIONING.md PV-379: is the name free; buys nothing.
+            self::DomainAvailable => ['GET', '/domains/{domain}/available', RegistrarAction::Availability],
             self::ContactSave => ['PUT', '/contacts', RegistrarAction::Contacts],
             self::DomainCreate => ['POST', '/domains/{domain}', RegistrarAction::Register],
             self::DomainInfo => ['GET', '/domains/{domain}', RegistrarAction::DomainDetails],

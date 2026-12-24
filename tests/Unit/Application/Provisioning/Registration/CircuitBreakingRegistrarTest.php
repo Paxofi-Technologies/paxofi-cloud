@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Application\Provisioning\Registration;
 
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -60,6 +61,11 @@ final class CircuitBreakingRegistrarTest extends TestCase
             public function wait(string $provider): int
             {
                 return $this->test->wait;
+            }
+
+            public function state(string $provider): CircuitState
+            {
+                return $this->test->wait > 0 ? CircuitState::Open : CircuitState::Closed;
             }
 
             public function record(string $provider, ?JobOutcome $outcome): void
