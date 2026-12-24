@@ -78,7 +78,7 @@ final readonly class PowerDnsZones implements DnsZones
 
         return $this->write(DnsWriteAction::CreateZone, ProviderRequest::post(self::ZONES, [
             'name' => $zone . '.',
-            // A primary zone: PowerDNS notifies the public secondaries, which pick it up as autosecondaries (ADR-003 rule 2).
+            // A primary zone: the primary lists it in its catalog zone, which the public servers follow (ADR-003 rule 2).
             'kind' => 'Master',
             // ADR-003 rule 2: the same branded name servers for every zone.
             'nameservers' => array_map(static fn (string $host): string => $host . '.', OurNameServers::HOSTS),

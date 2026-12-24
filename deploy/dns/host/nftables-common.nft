@@ -1,0 +1,16 @@
+# Shared by all four servers (NS-1, NS-8). host/up.sh fills in the addresses
+# and loads this file together with the one for the server's role. Only our own
+# table is replaced; Docker's rules are left alone.
+table inet paxofi_dns
+delete table inet paxofi_dns
+table inet paxofi_dns {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    # The metadata service holds this server's secrets: root only.
+    ip daddr 169.254.169.254 meta skuid != 0 drop
+  }
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    ip daddr 169.254.169.254 drop
+  }
+}

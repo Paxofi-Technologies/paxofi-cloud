@@ -1,0 +1,190 @@
+name: PaxofiCloud DNS Servers
+
+# ns1 to ns3 and the hidden primary (ADR-003, THREAT-MODEL-DNS-SERVERS.md).
+# Pull requests test everything without creating a server. Creating or changing
+# servers happens only by running this workflow by hand on main, after the
+# CEO's approval of the "production" environment.
+
+on:
+  pull_request:
+    paths:
+      - "infra/dns/**"
+      - "deploy/dns/**"
+      - ".github/workflows/infra-dns.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/dns/**"
+      - "deploy/dns/**"
+      - ".github/workflows/infra-dns.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan = show changes only; apply = change the servers, one at a time. There is no destroy action."
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+# Never run two at once and never cancel one mid-apply.
+concurrency:
+  group: infra-dns-${{ github.event_name == 'workflow_dispatch' && 'servers' || github.ref }}
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: "1.13.1"
+  TOFU_SHA256: "378ada19d4bc70c43732004e8159be771b23b9a5afdf059e5f8a2b3fa2c70a69"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  validate:
+    name: DNS infrastructure validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install OpenTofu (checksum verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/tofu.tgz" \
+            "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.tar.gz"
+          echo "${TOFU_SHA256}  $RUNNER_TEMP/tofu.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/tofu.tgz" -C "$RUNNER_TEMP" tofu
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Format check
+        run: tofu fmt -check -recursive -diff infra/dns
+
+      - name: Validate and test (no backend, no credentials, made-up providers)
+        working-directory: infra/dns
+        env:
+          # Placeholders only: nothing here contacts Hetzner, Cloudflare or the state bucket.
+          TF_VAR_state_passphrase: validate-only-placeholder-not-a-real-passphrase
+          TF_VAR_hcloud_token: validate-only-placeholder
+        run: |
+          tofu init -backend=false -lockfile=readonly
+          tofu validate
+          tofu test
+
+      - name: The rollout goes one server at a time and stops on trouble
+        run: infra/dns/tests/roll-test.sh
+
+  servers:
+    name: DNS servers test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bind9-dnsutils nftables age
+
+      - name: Images are pinned by digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          unpinned="$(grep -hE '^ +image: ' deploy/dns/*/compose.yaml | grep -v '@sha256:' || true)"
+          if [ -n "$unpinned" ]; then echo "::error::Unpinned images: $unpinned"; exit 1; fi
+
+      - name: Build all four servers, attack them and stop them one by one
+        run: deploy/dns/test/run.sh
+
+  deploy:
+    name: DNS servers ${{ inputs.action }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [validate, servers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Production secrets, main only, CEO approval before the job starts.
+    environment: production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install OpenTofu (checksum verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/tofu.tgz" \
+            "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.tar.gz"
+          echo "${TOFU_SHA256}  $RUNNER_TEMP/tofu.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/tofu.tgz" -C "$RUNNER_TEMP" tofu
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Install dig
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bind9-dnsutils
+
+      - name: Plan or roll out (summary only)
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_S3_SECRET_ACCESS_KEY }}
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
+          STATE_S3_ENDPOINT: ${{ secrets.STATE_S3_ENDPOINT }}
+          TF_VAR_api_key: ${{ secrets.DNS_API_KEY }}
+          # A bucket and token of their own; the account address and the
+          # offline public key are the platform backup's (NS-12).
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          DNS_BACKUP_S3_BUCKET: ${{ vars.DNS_BACKUP_S3_BUCKET }}
+          DNS_BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.DNS_BACKUP_S3_ACCESS_KEY_ID }}
+          DNS_BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.DNS_BACKUP_S3_SECRET_ACCESS_KEY }}
+          # Optional: another Hetzner server type.
+          DNS_SERVER_TYPE: ${{ vars.DNS_SERVER_TYPE }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in TF_VAR_hcloud_token CLOUDFLARE_API_TOKEN TF_VAR_state_passphrase AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
+                      STATE_BUCKET STATE_S3_ENDPOINT BACKUP_S3_ENDPOINT BACKUP_AGE_RECIPIENT; do
+            if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the production environment"; missing=1; fi
+          done
+          [ -n "${TF_VAR_api_key:-}" ] || { echo "::error::DNS_API_KEY is not set in the production environment"; missing=1; }
+          for name in DNS_BACKUP_S3_BUCKET DNS_BACKUP_S3_ACCESS_KEY_ID DNS_BACKUP_S3_SECRET_ACCESS_KEY; do
+            if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the production environment"; missing=1; fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          TF_VAR_backup="$(jq -nc '{endpoint: env.BACKUP_S3_ENDPOINT, bucket: env.DNS_BACKUP_S3_BUCKET, access_key_id: env.DNS_BACKUP_S3_ACCESS_KEY_ID, secret_access_key: env.DNS_BACKUP_S3_SECRET_ACCESS_KEY, age_recipient: env.BACKUP_AGE_RECIPIENT}')"
+          export TF_VAR_backup
+          if [ -n "${DNS_SERVER_TYPE:-}" ]; then export TF_VAR_server_type="$DNS_SERVER_TYPE"; fi
+
+          cd infra/dns
+          umask 077
+          printf 'bucket = "%s"\nendpoints = { s3 = "%s" }\n' "$STATE_BUCKET" "$STATE_S3_ENDPOINT" > backend.hcl
+          tofu init -backend-config=backend.hcl -lockfile=readonly > "$RUNNER_TEMP/init.log" 2>&1 || { echo "::error::tofu init failed"; ./error-summary.sh "$RUNNER_TEMP/init.log"; exit 1; }
+          ./roll.sh "$ACTION"
+          if [ "$ACTION" = apply ]; then
+            # Both are public by nature: the addresses are registered at the
+            # registry, and a CA certificate is not a secret.
+            {
+              echo "### Name server addresses to register"
+              echo "| Name | IPv4 | IPv6 |"; echo "|---|---|---|"
+              tofu output -json name_servers | jq -r 'to_entries[] | "| \(.key).paxoficloud.com | \(.value.ipv4) | \(.value.ipv6) |"'
+              echo; echo "### DNS API certificate authority (public)"
+              echo '```'; tofu output -raw api_ca_certificate; echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Remove local files
+        if: always()
+        run: rm -f infra/dns/tfplan infra/dns/backend.hcl "$RUNNER_TEMP/init.log"

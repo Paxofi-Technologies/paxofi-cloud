@@ -1,0 +1,25 @@
+table inet paxofi_dns {
+  # Questions over UDP are not connection-tracked, so a flood cannot fill the
+  # tracking table (NS-T4).
+  chain untracked_in {
+    type filter hook prerouting priority raw; policy accept;
+    ip daddr @PUBLIC_IPV4@ udp dport 53 notrack
+    ip6 daddr @PUBLIC_IPV6@ udp dport 53 notrack
+  }
+  chain untracked_out {
+    type filter hook output priority raw; policy accept;
+    ip saddr @PUBLIC_IPV4@ udp sport 53 notrack
+    ip6 saddr @PUBLIC_IPV6@ udp sport 53 notrack
+  }
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif lo accept
+    ip daddr @PUBLIC_IPV4@ meta l4proto { tcp, udp } th dport 53 accept
+    ip6 daddr @PUBLIC_IPV6@ meta l4proto { tcp, udp } th dport 53 accept
+    ct state established,related accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp sport 67 udp dport 68 accept
+    # Change notices from the primary.
+    ip saddr @PRIMARY_IP@ ip daddr @PRIVATE_IP@ meta l4proto { tcp, udp } th dport 5300 accept
+  }
+}
