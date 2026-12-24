@@ -168,10 +168,12 @@ python3 -I - "$work" <<'PY' &
 import http.server, ssl, sys
 work = sys.argv[1]
 class Bucket(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def do_PUT(self):
         assert self.path.startswith("/dns-backups/dns/") and self.headers["Authorization"].startswith("AWS4-HMAC-SHA256")
         open(work + "/uploaded", "wb").write(self.rfile.read(int(self.headers["Content-Length"])))
-        self.send_response(200); self.end_headers()
+        self.send_response(200); self.send_header("Content-Length", "0"); self.send_header("Connection", "close"); self.end_headers()
+        self.wfile.flush(); self.connection = self.connection.unwrap()
     def log_message(self, *a): pass
 server = http.server.HTTPServer(("127.0.0.1", 19443), Bucket)
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.load_cert_chain(work + "/tls/bucket.crt", work + "/tls/bucket.key")
