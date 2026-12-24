@@ -2118,7 +2118,7 @@ export async function fetchEmailDeliveryEvents(id: string, fetchImpl: typeof fet
 export interface ServiceStatusRow {
   key: string;
   label: string;
-  group: 'registrars' | 'payments' | 'email' | 'other';
+  group: 'registrars' | 'payments' | 'email' | 'dns' | 'other';
   status: 'down' | 'access_refused' | 'rate_limited' | 'errors' | 'working' | 'idle';
   lastAt: string | null;
   lastOutcome: string | null;
@@ -2150,7 +2150,7 @@ export interface ServiceCheckRun {
 
 export type ServiceStatusResult = { kind: 'loaded'; services: ServiceStatusRow[]; check: ServiceCheckRun | null } | { kind: 'forbidden' } | { kind: 'failed' };
 
-const SERVICE_GROUPS = ['registrars', 'payments', 'email', 'other'] as const;
+const SERVICE_GROUPS = ['registrars', 'payments', 'email', 'dns', 'other'] as const;
 const SERVICE_STATES = ['down', 'access_refused', 'rate_limited', 'errors', 'working', 'idle'] as const;
 
 function serviceRow(value: unknown): ServiceStatusRow | null {

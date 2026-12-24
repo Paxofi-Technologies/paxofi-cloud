@@ -88,7 +88,7 @@ final class ServiceStatusTest extends TestCase
         self::assertSame('down', $paystack['status']);
         self::assertSame('payments', $paystack['group']);
         self::assertSame(502, $paystack['last_code']);
-        self::assertSame(['ok' => 40, 'answered' => 0, 'auth_refused' => 0, 'rate_limited' => 0, 'server_error' => 4, 'no_response' => 0], $paystack['day']);
+        self::assertSame(['ok' => 40, 'answered' => 0, 'auth_refused' => 0, 'rate_limited' => 0, 'server_error' => 4, 'no_response' => 0, 'old_data' => 0], $paystack['day']);
         self::assertSame(gmdate(\DATE_ATOM, self::NOW - 30), $paystack['last_at']);
         self::assertNull($overview['check']);
     }
@@ -110,10 +110,11 @@ final class ServiceStatusTest extends TestCase
         $check = $this->service()->requestCheck(self::FINANCE, AuditFixtures::client());
 
         self::assertFalse($check['finished']);
-        self::assertSame(count(MonitoredService::cases()), $check['remaining']);
+        self::assertSame(count(MonitoredService::overHttps()), $check['remaining']);
         $run = ServiceStatus::run($this->redis);
         self::assertNotNull($run);
-        self::assertSame(array_column(MonitoredService::cases(), 'value'), $run['pending']);
+        self::assertSame(array_column(MonitoredService::overHttps(), 'value'), $run['pending']);
+        self::assertNotContains('ns1', $run['pending'], 'SS-18: name servers do not speak HTTPS');
         self::assertSame(ServiceStatus::RUN_TTL, $this->redis->ttl[ServiceStatus::RUN]);
         $event = $this->audit->events[0];
         self::assertSame(AuditEventType::SERVICE_STATUS_CHECK_REQUESTED, $event->type);
@@ -158,7 +159,7 @@ final class ServiceStatusTest extends TestCase
 
         $check = $this->service()->requestCheck(self::FINANCE, AuditFixtures::client());
 
-        self::assertSame(count(MonitoredService::cases()), $check['remaining']);
+        self::assertSame(count(MonitoredService::overHttps()), $check['remaining']);
     }
 
     public function testMoreThanFiveChecksAnHourPerStaffMemberAreRefused(): void

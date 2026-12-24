@@ -65,6 +65,26 @@ describe('ServiceStatusPage (THREAT-MODEL-SERVICE-STATUS.md SS-5 to SS-8)', () =
     expect(within(table.getByRole('row', { name: /^Resend/ })).getByText('Not used in 24 hours')).toBeInTheDocument();
   });
 
+  it('shows our own DNS servers and their backup in a group of their own', async () => {
+    const at = '2026-12-12T13:19:00+00:00';
+    const services = [
+      row('ns1', 'DNS server ns1.paxoficloud.com', 'dns', 'working', { last_at: at, last_outcome: 'ok', last_ms: 21, last_ok_at: at, day: day(1440) }),
+      row('ns2', 'DNS server ns2.paxoficloud.com', 'dns', 'down', { last_at: at, last_outcome: 'old_data', last_fail_at: at, last_fail_outcome: 'old_data', outages_in_row: 3, day: { ...day(1400), old_data: 3 } }),
+      row('dns_backup', 'Nightly DNS backup', 'dns', 'idle'),
+    ];
+    const check = { started_at: at, finished: false, abandoned: false, remaining: 2, results: {} };
+    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { services, check }))) as unknown as typeof fetch;
+    render(<ServiceStatusPage session={session} fetchImpl={fetchImpl} />);
+
+    const table = within(await screen.findByRole('table'));
+    expect(table.getByRole('columnheader', { name: 'Our DNS servers' })).toBeInTheDocument();
+    const ns2 = within(table.getByRole('row', { name: /ns2/ }));
+    expect(ns2.getAllByText(/Out of date/).length).toBeGreaterThan(0);
+    expect(ns2.getByText('1400 OK · 3 failed')).toBeInTheDocument();
+    expect(within(table.getByRole('row', { name: /^Nightly DNS backup/ })).getByText('Not checked yet')).toBeInTheDocument();
+    expect(table.queryByText('Checking…')).not.toBeInTheDocument();
+  });
+
   it('starts Check now with the CSRF token and shows each result as it arrives', async () => {
     let started = false;
     const fetchImpl = vi.fn((_url: string, init?: RequestInit) => {
