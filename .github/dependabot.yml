@@ -39,3 +39,8 @@ updates:
     groups:
       dns-servers:
         patterns: ["*"]
+    ignore:
+      # MySQL stays on the 8.4 LTS line the whole platform runs. A new major
+      # (26.7 broke the nightly backup) is a planned move, not a routine bump.
+      - dependency-name: mysql
+        update-types: ["version-update:semver-major"]
