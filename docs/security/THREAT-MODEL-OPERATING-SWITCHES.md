@@ -60,6 +60,12 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-11 | **Every change is visible.** Each request, approval, turn-on, turn-off, cancellation and expiry is audited (`operations.switch_*`) and emailed to every active staff member with `operations.switches.manage`. The console shows each switch's state, who changed it last and the history. |
 | OS-12 | **Same rules on staging.** Staging shows the same page, so it can be tried, but its ceilings are off (DR-4: writes are impossible outside production), so a switch there changes nothing real. |
 | OS-13 | **Moving the code lists.** Today a registrar in a code list is live in production. When this ships, the live state of each existing entry (renewals at five registrars) is carried over as **on** by the migration, so nothing that works today stops. Transfers and transfer out start **off** (their lists are empty today). |
+| OS-14 | **New domain orders, per registrar, with four settings** (CEO request, 24 Dec 2026). The switch `new_orders` has a setting instead of on or off. **On**: may be chosen for new orders; when several are on, the domain pricing choice (DX-3) picks the cheapest. **Backup only**: never chosen for a new order, but may receive one by failover (provisioning PV-315). **Off**: never chosen and never a backup; orders already paid for at that registrar still complete there. **Paused**: as Off, and paid orders not yet sent to that registrar also wait. It covers new registrations only: renewals, transfers and contact changes keep their own switches, and existing domains keep their registrar. |
+| OS-15 | **go54 has two scopes.** `go54-ng` covers Nigerian extensions (`ng` and `*.ng`) and `go54` every other extension, so go54 can sell one without the other. The scope is worked out in code from the registrar and the extension (`OrderScope::of`), never from staff input. `go54-ng` cannot be Backup only, because no other registrar may sell these extensions (GO-13). No setting lets another registrar sell them: GO-13 is applied after this switch and is unchanged. |
+| OS-16 | **Tighter is one person, looser is two.** The order from loosest to tightest is On, Backup only, Off, Paused. A change to a tighter setting is made by one person at once (as OS-6) and cancels any open request (OS-T8). A change to a looser one is a request that a different person approves (as OS-7). Leaving Paused therefore always takes two people, including to Off, because it lets held orders spend money again. The server decides which applies; the console only explains it. |
+| OS-17 | **Where it is read.** Customer prices, search, basket and checkout take their registrar from one quote (`ExtensionQuotes`), which drops the offers of every registrar that is not On before choosing. An extension with no offer left is not sold. A staff pin (DX-3) to a registrar that is not On is unavailable, and the cheapest On registrar is used. Failover considers only On and Backup only registrars. The registration job checks for Paused before it moves, checks or buys anything, and defers for 15 minutes with its attempt given back (code `registrar_paused`). An uncertain job still looks the domain up, because that never buys. |
+| OS-18 | **Unreadable is Paused.** If the settings cannot be read, every registrar is Paused: nothing new is sold and paid orders wait (OS-5). A registrar with no row is Off. The same 30-second cache applies (OS-9). An unknown stored value cannot exist (database ENUM), and would be read as Paused. |
+| OS-19 | **Starting settings** (CEO decision, 24 Dec 2026), set by the migration: DomainNameAPI On; go54 On for Nigerian extensions and On for all others; Namecheap, Dynadot and Spaceship Backup only. |
 
 ## 5. Threats (STRIDE)
 
@@ -73,6 +79,10 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-T6 | E | A switch is turned on for a registrar whose call was never built or tested | 1 | 3 | OS-3: only built registrars can be switched on; the API refuses others | catalogue tests |
 | OS-T7 | D | An attacker or a mistake turns switches off to stop sales | 2 | 1 | Off is safe by design (orders wait, nothing is lost); OS-11 alerts every staff admin at once; turning back on takes two people | — |
 | OS-T8 | T | Turning a switch off is undone by a request approved earlier | 1 | 2 | A turn-off cancels every open request for that switch | approval tests |
+| OS-T9 | E | One stolen staff session opens a registrar the company does not want, or releases orders held by a pause | 2 | 2 | OS-16 every looser setting needs a second person; OS-11 emails | level tests |
+| OS-T10 | T | A setting makes another registrar sell a Nigerian extension, or go54 is stopped for Nigerian names by a change meant for the others | 1 | 3 | OS-15 separate scopes worked out in code; GO-13 applied independently | scope and quote tests |
+| OS-T11 | D | The settings cannot be read, so orders go to a registrar that was switched off, or paid orders are refunded | 2 | 2 | OS-18 unreadable is Paused; held orders are deferred, never failed | reader and handler tests |
+| OS-T12 | T | A paid order leaves a paused registrar through failover, or fails over to one that is off | 2 | 2 | OS-17: the pause is checked before failover; failover skips Off and Paused | handler and failover tests |
 
 ## 6. Residual risks
 
@@ -80,6 +90,8 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 |---|---|---|
 | OS-R1 | Two-person turn-on needs two active staff with `operations.switches.manage` in production. With one, switches can be turned off but not on. | CEO: make sure a second Security Admin is set up in production before launch week. |
 | OS-R2 | A write already sent when a switch goes off is not recalled (OS-9). | Accepted: registrars have no recall; the job's own result handling applies. |
+| OS-R3 | A pause holds paid orders for as long as it lasts, and the name may be taken by someone else meanwhile. | Accepted: the order is then refunded (PV-74). Use Off, not Paused, when paid orders should still complete. |
+| OS-R4 | Customer prices can change when a registrar's setting changes, because prices follow the chosen registrar's cost. | Accepted by the CEO, 24 Dec 2026. The price at checkout is the price charged; paid orders are unaffected. |
 
 ## 7. Review log
 
@@ -87,3 +99,4 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 |---|---|
 | 20 Dec 2026 | First version, before code (CEO request: every switch, and every future one, in the admin console). |
 | 20 Dec 2026 | CEO approved: two people to turn on, renewals carried over as on, a second Security Admin in production before launch week (OS-R1). Built: held-back jobs are deferred rather than sent to staff (OS-5); step-up attempts are counted only when a code is checked (5 per 15 minutes), other actions 20 an hour per person; customer offers follow the switches (OS-5). |
+| 24 Dec 2026 | Before code: new domain orders per registrar with On, Backup only, Off and Paused (OS-14 to OS-19, OS-T9 to OS-T12, OS-R3, OS-R4). CEO approved in chat, and asked for Paused and for go54 to stay able to win other extensions. Amends DX-3, DX-16 and PV-315. |
