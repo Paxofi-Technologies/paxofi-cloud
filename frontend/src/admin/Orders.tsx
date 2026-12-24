@@ -171,8 +171,20 @@ function AttemptState({ state }: { state: string }) {
  * which opens the Refunds request form (PY-26); the refund endpoint checks
  * that permission, the code and the money again.
  */
-export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | undefined; session?: StaffSession | undefined }) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function OrdersPage({
+  fetchImpl,
+  session,
+  initialOrder = null,
+  onOpenDns,
+}: {
+  fetchImpl?: typeof fetch | undefined;
+  session?: StaffSession | undefined;
+  /** Set when an order is opened from another page. */
+  initialOrder?: string | null | undefined;
+  /** PV-359: opens Customer DNS for a domain on the order. */
+  onOpenDns?: ((domain: string) => void) | undefined;
+}) {
+  const [selected, setSelected] = useState<string | null>(initialOrder);
   // The list keeps its filters and page while an order is open.
   const [status, setStatus] = useState('');
   const [attention, setAttention] = useState(false);
@@ -205,7 +217,7 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
     setCursors(next);
   }
 
-  if (selected !== null) return <OrderDetailView id={selected} fetchImpl={fetchImpl} session={session} onBack={() => setSelected(null)} />;
+  if (selected !== null) return <OrderDetailView id={selected} fetchImpl={fetchImpl} session={session} onOpenDns={onOpenDns} onBack={() => setSelected(null)} />;
 
   const loaded = result !== 'loading' && result.kind === 'loaded' ? result : null;
 
@@ -353,7 +365,19 @@ export function OrdersPage({ fetchImpl, session }: { fetchImpl?: typeof fetch | 
   );
 }
 
-function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetchImpl?: typeof fetch | undefined; session?: StaffSession | undefined; onBack: () => void }) {
+function OrderDetailView({
+  id,
+  fetchImpl,
+  session,
+  onOpenDns,
+  onBack,
+}: {
+  id: string;
+  fetchImpl?: typeof fetch | undefined;
+  session?: StaffSession | undefined;
+  onOpenDns?: ((domain: string) => void) | undefined;
+  onBack: () => void;
+}) {
   const [result, setResult] = useState<AdminOrderResult | 'loading'>('loading');
   const [version, setVersion] = useState(0);
   const [refunding, setRefunding] = useState<RefundStart | null>(null);
@@ -514,6 +538,7 @@ function OrderDetailView({ id, fetchImpl, session, onBack }: { id: string; fetch
               }
             : undefined
         }
+        onOpenDns={onOpenDns}
         staffId={session?.id}
       />
       {session !== undefined && (
@@ -890,6 +915,7 @@ function OrderDetailBody({
   onMakePrivate,
   onMakeDomainPrivate,
   onAbuseHold,
+  onOpenDns,
   staffId,
   checking = null,
   fetchImpl,
@@ -905,6 +931,7 @@ function OrderDetailBody({
   onMakePrivate?: ((job: AdminProvisioningJob) => void) | undefined;
   onMakeDomainPrivate?: ((domain: AdminOrderDomain) => void) | undefined;
   onAbuseHold?: ((domain: AdminOrderDomain, action: AbuseHoldAction) => void) | undefined;
+  onOpenDns?: ((domain: string) => void) | undefined;
   staffId?: string | undefined;
   checking?: string | null;
   fetchImpl?: typeof fetch | undefined;
@@ -1339,6 +1366,13 @@ function OrderDetailBody({
                               <code>{d.nameServers.change.code}</code>
                             </>
                           )}
+                        </div>
+                      )}
+                      {onOpenDns !== undefined && (
+                        <div className="pc-small">
+                          <button type="button" className="pc-link-button" aria-label={`DNS records of ${d.name}`} onClick={() => onOpenDns(d.name)}>
+                            DNS records
+                          </button>
                         </div>
                       )}
                       {/* PV-325, PV-327: the owner contact change's state and code only; never the contact. */}

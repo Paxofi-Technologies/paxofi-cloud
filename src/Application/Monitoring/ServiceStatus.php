@@ -105,7 +105,7 @@ final readonly class ServiceStatus
         $run = [
             'id' => bin2hex(random_bytes(8)),
             'started' => $now,
-            'pending' => array_column(MonitoredService::cases(), 'value'),
+            'pending' => array_column(MonitoredService::overHttps(), 'value'),
             'results' => [],
         ];
         $this->redis->setEx(self::RUN, self::RUN_TTL, json_encode($run, JSON_THROW_ON_ERROR));

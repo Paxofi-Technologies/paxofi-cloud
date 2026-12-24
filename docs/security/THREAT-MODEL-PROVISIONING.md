@@ -797,6 +797,32 @@ Written before the code and approved by the CEO in chat, 22 Dec 2026. ClickUp: r
 | PV-357 | **Told at the moment it matters.** Checkout, the transfer-in dialog and the owner contact form say that the details go to the registrar and the registry, name the registrars and their countries, say the details may leave Nigeria and link to section 5. The registrar for a new registration is chosen when it is fulfilled (PV-288), so the notice names them all. |
 | PV-358 | **Data-processing terms, tracked.** The record has one row per registrar for the CEO to fill in with the document, who confirmed it and when; the documents stay out of this public repository. `RegistrantDataRecordTest` fails if the platform can register with a registrar (`RegistrarChoice::REGISTERS`) that is missing from that table or from the list the Privacy Policy and notices are written from, or if that list names one it does not use. Transfers in and owner contact changes stay switched off in production until counsel has confirmed the record and the notice and every registrar's terms are recorded. |
 
+### 4.43 Staff view of a customer's DNS (PV-359 to PV-365)
+
+Written before the code and approved by the CEO in chat, 24 Dec 2026. Staff are emailed when a DNS change needs them (`dnsChangeNeedsStaff`), but the console showed neither the records nor the change, and nothing could send it again. Section 4.42 and PV-355 to PV-358 belong to a separate open pull request.
+
+| ID | Decision |
+|---|---|
+| PV-359 | **Who and where.** Admin → **Customer DNS**, `GET /admin-api/v1/customer-dns?name=`, for staff with `customer.view` (Support, Billing, Provisioning Operator, Abuse, Finance, Super Admin), the same people who can open the customer's order. Each domain on the order page links to it. |
+| PV-360 | **Search by exact name only.** One full domain name, normalised and checked like a customer's own search. No part names, lists or export, so the page cannot be used to browse customers. An unknown name and a name held elsewhere give the same "not held with us". Where the name was held more than once, only the live domain is shown. |
+| PV-361 | **What is shown.** The customer's name and email, the order number, expiry, name servers and whether they are ours; the records with their TTL, last change and any "Check this" flag (PV-352); and the last 20 changes, plus any older one still stuck, with time, name, type, state and a fixed code. Never the registrant's contact, a transfer code, or which signed-in person made a change. Values are shown as plain text and never as links. |
+| PV-362 | **No editing.** Staff cannot add, change or delete a record. It would move a customer's website or email, like a name server change (PV-176, staff domain-control policy "Staff never"). `AdminRouteCoverageTest` fails if such a route is added. |
+| PV-363 | **Send again.** Only for a change in "needs staff": `POST /admin-api/v1/customer-dns/resend` with the change id and a fresh authenticator code, for staff with `provisioning.job.manage` (the people the alert goes to). It puts the same change back in the queue. The worker then sends the customer's records as they stand at that moment, so staff choose nothing about the content. Refused when a newer change covers the same name and type, when the domain has expired, left us or is on abuse hold, and when the change is in any other state. A change our DNS servers refused (`failed`) is the customer's to correct. The DNS writes switches still apply. |
+| PV-364 | **Limits and audit.** 60 searches a minute and 20 resends an hour per staff member. `customer_dns.viewed` (staff, domain id, account; at most once per domain per 5 minutes), `customer_dns.searched` for a name we do not hold (the staff member only, never the name), and `domain.dns_change_resent` (staff, change id, domain id), refusals included. No record names or values in the audit log. |
+| PV-365 | **Read from our own database.** The page shows what we hold and whether it was sent. It does not ask the DNS servers, and says so. Whether the servers answer is on Service status. |
+
+Threats:
+
+| ID | STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|---|
+| PV-T-DNS1 | I | Staff browse customers' domains or records without a reason | PV-359, PV-360, PV-364: exact names only, limits, every view audited | application and route tests |
+| PV-T-DNS2 | T/E | Staff redirect a customer's website or email | PV-362: no such route; PV-363 sends only the customer's own records | `AdminRouteCoverageTest`, resend test comparing records before and after |
+| PV-T-DNS3 | T | An old change is sent again and undoes a newer one | PV-363: newest change only, and the worker reads the current records | store integration test |
+| PV-T-DNS4 | T | A record value carries markup or a harmful link into the console | PV-361: plain text, escaped, no links | page test |
+| PV-T-DNS5 | R | Staff deny having looked or resent | PV-364 | audit tests |
+
+Residual risk: Support, Billing and Finance staff see all of a customer's records, including names that are hard to guess from outside. Accepted because DNS records are served publicly and every view is recorded.
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -1095,4 +1121,5 @@ Written before the code and approved by the CEO in chat, 22 Dec 2026. ClickUp: r
 | 21 Dec 2026 | Built the verification status (PV-331) for DomainNameAPI after confirming its status read on OTE: a second, paced sync read while the status matters, the flag and dates only, reminders stop once confirmed, and My domains shows the state. Resend (PV-332) waits for a try on OTE, as it sends a real email. |
 | 22 Dec 2026 | Before code: section 4.42 (registrant data sent outside Nigeria, PV-355 to PV-358), PV-T163. CEO approved in chat. Built the same day: `REGISTRANT-DATA-TRANSFERS.md` (draft for counsel), Privacy Policy version 2026-12-22 (draft until counsel approves), the notices and the registrar-list test. Data-processing terms are still to be recorded. |
 | 22 Dec 2026 | Before code: section 4.41 (dangling DNS, PV-348 to PV-354), PV-T161, PV-T162. CEO approved in chat. Built the same day: migration 0072, the registry name-server read, the zone clean-up and record scan in the provider worker, the DNS page warning, the staff summary counts and the transfer-out email line. |
+| 24 Dec 2026 | Before code: section 4.43 (staff view of a customer's DNS, PV-359 to PV-365), PV-T-DNS1 to PV-T-DNS5. CEO approved in chat. Built the same day: the Customer DNS page and its link from an order, "Send again" for a stuck change, the audit events, and the staff policy and route guard entries. No migration. |
 | 22 Dec 2026 | Before code: section 4.40 (staff domain-control policy and two-person override, PV-343 to PV-347), PV-T159, PV-T160; identity §6.35 amended (T-81, T-82). CEO approved in chat. Built the same day: migration 0071, the approve step and its console screen, the 48-hour holds, the route guard and `docs/engineering/STAFF-DOMAIN-CONTROL-POLICY.md`. |

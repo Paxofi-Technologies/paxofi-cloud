@@ -6,6 +6,7 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
+use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
@@ -150,6 +151,8 @@ use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Application\Provisioning\StaffJobActions;
 use PaxofiCloud\Application\Domains\Privacy\StaffDomainPrivacy;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlStaffDnsStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Application\Provisioning\FraudRelease;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Payments\StaffOrderCancellation;
@@ -176,6 +179,7 @@ use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitches;
@@ -957,6 +961,26 @@ final class IdentityProvider implements Provider
                     Resolve::get($c, Logger::class),
                 ),
             );
+        });
+
+        // Customer DNS (PV-359 to PV-365): read by exact name; "Send again" only queues the change, the provider worker sends it.
+        $container->singleton(AdminCustomerDnsController::class, static function (Container $c): AdminCustomerDnsController {
+            $secondFactor = self::staffSecondFactor($c);
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+            $domains = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+
+            return new AdminCustomerDnsController(new StaffDomainDns(
+                new MysqlStaffDnsStore($connection, $repository, $transactions, $domains),
+                new MysqlDnsZoneStore($connection, $repository, $transactions, $domains),
+                $domains,
+                Resolve::get($c, StaffAuthorizer::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
         });
 
         // Payments §13.3: "Check the gateway for refunds" only makes the check due (the worker calls the gateway, ER-7); webhooks received per gateway (ER-9).

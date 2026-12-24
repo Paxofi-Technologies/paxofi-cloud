@@ -71,6 +71,7 @@ import { DomainSearchPage } from './DomainSearch';
 import { GatewayWebhooks } from './GatewayWebhooks';
 import { PaymentFeesPage } from './PaymentFees';
 import { SellerDetailsPage } from './SellerDetails';
+import { CustomerDnsPage } from './CustomerDns';
 import { OrdersPage } from './Orders';
 import { EmailDeliveriesPage } from './EmailDeliveries';
 import { ServiceStatusPage } from './ServiceStatus';
@@ -623,7 +624,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -658,6 +659,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null, about: 'Your password, passkeys, recovery codes and devices.' },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view', section: 'Customers', about: 'Find an order and see its payment and delivery.' },
+  { id: 'customer-dns', path: '/customer-dns', label: 'Customer DNS', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the DNS records a customer set and whether they were sent.' },
   { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'Request, approve and follow refunds.' },
   { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset', section: 'Customers', about: 'Help a customer who lost their second step.' },
   { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view', section: 'Customers', about: 'Check whether an email reached a customer.' },
@@ -754,18 +756,24 @@ function Dashboard({
   const [signingOut, setSigningOut] = useState(false);
   const pages = adminPagesFor(session.permissions);
   const [page, setPage] = useState<AdminPage>(() => adminPageForPath(path, session.permissions));
+  // What the last link between Orders and Customer DNS asked for; the menu opens either page fresh.
+  const [opened, setOpened] = useState<{ order?: string; dns?: string }>({});
 
   useEffect(() => {
-    const onPop = () => setPage(adminPageForPath(window.location.pathname, session.permissions));
+    const onPop = () => {
+      setOpened({});
+      setPage(adminPageForPath(window.location.pathname, session.permissions));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [session.permissions]);
 
-  function go(next: AdminPage) {
+  function go(next: AdminPage, target: { order?: string; dns?: string } = {}) {
+    setOpened(target);
     setPage(next);
     // The path comes from our own constant table, never from input.
-    const target = ADMIN_PAGES.find((p) => p.id === next)?.path ?? '/';
-    if (window.location.pathname !== target) window.history.pushState(null, '', target);
+    const address = ADMIN_PAGES.find((p) => p.id === next)?.path ?? '/';
+    if (window.location.pathname !== address) window.history.pushState(null, '', address);
   }
 
   async function signOut() {
@@ -830,7 +838,8 @@ function Dashboard({
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}
-          {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} />}
+          {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} initialOrder={opened.order} onOpenDns={(dns) => go('customer-dns', { dns })} />}
+          {page === 'customer-dns' && <CustomerDnsPage session={session} fetchImpl={fetchImpl} initialName={opened.dns} onOpenOrder={(order) => go('orders', { order })} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'mfa-resets' && <MfaResetsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'email-delivery' && <EmailDeliveriesPage fetchImpl={fetchImpl} />}
