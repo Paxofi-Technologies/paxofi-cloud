@@ -8,6 +8,10 @@
  * 19 Dec 2026: the CEO confirmed that counsel approves the texts of version
  * 2026-12-19 and authorised publishing them as final (recorded on PR #288).
  * Any change to a legal text needs a new version and a new approval.
+ *
+ * 23 Dec 2026: version 2026-12-22 adds Privacy Policy section 5 (registrant
+ * details sent outside Nigeria; provisioning PV-356). The CEO confirmed in
+ * chat that counsel approves it (recorded on PR #305).
  */
 export const LEGAL_TEXT_APPROVED = true;
 
@@ -16,7 +20,7 @@ export const LEGAL_TEXT_APPROVED = true;
  * server's TERMS_VERSION default (config/identity.php), which sign-up records
  * with the time of acceptance (PW-T5); legalInfo.test.ts checks this.
  */
-export const LEGAL_VERSION = '2026-12-19';
+export const LEGAL_VERSION = '2026-12-22';
 
 /** The five legal pages, by path. */
 export const LEGAL_PAGES = [

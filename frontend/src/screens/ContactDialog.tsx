@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Alert, Button, Modal, TextField } from '../components';
+import { Alert, Button, Modal, RegistrantDataNotice, TextField } from '../components';
 import { describeWait } from '../lib/api';
 import {
   checkContact,
@@ -189,6 +189,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
       )}
       {page && editing && (
         <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate aria-label="Change owner contact">
+          <RegistrantDataNotice />
           {problem && <Alert tone="danger">{problem}</Alert>}
           <div className="pc-form-grid">
             {CONTACT_FIELDS.filter((f) => f !== 'country').map((field) => (

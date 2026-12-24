@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Checkbox } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, RegistrantDataNotice } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatRate } from '../lib/billing';
 import { fetchCart, removeFromCart } from '../lib/cart';
@@ -266,6 +266,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
           <p className="pc-small pc-muted">
             WHOIS privacy is free. With it, the public WHOIS shows the registrar&apos;s privacy service instead of your name, address, email and phone.
           </p>
+          <RegistrantDataNotice />
 
           {review.status === 'ready' && !review.blocked && (
             <div className="pc-stack">

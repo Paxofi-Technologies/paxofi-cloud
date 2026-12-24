@@ -16,3 +16,4 @@ export { ResendVerification, RESEND_COOLDOWN_SECONDS } from './ResendVerificatio
 export { Turnstile } from './Turnstile';
 export { CartButton } from './CartButton';
 export { OrderItems } from './OrderItems';
+export { RegistrantDataNotice } from './RegistrantDataNotice';
