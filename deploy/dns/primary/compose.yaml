@@ -79,7 +79,7 @@ services:
   # TLS on the private address, for the provider worker only (NS-7).
   api-proxy:
     <<: *hardening
-    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     user: "101:101"
     depends_on:
       pdns: { condition: service_healthy }
