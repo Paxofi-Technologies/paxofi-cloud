@@ -22,6 +22,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
@@ -66,9 +67,10 @@ final class AdminRoutes
      * @param \Closure(): AdminServiceStatusController $serviceStatus
      * @param \Closure(): AdminMfaResetsController $mfaResets
      * @param \Closure(): AdminOperatingSwitchesController $switches
+     * @param \Closure(): AdminCustomerDnsController $customerDns
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -191,6 +193,9 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->placeAbuseHold($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold/registrar', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->recordRegistrarHold($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold/release', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->releaseAbuseHold($r, $c)),
+            // PV-359, PV-363: read a customer's DNS by exact name; send a stuck change again (fresh code). No route edits a record (PV-362).
+            new AdminRoute('GET', '/admin-api/v1/customer-dns', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->view($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-dns/resend', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->resend($r, $c)),
             // Provisioning PV-60: release an order held for fraud review (fresh code, fixed reason; the service checks the permission and the order again).
             new AdminRoute('POST', '/admin-api/v1/orders/release', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->release($r, $c)),
             // Email delivery (email E-15, M-23): sent mail and provider reports, never an address; an address lookup is audited.

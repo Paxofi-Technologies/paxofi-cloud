@@ -478,7 +478,7 @@ final readonly class EmailTemplates
             'lock_request' => sprintf('A domain lock or transfer code request for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
             // PV-325, PV-327: the order and the code only; never the contact.
             'contact_change' => sprintf('A change of the owner contact details for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
-            'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). Open the order to see the domain and check its zone on the DNS servers.', $order, $code),
+            'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). In the staff console, open the order, then DNS records beside the domain, to see why and send it again.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
         if ($uncertain) {

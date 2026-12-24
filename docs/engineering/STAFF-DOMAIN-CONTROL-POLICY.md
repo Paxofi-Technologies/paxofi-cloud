@@ -17,12 +17,14 @@ Domains are stolen through insiders and through people who talk support into hel
 | Cancel an unfulfilled order and refund it | Orders, Refunds | Approving a refund is its own permission (see the payments threat model). |
 | Turn WHOIS privacy on | Orders, domain | Only on: it protects the customer. |
 | Put a domain on abuse hold, and record the registrar's hold | Orders, domain | See `DOMAIN-ABUSE-RUNBOOK.md`. **Lifting** a hold needs a second person. |
+| Send a customer's stuck DNS change again | Customer DNS | Sends the customer's own records as they stand; nothing is chosen or edited. Needs a fresh code. |
 | Ask for a customer's two-step reset | Two-step resets | **A second person must approve it.** See `SUPPORT-TWO-STEP-RESET.md`. |
 
 ## Staff never
 
 - Unlock a domain, or see or send its transfer code.
 - Change a domain's owner (registrant) contact or its name servers.
+- Add, change or delete a customer's DNS records. Staff can read them (Customer DNS).
 - Start a transfer out, or move a domain to another account.
 - Change a customer's sign-in email or password, or sign in as a customer.
 - Use a registrar's own dashboard on a customer's domain for anything but the manual
