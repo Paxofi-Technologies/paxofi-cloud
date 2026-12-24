@@ -233,6 +233,10 @@ final class AuditEventType
     public const string DOMAIN_DNS_CHANGE_SUCCEEDED = 'domain.dns_change_succeeded';
     public const string DOMAIN_DNS_CHANGE_FAILED = 'domain.dns_change_failed';
     public const string DOMAIN_DNS_CHANGE_NEEDS_STAFF = 'domain.dns_change_needs_staff';
+    // Staff Customer DNS page (THREAT-MODEL-PROVISIONING.md PV-364): ids and fixed codes only, never the name searched for.
+    public const string CUSTOMER_DNS_VIEWED = 'customer_dns.viewed';
+    public const string CUSTOMER_DNS_SEARCHED = 'customer_dns.searched';
+    public const string DOMAIN_DNS_CHANGE_RESENT = 'domain.dns_change_resent';
     // Auto-renew from account credit (THREAT-MODEL-PROVISIONING.md PV-244): ids, on/off, outcome codes and amounts only.
     public const string DOMAIN_AUTO_RENEW_CHANGED = 'domain.auto_renew_changed';
     public const string DOMAIN_AUTO_RENEW_RUN = 'domain.auto_renew_run';

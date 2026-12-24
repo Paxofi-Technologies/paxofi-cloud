@@ -20,6 +20,7 @@ const OUTCOMES: Record<string, string> = {
   rate_limited: 'Too many requests',
   server_error: 'Server error',
   no_response: 'No response',
+  old_data: 'Out of date',
 };
 
 const REACH_REASONS: Record<string, string> = {
@@ -34,10 +35,11 @@ const GROUPS: { id: ServiceStatusRow['group']; label: string }[] = [
   { id: 'registrars', label: 'Domain registrars' },
   { id: 'payments', label: 'Payments' },
   { id: 'email', label: 'Email' },
+  { id: 'dns', label: 'Our DNS servers' },
   { id: 'other', label: 'Other services' },
 ];
 
-const FAILED = ['auth_refused', 'rate_limited', 'server_error', 'no_response'];
+const FAILED = ['auth_refused', 'rate_limited', 'server_error', 'no_response', 'old_data'];
 
 /** How long to wait between refreshes while a Check now run is still going. */
 export const CHECK_POLL_MS = 3000;
@@ -112,9 +114,9 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
         <div>
           <h1>Service status</h1>
           <p className="pc-muted">
-            Whether the outside services PaxofiCloud depends on are answering. <strong>Recent calls</strong> show what our real calls saw, including keys a service refused.{' '}
+            Whether the services PaxofiCloud depends on are answering. <strong>Recent calls</strong> show what our real calls saw, including keys a service refused.{' '}
             <strong>Check now</strong> asks the provider worker to reach each service securely; it sends no request and no key, so it shows the service can be reached, not
-            that our account works. Domain lookups (RDAP, WHOIS, DNS) are on Domain search, under Lookup coverage and health.
+            that our account works. <strong>Our DNS servers</strong> are checked by themselves every minute, together with the age of the last DNS backup, so Check now leaves them out. Domain lookups (RDAP, WHOIS, DNS) are on Domain search, under Lookup coverage and health.
           </p>
         </div>
       </div>
@@ -177,14 +179,14 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
                         <tr key={s.key}>
                           <th scope="row">{s.label}</th>
                           <td>
-                            <Badge tone={STATUS[s.status].tone}>{STATUS[s.status].label}</Badge>
+                            <Badge tone={STATUS[s.status].tone}>{s.group === 'dns' && s.status === 'idle' ? 'Not checked yet' : STATUS[s.status].label}</Badge>
                             {s.outagesInRow >= 2 && <div className="pc-muted">{`${s.outagesInRow} failures in a row`}</div>}
                           </td>
                           <td>{s.lastAt ? `${formatWhen(s.lastAt)} · ${outcome(s.lastOutcome, s.lastCode)} · ${s.lastMs} ms` : <span className="pc-muted">None</span>}</td>
                           <td>{s.lastFailAt ? `${formatWhen(s.lastFailAt)} · ${outcome(s.lastFailOutcome, s.lastFailCode)}` : <span className="pc-muted">None</span>}</td>
                           <td>{ok + failed === 0 ? <span className="pc-muted">No calls</span> : `${ok} OK · ${failed} failed`}</td>
                           <td>
-                            <CheckCell result={check?.results[s.key]} pending={running} />
+                            <CheckCell result={check?.results[s.key]} pending={running && s.group !== 'dns'} />
                           </td>
                         </tr>
                       );

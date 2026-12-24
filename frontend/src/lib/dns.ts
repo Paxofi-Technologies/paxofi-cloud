@@ -98,7 +98,7 @@ function obj(value: unknown): Record<string, unknown> | null {
 
 const int = (value: unknown): number | undefined => (typeof value === 'number' && Number.isInteger(value) ? value : undefined);
 
-function parseRecord(value: unknown): DnsRecord | null {
+export function parseRecord(value: unknown): DnsRecord | null {
   const r = obj(value);
   const type = RECORD_TYPES.find((t) => t === r?.type);
   if (!r || !type || typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.value !== 'string' || int(r.ttl) === undefined) return null;

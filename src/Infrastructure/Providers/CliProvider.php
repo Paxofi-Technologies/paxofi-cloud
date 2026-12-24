@@ -61,6 +61,7 @@ use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
+use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
@@ -76,6 +77,8 @@ use PaxofiCloud\Application\Domains\WhoisAvailability;
 use PaxofiCloud\Application\Domains\WhoisServerDirectory;
 use PaxofiCloud\Infrastructure\RateLimit\RedisRateLimiter;
 use PaxofiCloud\Integration\Dns\SystemDnsProbe;
+use PaxofiCloud\Integration\Dns\NameServerAddresses;
+use PaxofiCloud\Integration\Dns\UdpNameServerProbe;
 use PaxofiCloud\Integration\Whois\WhoisClient;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use Paxofi\Core\Application;
@@ -839,7 +842,12 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }));
+            }, static fn (): NameServerChecks => new NameServerChecks(
+                new UdpNameServerProbe(),
+                new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                NameServerAddresses::fromSetting((string) getenv('DNS_SERVER_ADDRESSES')),
+            )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

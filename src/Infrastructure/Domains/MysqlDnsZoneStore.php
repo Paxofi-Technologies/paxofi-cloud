@@ -48,12 +48,12 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     {
         $records = [];
         foreach ($this->repository->fetchAll(
-            'SELECT r.id, r.name, r.type, r.ttl, r.content, (f.record_id IS NOT NULL) AS flagged FROM dns_records r
+            'SELECT r.id, r.name, r.type, r.ttl, r.content, r.updated_at, (f.record_id IS NOT NULL) AS flagged FROM dns_records r
              LEFT JOIN dns_record_flags f ON f.record_id = r.id
              WHERE r.domain_id = :id ORDER BY r.created_at, r.id',
             ['id' => $domainId],
         ) as $row) {
-            $records[] = new ZoneRecord(Row::string($row, 'id'), self::record($row), Row::int($row, 'flagged') === 1);
+            $records[] = new ZoneRecord(Row::string($row, 'id'), self::record($row), Row::int($row, 'flagged') === 1, self::time(Row::string($row, 'updated_at')));
         }
 
         return $records;
