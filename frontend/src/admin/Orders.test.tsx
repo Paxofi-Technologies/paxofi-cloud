@@ -1035,6 +1035,13 @@ describe('OrdersPage (PY-21)', () => {
       expect(within(view).queryByRole('button')).toBeNull();
       first.unmount();
 
+      // PV-359: from the console, each domain also leads to its DNS records.
+      const openDns = vi.fn();
+      const linked = render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view'])} initialOrder={detail.order.id} onOpenDns={openDns} />);
+      await user.click(await screen.findByRole('button', { name: 'DNS records of paxofi-test.com.ng' }));
+      expect(openDns).toHaveBeenCalledWith('paxofi-test.com.ng');
+      linked.unmount();
+
       render(<OrdersPage fetchImpl={fetchImpl} session={member(['customer.view', 'provisioning.job.manage'])} />);
       await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
       const table = await screen.findByRole('table', { name: 'Domains registered from this order, with their WHOIS privacy and name servers' });

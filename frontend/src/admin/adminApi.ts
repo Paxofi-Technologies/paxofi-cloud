@@ -1,4 +1,5 @@
 import { postJson, type ApiResult } from '../lib/api';
+import { parseRecord, type DnsRecord } from '../lib/dns';
 import { parseDomain, type AbuseCategory, type OwnedDomain } from '../lib/myDomains';
 
 /**
@@ -2360,3 +2361,94 @@ export const cancelSwitchRequest = (csrfToken: string, body: { id: string; code:
 /** OS-6: turns a switch off at once, one person. */
 export const turnSwitchOff = (csrfToken: string, body: { switch: string; scope: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/operating-switches/turn-off`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Customer DNS (THREAT-MODEL-PROVISIONING §4.43): one domain's records and changes, by exact name. */
+export interface CustomerDnsChange {
+  id: string;
+  name: string;
+  type: string;
+  state: string;
+  code: string | null;
+  requestedAt: string;
+  /** A newer change covers the same name and type. */
+  superseded: boolean;
+  resendable: boolean;
+}
+
+export interface CustomerDns {
+  domain: {
+    name: string;
+    simulated: boolean;
+    expiresAt: string;
+    orderId: string;
+    orderNumber: string;
+    ownerName: string | null;
+    ownerEmail: string | null;
+    /** Null when they were set at registration and never changed here. */
+    nameServers: string[] | null;
+    usesOurs: 'all' | 'some' | 'none' | null;
+    abuseHold: boolean;
+    unavailableReason: string | null;
+  };
+  records: (DnsRecord & { updatedAt: string | null })[];
+  changes: CustomerDnsChange[];
+}
+
+export type CustomerDnsResult = { kind: 'loaded'; dns: CustomerDns } | { kind: 'not_held' | 'invalid' | 'forbidden' | 'throttled' | 'failed' };
+
+const FIXED_CODE = /^[a-z][a-z_]{0,31}$/;
+
+function customerDnsChange(value: unknown): CustomerDnsChange | null {
+  const c = obj(value);
+  if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || typeof c.type !== 'string' || typeof c.state !== 'string' || typeof c.requested_at !== 'string') return null;
+  return {
+    id: c.id,
+    name: c.name,
+    type: c.type,
+    state: c.state,
+    code: typeof c.code === 'string' && FIXED_CODE.test(c.code) ? c.code : null,
+    requestedAt: c.requested_at,
+    superseded: c.superseded === true,
+    resendable: c.resendable === true,
+  };
+}
+
+export async function fetchCustomerDns(name: string, fetchImpl: typeof fetch = fetch): Promise<CustomerDnsResult> {
+  const result = await getJson(`${ADMIN_API}/customer-dns?${new URLSearchParams({ name }).toString()}`, fetchImpl);
+  if (result?.status === 404) return { kind: 'not_held' };
+  if (result?.status === 422) return { kind: 'invalid' };
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const body = obj(result?.data);
+  const d = obj(body?.domain);
+  if (result === null || result.status !== 200 || !body || !d || !Array.isArray(body.records) || !Array.isArray(body.changes)) return { kind: 'failed' };
+  if (typeof d.name !== 'string' || typeof d.expires_at !== 'string' || typeof d.order_id !== 'string' || typeof d.order_number !== 'string') return { kind: 'failed' };
+  const uses = d.uses_our_nameservers;
+  return {
+    kind: 'loaded',
+    dns: {
+      domain: {
+        name: d.name,
+        simulated: d.simulated === true,
+        expiresAt: d.expires_at,
+        orderId: d.order_id,
+        orderNumber: d.order_number,
+        ownerName: nullableString(d.owner_name),
+        ownerEmail: nullableString(d.owner_email),
+        nameServers: Array.isArray(d.nameservers) ? strings(d.nameservers) : null,
+        usesOurs: uses === 'all' || uses === 'some' || uses === 'none' ? uses : null,
+        abuseHold: d.abuse_hold === true,
+        unavailableReason: nullableString(d.unavailable_reason),
+      },
+      records: body.records.flatMap((raw) => {
+        const record = parseRecord(raw);
+        return record === null ? [] : [{ ...record, updatedAt: nullableString(obj(raw)?.updated_at) }];
+      }),
+      changes: body.changes.map(customerDnsChange).filter((c): c is CustomerDnsChange => c !== null),
+    },
+  };
+}
+
+/** PV-363: queue a stuck change again, with the member's own fresh code. */
+export const resendDnsChange = (csrfToken: string, body: { change_id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-dns/resend`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });

@@ -37,6 +37,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\StaffSessionCookie;
@@ -139,6 +140,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/domains/abuse-hold' => 'service.suspend.abuse',
         'POST /admin-api/v1/domains/abuse-hold/registrar' => 'service.suspend.abuse',
         'POST /admin-api/v1/domains/abuse-hold/release' => 'service.suspend.abuse',
+        'GET /admin-api/v1/customer-dns' => 'customer.view',
+        'POST /admin-api/v1/customer-dns/resend' => 'provisioning.job.manage',
         'POST /admin-api/v1/orders/release' => 'provisioning.job.manage',
         'GET /admin-api/v1/email-deliveries' => 'customer.view',
         'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
@@ -186,6 +189,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/domains/abuse-hold' => 'freezes changes to a domain (PV-334)',
         'POST /admin-api/v1/domains/abuse-hold/registrar' => 'records the registrar\'s own hold',
         'POST /admin-api/v1/domains/abuse-hold/release' => 'lifts a hold: a second member (PV-338)',
+        'POST /admin-api/v1/customer-dns/resend' => 'sends the customer\'s own DNS records again when a change is stuck (PV-363)',
         'POST /admin-api/v1/customer-mfa-resets' => 'asks for a two-step recovery: nothing happens yet',
         'POST /admin-api/v1/customer-mfa-resets/approve' => 'a second member approves; the customer is told and has 24 hours',
         'POST /admin-api/v1/customer-mfa-resets/cancel' => 'cancels a recovery',
@@ -351,6 +355,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminServiceStatusController => throw new ReachedController(),
             static fn (): AdminMfaResetsController => throw new ReachedController(),
             static fn (): AdminOperatingSwitchesController => throw new ReachedController(),
+            static fn (): AdminCustomerDnsController => throw new ReachedController(),
         );
     }
 }
