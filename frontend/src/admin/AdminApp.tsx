@@ -634,6 +634,10 @@ interface AdminPageSpec {
   permission: string | null;
   /** The menu heading the page sits under, if any. */
   group?: AdminGroup;
+  /** The label above a run of related pages in the menu and on the overview. */
+  section?: string;
+  /** What the page is for, in a few words, on the overview. */
+  about?: string;
 }
 
 type AdminGroup = 'api-providers';
@@ -652,14 +656,14 @@ const ADMIN_PATH_ALIASES: Record<string, string> = {
 /** Each page has its own address, so refresh, back/forward and links in staff emails land on it. */
 const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
-  { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null },
-  { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view' },
-  { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue' },
-  { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset' },
-  { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view' },
-  { id: 'service-status', path: '/service-status', label: 'Service status', icon: <PulseIcon />, permission: 'reports.view' },
-  { id: 'switches', path: '/switches', label: 'Switches', icon: <PowerIcon />, permission: 'operations.switches.view' },
-  { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage' },
+  { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null, about: 'Your password, passkeys, recovery codes and devices.' },
+  { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view', section: 'Customers', about: 'Find an order and see its payment and delivery.' },
+  { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'Request, approve and follow refunds.' },
+  { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset', section: 'Customers', about: 'Help a customer who lost their second step.' },
+  { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view', section: 'Customers', about: 'Check whether an email reached a customer.' },
+  { id: 'service-status', path: '/service-status', label: 'Service status', icon: <PulseIcon />, permission: 'reports.view', section: 'Platform', about: 'See whether outside services are answering.' },
+  { id: 'switches', path: '/switches', label: 'Switches', icon: <PowerIcon />, permission: 'operations.switches.view', section: 'Platform', about: 'Turn selling and registrar work on or off.' },
+  { id: 'staff', path: '/staff', label: 'Staff', icon: <UsersIcon />, permission: 'staff.manage', section: 'Platform', about: 'Invite staff and change their roles.' },
   {
     id: 'providers-domains',
     path: '/api-providers/domain-registrars',
@@ -667,6 +671,8 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
     icon: <GlobeIcon />,
     permission: 'provider_credentials.manage',
     group: 'api-providers',
+    section: 'Platform',
+    about: 'Credentials for the domain registrars.',
   },
   {
     id: 'providers-servers',
@@ -675,6 +681,8 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
     icon: <ServerIcon />,
     permission: 'provider_credentials.manage',
     group: 'api-providers',
+    section: 'Platform',
+    about: 'Credentials for the server providers.',
   },
   {
     id: 'providers-payments',
@@ -683,14 +691,16 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
     icon: <ReceiptIcon />,
     permission: 'provider_credentials.manage',
     group: 'api-providers',
+    section: 'Platform',
+    about: 'Credentials for the payment gateways.',
   },
-  { id: 'domain-extensions', path: '/domain-extensions', label: 'Domain extensions', icon: <GlobeIcon />, permission: 'catalogue.view' },
-  { id: 'domain-search', path: '/domain-search', label: 'Domain search', icon: <SearchIcon />, permission: 'catalogue.view' },
-  { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view' },
-  { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view' },
-  { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view' },
-  { id: 'seller-details', path: '/seller-details', label: 'Seller details', icon: <ReceiptIcon />, permission: 'catalogue.view' },
-  { id: 'audit-log', path: '/audit-log', label: 'Audit log', icon: <ShieldIcon />, permission: 'audit.view' },
+  { id: 'domain-extensions', path: '/domain-extensions', label: 'Domain extensions', icon: <GlobeIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'Selling prices and settings for each extension.' },
+  { id: 'domain-search', path: '/domain-search', label: 'Domain search', icon: <SearchIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'How the domain search behaves, and lookup tests.' },
+  { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'What the registrars charge us.' },
+  { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'The tax added at checkout, by country.' },
+  { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'The processing fee added to a payment.' },
+  { id: 'seller-details', path: '/seller-details', label: 'Seller details', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'Our company details on invoice PDFs.' },
+  { id: 'audit-log', path: '/audit-log', label: 'Audit log', icon: <ShieldIcon />, permission: 'audit.view', section: 'Records', about: 'Every security event, newest first.' },
 ];
 
 /** The pages this member may open; the menu shows only these. */
@@ -709,16 +719,17 @@ export function adminNav(pages: readonly AdminPageSpec[]): NavItem[] {
   const nav: NavItem[] = [];
   const groups = new Map<AdminGroup, NavItem[]>();
   for (const page of pages) {
+    const section = page.section === undefined ? {} : { section: page.section };
     const item: NavItem = { id: page.id, label: page.label, icon: page.icon };
     if (page.group === undefined) {
-      nav.push(item);
+      nav.push({ ...item, ...section });
       continue;
     }
     let children = groups.get(page.group);
     if (children === undefined) {
       children = [];
       groups.set(page.group, children);
-      nav.push({ id: page.group, ...ADMIN_GROUPS[page.group], children });
+      nav.push({ id: page.group, ...ADMIN_GROUPS[page.group], children, ...section });
     }
     children.push(item);
   }
@@ -781,11 +792,20 @@ function Dashboard({
           {page === 'overview' && <Overview session={session} pages={pages} onOpen={go} />}
           {page === 'account' && (
             <>
+              <PageTitle title="Sign-in and devices">How you sign in to the staff console, and where you are signed in.</PageTitle>
               <SignInMethods session={session} fetchImpl={fetchImpl} credentials={credentials} onChanged={onChanged} />
               <StaffDevices csrfToken={session.csrfToken} fetchImpl={fetchImpl} />
             </>
           )}
-          {page === 'staff' && <StaffManagement session={session} fetchImpl={fetchImpl} />}
+          {page === 'staff' && (
+            <>
+              <PageTitle title="Staff and roles">Who can use this console, and what each person may do.</PageTitle>
+              <StaffManagement session={session} fetchImpl={fetchImpl} />
+            </>
+          )}
+          {(page === 'providers-domains' || page === 'providers-servers' || page === 'providers-payments') && (
+            <PageTitle title="API providers">The keys PaxofiCloud uses to reach outside services.</PageTitle>
+          )}
           {page === 'providers-domains' && <ProviderConnections category="domains" session={session} fetchImpl={fetchImpl} />}
           {page === 'providers-servers' && <ProviderConnections category="servers" session={session} fetchImpl={fetchImpl} />}
           {page === 'providers-payments' && (
@@ -794,9 +814,19 @@ function Dashboard({
               <GatewayWebhooks fetchImpl={fetchImpl} />
             </>
           )}
-          {page === 'domain-extensions' && <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'domain-extensions' && (
+            <>
+              <PageTitle title="Extensions and pricing">What customers can register, and what they pay.</PageTitle>
+              <DomainExtensionsPage session={session} fetchImpl={fetchImpl} />
+            </>
+          )}
           {page === 'domain-search' && <DomainSearchPage session={session} fetchImpl={fetchImpl} />}
-          {page === 'domain-costs' && <DomainCostsCard session={session} fetchImpl={fetchImpl} />}
+          {page === 'domain-costs' && (
+            <>
+              <PageTitle title="Registrar costs">What each registrar charges us. Customers never see these prices.</PageTitle>
+              <DomainCostsCard session={session} fetchImpl={fetchImpl} />
+            </>
+          )}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}
@@ -814,41 +844,66 @@ function Dashboard({
 }
 
 function Overview({ session, pages, onOpen }: { session: StaffSession; pages: AdminPageSpec[]; onOpen: (page: AdminPage) => void }) {
+  const sections = new Map<string, AdminPageSpec[]>();
+  for (const page of pages) {
+    if (page.id === 'overview') continue;
+    const name = page.section ?? 'Your account';
+    sections.set(name, [...(sections.get(name) ?? []), page]);
+  }
+
   return (
     <>
-      <div className="pc-page-header">
+      <div className="pc-hero">
         <div>
           <h1>Staff console</h1>
-          <p className="pc-muted">Signed in as {session.email}. The menu shows the areas your roles allow.</p>
+          <p>Signed in as {session.email}. The menu shows the areas your roles allow.</p>
         </div>
-      </div>
-      <Card title="Your access">
-        <p>
+        <section aria-label="Your access">
+          <h2>Your access</h2>
           {session.roles.length === 0 ? (
-            <span className="pc-muted">No roles yet. Ask a security administrator to grant one.</span>
+            <p>No roles yet. Ask a security administrator to grant one.</p>
           ) : (
-            session.roles.map((role) => (
-              <span key={role} className="pc-admin__role">
-                <Badge tone="info">{roleLabel(role)}</Badge>
-              </span>
-            ))
+            <div className="pc-hero__roles">
+              {session.roles.map((role) => (
+                <Badge key={role} tone="info">
+                  {roleLabel(role)}
+                </Badge>
+              ))}
+            </div>
           )}
-        </p>
-      </Card>
-      <Card title="Go to">
-        <ul className="pc-admin__list">
-          {pages
-            .filter((p) => p.id !== 'overview')
-            .map((p) => (
+        </section>
+      </div>
+      {[...sections].sort(([a], [b]) => Number(a === 'Your account') - Number(b === 'Your account')).map(([name, list]) => (
+        <section key={name} className="pc-tiles" aria-label={name}>
+          <h2>{name}</h2>
+          <ul>
+            {list.map((p) => (
               <li key={p.id}>
-                <button type="button" className="pc-link-button" onClick={() => onOpen(p.id)}>
-                  {p.group ? `${ADMIN_GROUPS[p.group].label}: ${p.label}` : p.label}
+                <button type="button" className="pc-tile" onClick={() => onOpen(p.id)}>
+                  <span className="pc-tile__icon" aria-hidden="true">
+                    {p.icon}
+                  </span>
+                  <span className="pc-tile__label">{p.group ? `${ADMIN_GROUPS[p.group].label}: ${p.label}` : p.label}</span>
+                  <span className="pc-tile__about">{p.about}</span>
                 </button>
               </li>
             ))}
-        </ul>
-      </Card>
+          </ul>
+        </section>
+      ))}
     </>
+  );
+}
+
+/** The heading of a page whose cards carry their own titles. */
+function PageTitle({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="pc-page-header">
+      <div>
+        <h1>{title}</h1>
+        <p className="pc-muted">{children}</p>
+      </div>
+    </div>
   );
 }
 

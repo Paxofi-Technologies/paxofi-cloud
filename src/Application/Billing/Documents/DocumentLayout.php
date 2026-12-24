@@ -8,9 +8,10 @@ use PaxofiCloud\Application\Documents\PdfWriter;
 
 /**
  * The invoice and credit note layouts (payments threat model PD-3, PD-5,
- * PD-6): A4, the seller block top left, the document title and numbers top
- * right, the status in large type, the bill-to snapshot, the lines and the
- * tax breakdown. Every customer-supplied field is cut to its column width.
+ * PD-6): A4 in the brand navy with an orange accent, the PaxofiCloud logo
+ * and the seller block top left, the document title and numbers top right, the status in large type on
+ * its own colour, the bill-to snapshot, the lines, the tax breakdown and the
+ * total. Every customer-supplied field is cut to its column width.
  */
 final class DocumentLayout
 {
@@ -18,15 +19,26 @@ final class DocumentLayout
     private const float RIGHT = 547.0;
     private const float BOTTOM = 770.0;
     // Money columns 95 points apart: room for NGN 1,000,000,000.00 at 8.5 points.
-    private const float TAX_RIGHT = 446.0;
-    private const float AMOUNT_RIGHT = 351.0;
+    private const float TAX_RIGHT = 442.0;
+    private const float AMOUNT_RIGHT = 347.0;
+    private const float TOTALS_LEFT = 292.0;
+    private const string NAVY = '#0B1F3A';
+    private const string BLUE = '#1F56E0';
+    private const string ORANGE = '#FF6A13';
+    private const string WHITE = '#FFFFFF';
+    private const string MUTED = '#5B6678';
+    private const string LINE = '#DDE3EC';
+    /** The background and text colour of each kind of status: settled, waiting for money, closed. */
+    private const array SETTLED = ['#E8F7EE', '#1A6E3C'];
+    private const array WAITING = ['#FFF6E0', '#8A5300'];
+    private const array CLOSED = ['#EBEFF5', '#2E3747'];
     private const string ZONE = 'Africa/Lagos';
     private const array GATEWAYS = ['paystack' => 'Paystack', 'flutterwave' => 'Flutterwave'];
 
     public static function invoice(InvoiceDocument $invoice, SellerDetails $seller): string
     {
         $pdf = new PdfWriter();
-        $pdf->newPage();
+        self::page($pdf);
         $y = self::header($pdf, $seller, 'INVOICE', [
             ['Invoice number', $invoice->number],
             ['Order number', $invoice->orderNumber],
@@ -35,38 +47,43 @@ final class DocumentLayout
         ]);
 
         [$status, $detail] = self::invoiceStatus($invoice);
-        $y = self::statusBanner($pdf, $y, $status, $detail);
+        $colors = match ($invoice->status) {
+            'paid' => self::SETTLED,
+            'unpaid', 'partially_paid' => self::WAITING,
+            default => self::CLOSED,
+        };
+        $y = self::statusBanner($pdf, $y, $status, $detail, $colors);
         $y = self::billTo($pdf, $y, $invoice->billTo);
 
         // Lines.
         $columns = static function (PdfWriter $pdf, float $y): float {
-            $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, 18);
-            $pdf->text(self::LEFT + 6, $y + 12.5, 'Description', 8.5, true);
-            $pdf->text(self::AMOUNT_RIGHT, $y + 12.5, 'Amount', 8.5, true, 'right');
-            $pdf->text(self::TAX_RIGHT, $y + 12.5, 'Tax', 8.5, true, 'right');
-            $pdf->text(self::RIGHT - 6, $y + 12.5, 'Total', 8.5, true, 'right');
+            $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, 22, color: self::NAVY);
+            $pdf->text(self::LEFT + 10, $y + 14.5, 'Description', 8.5, true, color: self::WHITE);
+            $pdf->text(self::AMOUNT_RIGHT, $y + 14.5, 'Amount', 8.5, true, 'right', color: self::WHITE);
+            $pdf->text(self::TAX_RIGHT, $y + 14.5, 'Tax', 8.5, true, 'right', color: self::WHITE);
+            $pdf->text(self::RIGHT - 10, $y + 14.5, 'Total', 8.5, true, 'right', color: self::WHITE);
 
-            return $y + 18;
+            return $y + 22;
         };
         $y = $columns($pdf, $y);
         foreach ($invoice->lines as $line) {
-            if ($y + 20 > self::BOTTOM) {
+            if ($y + 24 > self::BOTTOM) {
                 self::footer($pdf, $seller, $invoice->number);
-                $pdf->newPage();
-                $pdf->text(self::LEFT, 60, $invoice->number . ' (continued)', 10, true);
+                self::page($pdf);
+                $pdf->text(self::LEFT, 60, $invoice->number . ' (continued)', 10, true, color: self::NAVY);
                 $y = $columns($pdf, 76);
             }
-            $pdf->text(self::LEFT + 6, $y + 13, $line->description, 9, false, 'left', self::AMOUNT_RIGHT - 100 - self::LEFT);
-            $pdf->text(self::AMOUNT_RIGHT, $y + 13, self::money($line->amountMinor, $invoice->currency), 8.5, false, 'right');
-            $pdf->text(self::TAX_RIGHT, $y + 13, self::money($line->taxMinor, $invoice->currency), 8.5, false, 'right');
-            $pdf->text(self::RIGHT - 6, $y + 13, self::money($line->totalMinor, $invoice->currency), 8.5, false, 'right');
-            $pdf->rule(self::LEFT, self::RIGHT, $y + 19);
-            $y += 19;
+            $pdf->text(self::LEFT + 10, $y + 15, $line->description, 9, false, 'left', self::AMOUNT_RIGHT - 104 - self::LEFT);
+            $pdf->text(self::AMOUNT_RIGHT, $y + 15, self::money($line->amountMinor, $invoice->currency), 8.5, false, 'right');
+            $pdf->text(self::TAX_RIGHT, $y + 15, self::money($line->taxMinor, $invoice->currency), 8.5, false, 'right');
+            $pdf->text(self::RIGHT - 10, $y + 15, self::money($line->totalMinor, $invoice->currency), 8.5, true, 'right');
+            $pdf->rule(self::LEFT, self::RIGHT, $y + 23, color: self::LINE);
+            $y += 23;
         }
 
-        if ($y + 90 > self::BOTTOM) {
+        if ($y + 100 > self::BOTTOM) {
             self::footer($pdf, $seller, $invoice->number);
-            $pdf->newPage();
+            self::page($pdf);
             $y = 60;
         }
         $y = self::totals($pdf, $y + 10, $invoice->currency, [
@@ -88,14 +105,14 @@ final class DocumentLayout
     public static function creditNote(CreditNoteDocument $note, SellerDetails $seller): string
     {
         $pdf = new PdfWriter();
-        $pdf->newPage();
+        self::page($pdf);
         $y = self::header($pdf, $seller, 'CREDIT NOTE', [
             ['Credit note number', $note->number],
             ['Issued', self::date($note->issuedAt)],
             ['Against invoice', $note->invoiceNumber],
             ['Invoice date', self::date($note->invoiceIssuedAt)],
         ]);
-        $y = self::statusBanner($pdf, $y, 'CREDITED', 'This credit note reduces the amount of invoice ' . $note->invoiceNumber . '.');
+        $y = self::statusBanner($pdf, $y, 'CREDITED', 'This credit note reduces the amount of invoice ' . $note->invoiceNumber . '.', self::SETTLED);
         $y = self::billTo($pdf, $y, $note->billTo);
 
         $rows = [
@@ -143,11 +160,22 @@ final class DocumentLayout
         };
     }
 
+    /** Starts a page with the brand band across the top edge. */
+    private static function page(PdfWriter $pdf): void
+    {
+        $pdf->newPage();
+        $pdf->box(0, 0, PdfWriter::WIDTH, 10, color: self::NAVY);
+        $pdf->box(self::LEFT, 0, 72, 10, color: self::ORANGE);
+    }
+
     /** @param list<array{string, string}> $facts */
     private static function header(PdfWriter $pdf, SellerDetails $seller, string $title, array $facts): float
     {
-        $pdf->text(self::LEFT, 64, $seller->name, 15, true, 'left', 300);
-        $y = 82.0;
+        $pdf->logoMark(self::LEFT, 40, 32);
+        $pdf->text(self::LEFT + 41, 63, 'Paxofi', 19, true, color: self::NAVY);
+        $pdf->text(self::LEFT + 43 + PdfWriter::width('Paxofi', 19, true), 63, 'Cloud', 19, color: self::BLUE);
+        $pdf->text(self::LEFT, 94, $seller->name, 11, true, 'left', 270, self::NAVY);
+        $y = 108.0;
         $sellerLines = $seller->address;
         foreach ([['RC', $seller->rcNumber], ['TIN', $seller->tin], ['VAT', $seller->vatNumber], ['', $seller->email]] as [$label, $value]) {
             if ($value !== null) {
@@ -155,33 +183,33 @@ final class DocumentLayout
             }
         }
         foreach ($sellerLines as $line) {
-            $pdf->text(self::LEFT, $y, $line, 8.5, false, 'left', 270);
+            $pdf->text(self::LEFT, $y, $line, 8.5, false, 'left', 270, self::MUTED);
             $y += 11.5;
         }
 
-        $pdf->text(self::RIGHT, 64, $title, 20, true, 'right');
-        $right = 84.0;
+        $pdf->text(self::RIGHT, 64, $title, 24, true, 'right', color: self::NAVY);
+        $right = 86.0;
         foreach ($facts as [$label, $value]) {
-            $pdf->text(440, $right, $label, 8.5, false, 'right');
+            $pdf->text(440, $right, $label, 8.5, false, 'right', color: self::MUTED);
             $pdf->text(self::RIGHT, $right, $value, 8.5, true, 'right', 100);
-            $right += 12;
+            $right += 13;
         }
 
-        $y = max($y, $right) + 8;
-        $pdf->rule(self::LEFT, self::RIGHT, $y, 1.0, 0.2);
-
-        return $y + 14;
+        return max($y, $right) + 14;
     }
 
-    private static function statusBanner(PdfWriter $pdf, float $y, string $status, string $detail): float
+    /** @param array{string, string} $colors background and text */
+    private static function statusBanner(PdfWriter $pdf, float $y, string $status, string $detail, array $colors): float
     {
         // The line under the status wraps (at most three lines) instead of being cut short.
-        $lines = $detail === '' ? [] : self::wrap($detail, 8.5, self::RIGHT - self::LEFT - 20, 3);
+        $lines = $detail === '' ? [] : self::wrap($detail, 8.5, self::RIGHT - self::LEFT - 28, 3);
         $height = $lines === [] ? 30.0 : 32.0 + 12.0 * count($lines);
-        $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, $height, 0.92);
-        $pdf->text(self::LEFT + 10, $y + 21, $status, 15, true);
+        [$background, $ink] = $colors;
+        $pdf->box(self::LEFT, $y, self::RIGHT - self::LEFT, $height, color: $background);
+        $pdf->box(self::LEFT, $y, 4, $height, color: $ink);
+        $pdf->text(self::LEFT + 16, $y + 21, $status, 15, true, color: $ink);
         foreach ($lines as $i => $line) {
-            $pdf->text(self::LEFT + 10, $y + 36 + 12 * $i, $line, 8.5, false, 'left', self::RIGHT - self::LEFT - 20);
+            $pdf->text(self::LEFT + 16, $y + 36 + 12 * $i, $line, 8.5, false, 'left', self::RIGHT - self::LEFT - 28);
         }
 
         return $y + $height + 18;
@@ -218,10 +246,10 @@ final class DocumentLayout
 
     private static function billTo(PdfWriter $pdf, float $y, BillTo $billTo): float
     {
-        $pdf->text(self::LEFT, $y, 'Bill to', 8.5, true);
-        $y += 13;
-        foreach ($billTo->lines() as $line) {
-            $pdf->text(self::LEFT, $y, $line, 9, false, 'left', 320);
+        $pdf->text(self::LEFT, $y, 'Bill to', 8.5, false, color: self::MUTED);
+        $y += 14;
+        foreach ($billTo->lines() as $i => $line) {
+            $pdf->text(self::LEFT, $y, $line, 9, $i === 0, 'left', 320);
             $y += 12;
         }
         if ($billTo->tin !== null) {
@@ -237,12 +265,15 @@ final class DocumentLayout
     {
         foreach ($rows as [$label, $amount, $strong]) {
             if ($strong) {
-                $pdf->rule(300, self::RIGHT, $y - 2, 0.8, 0.3);
-                $y += 4;
+                $pdf->box(self::TOTALS_LEFT, $y + 4, self::RIGHT - self::TOTALS_LEFT, 28, color: self::NAVY);
+                $pdf->text(self::TOTALS_LEFT + 12, $y + 22, $label, 11, true, 'left', 100, self::WHITE);
+                $pdf->text(self::RIGHT - 10, $y + 22, self::money($amount, $currency), 11, true, 'right', color: self::WHITE);
+                $y += 32;
+                continue;
             }
-            $pdf->text(440, $y + 10, $label, $strong ? 10 : 9, $strong, 'right', 260);
-            $pdf->text(self::RIGHT - 6, $y + 10, self::money($amount, $currency), $strong ? 10 : 9, $strong, 'right');
-            $y += $strong ? 18 : 15;
+            $pdf->text(self::TOTALS_LEFT + 12, $y + 10, $label, 9, false, 'left', 135, self::MUTED);
+            $pdf->text(self::RIGHT - 10, $y + 10, self::money($amount, $currency), 9, false, 'right');
+            $y += 16;
         }
 
         return $y;
@@ -250,12 +281,12 @@ final class DocumentLayout
 
     private static function footer(PdfWriter $pdf, SellerDetails $seller, string $number): void
     {
-        $pdf->rule(self::LEFT, self::RIGHT, 795);
+        $pdf->rule(self::LEFT, self::RIGHT, 795, color: self::LINE);
         $text = $seller->name . ' - ' . $number . ' - page ' . $pdf->pageCount();
         if ($seller->email !== null) {
             $text .= ' - Questions: ' . $seller->email;
         }
-        $pdf->text(self::LEFT, 808, $text, 7.5, false, 'left', self::RIGHT - self::LEFT);
+        $pdf->text(self::LEFT, 808, $text, 7.5, false, 'left', self::RIGHT - self::LEFT, self::MUTED);
     }
 
     /** "NGN 1,075,000.00": the built-in fonts have no naira sign (PD-3). */

@@ -24,13 +24,13 @@ import { can, fetchSession, signOut, type SessionState } from './lib/session';
 
 const NAV: readonly NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
-  { id: 'domains', label: 'Domains', icon: <GlobeIcon /> },
-  { id: 'my-domains', label: 'My domains', icon: <TagIcon /> },
-  { id: 'hosting', label: 'Hosting', icon: <ServerIcon />, comingIn: 'Soon' },
-  { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon' },
-  { id: 'billing', label: 'Billing', icon: <ReceiptIcon /> },
-  { id: 'support', label: 'Support', icon: <LifebuoyIcon />, comingIn: 'Soon' },
-  { id: 'security', label: 'Security', icon: <ShieldIcon /> },
+  { id: 'domains', label: 'Domains', icon: <GlobeIcon />, section: 'Services' },
+  { id: 'my-domains', label: 'My domains', icon: <TagIcon />, section: 'Services' },
+  { id: 'hosting', label: 'Hosting', icon: <ServerIcon />, comingIn: 'Soon', section: 'Services' },
+  { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon', section: 'Services' },
+  { id: 'billing', label: 'Billing', icon: <ReceiptIcon />, section: 'Account' },
+  { id: 'support', label: 'Support', icon: <LifebuoyIcon />, comingIn: 'Soon', section: 'Account' },
+  { id: 'security', label: 'Security', icon: <ShieldIcon />, section: 'Account' },
 ];
 
 type Screen = 'dashboard' | 'domains' | 'my-domains' | 'checkout' | 'billing' | 'security';

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDownIcon, CloseIcon, MenuIcon } from './icons';
 import { Logo } from './Logo';
 
@@ -10,6 +10,8 @@ export interface NavItem {
   comingIn?: string;
   /** Pages listed under this heading, shown as a collapsible group; the heading itself is not a page. */
   children?: readonly NavItem[];
+  /** A label shown above this item when the item before it has a different one. It is text, not a control. */
+  section?: string;
 }
 
 export interface AppShellProps {
@@ -96,42 +98,45 @@ export function AppShell({ nav, current, onNavigate, userName, onSignOut, envLab
         </div>
         <nav aria-label="Main">
           <ul className="pc-nav">
-            {nav.map((item) =>
-              item.children ? (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    id={`pc-nav-group-${item.id}`}
-                    className={`pc-nav__item pc-nav__group${!openGroups.has(item.id) && item.children.some((c) => c.id === current) ? ' pc-nav__item--within' : ''}`}
-                    aria-expanded={openGroups.has(item.id)}
-                    aria-controls={`pc-nav-group-${item.id}-pages`}
-                    onClick={() => toggleGroup(item.id)}
-                  >
-                    <span className="pc-nav__icon" aria-hidden="true">
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                    <span className="pc-nav__chevron" aria-hidden="true">
-                      <ChevronDownIcon />
-                    </span>
-                  </button>
-                  <div className="pc-nav__panel" data-open={openGroups.has(item.id)} inert={!openGroups.has(item.id)}>
-                    <ul
-                      id={`pc-nav-group-${item.id}-pages`}
-                      className="pc-nav pc-nav--sub"
-                      aria-labelledby={`pc-nav-group-${item.id}`}
-                      aria-hidden={!openGroups.has(item.id) || undefined}
+            {nav.map((item, i) => (
+              <Fragment key={item.id}>
+                {item.section !== undefined && item.section !== nav[i - 1]?.section && <li className="pc-nav__section">{item.section}</li>}
+                {item.children ? (
+                  <li>
+                    <button
+                      type="button"
+                      id={`pc-nav-group-${item.id}`}
+                      className={`pc-nav__item pc-nav__group${!openGroups.has(item.id) && item.children.some((c) => c.id === current) ? ' pc-nav__item--within' : ''}`}
+                      aria-expanded={openGroups.has(item.id)}
+                      aria-controls={`pc-nav-group-${item.id}-pages`}
+                      onClick={() => toggleGroup(item.id)}
                     >
-                      {item.children.map((child) => (
-                        <NavEntry key={child.id} item={child} current={current} onChoose={choose} />
-                      ))}
-                    </ul>
-                  </div>
-                </li>
-              ) : (
-                <NavEntry key={item.id} item={item} current={current} onChoose={choose} />
-              ),
-            )}
+                      <span className="pc-nav__icon" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                      <span className="pc-nav__chevron" aria-hidden="true">
+                        <ChevronDownIcon />
+                      </span>
+                    </button>
+                    <div className="pc-nav__panel" data-open={openGroups.has(item.id)} inert={!openGroups.has(item.id)}>
+                      <ul
+                        id={`pc-nav-group-${item.id}-pages`}
+                        className="pc-nav pc-nav--sub"
+                        aria-labelledby={`pc-nav-group-${item.id}`}
+                        aria-hidden={!openGroups.has(item.id) || undefined}
+                      >
+                        {item.children.map((child) => (
+                          <NavEntry key={child.id} item={child} current={current} onChoose={choose} />
+                        ))}
+                      </ul>
+                    </div>
+                  </li>
+                ) : (
+                  <NavEntry item={item} current={current} onChoose={choose} />
+                )}
+              </Fragment>
+            ))}
           </ul>
         </nav>
       </aside>
@@ -158,7 +163,7 @@ export function AppShell({ nav, current, onNavigate, userName, onSignOut, envLab
               {userName.slice(0, 1).toUpperCase()}
             </span>
             <span className="pc-topbar__name">{userName}</span>
-            <button type="button" className="pc-link-button" onClick={onSignOut}>
+            <button type="button" className="pc-topbar__signout" onClick={onSignOut}>
               Sign out
             </button>
           </div>

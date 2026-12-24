@@ -59,7 +59,7 @@ export function SellerDetailsPage({ session, fetchImpl }: { session: StaffSessio
         {d === null ? (
           <p className="pc-muted">Nothing entered yet.</p>
         ) : (
-          <dl className="pc-totals">
+          <dl className="pc-facts">
             <div>
               <dt>Legal name</dt>
               <dd>{d.name}</dd>
