@@ -1,0 +1,147 @@
+#cloud-config
+# A PaxofiCloud DNS server (THREAT-MODEL-DNS-SERVERS.md), rendered by OpenTofu
+# from deploy/dns. It contains secrets: the rendered file exists only in
+# Hetzner user data and the encrypted state.
+# Build ${generation} of this server.
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - nftables
+  - unattended-upgrades
+  - curl
+  - age
+
+write_files:
+%{ for path, file in files ~}
+  - path: /opt/paxofi-dns/${path}
+    permissions: "${file.mode}"
+    owner: root:root
+    encoding: gz+b64
+    content: ${file.content}
+%{ endfor ~}
+%{ for name, pem in tls ~}
+  - path: /opt/paxofi-dns/tls/${name}
+    permissions: "0400"
+    owner: root:root
+    content: |
+      ${indent(6, pem)}
+%{ endfor ~}
+  - path: /opt/paxofi-dns/dns.env
+    permissions: "0600"
+    owner: root:root
+    content: |
+      ${indent(6, env)}
+  # Docker restarts the containers by itself at boot, so the firewall and the
+  # primary's data volume must be ready before Docker starts.
+  - path: /etc/systemd/system/paxofi-dns-prepare.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PaxofiCloud DNS: firewall and data volume
+      Before=docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/opt/paxofi-dns/host/up.sh prepare
+      TimeoutStartSec=600
+  - path: /etc/systemd/system/docker.service.d/paxofi-dns.conf
+    permissions: "0644"
+    content: |
+      [Unit]
+      Requires=paxofi-dns-prepare.service
+      After=paxofi-dns-prepare.service
+  - path: /etc/systemd/system/paxofi-dns.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PaxofiCloud DNS server
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/opt/paxofi-dns/host/up.sh
+      TimeoutStartSec=900
+      Restart=on-failure
+      RestartSec=30
+      [Install]
+      WantedBy=multi-user.target
+%{ if role == "primary" ~}
+  - path: /etc/systemd/system/paxofi-dns-backup.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PaxofiCloud DNS encrypted backup
+      After=paxofi-dns.service
+      [Service]
+      Type=oneshot
+      ExecStart=/opt/paxofi-dns/host/backup.sh
+      Restart=on-failure
+      RestartSec=600
+      PrivateTmp=yes
+      TimeoutStartSec=900
+  - path: /etc/systemd/system/paxofi-dns-backup.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Nightly PaxofiCloud DNS backup
+      [Timer]
+      OnCalendar=*-*-* 02:10:00 UTC
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+%{ endif ~}
+  # NS-13: security updates once a week, on this server's own day.
+  - path: /etc/systemd/system/apt-daily-upgrade.timer.d/paxofi-dns.conf
+    permissions: "0644"
+    content: |
+      [Timer]
+      OnCalendar=
+      OnCalendar=${update_day} *-*-* 03:00:00 UTC
+      RandomizedDelaySec=0
+      Persistent=false
+  - path: /etc/apt/apt.conf.d/52paxofi-dns
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "live-restore": true,
+        "no-new-privileges": true,
+        "log-driver": "local",
+        "log-opts": { "max-size": "10m", "max-file": "5" }
+      }
+  - path: /etc/sysctl.d/90-paxofi-dns.conf
+    permissions: "0644"
+    content: |
+      # dnsdist (53) and the TLS proxy (443) run without root.
+      net.ipv4.ip_unprivileged_port_start = 53
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.tcp_syncookies = 1
+      kernel.kptr_restrict = 2
+      kernel.dmesg_restrict = 1
+
+runcmd:
+  # NS-2: no SSH.
+  - systemctl disable --now ssh.service ssh.socket
+  - systemctl mask ssh.service ssh.socket
+  - sysctl --system
+  - systemctl daemon-reload
+  - systemctl restart apt-daily-upgrade.timer
+  - systemctl start paxofi-dns-prepare
+  - systemctl restart docker
+  - systemctl enable --now paxofi-dns
+%{ if role == "primary" ~}
+  - systemctl enable --now paxofi-dns-backup.timer
+%{ endif ~}

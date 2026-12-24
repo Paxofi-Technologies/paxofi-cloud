@@ -1,0 +1,52 @@
+# One public name server (ns1, ns2 or ns3; ADR-003, THREAT-MODEL-DNS-SERVERS.md).
+# dnsdist answers the internet; PowerDNS behind it keeps its own copy of every
+# zone on disk, so it answers without the primary, also after a restart.
+name: paxofi-dns
+
+x-hardening: &hardening
+  restart: unless-stopped
+  network_mode: host
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  pdns:
+    <<: *hardening
+    image: powerdns/pdns-auth-51@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
+    entrypoint: ["sh", "/opt/dns/start-pdns.sh"]
+    environment:
+      PRIVATE_IP: ${PRIVATE_IP:?}
+      PRIMARY_IP: ${PRIMARY_IP:?}
+      TSIG_SECRET: ${TSIG_SECRET:?}
+      XFR_EVERY: ${XFR_EVERY:-60}
+    volumes:
+      - ./pdns.conf:/etc/powerdns/pdns.conf:ro
+      - ./start-pdns.sh:/opt/dns/start-pdns.sh:ro
+      - ./prepare-db.py:/opt/dns/prepare-db.py:ro
+      - zones:/var/lib/powerdns
+    tmpfs: ["/run/pdns.d:uid=953,gid=953,mode=0700", "/var/run/pdns:uid=953,gid=953", "/tmp"]
+    healthcheck:
+      test: ["CMD", "pdns_control", "rping"]
+      interval: 5s
+      start_period: 120s
+      start_interval: 1s
+      timeout: 5s
+      retries: 30
+
+  # No secret is given to the container that takes internet traffic (NS-8).
+  dnsdist:
+    <<: *hardening
+    image: powerdns/dnsdist-21@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23
+    depends_on:
+      pdns: { condition: service_healthy }
+    entrypoint: ["dnsdist", "--supervised", "--disable-syslog", "-C", "/etc/dnsdist/dnsdist.conf"]
+    environment:
+      PUBLIC_IPV4: ${PUBLIC_IPV4:?}
+      PUBLIC_IPV6: ${PUBLIC_IPV6:-}
+    volumes:
+      - ./dnsdist.conf:/etc/dnsdist/dnsdist.conf:ro
+    tmpfs: ["/tmp"]
+
+volumes:
+  zones: {}

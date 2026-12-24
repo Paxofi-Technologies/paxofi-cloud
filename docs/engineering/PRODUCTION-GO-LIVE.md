@@ -140,23 +140,23 @@ parking name servers and go54 uses its default.
 
 The provider worker writes DNS zones and records to the hidden PowerDNS primary
 only when all of these are in place. Until then, a DNS change on a real domain
-stops at "needs staff" and nothing is sent.
+stops at "needs staff" and nothing is sent. The servers themselves are created
+with the **PaxofiCloud DNS Servers** workflow (`infra/dns/README.md`).
 
 1. **Private API address.** The PowerDNS API listens only on the private
-   network, behind a TLS proxy on a private host name (for example
-   `pdns-api.internal.paxoficloud.com`) on port 443, with a certificate for
-   that name. The name must resolve to a private address (10/8, 172.16/12,
+   network, behind a TLS proxy on the private host name `pdns-api.paxofi.com`
+   on port 443, with a certificate for that name. The name must resolve to a private address (10/8, 172.16/12,
    192.168/16 or fc00::/7) from the provider worker; the worker refuses any
    public address. The proxy and the API accept only the provider worker's
    private address.
 2. **Settings, provider worker only:** `POWERDNS_API_URL`, the API base, for
-   example `https://pdns-api.internal.paxoficloud.com/api/v1`, and, if the
+   example `https://pdns-api.paxofi.com/api/v1`, and, if the
    proxy's certificate comes from our own CA, `POWERDNS_API_CA_FILE` (an
    absolute `.pem` or `.crt` path inside the container). Certificate checks
    stay on either way.
 3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
-   Server providers → PowerDNS. It is at least 32 printable characters and is
-   generated on the primary, never kept in the repository or deploy files.
+   Server providers → PowerDNS: the value saved as the production secret
+   `DNS_API_KEY`. It is never kept in the repository or deploy files.
 4. **Write switch.** Run the deploy agent's `switch dns-writes on`: it writes
    `/etc/paxoficloud/dns-writes.env` (mode 0600) with the single line
    `DNS_WRITES=enabled`, which only the `provider-worker` service lists, and
@@ -239,3 +239,4 @@ restored successfully.
 | 19 Dec 2026 | §0: production infrastructure and the production deploy workflow (promotion from staging, pinned host key); §3 via the workflow's `registrar-writes-on/off`; §4 the egress IP for allow-lists. |
 | 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |
 | 20 Dec 2026 | §3: the admin-console switches under the deploy setting. |
+| 24 Dec 2026 | §3a: the DNS servers are created by the DNS Servers workflow; the API host name is `pdns-api.paxofi.com`; the key is the production secret `DNS_API_KEY`. |
