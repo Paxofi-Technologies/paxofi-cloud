@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
@@ -34,7 +35,7 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * Every loop it also starts fulfilment of paid orders and runs due
  * provisioning jobs (THREAT-MODEL-PROVISIONING.md PV-1, PV-14), and moves a
  * Service status Check now on by a few services (THREAT-MODEL-SERVICE-STATUS.md SS-7);
- * once a minute it emails staff about services that turned Down or came back (SS-9).
+ * once a minute it checks our own DNS servers (SS-14) and emails staff about services that turned Down or came back (SS-9).
  * Runs for a bounded time and exits so the container restarts it fresh. A
  * failing price sync never stops credential intake or another registrar's.
  */
@@ -56,6 +57,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): ProvisioningWorker)|null $provisioning runs due provisioning jobs (PV-6 to PV-11), every loop
      * @param (\Closure(): ServiceCheckWorker)|null $serviceCheck Service status Check now (SS-7), a few services a loop
      * @param (\Closure(): ServiceDownAlerts)|null $serviceAlerts down and recovery emails (SS-9 to SS-13), at most once a minute
+     * @param (\Closure(): NameServerChecks)|null $nameServers checks of ns1 to ns3 (SS-14), once a minute
      */
     public function __construct(
         private \Closure $intake,
@@ -71,6 +73,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $provisioning = null,
         private ?\Closure $serviceCheck = null,
         private ?\Closure $serviceAlerts = null,
+        private ?\Closure $nameServers = null,
     ) {
     }
 
@@ -112,6 +115,8 @@ final readonly class ProvidersWorkCommand implements Command
         $serviceChecks = null;
         $downAlerts = null;
         $nextSelfTest = 0;
+        $nameServerChecks = null;
+        $nextNameServerCheck = 0;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -157,6 +162,18 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The run stays pending and is abandoned after 10 minutes (SS-7).
                     $this->console->error('Service check failed: ' . $e::class);
+                }
+            }
+            if ($this->nameServers !== null && !$once && time() >= $nextNameServerCheck) {
+                $nextNameServerCheck = time() + self::SCHEDULE_CHECK_SECONDS;
+                try {
+                    $nameServerChecks ??= ($this->nameServers)();
+                    $nameServerChecks->run();
+                } catch (\InvalidArgumentException $e) {
+                    // SS-16: a malformed setting; the message names the setting, never its value.
+                    $this->console->error('DNS server check is not configured: ' . $e->getMessage());
+                } catch (\Throwable $e) {
+                    $this->console->error('DNS server check failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

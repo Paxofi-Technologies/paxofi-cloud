@@ -675,6 +675,23 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('no answer came back', $quiet->textBody);
         self::assertStringNotContainsString('HTTP', $quiet->textBody);
 
+        $stale = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, [
+            'name' => 'Olu', 'service' => 'ns2', 'outcome' => 'old_data', 'code' => '0', 'failures' => '3', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k5');
+        self::assertSame('Service down: DNS server ns2.paxoficloud.com', $stale->subject);
+        self::assertStringContainsString('the last 3 checks in a row failed, and on the last one the server answered with old data', $stale->textBody);
+        self::assertStringContainsString("Customers' domains keep working while at least one of our other DNS servers answers", $stale->textBody);
+
+        $backup = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, [
+            'name' => 'Olu', 'service' => 'dns_backup', 'outcome' => 'old_data', 'code' => '0', 'failures' => '3', 'time' => '2026-12-12T10:00:00Z',
+        ], 'k6');
+        self::assertStringContainsString('Nightly DNS backup needs attention', $backup->textBody);
+        self::assertStringContainsString('more than 26 hours old, or there was none', $backup->textBody);
+        $backupOk = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_RECOVERED, [
+            'name' => 'Olu', 'service' => 'dns_backup', 'since' => '2026-12-12T10:00:00Z', 'time' => '2026-12-12T10:45:00Z',
+        ], 'k7');
+        self::assertStringContainsString('Nightly DNS backup is up to date again', $backupOk->textBody);
+
         $up = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_RECOVERED, [
             'name' => 'Olu', 'service' => 'brevo', 'since' => '2026-12-12T10:00:00Z', 'time' => '2026-12-12T10:45:00Z',
         ], 'k3');

@@ -167,6 +167,13 @@ stops at "needs staff" and nothing is sent.
 With the switch off, a DNS change stops at "needs staff" with
 `writes_disabled`; with no key stored, with `credential_missing`.
 
+**Watching the servers.** Set `DNS_SERVER_ADDRESSES` for the provider worker to
+the three public IPv4 addresses, ns1 first, separated by commas. The addresses
+are public, so they may sit in the compose file. The worker then checks each
+server once a minute, shows it on Admin → Service status, and emails staff when
+one stops answering, serves old data, or the nightly DNS backup is missed
+(SS-14 to SS-18). Until it is set, the page says "Not checked yet".
+
 ## 4. After the first release
 
 - Give the fixed outbound IPv4 (`tofu output -raw egress_ipv4`, read locally)

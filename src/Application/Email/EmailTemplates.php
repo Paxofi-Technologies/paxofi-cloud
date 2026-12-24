@@ -810,6 +810,7 @@ final readonly class EmailTemplates
         $outcome = match ($parameters['outcome'] ?? '') {
             CallOutcome::ServerError->value => 'the service answered with a server error',
             CallOutcome::NoResponse->value => 'no answer came back (network, DNS, TLS or timeout)',
+            CallOutcome::OldData->value => $service === MonitoredService::DnsBackup ? 'the last good backup was more than 26 hours old, or there was none' : 'the server answered with old data, so it no longer receives changes',
             default => throw new \InvalidArgumentException('Unknown failure class.'),
         };
         if (preg_match('/^(0|[1-5]\d\d)$/', $parameters['code'] ?? '') !== 1 || preg_match('/^[1-9]\d{0,5}$/', $parameters['failures'] ?? '') !== 1) {
@@ -819,8 +820,14 @@ final readonly class EmailTemplates
             $outcome .= sprintf(' (HTTP %s)', $parameters['code']);
         }
         $time = self::time($parameters['time'] ?? '');
+        // SS-14: our own servers are checked once a minute, and no provider's status page covers them.
+        $advice = match (true) {
+            $service === MonitoredService::DnsBackup => '%s needs attention: the last %s checks in a row failed, and on the last one %s (%s). Customers\' domains keep working, but a lost DNS server could not be restored to today\'s records. Check the backup on the DNS primary server.',
+            $service->group() === 'dns' => '%s looks down: the last %s checks in a row failed, and on the last one %s (%s). Customers\' domains keep working while at least one of our other DNS servers answers. Look at all three on the Service status page, then check this server at the hosting provider.',
+            default => '%s looks down: the last %s calls to it in a row failed, and on the last one %s (%s). Features that use it may fail until it answers again. Check the provider\'s status page, and use Check now on the Service status page to test the connection.',
+        };
         $what = sprintf(
-            '%s looks down: the last %s calls to it in a row failed, and on the last one %s (%s). Features that use it may fail until it answers again. Check the provider\'s status page, and use Check now on the Service status page to test the connection.',
+            $advice,
             $service->label(),
             $parameters['failures'],
             $outcome,
@@ -860,7 +867,7 @@ final readonly class EmailTemplates
         $service = MonitoredService::tryFrom($parameters['service'] ?? '') ?? throw new \InvalidArgumentException('Unknown service.');
         $since = self::time($parameters['since'] ?? '');
         $time = self::time($parameters['time'] ?? '');
-        $what = sprintf('%s is answering again (%s). We first saw it down at %s.', $service->label(), $time, $since);
+        $what = sprintf($service === MonitoredService::DnsBackup ? '%s is up to date again (%s). We first saw it out of date at %s.' : '%s is answering again (%s). We first saw it down at %s.', $service->label(), $time, $since);
         $link = $this->adminUrl . '/service-status';
         $text = <<<TXT
             Hi {$name},
