@@ -13,9 +13,12 @@ use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupPlan;
 use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
 use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -93,84 +96,163 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             if ($plan->refusal !== null) {
                 return new DnsEditResult($plan->refusal);
             }
-            // DM-15: record set changes per account in the window, counted before anything is queued.
-            $recent = $this->repository->fetchAll(
-                'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM dns_changes WHERE account_id = :account AND requested_at > :since',
-                ['account' => $domain->accountId, 'since' => self::utc($edit->now->modify('-' . $windowSeconds . ' seconds'))],
-            )[0] ?? [];
-            $count = Row::int($recent, 'n');
-            if ($count + count($plan->sets) > $limit) {
-                $wait = $count === 0 ? $windowSeconds : self::time(Row::string($recent, 'oldest'))->getTimestamp() + $windowSeconds - $edit->now->getTimestamp();
-
-                return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: max(1, $wait));
+            $wait = $this->throttled($domain->accountId, count($plan->sets), $limit, $windowSeconds, $edit->now);
+            if ($wait > 0) {
+                return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: $wait);
             }
-            $at = self::utc($edit->now);
             $written = $plan->written;
-            $recordId = $plan->replaced === null ? bin2hex(random_bytes(16)) : $plan->replaced->id;
             if ($written === null) {
-                $this->connection->execute('DELETE FROM dns_records WHERE id = :id AND domain_id = :domain', ['id' => $recordId, 'domain' => $domain->id]);
+                $recordId = $plan->replaced === null ? '' : $plan->replaced->id;
+                $this->remove($domain, $recordId);
             } elseif ($plan->replaced === null) {
-                $this->connection->execute(
-                    'INSERT INTO dns_records (id, account_id, domain_id, name, type, ttl, content, created_at, updated_at)
-                     VALUES (:id, :account, :domain, :name, :type, :ttl, :content, :at, :at2)',
-                    [
-                        'id' => $recordId,
-                        'account' => $domain->accountId,
-                        'domain' => $domain->id,
-                        'name' => $written->name,
-                        'type' => $written->type->value,
-                        'ttl' => $written->ttl,
-                        'content' => $written->content,
-                        'at' => $at,
-                        'at2' => $at,
-                    ],
-                );
+                $recordId = $this->insert($domain, $written, $edit->now);
             } else {
-                $this->connection->execute(
-                    'UPDATE dns_records SET name = :name, type = :type, ttl = :ttl, content = :content, updated_at = :at
-                     WHERE id = :id AND domain_id = :domain',
-                    [
-                        'name' => $written->name,
-                        'type' => $written->type->value,
-                        'ttl' => $written->ttl,
-                        'content' => $written->content,
-                        'at' => $at,
-                        'id' => $recordId,
-                        'domain' => $domain->id,
-                    ],
-                );
+                $recordId = $plan->replaced->id;
+                $this->rewrite($domain, $recordId, $written, $edit->now);
             }
             if ($written !== null) {
-                // A record set has one TTL: the newest one typed applies to all its records.
-                $this->connection->execute(
-                    'UPDATE dns_records SET ttl = :ttl, updated_at = :at WHERE domain_id = :domain AND name = :name AND type = :type AND ttl <> :ttl2',
-                    ['ttl' => $written->ttl, 'at' => $at, 'domain' => $domain->id, 'name' => $written->name, 'type' => $written->type->value, 'ttl2' => $written->ttl],
-                );
-            }
-            $changeIds = [];
-            foreach ($plan->sets as [$name, $type]) {
-                $changeId = bin2hex(random_bytes(16));
-                $this->connection->execute(
-                    'INSERT INTO dns_changes (id, account_id, domain_id, name, type, actor_id, requested_at, state, attempts, next_attempt_at, state_changed_at)
-                     VALUES (:id, :account, :domain, :name, :type, :actor, :at, :state, 0, :next, :changed)',
-                    [
-                        'id' => $changeId,
-                        'account' => $domain->accountId,
-                        'domain' => $domain->id,
-                        'name' => $name,
-                        'type' => $type->value,
-                        'actor' => $edit->actorId,
-                        'at' => $at,
-                        'state' => JobState::Queued->value,
-                        'next' => $at,
-                        'changed' => $at,
-                    ],
-                );
-                $changeIds[] = $changeId;
+                $this->shareTtl($domain, $written, $edit->now);
             }
 
-            return new DnsEditResult(DnsEditResult::APPLIED, $recordId, $changeIds);
+            return new DnsEditResult(DnsEditResult::APPLIED, $recordId, $this->queue($domain, $edit->actorId, $plan->sets, $edit->now));
         });
+    }
+
+    public function applyEmailSetup(EmailSetupEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult
+    {
+        /** @var DnsEditResult */
+        return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $edit->domainId, 'account' => $edit->accountId]);
+            $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
+            if ($domain === null) {
+                return new DnsEditResult(DnsEditResult::NOT_FOUND);
+            }
+            $plan = EmailSetupPlan::decide($domain, $this->records($domain->id), $edit->setup, $maxRecords, $edit->now);
+            $refusal = $edit->refusal($plan);
+            if ($refusal !== null) {
+                return new DnsEditResult($refusal);
+            }
+            $sets = $plan->sets();
+            $wait = $this->throttled($domain->accountId, count($sets), $limit, $windowSeconds, $edit->now);
+            if ($wait > 0) {
+                return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: $wait);
+            }
+            foreach ($plan->removed as $record) {
+                $this->remove($domain, $record->id);
+            }
+            if ($plan->changed !== null) {
+                $this->rewrite($domain, $plan->changed[0]->id, $plan->changed[1], $edit->now);
+            }
+            foreach ($plan->added as $record) {
+                $this->insert($domain, $record, $edit->now);
+                $this->shareTtl($domain, $record, $edit->now);
+            }
+
+            return new DnsEditResult(DnsEditResult::APPLIED, changeIds: $this->queue($domain, $edit->actorId, $sets, $edit->now), emailPlan: $plan);
+        });
+    }
+
+    /** DM-15: record set changes per account in the window, counted before anything is queued. The seconds to wait, or 0. */
+    private function throttled(string $accountId, int $sets, int $limit, int $windowSeconds, \DateTimeImmutable $now): int
+    {
+        $recent = $this->repository->fetchAll(
+            'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM dns_changes WHERE account_id = :account AND requested_at > :since',
+            ['account' => $accountId, 'since' => self::utc($now->modify('-' . $windowSeconds . ' seconds'))],
+        )[0] ?? [];
+        $count = Row::int($recent, 'n');
+        if ($count + $sets <= $limit) {
+            return 0;
+        }
+
+        return max(1, $count === 0 ? $windowSeconds : self::time(Row::string($recent, 'oldest'))->getTimestamp() + $windowSeconds - $now->getTimestamp());
+    }
+
+    private function remove(OwnedDomain $domain, string $recordId): void
+    {
+        $this->connection->execute('DELETE FROM dns_records WHERE id = :id AND domain_id = :domain', ['id' => $recordId, 'domain' => $domain->id]);
+    }
+
+    private function insert(OwnedDomain $domain, DnsRecord $record, \DateTimeImmutable $now): string
+    {
+        $id = bin2hex(random_bytes(16));
+        $this->connection->execute(
+            'INSERT INTO dns_records (id, account_id, domain_id, name, type, ttl, content, created_at, updated_at)
+             VALUES (:id, :account, :domain, :name, :type, :ttl, :content, :at, :at2)',
+            [
+                'id' => $id,
+                'account' => $domain->accountId,
+                'domain' => $domain->id,
+                'name' => $record->name,
+                'type' => $record->type->value,
+                'ttl' => $record->ttl,
+                'content' => $record->content,
+                'at' => self::utc($now),
+                'at2' => self::utc($now),
+            ],
+        );
+
+        return $id;
+    }
+
+    private function rewrite(OwnedDomain $domain, string $recordId, DnsRecord $record, \DateTimeImmutable $now): void
+    {
+        $this->connection->execute(
+            'UPDATE dns_records SET name = :name, type = :type, ttl = :ttl, content = :content, updated_at = :at
+             WHERE id = :id AND domain_id = :domain',
+            [
+                'name' => $record->name,
+                'type' => $record->type->value,
+                'ttl' => $record->ttl,
+                'content' => $record->content,
+                'at' => self::utc($now),
+                'id' => $recordId,
+                'domain' => $domain->id,
+            ],
+        );
+    }
+
+    /** A record set has one TTL: the newest one typed applies to all its records. */
+    private function shareTtl(OwnedDomain $domain, DnsRecord $record, \DateTimeImmutable $now): void
+    {
+        $this->connection->execute(
+            'UPDATE dns_records SET ttl = :ttl, updated_at = :at WHERE domain_id = :domain AND name = :name AND type = :type AND ttl <> :ttl2',
+            ['ttl' => $record->ttl, 'at' => self::utc($now), 'domain' => $domain->id, 'name' => $record->name, 'type' => $record->type->value, 'ttl2' => $record->ttl],
+        );
+    }
+
+    /**
+     * One change per record set, sent in this order (PV-372): each is asked
+     * for a microsecond after the one before, and claim() takes the oldest.
+     *
+     * @param list<array{0: string, 1: RecordType}> $sets
+     * @return list<string>
+     */
+    private function queue(OwnedDomain $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
+    {
+        $at = self::utc($now);
+        $changeIds = [];
+        foreach ($sets as $i => [$name, $type]) {
+            $changeId = bin2hex(random_bytes(16));
+            $this->connection->execute(
+                'INSERT INTO dns_changes (id, account_id, domain_id, name, type, actor_id, requested_at, state, attempts, next_attempt_at, state_changed_at)
+                 VALUES (:id, :account, :domain, :name, :type, :actor, :at, :state, 0, :next, :changed)',
+                [
+                    'id' => $changeId,
+                    'account' => $domain->accountId,
+                    'domain' => $domain->id,
+                    'name' => $name,
+                    'type' => $type->value,
+                    'actor' => $actorId,
+                    'at' => self::utc($now->modify('+' . $i . ' microseconds')),
+                    'state' => JobState::Queued->value,
+                    'next' => $at,
+                    'changed' => $at,
+                ],
+            );
+            $changeIds[] = $changeId;
+        }
+
+        return $changeIds;
     }
 
     public function reclaimExpired(\DateTimeImmutable $now, int $maxAttempts): array
@@ -218,7 +300,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
                  FROM dns_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                    AND NOT EXISTS (SELECT 1 FROM dns_changes r WHERE r.domain_id = c.domain_id AND r.name = c.name AND r.type = c.type AND r.state = 'running')
-                 ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
+                 ORDER BY c.next_attempt_at, c.requested_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
             )[0] ?? null;
             if ($row === null) {

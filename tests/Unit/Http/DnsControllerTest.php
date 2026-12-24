@@ -59,6 +59,8 @@ final class DnsControllerTest extends TestCase
         return match ($action) {
             'add' => $this->controller->addRecord($request),
             'update' => $this->controller->updateRecord($request),
+            'email' => $this->controller->setUpEmail($request),
+            'preview' => $this->controller->previewEmail($request),
             default => $this->controller->deleteRecord($request),
         };
     }
@@ -172,5 +174,28 @@ final class DnsControllerTest extends TestCase
         $limited = $this->post('add', $session, self::record(['name' => 'one-more']));
         self::assertSame(429, $limited->status());
         self::assertSame((string) DomainDns::WINDOW_SECONDS, $limited->header('retry-after'));
+    }
+
+    /** THREAT-MODEL-PROVISIONING.md PV-366, PV-368. */
+    public function testEmailSetUpNeedsASessionAndCsrfAndIsShownFirst(): void
+    {
+        $body = ['domain_id' => self::DOMAIN, 'provider' => 'google'];
+        $session = $this->signIn();
+        foreach (['preview', 'email'] as $action) {
+            self::assertSame(401, $this->post($action, null, $body)->status());
+            self::assertSame(403, $this->post($action, $session, $body, 'wrong-token')->status());
+            self::assertSame(404, $this->post($action, $this->signIn(self::OTHER), $body + ($action === 'email' ? ['plan' => str_repeat('0', 64)] : []))->status());
+        }
+        self::assertSame(422, $this->post('preview', $session, ['provider' => 'microsoft'] + $body)->status());
+
+        $shown = $this->post('preview', $session, $body);
+        self::assertSame([200, 'no-store', []], [$shown->status(), $shown->header('cache-control'), $this->store->records]);
+        $decoded = json_decode($shown->body(), true);
+        self::assertIsArray($decoded);
+        self::assertIsArray($decoded['email']);
+        self::assertSame(409, $this->post('email', $session, $body + ['plan' => str_repeat('0', 64)])->status());
+        $applied = $this->post('email', $session, $body + ['plan' => $decoded['email']['plan']]);
+        self::assertSame(202, $applied->status());
+        self::assertCount(2, self::records($applied));
     }
 }

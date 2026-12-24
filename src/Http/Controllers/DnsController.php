@@ -24,6 +24,8 @@ use PaxofiCloud\Http\RequestId;
  *   POST /api/v1/domains/dns/records {domain_id, name, type, ttl, value, ...}           add a record
  *   POST /api/v1/domains/dns/records/update {domain_id, record_id, name, type, ...}     change a record
  *   POST /api/v1/domains/dns/records/delete {domain_id, record_id}                      remove a record
+ *   POST /api/v1/domains/dns/email/preview {domain_id, provider, ...}                   what an email set-up would change
+ *   POST /api/v1/domains/dns/email {domain_id, provider, ..., plan, replace}            apply it (PV-366 to PV-373)
  * Reads need `domains.view`, changes `domains.manage` (CustomerRoutes).
  * Scoped by the session's account in SQL; another account's domain is 404,
  * the same as an unknown id. A POST needs the CSRF token; its answer is 202,
@@ -65,7 +67,32 @@ final readonly class DnsController
         return $this->change($request, 'delete');
     }
 
-    /** @param 'add'|'update'|'delete' $action */
+    public function setUpEmail(HttpRequest $request): HttpResponse
+    {
+        return $this->change($request, 'email');
+    }
+
+    /** PV-368: a POST because it carries the set-up's fields; it writes nothing. */
+    public function previewEmail(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        $data = JsonBody::object($request);
+        if ($data === null) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            $plan = $this->dns->previewEmail($session->accountId, $data);
+        } catch (DomainDnsRefused $e) {
+            return self::refused($request, $e);
+        }
+
+        return self::body(200, ['email' => $plan]);
+    }
+
+    /** @param 'add'|'update'|'delete'|'email' $action */
     private function change(HttpRequest $request, string $action): HttpResponse
     {
         $session = Authenticated::session($request, $this->sessions, write: true);
@@ -82,6 +109,7 @@ final readonly class DnsController
                 'add' => $this->dns->add($session->identityId, $session->accountId, $client, $data),
                 'update' => $this->dns->update($session->identityId, $session->accountId, $client, $data),
                 'delete' => $this->dns->delete($session->identityId, $session->accountId, $client, $data),
+                'email' => $this->dns->setUpEmail($session->identityId, $session->accountId, $client, $data),
             };
         } catch (DomainDnsRefused $e) {
             return self::refused($request, $e);
@@ -109,10 +137,16 @@ final readonly class DnsController
 
     private static function json(int $status, DnsZoneView $zone): HttpResponse
     {
+        return self::body($status, ['zone' => $zone->toArray()]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private static function body(int $status, array $body): HttpResponse
+    {
         return new Response(
             $status,
             ['content-type' => 'application/json', 'cache-control' => 'no-store'],
-            json_encode(['zone' => $zone->toArray()], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
         );
     }
 }

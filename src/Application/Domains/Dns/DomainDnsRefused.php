@@ -17,6 +17,10 @@ final class DomainDnsRefused extends \RuntimeException
     public const string CNAME_CONFLICT = DnsEditResult::CNAME_CONFLICT;
     public const string ZONE_FULL = DnsEditResult::ZONE_FULL;
     public const string TOO_MANY = DnsEditResult::TOO_MANY;
+    public const string PLAN_CHANGED = DnsEditResult::PLAN_CHANGED;
+    public const string CONFIRM_REMOVAL = DnsEditResult::CONFIRM_REMOVAL;
+    public const string SPF_MULTIPLE = EmailSetupPlan::SPF_MULTIPLE;
+    public const string SPF_TOO_MANY = EmailSetupPlan::SPF_TOO_MANY;
 
     /** @param array<string, string> $errors field => code, for INVALID */
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0, public readonly array $errors = [])

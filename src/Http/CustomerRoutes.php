@@ -99,6 +99,9 @@ final class CustomerRoutes
         'POST /api/v1/domains/dns/records' => 'domains.manage',
         'POST /api/v1/domains/dns/records/update' => 'domains.manage',
         'POST /api/v1/domains/dns/records/delete' => 'domains.manage',
+        // Provisioning PV-366: email set-up, shown first and then applied.
+        'POST /api/v1/domains/dns/email/preview' => 'domains.manage',
+        'POST /api/v1/domains/dns/email' => 'domains.manage',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

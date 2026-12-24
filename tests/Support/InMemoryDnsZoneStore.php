@@ -10,8 +10,11 @@ use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupPlan;
 use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
 use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -72,39 +75,90 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
         if ($plan->refusal !== null) {
             return new DnsEditResult($plan->refusal);
         }
-        $since = $edit->now->getTimestamp() - $windowSeconds;
-        $recent = array_filter($this->changes, static fn (array $c): bool => $c['account'] === $domain->accountId && $c['at']->getTimestamp() > $since);
-        if (count($recent) + count($plan->sets) > $limit) {
-            $oldest = $edit->now->getTimestamp();
-            foreach ($recent as $c) {
-                $oldest = min($oldest, $c['at']->getTimestamp());
-            }
-
-            return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: max(1, $oldest + $windowSeconds - $edit->now->getTimestamp()));
+        $wait = $this->throttled($domain, count($plan->sets), $limit, $windowSeconds, $edit->now);
+        if ($wait > 0) {
+            return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: $wait);
         }
-        $written = $plan->written;
         $recordId = $plan->replaced === null ? bin2hex(random_bytes(16)) : $plan->replaced->id;
-        if ($written === null) {
+        if ($plan->written === null) {
             unset($this->records[$recordId]);
         } else {
-            $this->records[$recordId] = ['domain' => $domain->id, 'account' => $domain->accountId, 'record' => $written];
-            foreach ($this->records as $id => $r) {
-                if ($r['domain'] === $domain->id && $r['record']->sameSet($written)) {
-                    $this->records[$id]['record'] = $r['record']->withTtl($written->ttl);
-                }
+            $this->write($domain, $recordId, $plan->written);
+        }
+
+        return new DnsEditResult(DnsEditResult::APPLIED, $recordId, $this->queue($domain, $edit->actorId, $plan->sets, $edit->now));
+    }
+
+    public function applyEmailSetup(EmailSetupEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult
+    {
+        $domain = $this->domains->find($edit->accountId, $edit->domainId);
+        if ($domain === null) {
+            return new DnsEditResult(DnsEditResult::NOT_FOUND);
+        }
+        $plan = EmailSetupPlan::decide($domain, $this->records($domain->id), $edit->setup, $maxRecords, $edit->now);
+        $refusal = $edit->refusal($plan);
+        if ($refusal !== null) {
+            return new DnsEditResult($refusal);
+        }
+        $wait = $this->throttled($domain, count($plan->sets()), $limit, $windowSeconds, $edit->now);
+        if ($wait > 0) {
+            return new DnsEditResult(DnsEditResult::TOO_MANY, retryAfter: $wait);
+        }
+        foreach ($plan->removed as $z) {
+            unset($this->records[$z->id]);
+        }
+        if ($plan->changed !== null) {
+            $this->write($domain, $plan->changed[0]->id, $plan->changed[1]);
+        }
+        foreach ($plan->added as $record) {
+            $this->write($domain, bin2hex(random_bytes(16)), $record);
+        }
+
+        return new DnsEditResult(DnsEditResult::APPLIED, changeIds: $this->queue($domain, $edit->actorId, $plan->sets(), $edit->now), emailPlan: $plan);
+    }
+
+    private function throttled(OwnedDomain $domain, int $sets, int $limit, int $windowSeconds, \DateTimeImmutable $now): int
+    {
+        $since = $now->getTimestamp() - $windowSeconds;
+        $recent = array_filter($this->changes, static fn (array $c): bool => $c['account'] === $domain->accountId && $c['at']->getTimestamp() > $since);
+        if (count($recent) + $sets <= $limit) {
+            return 0;
+        }
+        $oldest = $now->getTimestamp();
+        foreach ($recent as $c) {
+            $oldest = min($oldest, $c['at']->getTimestamp());
+        }
+
+        return max(1, $oldest + $windowSeconds - $now->getTimestamp());
+    }
+
+    private function write(OwnedDomain $domain, string $recordId, DnsRecord $written): void
+    {
+        $this->records[$recordId] = ['domain' => $domain->id, 'account' => $domain->accountId, 'record' => $written];
+        foreach ($this->records as $id => $r) {
+            if ($r['domain'] === $domain->id && $r['record']->sameSet($written)) {
+                $this->records[$id]['record'] = $r['record']->withTtl($written->ttl);
             }
         }
+    }
+
+    /**
+     * @param list<array{0: string, 1: RecordType}> $sets
+     * @return list<string>
+     */
+    private function queue(OwnedDomain $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
+    {
         $changeIds = [];
-        foreach ($plan->sets as [$name, $type]) {
+        foreach ($sets as [$name, $type]) {
             $id = bin2hex(random_bytes(16));
             $this->changes[$id] = [
-                'domain' => $domain->id, 'account' => $domain->accountId, 'name' => $name, 'type' => $type, 'actor' => $edit->actorId, 'at' => $edit->now,
-                'state' => JobState::Queued, 'attempts' => 0, 'next' => $edit->now, 'token' => null, 'until' => null, 'code' => null,
+                'domain' => $domain->id, 'account' => $domain->accountId, 'name' => $name, 'type' => $type, 'actor' => $actorId, 'at' => $now,
+                'state' => JobState::Queued, 'attempts' => 0, 'next' => $now, 'token' => null, 'until' => null, 'code' => null,
             ];
             $changeIds[] = $id;
         }
 
-        return new DnsEditResult(DnsEditResult::APPLIED, $recordId, $changeIds);
+        return $changeIds;
     }
 
     public function reclaimExpired(\DateTimeImmutable $now, int $maxAttempts): array

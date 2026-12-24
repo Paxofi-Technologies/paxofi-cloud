@@ -243,4 +243,148 @@ final class DomainDnsTest extends TestCase
         $view = $this->dns->view(self::ACCOUNT, self::DOMAIN)->toArray();
         self::assertSame([false, null], [$view['pending'], $view['problem']]);
     }
+
+    private const string MICROSOFT = 'example-com.mail.protection.outlook.com';
+
+    /** @param array<string, mixed> $more */
+    private function setUpEmail(array $more = [], string $account = self::ACCOUNT, string $domain = self::DOMAIN): DnsZoneView
+    {
+        return $this->dns->setUpEmail(self::ME, $account, AuditFixtures::client(), $more + ['domain_id' => $domain, 'provider' => 'google', 'plan' => str_repeat('0', 64)]);
+    }
+
+    /** @param array<string, mixed> $input */
+    private function plan(array $input = ['provider' => 'google']): string
+    {
+        $plan = $this->dns->previewEmail(self::ACCOUNT, ['domain_id' => self::DOMAIN] + $input)['plan'];
+        self::assertIsString($plan);
+
+        return $plan;
+    }
+
+    /** @return list<string> */
+    private function lines(): array
+    {
+        $lines = array_map(static fn (array $r): string => $r['record']->name . ' ' . $r['record']->type->value . ' ' . $r['record']->content, array_values($this->store->records));
+        sort($lines);
+
+        return $lines;
+    }
+
+    /** PV-368, PV-372, PV-373. */
+    public function testEmailIsShownThenSetUpInOneStep(): void
+    {
+        $this->add();
+        $before = $this->store->changes;
+        $preview = $this->dns->previewEmail(self::ACCOUNT, ['domain_id' => self::DOMAIN, 'provider' => 'google']);
+        self::assertSame([
+            ['name' => '@', 'type' => 'MX', 'ttl' => 3600, 'value' => 'smtp.google.com', 'priority' => 1],
+            ['name' => '@', 'type' => 'TXT', 'ttl' => 3600, 'value' => 'v=spf1 include:_spf.google.com ~all'],
+        ], $preview['added']);
+        self::assertSame([[], null, false], [$preview['removed'], $preview['changed'], $preview['up_to_date']]);
+        self::assertSame($before, $this->store->changes, 'a preview writes nothing');
+
+        $this->setUpEmail(['plan' => $preview['plan']]);
+        self::assertSame(['@ MX 1 smtp.google.com', '@ TXT v=spf1 include:_spf.google.com ~all', 'www A 192.0.2.1'], $this->lines());
+        self::assertCount(3, $this->store->changes);
+        $event = $this->audit->events[1];
+        self::assertSame([AuditEventType::DOMAIN_DNS_EMAIL_SET_UP, AuditEvent::SUCCESS], [$event->type, $event->outcome]);
+        self::assertSame(['actor' => self::ME, 'domain' => self::DOMAIN, 'provider' => 'google', 'added' => 2, 'changed' => 0, 'removed' => 0, 'changes' => 2], $event->details);
+
+        // Again: already right, so there is nothing to write.
+        self::assertSame(DomainDnsRefused::UNCHANGED, self::refusal(fn () => $this->setUpEmail(['plan' => $this->plan()]))->reason);
+    }
+
+    /** PV-369 to PV-371. */
+    public function testOldMailServersNeedATickAndNothingElseIsTouched(): void
+    {
+        $key = 'v=DKIM1; k=rsa; p=' . str_repeat('A', 216);
+        foreach ([
+            ['type' => 'MX', 'priority' => 10, 'value' => 'mail.old.example'],
+            ['name' => 'team', 'type' => 'MX', 'priority' => 10, 'value' => 'mail.old.example'],
+            ['name' => 'autodiscover', 'type' => 'A', 'value' => '192.0.2.7'],
+            ['type' => 'A', 'value' => '192.0.2.1'],
+            ['type' => 'TXT', 'value' => 'v=spf1 ip4:192.0.2.1 -all', 'ttl' => 600],
+            ['type' => 'TXT', 'value' => 'some-other-code', 'ttl' => 600],
+            ['name' => 'old._domainkey', 'type' => 'TXT', 'value' => $key],
+        ] as $fields) {
+            $this->add($fields);
+        }
+        $already = count($this->store->changes);
+        $input = ['provider' => 'microsoft', 'mail_host' => self::MICROSOFT, 'verification' => 'MS=ms12345678'];
+        $input['plan'] = $this->plan($input);
+        $records = $this->store->records;
+        self::assertSame(DomainDnsRefused::CONFIRM_REMOVAL, self::refusal(fn () => $this->setUpEmail($input))->reason);
+        self::assertSame($records, $this->store->records);
+
+        $this->setUpEmail($input + ['replace' => true]);
+        self::assertSame([
+            '@ A 192.0.2.1',
+            '@ MX 0 ' . self::MICROSOFT,
+            '@ TXT MS=ms12345678',
+            '@ TXT some-other-code',
+            '@ TXT v=spf1 ip4:192.0.2.1 include:spf.protection.outlook.com -all',
+            'autodiscover CNAME autodiscover.outlook.com',
+            'old._domainkey TXT ' . $key,
+            'team MX 10 mail.old.example',
+        ], $this->lines());
+        // PV-372: the address at autodiscover goes before the name that replaces it.
+        $sets = array_map(static fn (array $c): string => $c['name'] . ' ' . $c['type']->value, array_slice(array_values($this->store->changes), $already));
+        self::assertSame(['@ MX', 'autodiscover A', 'autodiscover CNAME', '@ TXT'], $sets);
+        foreach ($this->store->records as $r) {
+            if ($r['record']->name === '@' && $r['record']->type->value === 'TXT') {
+                self::assertSame(600, $r['record']->ttl, 'the text records keep their TTL');
+            }
+        }
+    }
+
+    public function testGooglesOlderMailServersAreKept(): void
+    {
+        $this->add(['type' => 'MX', 'priority' => 1, 'value' => 'aspmx.l.google.com']);
+        $this->add(['type' => 'MX', 'priority' => 5, 'value' => 'alt1.aspmx.l.google.com']);
+        $this->setUpEmail(['plan' => $this->plan()]);
+        self::assertSame(['@ MX 1 aspmx.l.google.com', '@ MX 5 alt1.aspmx.l.google.com', '@ TXT v=spf1 include:_spf.google.com ~all'], $this->lines());
+    }
+
+    /** PV-T-DNS8. */
+    public function testAPlanTheCustomerDidNotSeeIsNotApplied(): void
+    {
+        $plan = $this->plan();
+        $this->add(['type' => 'MX', 'priority' => 10, 'value' => 'mail.new.example']);
+        $records = $this->store->records;
+        self::assertSame(DomainDnsRefused::PLAN_CHANGED, self::refusal(fn () => $this->setUpEmail(['plan' => $plan, 'replace' => true]))->reason);
+        self::assertSame($records, $this->store->records);
+        self::assertSame(DomainDnsRefused::PLAN_CHANGED, $this->audit->events[1]->details['reason'] ?? null);
+    }
+
+    /** PV-370. */
+    public function testASenderRuleWeCannotSafelyExtendIsRefused(): void
+    {
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 a ~all']);
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 mx ~all']);
+        self::assertSame(DomainDnsRefused::SPF_MULTIPLE, self::refusal(fn () => $this->plan())->reason);
+
+        $this->store->records = [];
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 ' . implode(' ', array_map(static fn (int $n): string => "include:s$n.example", range(1, 10))) . ' ~all']);
+        self::assertSame(DomainDnsRefused::SPF_TOO_MANY, self::refusal(fn () => $this->plan())->reason);
+    }
+
+    /** PV-366, PV-372. */
+    public function testEmailSetUpFollowsTheSameLimits(): void
+    {
+        self::assertSame(DomainDnsRefused::NOT_FOUND, self::refusal(fn () => $this->setUpEmail(account: self::OTHER))->reason);
+        self::assertSame(DomainDnsRefused::NOT_FOUND, self::refusal(fn () => $this->dns->previewEmail(self::OTHER, ['domain_id' => self::DOMAIN, 'provider' => 'google']))->reason);
+        self::assertSame(DomainDnsRefused::UNAVAILABLE, self::refusal(fn () => $this->setUpEmail(domain: self::REAL))->reason);
+        self::assertSame(DomainDnsRefused::MALFORMED, self::refusal(fn () => $this->setUpEmail(['plan' => 'x']))->reason);
+        self::assertSame(DomainDnsRefused::MALFORMED, self::refusal(fn () => $this->setUpEmail(['replace' => 'yes']))->reason);
+        self::assertSame(DomainDnsRefused::MALFORMED, self::refusal(fn () => $this->setUpEmail(['value' => 'x']))->reason);
+        self::assertSame(['mail_host' => DnsRecordInvalid::REQUIRED], self::refusal(fn () => $this->setUpEmail(['provider' => 'microsoft']))->errors);
+
+        for ($i = 0; $i < DomainDns::LIMIT - 1; $i++) {
+            $this->add(['name' => 'h' . $i, 'type' => 'A', 'value' => '192.0.2.1']);
+        }
+        $records = $this->store->records;
+        $refused = self::refusal(fn () => $this->setUpEmail(['plan' => $this->plan()]));
+        self::assertSame([DomainDnsRefused::TOO_MANY, true], [$refused->reason, $refused->retryAfter > 0]);
+        self::assertSame($records, $this->store->records, 'one change left is not enough for two: none is made');
+    }
 }

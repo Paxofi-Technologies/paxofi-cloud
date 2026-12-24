@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
+use PaxofiCloud\Domain\Dns\EmailSetup;
 
 /**
  * A customer's DNS records (domain management threat model DM-1, DM-2,
@@ -30,6 +31,7 @@ final readonly class DomainDns
     public const int LIMIT = 120;
     public const int WINDOW_SECONDS = 3600;
     private const string ID = '/^[a-f0-9]{32}$/D';
+    private const string PLAN = '/^[a-f0-9]{64}$/D';
 
     public function __construct(
         private DnsZoneStore $store,
@@ -75,6 +77,86 @@ final readonly class DomainDns
     public function delete(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
     {
         return $this->edit(DnsEdit::DELETE, $identityId, $accountId, $client, $input);
+    }
+
+    /**
+     * PV-368: what setting up an email service would add, change and remove.
+     * Writes nothing.
+     *
+     * @param array<array-key, mixed> $input domain_id, provider and the fields it takes
+     * @return array<string, mixed>
+     * @throws DomainDnsRefused
+     */
+    public function previewEmail(string $accountId, array $input): array
+    {
+        $domainId = self::emailDomain($input, []);
+        $domain = $this->domains->find($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+        try {
+            $setup = EmailSetup::parse($input, $domain->name);
+        } catch (DnsRecordInvalid $e) {
+            throw new DomainDnsRefused(DomainDnsRefused::INVALID, 0, $e->errors);
+        }
+        $plan = EmailSetupPlan::decide($domain, $this->store->records($domain->id), $setup, self::MAX_RECORDS, $this->clock->now());
+        if ($plan->refusal !== null) {
+            throw new DomainDnsRefused($plan->refusal);
+        }
+
+        return $plan->toArray();
+    }
+
+    /**
+     * PV-366 to PV-373: applies the plan the customer saw.
+     *
+     * @param array<array-key, mixed> $input the preview's fields, its plan, and replace when records are removed
+     * @throws DomainDnsRefused
+     */
+    public function setUpEmail(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        $domainId = self::emailDomain($input, ['plan', 'replace']);
+        $seen = $input['plan'] ?? null;
+        $replace = $input['replace'] ?? false;
+        if (!is_string($seen) || preg_match(self::PLAN, $seen) !== 1 || !is_bool($replace)) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $actor = ['actor' => $identityId, 'domain' => $domainId];
+        $domain = $this->domains->find($accountId, $domainId);
+        if ($domain === null) {
+            throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
+        }
+        try {
+            $setup = EmailSetup::parse($input, $domain->name);
+        } catch (DnsRecordInvalid $e) {
+            throw $this->refused($client, $accountId, $actor, DomainDnsRefused::INVALID, 0, $e->errors);
+        }
+        $edit = new EmailSetupEdit($domainId, $accountId, $identityId, $setup, $seen, $replace, $this->clock->now());
+        $result = $this->store->applyEmailSetup($edit, self::MAX_RECORDS, self::LIMIT, self::WINDOW_SECONDS);
+        $plan = $result->emailPlan;
+        if ($result->result !== DnsEditResult::APPLIED || $plan === null) {
+            throw $this->refused($client, $accountId, $actor, $result->result, $result->retryAfter);
+        }
+        // PV-373: the provider's code and counts only.
+        $this->audit->record(AuditEventType::DOMAIN_DNS_EMAIL_SET_UP, AuditEvent::SUCCESS, $client, $identityId, $accountId, $actor + [
+            'provider' => $setup->provider->value,
+            'added' => count($plan->added),
+            'changed' => $plan->changed === null ? 0 : 1,
+            'removed' => count($plan->removed),
+            'changes' => count($result->changeIds),
+        ]);
+
+        return $this->zone($domain);
+    }
+
+    /**
+     * @param array<array-key, mixed> $input
+     * @param list<string> $more fields this call takes besides the set-up's own
+     */
+    private static function emailDomain(array $input, array $more): string
+    {
+        if (array_diff(array_keys($input), ['domain_id', 'provider', ...EmailSetup::FIELDS, ...$more]) !== []) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+
+        return self::id($input['domain_id'] ?? null);
     }
 
     /**

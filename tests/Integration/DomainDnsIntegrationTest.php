@@ -10,8 +10,11 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeStatus;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
+use PaxofiCloud\Application\Domains\Dns\EmailSetupPlan;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Dns\DnsRecord;
+use PaxofiCloud\Domain\Dns\EmailSetup;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Infrastructure\Container\Resolve;
@@ -33,6 +36,7 @@ final class DomainDnsIntegrationTest extends IntegrationTestCase
     private const string REAL = 'f1000000000000000000000000000002';
 
     private MysqlDnsZoneStore $store;
+    private MysqlDomainPrivacyStore $domains;
     private \DateTimeImmutable $now;
 
     protected function setUp(): void
@@ -44,7 +48,8 @@ final class DomainDnsIntegrationTest extends IntegrationTestCase
         $connection = Resolve::get($container, Connection::class);
         $transactions = Resolve::get($container, TransactionManager::class);
         (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
-        $this->store = new MysqlDnsZoneStore($connection, $repository, $transactions, new MysqlDomainPrivacyStore($connection, $repository, $transactions));
+        $this->domains = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+        $this->store = new MysqlDnsZoneStore($connection, $repository, $transactions, $this->domains);
         $this->now = new \DateTimeImmutable('2026-12-15 09:00:00 UTC');
 
         $pdo = self::pdo();
@@ -174,5 +179,62 @@ final class DomainDnsIntegrationTest extends IntegrationTestCase
         $reclaimed = $this->store->reclaimExpired($this->now->modify('+601 seconds'), 5);
         self::assertCount(1, $reclaimed);
         self::assertSame([self::ALICE, self::ORDER, self::SIM, false], [$reclaimed[0]->accountId, $reclaimed[0]->orderId, $reclaimed[0]->domainId, $reclaimed[0]->needsStaff]);
+    }
+
+    /** THREAT-MODEL-PROVISIONING.md PV-368, PV-369, PV-372. */
+    public function testEmailIsSetUpWholeOrNotAtAll(): void
+    {
+        foreach ([['name' => '@', 'type' => 'MX', 'priority' => 10, 'value' => 'mail.old.example'], ['name' => 'autodiscover'], ['name' => '@', 'type' => 'TXT', 'value' => 'v=spf1 a -all', 'ttl' => 600]] as $fields) {
+            self::assertSame(DnsEditResult::APPLIED, $this->add(self::record($fields))->result);
+        }
+        while (($c = $this->store->claim($this->now, 600)) !== null) {
+            $this->store->finish($c, JobState::Succeeded, null, null, $this->now);
+        }
+        $this->now = $this->now->modify('+1 minute');
+        $setup = EmailSetup::parse(['provider' => 'microsoft', 'mail_host' => 'dns-test-com.mail.protection.outlook.com', 'verification' => 'MS=ms12345678'], 'dns-test.com');
+        $domain = $this->domains->find(self::ALICE, self::SIM);
+        self::assertNotNull($domain);
+        $plan = EmailSetupPlan::decide($domain, $this->store->records(self::SIM), $setup, 500, $this->now)->fingerprint();
+        $apply = fn (string $seen, bool $replace, string $account = self::ALICE, int $limit = 120): DnsEditResult => $this->store->applyEmailSetup(new EmailSetupEdit(self::SIM, $account, self::IDENTITY, $setup, $seen, $replace, $this->now), 500, $limit, 3600);
+
+        $before = $this->store->records(self::SIM);
+        self::assertSame(DnsEditResult::NOT_FOUND, $apply($plan, true, self::BOB)->result);
+        self::assertSame(DnsEditResult::PLAN_CHANGED, $apply(str_repeat('0', 64), true)->result);
+        self::assertSame(DnsEditResult::CONFIRM_REMOVAL, $apply($plan, false)->result);
+        self::assertSame(DnsEditResult::TOO_MANY, $apply($plan, true, limit: 6)->result, 'three made, four more needed');
+        self::assertEquals($before, $this->store->records(self::SIM));
+
+        self::assertSame(DnsEditResult::APPLIED, $apply($plan, true)->result);
+        $lines = array_map(static fn ($z): string => $z->record->name . ' ' . $z->record->type->value . ' ' . $z->record->ttl . ' ' . $z->record->content, $this->store->records(self::SIM));
+        sort($lines);
+        self::assertSame([
+            '@ MX 3600 0 dns-test-com.mail.protection.outlook.com',
+            '@ TXT 600 MS=ms12345678',
+            '@ TXT 600 v=spf1 a include:spf.protection.outlook.com -all',
+            'autodiscover CNAME 3600 autodiscover.outlook.com',
+        ], $lines);
+        $sent = [];
+        while (($c = $this->store->claim($this->now, 600)) !== null) {
+            $sent[] = $c->name . ' ' . $c->type->value;
+            $this->store->finish($c, JobState::Succeeded, null, null, $this->now);
+        }
+        self::assertSame(['@ MX', 'autodiscover A', 'autodiscover CNAME', '@ TXT'], $sent, 'the removed set is sent before the name that replaces it');
+    }
+
+    /** PV-372: an edit that changes a record's type clears the old set first. */
+    public function testAChangedTypeIsSentOldSetFirst(): void
+    {
+        for ($i = 0; $i < 8; $i++) {
+            $id = $this->add(self::record(['name' => 'h' . $i]))->recordId;
+            self::assertNotNull($id);
+            $edited = $this->store->apply(DnsEdit::update(self::SIM, self::ALICE, self::IDENTITY, $id, self::record(['name' => 'h' . $i, 'type' => 'CNAME', 'value' => 'host.net']), $this->now->modify('+1 second')), 500, 120, 3600);
+            self::assertCount(2, $edited->changeIds);
+            $sent = [];
+            while (($c = $this->store->claim($this->now->modify('+1 second'), 600)) !== null) {
+                $sent[] = $c->type->value;
+                $this->store->finish($c, JobState::Succeeded, null, null, $this->now->modify('+1 second'));
+            }
+            self::assertSame(['A', 'A', 'CNAME'], $sent);
+        }
     }
 }

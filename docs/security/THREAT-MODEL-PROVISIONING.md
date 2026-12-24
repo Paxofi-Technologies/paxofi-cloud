@@ -433,7 +433,7 @@ The facts:
 | ID | Control |
 |---|---|
 | PV-165 | **Where a change is offered.** A domain in the `domains` table whose registrar has a name server call we have built (today DomainNameAPI and the staging simulator) and whose grace period has not ended. Otherwise My domains shows no change button and the reason "Not available for this domain yet" (or "This domain has expired" after grace). The server applies the same check, so any other request is refused as `nameservers_change_unavailable`. Another account's domain is `404 domain_not_found`, the same as an unknown id (scoped in SQL, PV-114). |
-| PV-166 | **Who may change.** `POST /api/v1/domains/nameservers` needs a valid session, the CSRF token, the `domains.manage` permission (owner, admin, technical: R-28 roles) and a **fresh step-up**: the member's password, plus their authenticator or recovery code when two-step verification is on, exactly as for signing out another device (identity T-15). A wrong password or code is refused as there (`validation_failed`, throttled with `too_many_attempts`). The password and code are never stored or logged. |
+| PV-166 | **Who may change.** `POST /api/v1/domains/nameservers` needs a valid session, the CSRF token, the `domains.manage` permission (owner, admin, technical: R-28 roles) and a **fresh step-up**: the member's password, plus their authenticator or recovery code when two-step verification is on, exactly as for signing out another device (identity T-22). A wrong password or code is refused as there (`validation_failed`, throttled with `too_many_attempts`). The password and code are never stored or logged. |
 | PV-167 | **What is accepted.** `{domain_id, nameservers, password, code \| recovery_code}` and nothing else. `nameservers` is a list of **2 to 4** distinct host names (more than one, as registries advise, and at most what every registrar we use takes). Each is trimmed and lower-cased, must be a valid LDH or punycode host name of at least two labels and at most 253 characters (the `DomainNames` rule), and must not be the domain itself or under it, because that needs glue records (child name servers), which are not offered (`nameserver_needs_glue`). IP addresses, URLs, ports and spaces fail the rule (`validation_failed`). A list equal to the current one (as a set) is refused as `nameservers_unchanged`. The order given is kept. |
 | PV-168 | **One request, one row.** A new table `domain_nameserver_changes`: id, domain, account, the checked host list (lower-case ASCII, comma-joined, at most 4 × 253 characters, with a database check on its shape), who asked and the time, and the job state columns of PV-116. The runtime user may insert rows and update only the state columns; the list and who asked are never edited. |
 | PV-169 | **Limits.** One open change per domain (`nameservers_change_pending`). At most 5 requests per domain in 24 hours (`too_many_requests`, 429 with Retry-After). Checked under the domain's row lock, as PV-117. |
@@ -823,6 +823,33 @@ Threats:
 
 Residual risk: Support, Billing and Finance staff see all of a customer's records, including names that are hard to guess from outside. Accepted because DNS records are served publicly and every view is recorded.
 
+### 4.44 Email set-up in the customer's DNS window (PV-366 to PV-373)
+
+Written before the code and approved by the CEO in chat, 24 Dec 2026. Part of the DNS zones and records task (domain management DM-2, DM-14, DM-15): a customer sets up Google Workspace, Microsoft 365 or Zoho Mail in one step instead of typing each record.
+
+| ID | Decision |
+|---|---|
+| PV-366 | **Who.** The same people who can change a record: a valid session, the CSRF token and `domains.manage`, on the session account's own domain only. `POST /api/v1/domains/dns/email/preview` shows the plan and writes nothing; `POST /api/v1/domains/dns/email` applies it. There is no staff route (PV-362). |
+| PV-367 | **Values are fixed in code or checked.** Google's mail server and sender rule, Microsoft's sender rule and `autodiscover` name, and Zoho's mail servers (`.com` and `.eu` accounts) are constants. What only the provider can give is typed by the customer and checked: Microsoft's mail server must end in `.mail.protection.outlook.com` or `.mx.microsoft`; Microsoft's signing names in `.onmicrosoft.com` or `.dkim.mail.microsoft`; Zoho's sender rule must be one of its known names for that region; verification codes must have the provider's own prefix; a signing key must be a DKIM key. Every record then passes DM-14 like a typed one. |
+| PV-368 | **See it first.** The customer sees every record that will be added, changed and removed. The preview carries a fingerprint of that plan, and applying needs it: if the zone changed in between, nothing is written and the customer sees the new plan. |
+| PV-369 | **Removals need a tick.** Other mail servers on the domain itself, and records at `autodiscover` or the signing name that would clash, are replaced only when the customer confirms. Google's older set of mail servers still works, so it is kept. |
+| PV-370 | **One sender rule.** A domain may have only one SPF record. The provider is added to the existing one before its closing rule; the customer's other senders and closing rule stay. Two SPF records, or more than ten lookups counted in the record, are refused with an explanation, because guessing could stop the customer's email. |
+| PV-371 | **Nothing else changes.** No A, AAAA or CAA record, no `www`, no mail server of a subdomain, and no other TXT record is touched, except a clashing record at `autodiscover` or a signing name under PV-369. |
+| PV-372 | **All or nothing.** The plan is made again and written in one transaction under the domain's order lock, with the record limit and the hourly change limit counted for the whole set. The sending worker then brings the DNS servers in line one record set at a time; a removed set is sent before the set that takes its name, for ordinary edits too. |
+| PV-373 | **Audit.** `domain.dns_email_set_up` with the member, domain id, provider code and counts; refusals as `domain.dns_change_refused`. Never a host name, key or code. |
+
+Threats:
+
+| ID | STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|---|
+| PV-T-DNS6 | T | A look-alike mail server or signing name (`outlook.com.evil.example`) is entered from a fraudulent guide and receives the customer's mail | PV-367: exact endings only | domain test |
+| PV-T-DNS7 | D | Set-up silently removes working mail servers, or leaves half the records | PV-368, PV-369, PV-372 | plan, store and page tests |
+| PV-T-DNS8 | T | The zone changes between the preview and Apply, so something unseen is removed | PV-368: the fingerprint is checked under the lock | application and integration tests |
+| PV-T-DNS9 | E | A viewer, or another account, changes a domain's email | PV-366 | route and controller tests |
+| PV-T-DNS10 | D | A second or broken sender rule makes the customer's email fail checks | PV-370 | domain test |
+
+Residual risk: someone using a signed-in owner's session can redirect the domain's email, as they already can by adding a record by hand; DNS records have no fresh password step (DM-2). Provider values can change over time: they are in one file, and the page tells customers to compare with what the provider shows. Nested lookups inside a provider's own rule are not counted.
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -1121,5 +1148,6 @@ Residual risk: Support, Billing and Finance staff see all of a customer's record
 | 21 Dec 2026 | Built the verification status (PV-331) for DomainNameAPI after confirming its status read on OTE: a second, paced sync read while the status matters, the flag and dates only, reminders stop once confirmed, and My domains shows the state. Resend (PV-332) waits for a try on OTE, as it sends a real email. |
 | 22 Dec 2026 | Before code: section 4.42 (registrant data sent outside Nigeria, PV-355 to PV-358), PV-T163. CEO approved in chat. Built the same day: `REGISTRANT-DATA-TRANSFERS.md` (draft for counsel), Privacy Policy version 2026-12-22 (draft until counsel approves), the notices and the registrar-list test. Data-processing terms are still to be recorded. |
 | 22 Dec 2026 | Before code: section 4.41 (dangling DNS, PV-348 to PV-354), PV-T161, PV-T162. CEO approved in chat. Built the same day: migration 0072, the registry name-server read, the zone clean-up and record scan in the provider worker, the DNS page warning, the staff summary counts and the transfer-out email line. |
+| 24 Dec 2026 | Before code: section 4.44 (email set-up in the customer's DNS window, PV-366 to PV-373), PV-T-DNS6 to PV-T-DNS10. CEO approved in chat. Also corrected PV-166, which cited identity T-15 (TOTP secrets) for the step-up instead of T-22 (gap G-7). Built the same day: `EmailSetup`, `SpfRule`, `EmailSetupPlan`, `DnsZoneStore::applyEmailSetup` and the "Set up email" part of the DNS window, with unit, MySQL and page tests. |
 | 24 Dec 2026 | Before code: section 4.43 (staff view of a customer's DNS, PV-359 to PV-365), PV-T-DNS1 to PV-T-DNS5. CEO approved in chat. Built the same day: the Customer DNS page and its link from an order, "Send again" for a stuck change, the audit events, and the staff policy and route guard entries. No migration. |
 | 22 Dec 2026 | Before code: section 4.40 (staff domain-control policy and two-person override, PV-343 to PV-347), PV-T159, PV-T160; identity §6.35 amended (T-81, T-82). CEO approved in chat. Built the same day: migration 0071, the approve step and its console screen, the 48-hour holds, the route guard and `docs/engineering/STAFF-DOMAIN-CONTROL-POLICY.md`. |

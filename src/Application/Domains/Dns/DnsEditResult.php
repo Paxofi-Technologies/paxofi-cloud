@@ -18,6 +18,10 @@ final readonly class DnsEditResult
     public const string CNAME_CONFLICT = DnsZoneRules::CNAME_CONFLICT;
     public const string ZONE_FULL = 'dns_zone_full';
     public const string TOO_MANY = 'too_many_requests';
+    /** PV-368: the zone changed after the customer saw the email set-up plan. */
+    public const string PLAN_CHANGED = 'dns_email_plan_changed';
+    /** PV-369: the plan removes records and the customer has not agreed. */
+    public const string CONFIRM_REMOVAL = 'dns_email_confirm_removal';
 
     /** @param list<string> $changeIds the change requests queued, one per record set touched */
     public function __construct(
@@ -25,6 +29,7 @@ final readonly class DnsEditResult
         public ?string $recordId = null,
         public array $changeIds = [],
         public int $retryAfter = 0,
+        public ?EmailSetupPlan $emailPlan = null,
     ) {
     }
 }

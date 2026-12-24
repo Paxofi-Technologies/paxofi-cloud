@@ -282,6 +282,10 @@
   overflow-wrap: anywhere;
 }
 .pc-dns-value { max-width: 28rem; overflow-wrap: anywhere; font-family: var(--pc-font-family-mono); font-size: var(--pc-font-size-xs); }
+.pc-dns-setup h3, .pc-dns-setup h4 { margin: 0; }
+.pc-dns-plan { display: grid; gap: 0.5rem; margin: 0.35rem 0 0; padding: 0; list-style: none; }
+.pc-dns-plan li { padding: 0.6rem 0.75rem; border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-md); }
+.pc-dns-plan .pc-dns-value { display: block; max-width: none; margin-top: 0.2rem; }
 
 /* ---------- Public website (THREAT-MODEL-PUBLIC-WEBSITE.md PW-11) ---------- */
 /* Header, footer and homepage live in site.css. */

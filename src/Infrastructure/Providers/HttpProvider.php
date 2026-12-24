@@ -186,6 +186,8 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/domains/dns/records', static fn (HttpRequest $r): HttpResponse => $dns()->addRecord($r));
             $router->post('/api/v1/domains/dns/records/update', static fn (HttpRequest $r): HttpResponse => $dns()->updateRecord($r));
             $router->post('/api/v1/domains/dns/records/delete', static fn (HttpRequest $r): HttpResponse => $dns()->deleteRecord($r));
+            $router->post('/api/v1/domains/dns/email/preview', static fn (HttpRequest $r): HttpResponse => $dns()->previewEmail($r));
+            $router->post('/api/v1/domains/dns/email', static fn (HttpRequest $r): HttpResponse => $dns()->setUpEmail($r));
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));
