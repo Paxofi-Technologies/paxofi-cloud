@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Applies infra/dns one server at a time (ADR-003 rule 12; NS-9, NS-10).
+#   roll.sh plan    shows what would change; changes nothing
+#   roll.sh apply   network, addresses and the hidden primary first, then ns1,
+#                   ns2 and ns3 in turn. A server is touched only while every
+#                   other existing public server passes the outside check, and
+#                   the next one only after this one passes it.
+# Run by the workflow after `tofu init`. Its output goes to a PUBLIC log:
+# resource names, actions and results only.
+set -euo pipefail
+cd "$(dirname "$0")"
+mode="${1:?usage: roll.sh plan|apply}"
+case "$mode" in plan|apply) ;; *) echo "usage: roll.sh plan|apply" >&2; exit 64 ;; esac
+CHECK="${DNS_CHECK:-../../deploy/dns/check.sh}"
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs" tfplan' EXIT
+servers=(ns1 ns2 ns3)
+
+run_tofu() { # run_tofu <what> <arguments>
+  local what="$1"; shift
+  if ! tofu "$@" -no-color > "$logs/tofu.log" 2>&1; then
+    echo "::error::$what failed. Redacted summary (IDs, IPs, hosts and URLs removed):"
+    ./error-summary.sh "$logs/tofu.log"
+    exit 1
+  fi
+}
+
+# make_plan <arguments>: writes tfplan, lists its changes and refuses a plan
+# that deletes anything but a server or a certificate being replaced.
+changes=""
+make_plan() {
+  local risky
+  run_tofu "tofu plan" plan -out=tfplan -lock-timeout=5m "$@"
+  tofu show -json tfplan > "$logs/plan.json"
+  changes="$(jq -r '.resource_changes[]? | select(.change.actions | (. != ["no-op"] and . != ["read"])) | "\(.change.actions | join("+"))\t\(.address)"' "$logs/plan.json" | sort)"
+  [ -z "$changes" ] || printf '%s\n' "$changes" | sed 's/^/  /'
+  risky="$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | select((.change.actions | index("create") | not) or (.type | IN("hcloud_server", "hcloud_volume_attachment", "tls_locally_signed_cert", "tls_cert_request") | not)) | .address' "$logs/plan.json")"
+  if [ -n "$risky" ]; then
+    echo "::error::This plan would delete: $(tr '\n' ' ' <<<"$risky"). Not applied automatically."
+    exit 1
+  fi
+}
+
+address_of() { tofu output -json name_servers 2>/dev/null | jq -r --arg ns "$1" '.[$ns].ipv4 // empty'; }
+exists() { tofu state list 2>/dev/null | grep -qxF "hcloud_server.public[\"$1\"]"; }
+healthy() { # healthy <server> <seconds to wait>
+  local address
+  address="$(address_of "$1")"
+  [ -n "$address" ] || { echo "::error::$1 has no address"; return 1; }
+  "$CHECK" "$address" "$2"
+}
+others_healthy() {
+  local other
+  for other in "${servers[@]}"; do
+    [ "$other" != "$1" ] && exists "$other" || continue
+    healthy "$other" 120 || { echo "::error::$other is not healthy, so $1 is not touched. Stopped."; exit 1; }
+  done
+}
+
+if [ "$mode" = plan ]; then
+  echo "Planned changes:"
+  make_plan
+  [ -n "$changes" ] || echo "  none"
+  exit 0
+fi
+
+echo "1. Network, addresses, firewalls and the hidden primary"
+others_healthy primary
+targets=(hcloud_server_network.production hcloud_volume_attachment.primary hcloud_server.primary
+  hcloud_primary_ip.ipv4 hcloud_primary_ip.ipv6 hcloud_firewall.public cloudflare_dns_record.api)
+make_plan "${targets[@]/#/-target=}"
+if [ -n "$changes" ]; then
+  run_tofu "tofu apply" apply -lock-timeout=5m tfplan
+  # A replaced primary must be feeding the existing public servers again.
+  # Give their copies time to go stale first, or a dead primary would pass.
+  if grep -q 'hcloud_server.primary$' <<<"$changes" && exists ns1; then sleep "${ROLL_STALE_WAIT:-330}"; fi
+  others_healthy primary
+else
+  echo "  no change"
+fi
+
+step=2
+for server in "${servers[@]}"; do
+  echo "$step. $server"; step=$((step + 1))
+  make_plan "-target=hcloud_server.public[\"$server\"]"
+  if [ -z "$changes" ]; then echo "  no change"; continue; fi
+  if extra="$(cut -f2 <<<"$changes" | grep -vxF "hcloud_server.public[\"$server\"]")"; then
+    echo "::error::Rolling $server would also change: $(tr '\n' ' ' <<<"$extra"). Stopped."
+    exit 1
+  fi
+  others_healthy "$server"
+  run_tofu "tofu apply" apply -lock-timeout=5m tfplan
+  healthy "$server" 900 || { echo "::error::$server does not pass the check. Stopped before the next server."; exit 1; }
+done
+
+echo "$step. Everything matches the code"
+make_plan
+if grep -q 'hcloud_server\.' <<<"$changes"; then
+  echo "::error::A server still differs from the code. Stopped."
+  exit 1
+fi
+run_tofu "tofu apply" apply -lock-timeout=5m tfplan
+for server in "${servers[@]}"; do healthy "$server" 120 || { echo "::error::$server is not healthy after the rollout."; exit 1; }; done
+echo "Done: ns1, ns2 and ns3 are answering with current data."

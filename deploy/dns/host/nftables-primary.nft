@@ -1,0 +1,13 @@
+table inet paxofi_dns {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif lo accept
+    ct state established,related accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp sport 67 udp dport 68 accept
+    # The provider worker's calls to the PowerDNS API.
+    ip saddr @APP_PRIVATE_IP@ ip daddr @PRIVATE_IP@ tcp dport 443 accept
+    # Zone copies to the public servers.
+    ip saddr { @PUBLIC_SERVERS@ } ip daddr @PRIVATE_IP@ meta l4proto { tcp, udp } th dport 5300 accept
+  }
+}

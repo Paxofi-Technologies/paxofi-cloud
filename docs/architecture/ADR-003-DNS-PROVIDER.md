@@ -6,6 +6,7 @@
 - **Date:** 2026-12-14
 - **Amended:** 2026-12-14 (CEO decision): rule 1 now places `ns3` with a different provider from Hetzner; rule 12 adds one-server-at-a-time changes; new rule 14 records when to reconsider extra outside capacity.
 - **Amended:** 2026-12-20 (CEO decisions): ConnectReseller is dropped as a registrar (its prices are too high); failover is between the registrars we already use. Until launch, all three public name servers run on Hetzner, in different locations; after launch `ns3` moves to a different provider (rule 1).
+- **Amended:** 2026-12-24 (built; design approved by the CEO): rule 2 uses a catalog zone instead of autosecondaries, which never remove a deleted zone; rule 1 says where the primary runs; rules 12 and 13 name the files.
 
 ## Context
 
@@ -40,7 +41,7 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
 
 **Topology**
 
-1. **One primary, two public secondaries.** The primary holds the MySQL backend and the HTTP API, and is reachable only on the private network, never from the internet. Three public servers answer queries:
+1. **One primary, two public secondaries.** The primary holds the MySQL backend and the HTTP API, and is reachable only on the private network, never from the internet. It is a server of its own, separate from the production server. Three public servers answer queries:
    - `ns1`, on a VPS in one Hetzner location;
    - `ns2`, on a VPS in a **different** location, for example Falkenstein and Helsinki;
    - `ns3`, with a **different provider from Hetzner** (a dedicated server or VPS at another company, on another network).
@@ -48,7 +49,7 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
    **Staged by CEO decision (20 Dec 2026):** until launch, `ns3` also runs on Hetzner, in a third location different from `ns1` and `ns2`, and reaches the primary over Hetzner's private network like the others. After launch it moves to another provider and data centre: a new server is built from `deploy/dns/`, its host record is changed, and the old one is removed once the new one answers with the current serial. Until then a Hetzner-wide outage can take all three offline (recorded as a residual risk below).
 
    Once `ns3` has moved, losing any one server, one data centre, or Hetzner as a whole still leaves at least one name server answering. A single Hetzner network incident can therefore not take every customer domain offline. The primary may stay at Hetzner, because the public servers keep answering from their own copies while it is down. Only changes wait until it is back.
-2. **Zone transfers.** Secondaries receive zones by NOTIFY with AXFR/IXFR, signed with TSIG keys. `ns3`, outside Hetzner's private network, reaches the primary over a WireGuard tunnel, so the primary is still never exposed to the internet. They run as PowerDNS *autosecondaries*, so a zone created on the primary appears on all three public servers without any configuration change.
+2. **Zone transfers.** Secondaries receive zones by NOTIFY with AXFR/IXFR, signed with TSIG keys. `ns3`, outside Hetzner's private network, reaches the primary over a WireGuard tunnel, so the primary is still never exposed to the internet. The primary publishes the list of its zones as a *catalog zone* (RFC 9432), which the public servers follow. A zone created on the primary appears on all three public servers, and a deleted one disappears from them, without any configuration change. (Autosecondaries, the first choice, were rejected when tested on 24 Dec 2026: they only ever add zones, so a departed customer's zone would have kept answering, against rule 9.)
 3. **Rate limiting and abuse.** `dnsdist` in front of each public server applies per-source rate limits, refuses `ANY` queries and drops malformed packets. The servers are authoritative only: recursion is off everywhere, so they cannot be used as open resolvers. Firewalls allow 53/udp and 53/tcp from the internet, and nothing else except SSH from staff IPs and the private network.
 4. **Branded name-server hosts.** `ns1`–`ns3.paxoficloud.com` are registered as child name servers (host objects with glue) at the registrar for `paxoficloud.com`, using each server's IPv4 and IPv6 address. The matching A and AAAA records go in the `paxoficloud.com` zone. Changing a server later only changes these host records.
 
@@ -64,7 +65,7 @@ Run **PowerDNS Authoritative Server** on our own servers, published as **`ns1.pa
 
 **Operations**
 
-12. **Built as code.** The DNS servers are built from cloud-init or Ansible in `deploy/dns/`, the same way as staging, with no hand-built servers. Server and dnsdist versions are pinned and updated through Dependabot or a monthly patch window. **One server at a time:** every change to the servers (software update, configuration, firewall) is applied to one public name server first. It is checked for authoritative answers and the current serial, and only then rolled out to the next. A bad change can therefore never break all three at once.
+12. **Built as code.** The DNS servers are built from `infra/dns/` (OpenTofu and cloud-init) and `deploy/dns/` (what runs on them), with no hand-built servers. Server and dnsdist versions are pinned and updated through Dependabot or a monthly patch window. **One server at a time:** every change to the servers (software update, configuration, firewall) is applied to one public name server first. It is checked for authoritative answers and the current serial, and only then rolled out to the next. A bad change can therefore never break all three at once.
 13. **Monitoring.** The service status page (SS) queries each public name server for a canary record every minute, and staff are emailed when one stops answering or serves a stale serial. The primary's MySQL is backed up nightly with the platform backups. Each secondary also holds a full copy of every zone.
 14. **When to reconsider outside capacity.** Our servers stay the only DNS service by CEO decision. This decision is reviewed with the CEO, and not changed by engineering alone, when either of these happens first:
     - an attack or outage takes down two or more public name servers at once;

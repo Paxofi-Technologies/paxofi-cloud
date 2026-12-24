@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Tests roll.sh's order and stops with a stand-in for tofu and the outside
+# check. A real rollout needs real servers; this proves the decisions.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+lab="$(mktemp -d)"
+trap 'rm -rf "$lab"' EXIT
+mkdir "$lab/bin" "$lab/infra"
+cp "$here/roll.sh" "$here/error-summary.sh" "$lab/infra/"
+
+# State: files named after existing servers. $lab/pending: servers whose code changed.
+cat > "$lab/bin/tofu" <<'T'
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="$1"; shift
+target=all
+for a in "$@"; do case "$a" in -target=hcloud_server.public*) target="$(sed -E 's/.*\["(.*)"\].*/\1/' <<<"$a")" ;; -target=*) [ "$target" = all ] && target=primary ;; esac; done
+case "$cmd" in
+  plan) echo "$target" > "$LAB/target" ;;
+  show)
+    t="$(cat "$LAB/target")"; list=()
+    for s in primary ns1 ns2 ns3; do
+      [ "$t" = all ] || [ "$t" = "$s" ] || continue
+      grep -qx "$s" "$LAB/pending" || continue
+      a='["create"]'; [ -e "$LAB/state-$s" ] && a='["delete","create"]'
+      n="hcloud_server.public[\\\"$s\\\"]"; [ "$s" = primary ] && n=hcloud_server.primary
+      list+=("{\"address\":\"$n\",\"type\":\"hcloud_server\",\"change\":{\"actions\":$a}}")
+    done
+    [ -e "$LAB/risky" ] && list+=('{"address":"hcloud_volume.primary","type":"hcloud_volume","change":{"actions":["delete","create"]}}')
+    (IFS=,; echo "{\"resource_changes\":[${list[*]:-}]}") ;;
+  apply)
+    t="$(cat "$LAB/target")"
+    for s in primary ns1 ns2 ns3; do
+      [ "$t" = "$s" ] || continue
+      if grep -qx "$s" "$LAB/pending"; then echo "apply $s" >> "$LAB/events"; touch "$LAB/state-$s"; sed -i "/^$s\$/d" "$LAB/pending"; fi
+    done ;;
+  state) for s in ns1 ns2 ns3; do [ -e "$LAB/state-$s" ] && echo "hcloud_server.public[\"$s\"]"; done; true ;;
+  output) echo '{"ns1":{"ipv4":"ns1"},"ns2":{"ipv4":"ns2"},"ns3":{"ipv4":"ns3"}}' ;;
+esac
+T
+cat > "$lab/bin/check" <<'T'
+#!/usr/bin/env bash
+echo "check $1" >> "$LAB/events"
+[ -e "$LAB/state-$1" ] && ! grep -qx "$1" "$LAB/broken"
+T
+chmod +x "$lab/bin/"*
+
+roll() { LAB="$lab" PATH="$lab/bin:$PATH" DNS_CHECK="$lab/bin/check" ROLL_STALE_WAIT=0 "$lab/infra/roll.sh" "$@" > "$lab/out" 2>&1; }
+applied() { grep '^apply' "$lab/events" 2>/dev/null | cut -d' ' -f2 | tr '\n' ' ' || true; }
+reset() { rm -f "$lab"/state-* "$lab/risky"; : > "$lab/events"; : > "$lab/broken"; printf '%s\n' primary ns1 ns2 ns3 > "$lab/pending"; }
+expect() { [ "$1" = "$2" ] || { echo "FAIL: $3: got '$1', wanted '$2'"; cat "$lab/out"; exit 1; }; echo "ok: $3"; }
+
+reset; roll plan; expect "$(applied)" "" "plan changes nothing"
+reset; roll apply; expect "$(applied)" "primary ns1 ns2 ns3 " "first build goes in order"
+: > "$lab/events"; roll apply; expect "$(applied)" "" "a second run changes nothing"
+
+printf '%s\n' ns1 ns2 ns3 > "$lab/pending"; : > "$lab/events"; echo ns2 > "$lab/broken"
+if roll apply; then echo "FAIL: a broken server was ignored"; exit 1; fi
+expect "$(applied)" "" "nothing is touched while another server is broken"
+
+reset; echo ns2 > "$lab/broken"
+if roll apply; then echo "FAIL: a failed new server was ignored"; exit 1; fi
+expect "$(applied)" "primary ns1 ns2 " "a server that fails its check stops the rollout"
+
+reset; roll apply; printf 'ns1\nns2\nns3\n' > "$lab/pending"; : > "$lab/events"; roll apply
+expect "$(tr '\n' ',' < "$lab/events" | grep -o 'apply ns1,check ns1.*apply ns2,check ns2.*apply ns3,check ns3' >/dev/null && echo yes)" yes "each server is checked before the next is replaced"
+
+reset; touch "$lab/risky"
+if roll apply; then echo "FAIL: a plan deleting the data volume was applied"; exit 1; fi
+expect "$(applied)" "" "a plan that deletes the data volume is refused"

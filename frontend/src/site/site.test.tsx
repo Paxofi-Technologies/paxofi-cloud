@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, searchedName, searchPath } from '../App';
 import identityConfig from '../../../config/identity.php?raw';
 import securityTxt from '../../public/.well-known/security.txt?raw';
+import { REGISTRARS } from '../lib/registrars';
 import { COOKIES, COOKIE_NOTICE_KEY, LEGAL_PAGES, LEGAL_TEXT_APPROVED, LEGAL_VERSION } from './legalInfo';
 
 /** THREAT-MODEL-PUBLIC-WEBSITE.md PW-1 to PW-11; PW-T1 to PW-T9. */
@@ -25,7 +26,7 @@ describe('public pages need no session (PW-4)', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: counsel approved version 2026-12-19 (CEO, 19 Dec 2026), so the draft notice is gone.
+    // PW-8: counsel approved version 2026-12-22 (CEO, 23 Dec 2026, PR #305), so the draft notice is gone.
     expect(LEGAL_TEXT_APPROVED).toBe(true);
     expect(screen.queryByText(/Draft: under legal review/)).not.toBeInTheDocument();
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -233,5 +234,15 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
     const images = [...container.querySelectorAll('img')];
     expect(images.length).toBeGreaterThan(0);
     for (const img of images) expect(img.getAttribute('src') ?? '').not.toMatch(/^(https?:)?\/\//);
+  });
+});
+
+describe('registrant details sent outside Nigeria (provisioning PV-356, PV-357)', () => {
+  it('the Privacy Policy names every registrar and its country', () => {
+    render(<App path="/legal/privacy" fetchImpl={vi.fn() as unknown as typeof fetch} navigate={vi.fn()} />);
+
+    const section = screen.getByRole('heading', { name: '5. Registrant details sent outside Nigeria' }).closest('section') as HTMLElement;
+    for (const r of REGISTRARS) expect(within(section).getByText(`${r.name}: ${r.country}`)).toBeInTheDocument();
+    expect(within(section).getByText(/registrar and the registry still receive them/)).toBeInTheDocument();
   });
 });
