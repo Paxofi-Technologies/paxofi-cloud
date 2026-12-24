@@ -33,7 +33,7 @@ provider "tls" {}
 variables {
   state_passphrase = "validate-only-placeholder-not-a-real-passphrase"
   hcloud_token     = "placeholder"
-  api_key          = "0123456789abcdef0123456789abcdef"
+  api_key          = "placeholder-placeholder-placeholder-placeholder"
   backup = {
     endpoint          = "https://account.example.com"
     bucket            = "dns-backups"
