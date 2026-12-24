@@ -510,7 +510,7 @@ final class DomainRegisterHandlerTest extends TestCase
         $other = new RecordingCircuit(['go54' => 300]);
         $this->handler([JobOutcome::succeeded('ref-1')], circuit: $other)->run(self::job());
         self::assertSame([['example.com.ng']], $this->checked);
-        self::assertSame(['domainnameapi', JobOutcome::SUCCEEDED, null], $other->records[0]);
+        self::assertSame(['domainnameapi-check', JobOutcome::SUCCEEDED, null], $other->records[0]);
     }
 
     public function testOutagesCountAgainstTheBreakerButCredentialProblemsDoNot(): void
@@ -530,7 +530,7 @@ final class DomainRegisterHandlerTest extends TestCase
             $this->answer = $failure;
             $circuit = new RecordingCircuit();
             $this->handler(circuit: $circuit)->run(self::job());
-            $expected = $code === null ? [] : [['domainnameapi', JobOutcome::RETRY, $code]];
+            $expected = $code === null ? [] : [['domainnameapi-check', JobOutcome::RETRY, $code], ['domainnameapi', JobOutcome::RETRY, $code]];
             self::assertSame($expected, $circuit->records, (string) $i);
         }
 
@@ -539,7 +539,7 @@ final class DomainRegisterHandlerTest extends TestCase
             $this->answer = $answer;
             $circuit = new RecordingCircuit();
             $this->handler(circuit: $circuit)->run(self::job());
-            self::assertSame([['domainnameapi', JobOutcome::SUCCEEDED, null]], $circuit->records, 'answer ' . $i);
+            self::assertSame([['domainnameapi-check', JobOutcome::SUCCEEDED, null], ['domainnameapi', JobOutcome::SUCCEEDED, null]], $circuit->records, 'answer ' . $i);
         }
         self::assertSame([], $this->registered);
     }

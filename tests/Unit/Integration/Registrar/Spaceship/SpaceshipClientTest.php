@@ -77,9 +77,9 @@ final class SpaceshipClientTest extends TestCase
 
     public function testTheRetiredAvailabilityCheckIsGone(): void
     {
-        // SP-12: the bulk availability call existed only for the retired price check. PV-121 adds the privacy call, PV-179 the renew call.
+        // SP-12: the bulk availability call existed only for the retired price check. PV-121 adds the privacy call, PV-179 the renew call, PV-379 the check of one name.
         self::assertSame(
-            ['domain_pricing', 'contact_save', 'domain_create', 'domain_info', 'tld_pricing', 'privacy_preference', 'domain_renew', 'domain_nameservers'],
+            ['domain_pricing', 'domain_available', 'contact_save', 'domain_create', 'domain_info', 'tld_pricing', 'privacy_preference', 'domain_renew', 'domain_nameservers'],
             array_map(static fn (SpaceshipOperation $o): string => $o->value, SpaceshipOperation::cases()),
         );
     }

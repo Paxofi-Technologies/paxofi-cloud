@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\CircuitState;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DomainCostReport;
 use PaxofiCloud\Application\Contracts\FxRateStore;
@@ -22,10 +23,11 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  * (THREAT-MODEL-PROVISIONING.md section 4.37, PV-312 to PV-321).
  *
  * Asked only for a job that is not uncertain (PV-314), and only when the
- * line's registrar's breaker is open (PV-313). The next registrar is the
+ * line's registrar's breaker is open or no registrar can check the name for
+ * it (PV-376). Breakers are only read here, never claimed (PV-375). The next registrar is the
  * first in the CEO order (RegistrarChoice::RANKING) that the line has not
  * been at, that we register with, that is of the same kind (real or
- * simulated, PV-321), whose breaker is closed, that offers free privacy when
+ * simulated, PV-321), whose breaker is closed and name check usable (PV-377), that offers free privacy when
  * the line is private, and whose healthy register cost, in the order
  * currency and rounded up, is not above the price paid (PV-315, PV-316).
  * Nigerian extensions never move (PV-317). The move is recorded before the
@@ -53,11 +55,18 @@ final readonly class RegistrarFailover
      * The line, moved to the next registrar, or null when it stays where it is.
      *
      * @param array<string, DomainRegistrar> $registrars provider => adapter
+     * @param (\Closure(string): ?CircuitState)|null $nameCheck the best breaker state of the checks that could answer this
+     *                                                          name for a registrar; null when none is connected
      */
-    public function moveIfDown(RegistrationLine $line, array $registrars): ?RegistrationLine
+    public function moveIfDown(RegistrationLine $line, array $registrars, ?\Closure $nameCheck = null): ?RegistrationLine
     {
         $current = $registrars[$line->registrar] ?? null;
-        if ($current === null || $this->circuit->wait($line->registrar) === 0) {
+        if ($current === null) {
+            return null;
+        }
+        $circuit = new OperationCircuit($this->circuit, OperationCircuit::REGISTER);
+        $nameCheck ??= static fn (string $registrar): CircuitState => CircuitState::Closed;
+        if ($circuit->state($line->registrar) !== CircuitState::Open && $nameCheck($line->registrar) !== CircuitState::Open) {
             return null;
         }
         $tld = DomainNames::extension($line->domain);
@@ -78,7 +87,8 @@ final readonly class RegistrarFailover
                 || !RegistrarChoice::canRegister($candidate)
                 || $adapter->simulated() !== $current->simulated()
                 || ($line->privacy === WhoisPrivacy::Private && !in_array($candidate, WhoisPrivacy::FREE_PRIVACY, true))
-                || $this->circuit->wait($candidate) > 0
+                || $circuit->state($candidate) !== CircuitState::Closed
+                || $nameCheck($candidate) !== CircuitState::Closed
             ) {
                 continue;
             }

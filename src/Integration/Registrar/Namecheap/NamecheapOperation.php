@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
 enum NamecheapOperation: string
 {
     case GetPricing = 'namecheap.users.getPricing';
+    case DomainsCheck = 'namecheap.domains.check';
     case DomainsCreate = 'namecheap.domains.create';
     case DomainsGetInfo = 'namecheap.domains.getInfo';
     case DomainsRenew = 'namecheap.domains.renew';
@@ -28,6 +29,8 @@ enum NamecheapOperation: string
     {
         return match ($this) {
             self::GetPricing => RegistrarAction::PriceList,
+            // PV-379: is the name free; buys nothing.
+            self::DomainsCheck => RegistrarAction::Availability,
             self::DomainsCreate => RegistrarAction::Register,
             self::DomainsGetInfo => RegistrarAction::DomainDetails,
             // PV-158: a renewal spends money, so it is a write.

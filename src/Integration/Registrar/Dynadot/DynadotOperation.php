@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Registrar\RegistrarAction;
 enum DynadotOperation: string
 {
     case TldPrice = 'get_tld_price';
+    case Search = 'search';
     case Register = 'register';
     case DomainInfo = 'domain_info';
     case Privacy = 'set_privacy';
@@ -27,6 +28,8 @@ enum DynadotOperation: string
     {
         return match ($this) {
             self::TldPrice => ['GET', '/domains/get_tld_price', RegistrarAction::PriceList],
+            // PV-379: is the name free; buys nothing.
+            self::Search => ['GET', '/domains/{domain}/search', RegistrarAction::Availability],
             self::Register => ['POST', '/domains/{domain}/register', RegistrarAction::Register],
             self::DomainInfo => ['GET', '/domains/{domain}', RegistrarAction::DomainDetails],
             // PV-128: a write, so the guard checks it first.
