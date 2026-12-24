@@ -46,6 +46,18 @@ export function CookieNotice() {
   );
 }
 
+/** The navy band with the title of an inner public page. */
+export function PageHero({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="pc-pagehero">
+      <div className="pc-pagehero__inner">
+        <h1>{title}</h1>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** The header, footer and cookie notice around every public page (PW-11). `wide` lets the homepage run edge to edge. */
 export function PublicLayout({ current, wide = false, children }: { current?: string; wide?: boolean; children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);

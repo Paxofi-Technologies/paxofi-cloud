@@ -130,6 +130,23 @@ describe('cookies (PW-3)', () => {
   });
 });
 
+describe('inner public pages', () => {
+  it('lists every section of a legal page, each linking to it', () => {
+    const { container } = render(<App path="/legal/terms" navigate={vi.fn()} />);
+    const links = within(screen.getByRole('navigation', { name: 'On this page' })).getAllByRole('link');
+    expect(links).toHaveLength(9);
+    for (const link of links) {
+      const section = container.querySelector(link.getAttribute('href') ?? '');
+      expect(section?.querySelector('h2')?.textContent).toBe(link.textContent);
+    }
+  });
+
+  it('says so when prices cannot be loaded', async () => {
+    render(<App path="/prices" fetchImpl={vi.fn(() => Promise.resolve(json(503, {}))) as unknown as typeof fetch} navigate={vi.fn()} />);
+    expect(await screen.findByText(/Prices are not available right now/)).toBeInTheDocument();
+  });
+});
+
 describe('legal version and security.txt (PW-8, PW-9)', () => {
   it('shows the same version that sign-up records', () => {
     expect(identityConfig).toContain(`'TERMS_VERSION', '${LEGAL_VERSION}'`);

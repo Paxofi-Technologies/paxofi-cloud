@@ -7,7 +7,7 @@ import { PublicLayout } from './PublicLayout';
  */
 export function PublicSearchPage({ initialName, fetchImpl }: { initialName: string; fetchImpl?: typeof fetch | undefined }) {
   return (
-    <PublicLayout current="/search">
+    <PublicLayout current="/search" wide>
       <DomainSearchScreen visitor initialQuery={initialName} fetchImpl={fetchImpl} />
     </PublicLayout>
   );

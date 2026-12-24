@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, PromoLabel, TextField } from '../components';
 import { formatMoney } from '../lib/money';
 
@@ -100,7 +100,7 @@ function Price({ value }: { value: Pair }) {
   return (
     <>
       <span className="pc-pricelist__amount">{formatMoney({ minor: value.ngn, currency: 'NGN' })}</span>
-      <span className="pc-pricelist__sub">{formatMoney({ minor: value.usd, currency: 'USD' })} · 1 year</span>
+      <span className="pc-pricelist__sub">{formatMoney({ minor: value.usd, currency: 'USD' })}<span className="pc-pricelist__term"> · 1 year</span></span>
     </>
   );
 }
@@ -110,7 +110,16 @@ function Price({ value }: { value: Pair }) {
  * register, transfer and renew price. Choosing a card puts that extension
  * into the search box.
  */
-export function DomainPriceListView({ fetchImpl, onPick }: { fetchImpl?: typeof fetch | undefined; onPick: (tld: string) => void }) {
+export function DomainPriceListView({
+  fetchImpl,
+  onPick,
+  unavailable = null,
+}: {
+  fetchImpl?: typeof fetch | undefined;
+  onPick: (tld: string) => void;
+  /** Shown instead of the list when prices cannot be loaded; nothing by default. */
+  unavailable?: ReactNode;
+}) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [category, setCategory] = useState('');
@@ -130,7 +139,7 @@ export function DomainPriceListView({ fetchImpl, onPick }: { fetchImpl?: typeof 
   }, [fetchImpl, query, page, category]);
 
   if (list === 'loading') return <p className="pc-muted">Loading prices…</p>;
-  if (list === null) return null;
+  if (list === null) return unavailable;
   const pageCount = Math.max(1, Math.ceil(list.total / list.pageSize));
 
   return (

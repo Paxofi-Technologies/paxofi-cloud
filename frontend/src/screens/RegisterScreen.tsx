@@ -100,7 +100,7 @@ export function RegisterScreen({ fetchImpl }: RegisterScreenProps) {
       <form className="pc-auth__form" onSubmit={submit} noValidate>
         <div>
           <h1>Create your account</h1>
-          <p className="pc-muted">Domains, hosting and cloud servers in one place.</p>
+          <p className="pc-muted">Buy and manage your domains in one place.</p>
         </div>
         {problem && <Alert tone="danger">{problem}</Alert>}
         <TextField
