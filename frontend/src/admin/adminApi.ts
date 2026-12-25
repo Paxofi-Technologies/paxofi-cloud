@@ -575,7 +575,7 @@ export interface ExtensionRow {
   chosenRegistrar: string | null;
   /** GO-13: the only registrar allowed to sell this extension (go54 for Nigerian extensions), or null. */
   onlyRegistrar: string | null;
-  offers: { registrar: string; register: number; renew: number; currency: string }[];
+  offers: { registrar: string; register: number; renew: number; currency: string; newOrders: OrderLevel | null }[];
   /** The chosen registrar's one-year cost in USD cents, shown before pricing settings exist. Admin only. */
   cost: Record<string, number | null> | null;
   usd: Record<string, number | null> | null;
@@ -648,7 +648,7 @@ export async function fetchDomainExtensions(
       const x = obj(o);
       const register = minor(x?.register);
       const renew = minor(x?.renew);
-      if (x && typeof x.registrar === 'string' && typeof x.currency === 'string' && register !== null && renew !== null) offers.push({ registrar: x.registrar, register, renew, currency: x.currency });
+      if (x && typeof x.registrar === 'string' && typeof x.currency === 'string' && register !== null && renew !== null) offers.push({ registrar: x.registrar, register, renew, currency: x.currency, newOrders: orderLevel(x.new_orders) });
     }
     rows.push({
       tld: r.tld,
@@ -2274,6 +2274,12 @@ export const cancelStaffMfaReset = (csrfToken: string, body: { id: string; code:
   postJson(`${ADMIN_API}/customer-mfa-resets/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** THREAT-MODEL-OPERATING-SWITCHES: one switch at one registrar (scope '' for a global switch). */
+/** OS-14: the settings of the "New domain orders" switch, loosest first. */
+export const ORDER_LEVELS = ['on', 'backup', 'off', 'paused'] as const;
+export type OrderLevel = (typeof ORDER_LEVELS)[number];
+
+const orderLevel = (value: unknown): OrderLevel | null => ORDER_LEVELS.find((l) => l === value) ?? null;
+
 export interface OperatingSwitchRow {
   switch: string;
   scope: string;
@@ -2281,9 +2287,12 @@ export interface OperatingSwitchRow {
   help: string;
   perRegistrar: boolean;
   on: boolean;
+  /** The setting, and those it may have; null and none for an on/off switch. */
+  level: OrderLevel | null;
+  levels: OrderLevel[];
   changedAt: string | null;
   changedBy: string | null;
-  request: { id: string; requestedBy: string; requestedAt: string; expiresAt: string | null; reason: string } | null;
+  request: { id: string; requestedBy: string; requestedAt: string; expiresAt: string | null; reason: string; level: OrderLevel | null } | null;
 }
 
 export interface OperatingSwitchChange {
@@ -2291,6 +2300,7 @@ export interface OperatingSwitchChange {
   switch: string;
   scope: string;
   action: 'turn_on' | 'turn_off';
+  level: OrderLevel | null;
   reason: string;
   requestedBy: string;
   requestedAt: string;
@@ -2314,9 +2324,9 @@ function operatingSwitchRow(value: unknown): OperatingSwitchRow | null {
   const q = obj(r.request);
   const request =
     q && typeof q.id === 'string' && typeof q.requested_by === 'string' && typeof q.requested_at === 'string' && typeof q.reason === 'string'
-      ? { id: q.id, requestedBy: q.requested_by, requestedAt: q.requested_at, expiresAt: nullableString(q.expires_at), reason: q.reason }
+      ? { id: q.id, requestedBy: q.requested_by, requestedAt: q.requested_at, expiresAt: nullableString(q.expires_at), reason: q.reason, level: orderLevel(q.level) }
       : null;
-  return { switch: key, scope, label, help, perRegistrar, on, changedAt: nullableString(r.changed_at), changedBy: nullableString(r.changed_by), request };
+  return { switch: key, scope, label, help, perRegistrar, on, level: orderLevel(r.level), levels: ORDER_LEVELS.filter((l) => Array.isArray(r.levels) && r.levels.includes(l)), changedAt: nullableString(r.changed_at), changedBy: nullableString(r.changed_by), request };
 }
 
 const CHANGE_STATES = ['open', 'approved', 'cancelled', 'expired', 'done'] as const;
@@ -2330,7 +2340,7 @@ function operatingSwitchChange(value: unknown): OperatingSwitchChange | null {
   if (action !== 'turn_on' && action !== 'turn_off') return null;
   const known = CHANGE_STATES.find((s) => s === state);
   if (!known) return null;
-  return { id, switch: key, scope, action, reason, requestedBy, requestedAt, state: known, decidedBy: nullableString(r.decided_by), decidedAt: nullableString(r.decided_at) };
+  return { id, switch: key, scope, action, level: orderLevel(r.level), reason, requestedBy, requestedAt, state: known, decidedBy: nullableString(r.decided_by), decidedAt: nullableString(r.decided_at) };
 }
 
 /** OS-11: every switch, its state, any open request, and the latest changes. */
@@ -2357,6 +2367,10 @@ export const approveSwitchOn = (csrfToken: string, body: { id: string; code: str
 /** OS-7: withdraws your own request. */
 export const cancelSwitchRequest = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/operating-switches/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** OS-16: a tighter "New domain orders" setting applies at once; a looser one waits for a different staff member. */
+export const setOrderLevel = (csrfToken: string, body: { switch: string; scope: string; level: OrderLevel; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/set-level`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** OS-6: turns a switch off at once, one person. */
 export const turnSwitchOff = (csrfToken: string, body: { switch: string; scope: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>

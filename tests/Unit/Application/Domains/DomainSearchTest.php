@@ -19,6 +19,7 @@ use PaxofiCloud\Domain\Pricing\FxRateVerdict;
 use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryExtensionSettingsStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
@@ -57,7 +58,7 @@ final class DomainSearchTest extends TestCase
         ScriptedPriceFeed::saveSplit($costs, ['com' => 1000, 'ng' => 900, 'com.ng' => 900, 'org' => 1100, 'site' => 199, 'xyz' => 199], new \DateTimeImmutable('2026-10-25T02:30:00Z'));
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')));
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), new FixedOrderLevels());
         $directory = new class implements RdapDirectory {
             public function serverFor(string $tld): ?string
             {

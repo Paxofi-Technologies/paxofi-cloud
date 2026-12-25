@@ -8,12 +8,15 @@ import {
   cancelSwitchRequest,
   fetchOperatingSwitches,
   requestSwitchOn,
+  setOrderLevel,
   turnSwitchOff,
   type OperatingSwitchChange,
   type OperatingSwitchRow,
   type OperatingSwitchesResult,
+  type OrderLevel,
   type StaffSession,
 } from './adminApi';
+import { ORDER_LEVEL_NAMES } from './orderLevels';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
 export const SWITCHES_MANAGE = 'operations.switches.manage';
@@ -26,7 +29,22 @@ const REGISTRAR_NAMES: Record<string, string> = {
   spaceship: 'Spaceship',
 };
 
-const registrarName = (scope: string) => (scope === '' ? 'Everywhere' : (REGISTRAR_NAMES[scope] ?? scope));
+/** go54 has two settings for new orders: Nigerian extensions, and every other one (OS-15). */
+function registrarName(scope: string, leveled = false): string {
+  if (scope === '') return 'Everywhere';
+  if (scope === 'go54-ng') return 'go54: Nigerian extensions';
+  if (scope === 'go54' && leveled) return 'go54: all other extensions';
+  return REGISTRAR_NAMES[scope] ?? scope;
+}
+
+const LEVEL_TONES: Record<OrderLevel, Tone> = { on: 'success', backup: 'info', off: 'neutral', paused: 'warning' };
+
+const LEVEL_HELP: Record<OrderLevel, string> = {
+  on: 'Takes new orders. If several registrars are on, the cheapest gets the order.',
+  backup: 'Gets an order only when the registrar that was due to take it is down.',
+  off: 'Gets no new orders, not even as a backup. Orders already paid for still complete.',
+  paused: 'Gets no new orders, and paid orders not yet sent wait until the pause ends.',
+};
 
 /** Who changed something, without showing staff ids. */
 function who(staffId: string | null, session: StaffSession): string {
@@ -64,8 +82,10 @@ export function switchRefusal(result: ApiResult): string {
           return 'This switch is already on.';
         case 'already_off':
           return 'This switch is already off.';
+        case 'already_set':
+          return 'This registrar already has that setting.';
         case 'request_pending':
-          return 'Someone has already asked to turn this on. Approve or wait for that request instead.';
+          return 'Someone has already asked for a change here. Approve or wait for that request instead.';
         case 'request_expired':
           return 'This request is more than 24 hours old and has expired. Ask again if it is still needed.';
         case 'request_not_found':
@@ -86,7 +106,8 @@ type Action =
   | { kind: 'request'; row: OperatingSwitchRow }
   | { kind: 'approve'; row: OperatingSwitchRow }
   | { kind: 'cancel'; row: OperatingSwitchRow }
-  | { kind: 'off'; row: OperatingSwitchRow };
+  | { kind: 'off'; row: OperatingSwitchRow }
+  | { kind: 'level'; row: OperatingSwitchRow };
 
 const ACTION_TEXT: Record<
   Action['kind'],
@@ -126,7 +147,26 @@ const ACTION_TEXT: Record<
     danger: true,
     reason: true,
   },
+  level: {
+    title: 'Change new domain orders',
+    description: 'Domains customers already own are not affected.',
+    button: 'Save setting',
+    danger: false,
+    reason: true,
+  },
 };
+
+/** Approving or withdrawing a setting change reads differently from an on/off switch. */
+function actionText(action: Action) {
+  const text = ACTION_TEXT[action.kind];
+  const level = action.row.request?.level;
+  if (action.kind === 'approve' && level) {
+    const name = ORDER_LEVEL_NAMES[level];
+    return { ...text, title: `Approve and set to ${name}`, description: 'It applies as soon as you approve. Every staff member who can change switches is emailed.', button: `Approve and set to ${name}` };
+  }
+  if (action.kind === 'cancel' && level) return { ...text, description: 'The setting stays as it is.' };
+  return text;
+}
 
 /**
  * Operating switches (THREAT-MODEL-OPERATING-SWITCHES.md). Every switch in the
@@ -180,7 +220,7 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
           <p className="pc-muted">
             Turn selling and registrar work on or off without a deploy. Turning a switch <strong>on</strong> needs two people: one asks, a different person approves within 24
             hours. Turning a switch <strong>off</strong> takes one person and works within 30 seconds. Every change asks for your code and is emailed to everyone who can change
-            switches.
+            switches. New domain orders have four settings instead: a stricter one takes one person, a less strict one needs two.
           </p>
           <p className="pc-muted pc-small">
             Registrar writes and DNS writes also have a launch setting that is changed only by a deploy. While that setting is off, nothing is sent to a registrar or to our name
@@ -240,18 +280,22 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
                           {h.scope !== '' && (
                             <>
                               <br />
-                              <span className="pc-small pc-muted">{registrarName(h.scope)}</span>
+                              <span className="pc-small pc-muted">{registrarName(h.scope, h.level !== null)}</span>
                             </>
                           )}
                         </td>
                         <td>
-                          {h.action === 'turn_on' ? 'Turn on' : 'Turn off'} — {who(h.requestedBy, session)}
+                          {h.level ? `Set to ${ORDER_LEVEL_NAMES[h.level]}` : h.action === 'turn_on' ? 'Turn on' : 'Turn off'} — {who(h.requestedBy, session)}
                           <br />
                           <span className="pc-small pc-muted">{formatWhen(h.requestedAt)}</span>
                         </td>
                         <td className="pc-small">{h.reason}</td>
                         <td>
-                          <Badge tone={HISTORY_STATES[h.state].tone}>{HISTORY_STATES[h.state].label}</Badge>
+                          {h.level && (h.state === 'done' || h.state === 'approved') ? (
+                            <Badge tone={LEVEL_TONES[h.level]}>{h.state === 'done' ? 'Done' : 'Approved'}</Badge>
+                          ) : (
+                            <Badge tone={HISTORY_STATES[h.state].tone}>{HISTORY_STATES[h.state].label}</Badge>
+                          )}
                           {h.decidedAt && h.state !== 'done' && (
                             <>
                               <br />
@@ -272,8 +316,8 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
       )}
       <Modal
         open={action !== null}
-        title={action ? ACTION_TEXT[action.kind].title : ''}
-        description={action ? ACTION_TEXT[action.kind].description : ''}
+        title={action ? actionText(action).title : ''}
+        description={action ? actionText(action).description : ''}
         onClose={() => setAction(null)}
       >
         {action && (
@@ -296,33 +340,51 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
 function SwitchRow({ row, session, canManage, onAction }: { row: OperatingSwitchRow; session: StaffSession; canManage: boolean; onAction: (action: Action) => void }) {
   const mine = row.request !== null && row.request.requestedBy === session.id;
   let state: { label: string; tone: Tone };
-  if (row.on) state = { label: 'On', tone: 'success' };
+  if (row.level) state = { label: ORDER_LEVEL_NAMES[row.level], tone: LEVEL_TONES[row.level] };
+  else if (row.on) state = { label: 'On', tone: 'success' };
   else if (row.request) state = { label: 'Waiting for approval', tone: 'warning' };
   else state = { label: 'Off', tone: 'neutral' };
 
   return (
     <tr>
       <td>
-        <span className="pc-table__primary">{registrarName(row.scope)}</span>
+        <span className="pc-table__primary">{registrarName(row.scope, row.level !== null)}</span>
       </td>
       <td>
         <Badge tone={state.tone}>{state.label}</Badge>
         {row.request && (
           <p className="pc-small pc-muted">
-            {mine ? 'You asked' : 'Another staff member asked'}: “{row.request.reason}”{row.request.expiresAt && <> Expires {formatWhen(row.request.expiresAt)}.</>}
+            {mine ? 'You asked' : 'Another staff member asked'}
+            {row.request.level && ` for ${ORDER_LEVEL_NAMES[row.request.level]}`}: “{row.request.reason}”{row.request.expiresAt && <> Expires {formatWhen(row.request.expiresAt)}.</>}
           </p>
         )}
       </td>
-      <td className="pc-small">{row.changedAt ? `${who(row.changedBy, session)}, ${formatWhen(row.changedAt)}` : 'Never turned on'}</td>
+      <td className="pc-small">
+        {row.changedAt ? (
+          <>
+            {who(row.changedBy, session)}
+            <br />
+            <span className="pc-muted">{formatWhen(row.changedAt)}</span>
+          </>
+        ) : (
+          'Never turned on'
+        )}
+      </td>
       {canManage && (
         <td>
-          {row.on && (
+          <div className="pc-stack">
+          {row.level && (
+            <Button variant="secondary" onClick={() => onAction({ kind: 'level', row })}>
+              Change
+            </Button>
+          )}
+          {row.on && !row.level && (
             <Button variant="danger" onClick={() => onAction({ kind: 'off', row })}>
               Turn off
             </Button>
           )}
-          {!row.on && row.request && !mine && <Button onClick={() => onAction({ kind: 'approve', row })}>Approve</Button>}
-          {!row.on && row.request && mine && (
+          {(!row.on || row.level) && row.request && !mine && <Button onClick={() => onAction({ kind: 'approve', row })}>Approve</Button>}
+          {(!row.on || row.level) && row.request && mine && (
             <span className="pc-stack">
               <span className="pc-small pc-muted">Needs a second person.</span>
               <button type="button" className="pc-link-button" onClick={() => onAction({ kind: 'cancel', row })}>
@@ -330,11 +392,12 @@ function SwitchRow({ row, session, canManage, onAction }: { row: OperatingSwitch
               </button>
             </span>
           )}
-          {!row.on && !row.request && (
+          {!row.on && !row.level && !row.request && (
             <Button variant="secondary" onClick={() => onAction({ kind: 'request', row })}>
               Ask to turn on
             </Button>
           )}
+          </div>
         </td>
       )}
     </tr>
@@ -342,18 +405,22 @@ function SwitchRow({ row, session, canManage, onAction }: { row: OperatingSwitch
 }
 
 function ActionForm({ action, session, fetchImpl, onDone }: { action: Action; session: StaffSession; fetchImpl?: typeof fetch | undefined; onDone: (message: string) => void }) {
-  const text = ACTION_TEXT[action.kind];
+  const text = actionText(action);
+  const [level, setLevel] = useState<OrderLevel | null>(null);
   const [reason, setReason] = useState('');
   const [code, setCode] = useState('');
-  const [errors, setErrors] = useState<{ reason?: string; code?: string }>({});
+  const [errors, setErrors] = useState<{ level?: string; reason?: string; code?: string }>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { row } = action;
-  const where = row.scope === '' ? row.label : `${row.label} at ${registrarName(row.scope)}`;
+  const where = row.scope === '' ? row.label : `${row.label} at ${registrarName(row.scope, row.level !== null)}`;
+  // OS-16: a looser setting needs a second person; the server decides, this only says so in advance.
+  const looser = level !== null && row.level !== null && row.levels.indexOf(level) < row.levels.indexOf(row.level);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const next: { reason?: string; code?: string } = {};
+    const next: { level?: string; reason?: string; code?: string } = {};
+    if (action.kind === 'level' && level === null) next.level = 'Choose a setting.';
     if (text.reason && reason.trim() === '') next.reason = 'Write why, so the other staff can see it.';
     if (!isStepUpCode(code)) next.code = STEP_UP_CODE_MISSING;
     setErrors(next);
@@ -362,7 +429,9 @@ function ActionForm({ action, session, fetchImpl, onDone }: { action: Action; se
     setProblem(null);
     const id = row.request?.id ?? '';
     const result =
-      action.kind === 'request'
+      action.kind === 'level' && level !== null
+        ? await setOrderLevel(session.csrfToken, { switch: row.switch, scope: row.scope, level, reason: reason.trim(), code }, fetchImpl)
+        : action.kind === 'request'
         ? await requestSwitchOn(
             session.csrfToken,
             {
@@ -395,9 +464,10 @@ function ActionForm({ action, session, fetchImpl, onDone }: { action: Action; se
     }
     const messages: Record<Action['kind'], string> = {
       request: `Asked to turn on ${where}. A different staff member must approve it within 24 hours.`,
-      approve: `${where} is on.`,
+      approve: `${where} is ${row.request?.level ? `now set to ${ORDER_LEVEL_NAMES[row.request.level]}` : 'on'}.`,
       cancel: `Your request for ${where} was withdrawn.`,
       off: `${where} is off.`,
+      level: level === null ? '' : looser ? `Asked to set ${where} to ${ORDER_LEVEL_NAMES[level]}. A different staff member must approve it within 24 hours.` : `${where} is now set to ${ORDER_LEVEL_NAMES[level]}.`,
     };
     onDone(messages[action.kind]);
   }
@@ -408,6 +478,31 @@ function ActionForm({ action, session, fetchImpl, onDone }: { action: Action; se
         <strong>{where}</strong>
       </p>
       {action.kind === 'approve' && row.request && <p className="pc-small">Reason given: “{row.request.reason}”</p>}
+      {action.kind === 'level' && (
+        <fieldset className="pc-form-section">
+          <legend>New setting</legend>
+          {row.levels
+            .filter((l) => l !== row.level)
+            .map((l) => (
+              <div key={l} className="pc-check">
+                <input id={`order-level-${l}`} type="radio" className="pc-check__input" name="order-level" value={l} checked={level === l} onChange={() => setLevel(l)} />
+                <label className="pc-check__label" htmlFor={`order-level-${l}`}>
+                  <strong>{ORDER_LEVEL_NAMES[l]}</strong>: {LEVEL_HELP[l]}
+                </label>
+              </div>
+            ))}
+          {errors.level && (
+            <p role="alert" className="pc-field__error">
+              {errors.level}
+            </p>
+          )}
+          {level !== null && (
+            <p className="pc-small pc-muted">
+              {looser ? 'This needs a second person: a different staff member must approve it within 24 hours.' : 'This applies within 30 seconds. No approval is needed.'}
+            </p>
+          )}
+        </fieldset>
+      )}
       {problem && <Alert tone="danger">{problem}</Alert>}
       {text.reason && (
         <TextField label="Reason" hint="One line, seen by staff only." value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} error={errors.reason} required />

@@ -67,6 +67,19 @@ const RENEW_DNA = {
   },
 };
 
+const ORDERS_NC = {
+  switch: 'new_orders',
+  scope: 'namecheap',
+  label: 'New domain orders',
+  help: 'Which registrars get new domain orders.',
+  per_registrar: true,
+  on: false,
+  level: 'backup',
+  levels: ['on', 'backup', 'off', 'paused'],
+  ...base,
+};
+const ORDERS_NG = { ...ORDERS_NC, scope: 'go54-ng', on: true, level: 'on', levels: ['on', 'off', 'paused'] };
+
 const BOARD = {
   switches: [WRITES, RENEW_NC, RENEW_DNA],
   history: [
@@ -243,5 +256,86 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
     expect(switchRefusal({ kind: 'throttled', retryAfterSeconds: 900 })).toMatch(/Too many attempts/);
     expect(switchRefusal({ kind: 'invalid', errors: {} })).toMatch(/reason/);
     expect(switchRefusal({ kind: 'unavailable' })).toMatch(/could not reach/);
+  });
+
+  describe('new domain orders (OS-14 to OS-16)', () => {
+    const board = { switches: [ORDERS_NC, ORDERS_NG, { ...ORDERS_NC, scope: 'go54', on: true, level: 'on' }], history: [] };
+
+    function choose(level: RegExp) {
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.click(dialog.getByRole('radio', { name: level }));
+      return dialog;
+    }
+
+    function fill(dialog: ReturnType<typeof within>) {
+      fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: 'Prices' } });
+      fireEvent.change(dialog.getByLabelText(/code/i), { target: { value: '123456' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save setting' }));
+    }
+
+    it('shows each registrar with its setting, go54 twice', async () => {
+      render(<SwitchesPage session={ADMIN} fetchImpl={server(() => json(200, board))} />);
+
+      const table = within(await screen.findByRole('table', { name: 'New domain orders' }));
+      expect(table.getByText('Backup only')).toBeInTheDocument();
+      expect(table.getByText('go54: Nigerian extensions')).toBeInTheDocument();
+      expect(table.getByText('go54: all other extensions')).toBeInTheDocument();
+      expect(table.getAllByRole('button', { name: 'Change' })).toHaveLength(3);
+      expect(table.queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument();
+      expect(table.queryByRole('button', { name: 'Ask to turn on' })).not.toBeInTheDocument();
+    });
+
+    it('pauses a registrar at once', async () => {
+      const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(200, { status: 'set', id: 'e'.repeat(32), expires_at: null }) : json(200, board)));
+      render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[0] as HTMLElement);
+      const dialog = choose(/^Paused/);
+      expect(dialog.queryByRole('radio', { name: /^Backup only/ })).not.toBeInTheDocument();
+      expect(dialog.getByText(/No approval is needed/)).toBeInTheDocument();
+      fill(dialog);
+
+      expect(await screen.findByText('New domain orders at Namecheap is now set to Paused.')).toBeInTheDocument();
+      expect(posts(fetchImpl)[0]?.[0]).toBe('/admin-api/v1/operating-switches/set-level');
+      expect(posts(fetchImpl)[0]?.[1]).toEqual({ switch: 'new_orders', scope: 'namecheap', level: 'paused', reason: 'Prices', code: '123456' });
+    });
+
+    it('says a looser setting needs a second person', async () => {
+      const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(200, { status: 'requested', id: 'e'.repeat(32), expires_at: null }) : json(200, board)));
+      render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[0] as HTMLElement);
+      const dialog = choose(/^On/);
+      expect(dialog.getByText(/needs a second person/)).toBeInTheDocument();
+      fill(dialog);
+
+      expect(await screen.findByText(/Asked to set New domain orders at Namecheap to On/)).toBeInTheDocument();
+    });
+
+    it('sends nothing until a setting is chosen, and never offers Backup only for Nigerian extensions', async () => {
+      const fetchImpl = server(() => json(200, board));
+      render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[1] as HTMLElement);
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getAllByRole('radio')).toHaveLength(2);
+      expect(dialog.queryByRole('radio', { name: /^Backup only/ })).not.toBeInTheDocument();
+      fill(dialog);
+      expect(dialog.getByText('Choose a setting.')).toBeInTheDocument();
+      expect(posts(fetchImpl)).toHaveLength(0);
+    });
+
+    it('approves a requested setting', async () => {
+      const asked = { ...ORDERS_NC, request: { ...RENEW_DNA.request, level: 'on' } };
+      const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(200, { status: 'on' }) : json(200, { switches: [asked], history: [] })));
+      render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
+
+      expect(await screen.findByText(/Another staff member asked for On: “OTE passed”/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.change(dialog.getByLabelText(/code/i), { target: { value: '123456' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Approve and set to On' }));
+      expect(await screen.findByText('New domain orders at Namecheap is now set to On.')).toBeInTheDocument();
+    });
   });
 });

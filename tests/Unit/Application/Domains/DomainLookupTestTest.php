@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainSearchSettingsStore;
@@ -48,7 +49,7 @@ final class DomainLookupTestTest extends TestCase
         $costs = new InMemoryDomainCostStore();
         // Offered by a registrar but not priced: still testable.
         $costs->saveSnapshot('domainnameapi', ScriptedPriceFeed::list(['com' => 1000, 'ng' => 900, 'com.ng' => 900]), null, new \DateTimeImmutable('2026-12-06T02:30:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live'], $costs, new InMemoryExtensionSettingsStore(), new InMemoryFxRateStore(), new MutableClock(new \DateTimeImmutable('2026-12-06T10:00:00Z')));
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live'], $costs, new InMemoryExtensionSettingsStore(), new InMemoryFxRateStore(), new MutableClock(new \DateTimeImmutable('2026-12-06T10:00:00Z')), new FixedOrderLevels());
         $this->lookups = new ScriptedLookups(
             withNameservers: ['nic.ng'],
             rdap: ['paxofi.ng' => 'available'],

@@ -25,6 +25,7 @@ use PaxofiCloud\Http\Controllers\DomainTransfersController;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FakeTransferCodes;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
@@ -76,7 +77,7 @@ final class DomainTransfersControllerTest extends TestCase
         $this->sessions = new Sessions(new InMemorySessionStore(), $clock);
         $this->controller = new DomainTransfersController(new DomainTransferIn(
             new InMemoryDomainTransfersIn(),
-            new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock),
+            new ExtensionQuotes(['domainnameapi' => 'live'], $costs, $settings, $rates, $clock, new FixedOrderLevels()),
             $billing,
             new InMemoryTaxRateStore(),
             $this->orders,

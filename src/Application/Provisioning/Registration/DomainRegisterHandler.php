@@ -17,6 +17,9 @@ use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Domains\RoutedAvailabilityChecker;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Application\Operations\Switches\SwitchedRegistrars;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\ProvisioningHandler;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
@@ -46,6 +49,9 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
  */
 final readonly class DomainRegisterHandler implements ProvisioningHandler
 {
+    /** OS-17: held because staff paused new orders at the registrar. */
+    public const string PAUSED = 'registrar_paused';
+
     /** @var array<string, DomainRegistrar> provider => adapter */
     private array $registrars;
     /** @var array<'simulated'|'real', DnsZones> */
@@ -55,6 +61,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
      * @param list<DomainRegistrar> $registrars
      * @param array<string, string> $costEnvironments provider => cost snapshot environment
      * @param list<string>|null $nameServers from NameServers::fromSetting(); null = invalid setting
+     * @param OrderLevels $levels OS-14: the "New domain orders" setting of each registrar
      * @param list<DnsZones> $zones our DNS servers: the simulator for simulated registrars, PowerDNS for real ones
      * @param ProviderCircuit|null $checkCircuit PV-288: the registrar breakers, which also guard the check before registration
      * @param (\Closure(int, int): int)|null $random inclusive random integer, for tests
@@ -71,6 +78,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         private AuditTrail $audit,
         private Clock $clock,
         private ?AvailabilityChecker $availability,
+        private OrderLevels $levels,
         array $zones = [],
         private ?ProviderCircuit $checkCircuit = null,
         private ?\Closure $random = null,
@@ -117,6 +125,10 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         $registrant = Registrant::from($line);
         if ($registrant === null) {
             return JobOutcome::needsStaff('registrant_invalid');
+        }
+        // OS-17: a paused registrar's paid orders wait where they are: not moved, checked or bought.
+        if ($this->levels->level($line->registrar, DomainNames::extension($line->domain)) === OrderLevel::Paused) {
+            return JobOutcome::deferred(self::PAUSED, SwitchedRegistrars::WAIT_SECONDS);
         }
         // PV-312 to PV-318: a job that cannot have reached its registrar leaves it while it is down.
         $moved = $this->failover?->moveIfDown($line, $this->registrars, fn (string $registrar): ?CircuitState => $this->nameCheckState($line->domain, $registrar));

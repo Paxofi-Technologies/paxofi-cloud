@@ -183,6 +183,7 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/operating-switches/request-on', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->requestOn($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/operating-switches/approve', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/operating-switches/cancel', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->cancel($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/operating-switches/set-level', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->setLevel($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/operating-switches/turn-off', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->turnOff($r, $c)),
             // Provisioning PV-25: act on a job that needs staff (fresh code; the service checks the permission and the job again).
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/action', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->action($r, $c)),

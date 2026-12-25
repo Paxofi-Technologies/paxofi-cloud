@@ -28,6 +28,7 @@ use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldCostList;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Tests\Support\FixedClock;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
@@ -164,7 +165,7 @@ final class DomainRegisterHandlerTest extends TestCase
         };
         $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
 
-        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, $zones === null ? [] : [$zones], $circuit, static fn (int $min, int $max): int => $max);
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, new FixedOrderLevels(), $zones === null ? [] : [$zones], $circuit, static fn (int $min, int $max): int => $max);
     }
 
     public function currentLine(): ?RegistrationLine

@@ -394,6 +394,13 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
             $store->setSwitch('registrar_writes', '', true, str_repeat('b', 32), $at, $id);
         });
         self::assertContains(['switch' => 'registrar_writes', 'scope' => ''], $store->onSwitches());
+        // OS-14: a "New domain orders" setting, with its history row.
+        $tx->transaction(static function () use ($store, $at): void {
+            self::assertSame('backup', $store->lockLevel('namecheap', $at));
+            $store->addChange(str_repeat('d', 32), 'new_orders', 'namecheap', 'turn_off', 'Pause', str_repeat('a', 32), $at, null, 'done', 'paused');
+            $store->setLevel('namecheap', 'paused', str_repeat('a', 32), $at, str_repeat('d', 32));
+        });
+        self::assertContains(['scope' => 'namecheap', 'level' => 'paused'], $store->orderLevels());
         self::assertDenied($app, "UPDATE operating_switches SET switch_key = 'dns_writes'");
         self::assertDenied($app, 'DELETE FROM operating_switches');
         self::assertDenied($app, "UPDATE operating_switch_changes SET reason = 'nothing to see'");

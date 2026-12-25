@@ -133,6 +133,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/operating-switches/request-on' => 'operations.switches.manage',
         'POST /admin-api/v1/operating-switches/approve' => 'operations.switches.manage',
         'POST /admin-api/v1/operating-switches/cancel' => 'operations.switches.manage',
+        'POST /admin-api/v1/operating-switches/set-level' => 'operations.switches.manage',
         'POST /admin-api/v1/operating-switches/turn-off' => 'operations.switches.manage',
         'POST /admin-api/v1/orders/jobs/action' => 'provisioning.job.manage',
         'POST /admin-api/v1/orders/jobs/make-private' => 'provisioning.job.manage',

@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Unit\Application\Provisioning\Registration;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegisterHandler;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -27,6 +28,7 @@ use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldCostList;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Tests\Support\FixedClock;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
@@ -121,6 +123,9 @@ final class RegistrarFailoverTest extends TestCase
         };
     }
 
+    /** @var array<string, OrderLevel> */
+    private array $levels = [];
+
     /** @param array<string, int> $open */
     private function failover(array $open = ['domainnameapi' => 300]): RegistrarFailover
     {
@@ -134,6 +139,7 @@ final class RegistrarFailoverTest extends TestCase
             $this->rates,
             new AuditTrail($this->audit, $this->clock, new RecordingLogger()),
             $this->clock,
+            new FixedOrderLevels($this->levels),
             function (string $from, string $to): void {
                 $this->told[] = [$from, $to];
             },
@@ -304,6 +310,7 @@ final class RegistrarFailoverTest extends TestCase
             new AuditTrail($this->audit, $this->clock, new RecordingLogger()),
             $this->clock,
             $availability,
+            new FixedOrderLevels($this->levels),
             failover: $failover,
         );
     }
@@ -346,5 +353,44 @@ final class RegistrarFailoverTest extends TestCase
         self::assertSame(JobOutcome::NEEDS_STAFF, $outcome->result);
         self::assertSame('loss_hold', $outcome->code);
         self::assertSame([], $this->calls);
+    }
+
+    /** OS-14, OS-T12: failover uses On and Backup only registrars, never Off or Paused ones. */
+    public function testOnlyRegistrarsThatAreOnOrBackupReceiveAMovedLine(): void
+    {
+        $this->levels = ['namecheap' => OrderLevel::Off, 'dynadot' => OrderLevel::Paused, 'spaceship' => OrderLevel::Backup];
+        self::assertSame('spaceship', $this->failover()->moveIfDown(self::line(), $this->registrars())?->registrar);
+
+        $this->moves = [];
+        $this->levels['spaceship'] = OrderLevel::Off;
+        self::assertNull($this->failover()->moveIfDown(self::line(), $this->registrars()));
+        self::assertSame([], $this->moves);
+    }
+
+    /** OS-17: a paused registrar's paid order waits where it is, even when that registrar is also down. */
+    public function testAPausedRegistrarHoldsItsPaidOrders(): void
+    {
+        $this->levels = ['domainnameapi' => OrderLevel::Paused];
+        $this->current = self::line();
+        $outcome = $this->handler($this->failover())->run(self::job());
+
+        self::assertSame([JobOutcome::DEFERRED, 'registrar_paused'], [$outcome->result, $outcome->code]);
+        self::assertSame([], $this->calls);
+        self::assertSame([], $this->moves);
+
+        // An attempt that may have reached the registrar is still looked up: that never buys.
+        $this->handler($this->failover())->run(self::job(uncertain: true));
+        self::assertSame(['find:domainnameapi'], $this->calls);
+    }
+
+    /** OS-14: Off stops new orders only; an order already paid for completes. */
+    public function testAnOffRegistrarStillCompletesPaidOrders(): void
+    {
+        $this->levels = ['domainnameapi' => OrderLevel::Off];
+        $this->current = self::line();
+        $outcome = $this->handler($this->failover([]))->run(self::job());
+
+        self::assertSame(JobOutcome::SUCCEEDED, $outcome->result);
+        self::assertSame(['register:domainnameapi'], $this->calls);
     }
 }

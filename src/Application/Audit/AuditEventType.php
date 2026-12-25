@@ -89,6 +89,7 @@ final class AuditEventType
     public const string OPERATING_SWITCH_REQUESTED = 'operations.switch_requested';
     public const string OPERATING_SWITCH_ON = 'operations.switch_on';
     public const string OPERATING_SWITCH_OFF = 'operations.switch_off';
+    public const string OPERATING_SWITCH_SET = 'operations.switch_set';
     public const string OPERATING_SWITCH_REQUEST_CANCELLED = 'operations.switch_request_cancelled';
     public const string OPERATING_SWITCH_REQUEST_EXPIRED = 'operations.switch_request_expired';
     public const string OPERATING_SWITCH_REFUSED = 'operations.switch_refused';

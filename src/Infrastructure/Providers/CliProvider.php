@@ -6,6 +6,7 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
@@ -649,6 +650,8 @@ final readonly class CliProvider implements Provider
                     $audit,
                     new SystemClock(),
                     $availability,
+                    // OS-14, OS-17: a paused registrar's orders wait.
+                    Resolve::get($c, OrderLevels::class),
                     // Domain management DM-1, ADR-003 rule 7: the zone is made on our DNS servers before a domain that uses them is bought.
                     // Production uses our PowerDNS primary (none until POWERDNS_API_URL is set, so such registrations wait for staff); staging the simulator.
                     $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
@@ -664,6 +667,7 @@ final readonly class CliProvider implements Provider
                         Resolve::get($c, FxRateStore::class),
                         $audit,
                         new SystemClock(),
+                        Resolve::get($c, OrderLevels::class),
                         static function (string $from, string $to) use ($alerts): void {
                             $alerts->registrarFailover($from, $to);
                         },

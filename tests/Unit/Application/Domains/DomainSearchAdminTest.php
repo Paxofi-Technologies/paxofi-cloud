@@ -22,6 +22,7 @@ use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainSearchSettingsStore;
@@ -59,7 +60,7 @@ final class DomainSearchAdminTest extends TestCase
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
         $clock = new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $clock, new FixedOrderLevels());
         $this->store = new InMemoryDomainSearchSettingsStore();
         $this->audit = new InMemoryAuditLog();
         $trail = AuditFixtures::trail($this->audit);

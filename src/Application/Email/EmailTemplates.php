@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Email;
 
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\OrderLevel;
+use PaxofiCloud\Application\Operations\Switches\OrderScope;
 use PaxofiCloud\Application\Monitoring\CallOutcome;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
@@ -149,7 +151,7 @@ final readonly class EmailTemplates
     /** Provisioning PV-43: job kinds in plain words. */
     private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in'];
     /** Provisioning PV-55: registrars that have a circuit breaker. */
-    private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)', 'namecheap' => 'Namecheap', 'dynadot' => 'Dynadot', 'spaceship' => 'Spaceship'];
+    private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)', OrderScope::GO54_NIGERIAN => 'go54 (Whogohost), Nigerian extensions', 'namecheap' => 'Namecheap', 'dynadot' => 'Dynadot', 'spaceship' => 'Spaceship'];
 
     /** Changes the security-change email can report, with how they read. */
     public const array SECURITY_CHANGES = [
@@ -757,7 +759,7 @@ final readonly class EmailTemplates
         }
         $switch = OperatingSwitch::tryFrom($parameters['switch'] ?? '') ?? throw new \InvalidArgumentException('Unknown switch.');
         $scope = $parameters['scope'] ?? '';
-        if ($scope !== '' && preg_match('/^[a-z0-9]{2,20}$/', $scope) !== 1) {
+        if ($scope !== '' && preg_match('/^[a-z0-9-]{2,20}$/', $scope) !== 1) {
             throw new \InvalidArgumentException('Unknown registrar.');
         }
         $actions = [
@@ -766,6 +768,18 @@ final readonly class EmailTemplates
             'turned_off' => ['turned OFF', 'It took effect at once.'],
             'request_cancelled' => ['request to turn on was withdrawn', 'Nothing changed.'],
         ];
+        if ($switch->hasLevels()) {
+            // OS-14, OS-16: this switch has a setting, not on or off.
+            $level = OrderLevel::tryFrom($parameters['level'] ?? '');
+            $setting = $level === null ? '' : $level->label();
+            $actions = $level === null
+                ? ['request_cancelled' => ['request to change the setting was withdrawn', 'Nothing changed.']]
+                : [
+                    'requested' => ['asked to be set to ' . $setting, 'A second person must approve it within 24 hours before it takes effect.'],
+                    'approved' => ['set to ' . $setting, 'It was approved by a second person and is now in effect.'],
+                    'set' => ['set to ' . $setting, 'It took effect at once.'],
+                ];
+        }
         $action = $parameters['action'] ?? '';
         [$verb, $after] = $actions[$action] ?? throw new \InvalidArgumentException('Unknown action.');
         $what = sprintf('%s%s was %s (%s). %s', $switch->label(), $scope === '' ? '' : ' at ' . (self::REGISTRARS[$scope] ?? $scope), $verb, self::time($parameters['time'] ?? ''), $after);

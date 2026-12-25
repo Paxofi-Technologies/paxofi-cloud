@@ -656,6 +656,23 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** OS-14, OS-16: the "New domain orders" alert names the setting. */
+    public function testNewOrderSettingAlert(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $text = static fn (string $action, string $level, string $scope = 'go54-ng'): string => $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::OPERATING_SWITCH_CHANGED, [
+            'name' => 'Olu', 'switch' => 'new_orders', 'scope' => $scope, 'action' => $action, 'level' => $level, 'time' => '2026-12-24T10:00:00Z',
+        ], 'k-' . $action)->textBody;
+
+        self::assertStringContainsString('New domain orders at go54 (Whogohost), Nigerian extensions was set to Paused (24 Dec 2026, 11:00 WAT). It took effect at once.', $text('set', 'paused'));
+        self::assertStringContainsString('New domain orders at Dynadot was asked to be set to Backup only', $text('requested', 'backup', 'dynadot'));
+        self::assertStringContainsString('was set to On', $text('approved', 'on'));
+        self::assertStringContainsString('approved by a second person', $text('approved', 'on'));
+        self::assertStringContainsString('request to change the setting was withdrawn', $text('request_cancelled', ''));
+        $this->expectException(\InvalidArgumentException::class);
+        $text('set', 'sometimes');
+    }
+
     /** THREAT-MODEL-SERVICE-STATUS.md SS-12 / SS-T10: fixed labels, numbers and times; anything else is refused. */
     public function testServiceDownAndRecoveredEmails(): void
     {

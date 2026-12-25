@@ -20,6 +20,7 @@ use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainSearchSettingsStore;
@@ -58,7 +59,7 @@ final class CatalogueSettingsTransferTest extends TestCase
         $extensions = new InMemoryExtensionSettingsStore();
         $search = new InMemoryDomainSearchSettingsStore();
         $limiter = new ScriptedRateLimiter();
-        $admin = new ExtensionsAdmin(['domainnameapi' => 'live'], $authorizer, new InMemoryDomainCostStore(), $extensions, new InMemoryFxRateStore(), $limiter, $verify, $clock, $trail);
+        $admin = new ExtensionsAdmin(['domainnameapi' => 'live'], $authorizer, new InMemoryDomainCostStore(), $extensions, new InMemoryFxRateStore(), $limiter, $verify, $clock, $trail, new FixedOrderLevels());
 
         return [new CatalogueSettingsTransfer($authorizer, $extensions, $search, $admin, $limiter, $verify, $clock, $trail), $extensions, $search];
     }

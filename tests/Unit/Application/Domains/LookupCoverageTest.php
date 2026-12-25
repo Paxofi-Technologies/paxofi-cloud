@@ -23,6 +23,7 @@ use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainSearchSettingsStore;
 use PaxofiCloud\Tests\Support\InMemoryExtensionSettingsStore;
@@ -58,7 +59,7 @@ final class LookupCoverageTest extends TestCase
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-12-06T01:00:00Z'));
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-06T12:00:00Z'));
-        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $this->clock);
+        $quotes = new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $settings, $rates, $this->clock, new FixedOrderLevels());
         $lookups = new InMemoryDomainSearchSettingsStore();
         $lookups->saveLookup(new LookupSettings('yy', 'whois', 'whois.example.net'), 'x', new \DateTimeImmutable());
         $lookups->saveLookup(new LookupSettings('eu.com', 'whois', 'whois.centralnic.example'), 'x', new \DateTimeImmutable());

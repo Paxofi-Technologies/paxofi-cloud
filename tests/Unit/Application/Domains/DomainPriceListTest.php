@@ -16,6 +16,7 @@ use PaxofiCloud\Domain\Pricing\FxRateVerdict;
 use PaxofiCloud\Domain\Pricing\Markup;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryExtensionSettingsStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
@@ -51,7 +52,7 @@ final class DomainPriceListTest extends TestCase
         $rates = new InMemoryFxRateStore();
         $rates->record(new ExchangeRates(['USD' => new DecimalRate('1'), 'NGN' => new DecimalRate('1500'), 'EUR' => new DecimalRate('0.9')], 'test', new \DateTimeImmutable()), FxRateVerdict::Accepted, new \DateTimeImmutable('2026-10-25T01:00:00Z'));
 
-        return new DomainPriceList(new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z'))), $this->limiter);
+        return new DomainPriceList(new ExtensionQuotes(['domainnameapi' => 'live', 'go54' => 'live'], $costs, $this->settings, $rates, new MutableClock(new \DateTimeImmutable('2026-10-25T12:00:00Z')), new FixedOrderLevels()), $this->limiter);
     }
 
     public function testFeaturedCardsInOrderThenEveryExtensionAlphabeticalWithSellingPricesOnly(): void

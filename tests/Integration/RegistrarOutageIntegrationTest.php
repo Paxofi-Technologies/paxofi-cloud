@@ -34,6 +34,7 @@ use PaxofiCloud\Domain\Registrar\TldCostList;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Tests\Support\FixedClock;
+use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
@@ -226,10 +227,11 @@ final class RegistrarOutageIntegrationTest extends IntegrationTestCase
             $this->trail(),
             $clock,
             $this->check('domainnameapi'),
+            new FixedOrderLevels(),
             [],
             $this->circuit,
             static fn (int $min, int $max): int => $min,
-            new RegistrarFailover($this->store(), $this->circuit, $this->costs, $live, $rates, $this->trail(), $clock),
+            new RegistrarFailover($this->store(), $this->circuit, $this->costs, $live, $rates, $this->trail(), $clock, new FixedOrderLevels()),
             ['namecheap' => $this->check('namecheap'), 'dynadot' => $this->check('dynadot'), 'spaceship' => $this->check('spaceship')],
         );
         $this->calls = [];
