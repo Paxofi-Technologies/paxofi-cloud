@@ -53,8 +53,7 @@
 .pc-site__footer ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--pc-space-3); }
 .pc-site__footer a { color: var(--pc-hx-muted); text-decoration: none; }
 .pc-site__footer a:hover, .pc-site__footer a[aria-current='page'] { color: var(--pc-hx-accent-text); text-decoration: underline; }
-.pc-site__footer .pc-site__pay { display: flex; gap: var(--pc-space-2); margin-top: var(--pc-space-5); }
-.pc-site__pay li { background: #fff; border: 1px solid var(--pc-hx-accent-line); border-radius: 6px; padding: 0.35rem 0.7rem; font-weight: var(--pc-font-weight-bold); color: var(--pc-hx-ink); font-size: 0.8rem; }
+.pc-site__footer .pc-gateway-logos { display: flex; gap: var(--pc-space-2); margin-top: var(--pc-space-5); }
 .pc-site__copyright { max-width: calc(77.5rem - 2 * var(--pc-space-6)); margin: 3rem var(--pc-space-6) 0; margin-inline: max(var(--pc-space-6), calc((100% - 77.5rem) / 2 + var(--pc-space-6))); padding-top: var(--pc-space-5); border-top: 1px solid var(--pc-hx-accent-line); text-align: center; }
 
 /* Inner public pages (search, prices, legal). The shared components take the

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Logo } from '../components';
+import { GatewayLogos, Logo } from '../components';
 import { COOKIE_NOTICE_KEY, LEGAL_PAGES } from './legalInfo';
 
 /** Navigation for visitors. Every link is a fixed same-origin path (PW-6). */
@@ -109,10 +109,7 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
           <div>
             <Logo />
             <p>Domains, hosting and cloud servers for Nigerian businesses.</p>
-            <ul className="pc-site__pay" aria-label="Payment providers">
-              <li>Paystack</li>
-              <li>Flutterwave</li>
-            </ul>
+            <GatewayLogos />
           </div>
           <nav aria-label="Products">
             <h2>Products</h2>

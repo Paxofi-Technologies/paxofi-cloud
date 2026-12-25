@@ -1,3 +1,4 @@
+export { GatewayLogo, GatewayLogos } from './GatewayLogo';
 export { Alert } from './Alert';
 export { AuthLayout } from './AuthLayout';
 export { AppShell, type NavItem } from './AppShell';

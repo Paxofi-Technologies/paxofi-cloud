@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card } from '../components';
+import { Alert, Button, Card, GatewayLogo } from '../components';
 import { formatMoney } from '../lib/money';
-import { fetchPayment, GATEWAY_LABELS, requestPaymentCheck, type Gateway, type Payment } from '../lib/payments';
+import { fetchPayment, GATEWAY_LABELS, isGateway, requestPaymentCheck, type Payment } from '../lib/payments';
 
 export interface PaymentReturnScreenProps {
   paymentId: string;
@@ -82,11 +82,12 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
 
   const total = formatMoney({ minor: payment.amount, currency: payment.currency });
   const amount = payment.fee > 0 ? `${total} (including a ${formatMoney({ minor: payment.fee, currency: payment.currency })} processing fee)` : total;
-  const via = GATEWAY_LABELS[payment.gateway as Gateway] ?? payment.gateway;
+  const via = isGateway(payment.gateway) ? GATEWAY_LABELS[payment.gateway] : payment.gateway;
 
   return (
     <Card title={`Payment for invoice ${payment.invoiceNumber}`}>
       <div className="pc-stack" role="status" aria-live="polite">
+        {isGateway(payment.gateway) && <GatewayLogo gateway={payment.gateway} decorative />}
         {payment.state === 'succeeded' && <Alert tone="success">Payment received: {amount} via {via}. Thank you. Your order is now being processed.</Alert>}
         {['initiated', 'pending', 'unknown'].includes(payment.state) &&
           (gaveUp ? (

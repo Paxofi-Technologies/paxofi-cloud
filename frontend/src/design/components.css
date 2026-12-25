@@ -329,3 +329,10 @@
 .pc-cart__total { margin: 0; display: flex; justify-content: space-between; border-top: 1px solid var(--pc-semantic-border-default); padding-top: var(--pc-space-2); }
 /* On phones the panel spans the screen: anchored to the cart button it would run off the left edge. */
 @media (max-width: 560px) { .pc-cart__panel { position: fixed; left: var(--pc-space-4); right: var(--pc-space-4); top: 4.25rem; width: auto; } }
+
+/* Payment providers' logos, in their own colours: always on white. */
+.pc-gateway-logo { display: block; width: auto; height: 20px; align-self: start; justify-self: start; }
+.pc-pay__option .pc-gateway-logo { align-self: center; }
+.pc-gateway-logos { display: flex; flex-wrap: wrap; gap: var(--pc-space-2); margin: 0; padding: 0; list-style: none; }
+.pc-gateway-logos li { background: #fff; border: 1px solid var(--pc-semantic-border-default); border-radius: 6px; padding: 0.55rem 0.7rem; }
+.pc-gateway-logos .pc-gateway-logo { height: 15px; }

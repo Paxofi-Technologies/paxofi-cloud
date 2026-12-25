@@ -30,6 +30,7 @@ describe('PaymentReturnScreen (PY-10, PT-05)', () => {
     render(<PaymentReturnScreen paymentId={PAYMENT} csrfToken="csrf-1" fetchImpl={fetchImpl} onBilling={vi.fn()} pollMs={1} />);
 
     expect(await screen.findByText(/Payment received: ₦17,737\.50 via Paystack/)).toBeInTheDocument();
+    expect(document.querySelector('img.pc-gateway-logo[alt=""]')).not.toBeNull();
     const check = calls.find((c) => c.path === '/api/v1/payments/check');
     expect(JSON.parse(String(check?.init?.body))).toEqual({ payment_id: PAYMENT });
     expect(new Headers(check?.init?.headers).get('X-CSRF-Token')).toBe('csrf-1');

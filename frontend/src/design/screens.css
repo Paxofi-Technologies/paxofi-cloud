@@ -238,8 +238,10 @@
 .pc-pay { display: grid; gap: var(--pc-space-3); padding: var(--pc-space-5); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-md); background: var(--pc-semantic-surface-page); }
 .pc-pay h4 { margin: 0; font-size: var(--pc-font-size-lg); }
 .pc-pay__actions { display: flex; flex-wrap: wrap; gap: var(--pc-space-3); }
-.pc-pay__option { display: flex; flex-direction: column; gap: var(--pc-space-1); }
+.pc-pay__option { box-sizing: border-box; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: var(--pc-space-3); padding: var(--pc-space-4); background: #fff; border: 1px solid var(--pc-semantic-border-default); border-radius: 12px; }
 .pc-pay__option p { margin: 0; }
+.pc-pay__option .pc-button { height: auto; white-space: normal; }
+@media (max-width: 480px) { .pc-pay__actions { display: grid; grid-template-columns: minmax(0, 1fr); } .pc-pay__option { padding: var(--pc-space-3); } }
 @media print {
   body * { visibility: hidden; }
   .pc-invoice, .pc-invoice * { visibility: visible; }
