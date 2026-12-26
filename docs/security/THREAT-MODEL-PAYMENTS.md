@@ -270,6 +270,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-15 | PY-27 refinement after the Gate G3 demo, where a refund was refused and nobody could tell why. A refused refund (4xx) now fails with one **fixed** reason code instead of only `gateway_refused`: `refused_already_refunded`, `refused_low_balance`, `refused_not_settled`, `refused_currency`, `refused_amount`, `refused_unknown_payment` or `refused_not_allowed`; `gateway_refused` stays for anything unrecognised. The gateway's `message`, `code` and `type` are read only to pick the code (`GatewayResponses::refundRefusal`) and are never stored, logged or audited (PY-19, PT-54 unchanged). The log line and `REFUND_FAILED` audit event add the HTTP status. The admin Orders list marks orders with a failed refund ("Refund failed") and counts them under "Needs attention", because the invoice can read "Refunded" (credit note) while no money went back. | Claude (security engineering) |
 | 2026-12-15 | Section 16 (paying a renewal from account credit, AR-1 to AR-5, PT-84, PT-85), written before the code. The first path that spends credit; gateway refunds of credited money are limited to the available credit under the account row lock. | Claude (security engineering) |
 | 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
+| 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-46, R-47), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -457,3 +458,60 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | PT-86 | T | Credit is returned for an invoice that credit never paid, or a refund without a payment is sent to a gateway | 2 | 3 | RC-1, RC-2 (table CHECK) | `CreditReturnIntegrationTest` |
 | PT-87 | E | A credit return of a given-up line, or of a large amount, is approved without a second person | 2 | 2 | PV-255; AC-2: only an approver may approve or cancel; the PY-23 threshold | `CreditReturnIntegrationTest` |
 | PT-88 | T | More credit comes back than was paid, or the same credit comes back twice | 2 | 3 | RC-3 under the invoice lock; PV-256 once per order | `CreditReturnIntegrationTest` |
+
+
+## 18. Adding funds to account credit (CEO request 26 Dec 2026)
+
+**Status: design, waiting for the CEO's approval. Nothing here is built.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+
+### 18.1 Design decisions
+
+| ID | Decision |
+|---|---|
+| TF-1 | **What it is.** "Add funds" on the account credit card. The customer chooses an amount and pays it with Paystack or Flutterwave on the gateway's page, as for an invoice. The credit can only pay PaxofiCloud invoices of the same account. It earns nothing, cannot be sent to another account and cannot be drawn as cash. |
+| TF-2 | **Who.** A member with `payments.make`, with a confirmed email. The account, currency and person come from the session, never from the request. The currency is the account's billing currency; an account with no fixed currency yet fixes it with its first top-up, as its first invoice does. |
+| TF-3 | **Limits.** ₦1,000 to ₦500,000, or US$5 to US$500, for one top-up; at most ₦1,000,000 or US$1,000 of credit held after it; at most 5 started per hour and ₦1,000,000 or US$1,000 added per day for an account. The server checks them under the account row lock and counts top-ups still open. Refunds to credit are never blocked by the ceiling. |
+| TF-4 | **Its own record, not an invoice.** Nothing is sold yet, so there is no order, invoice or revenue. A new table `credit_topups` holds a number `PXT-YYYY-NNNNNN`, the account, amount, currency, who asked and the state. A payment attempt belongs to exactly one invoice **or** one top-up, enforced by the database. |
+| TF-5 | **Credit only from a verified payment.** The same path as PY-8: a webhook or the customer's return only makes us ask the gateway. Credit is added only when the gateway itself confirms success for our reference with the exact amount and currency. The attempt, the top-up and the ledger entry change in one transaction. |
+| TF-6 | **The posting.** `credit_topup:{attempt id}`: DR the gateway's clearing account / CR `customer_credit`, with any processing fee booked as for invoices. One source key per attempt, so a repeated webhook adds nothing. A different amount is held as `amount_mismatch` for staff (PY-8). |
+| TF-7 | **Fee and VAT.** The processing fee follows the existing setting (PY-20) and is shown before paying: adding ₦10,000 always gives ₦10,000 of credit. No VAT is taken at top-up; each invoice paid from credit carries its VAT as today. **The accountant must confirm this treatment of money received in advance before launch.** |
+| TF-8 | **Receipt.** An email and a line in Billing: "Payment receipt, not a tax invoice". |
+| TF-9 | **Paying an invoice from credit.** An open invoice gets "Pay from account credit" when credit covers all of it, through the existing `payOrder` (AR-1 to AR-5): whole invoice only, no mix with a card. It is refused while a card payment for that invoice is still open, and keeps the order checks (review of flagged orders, price and expiry). |
+| TF-10 | **Getting it back.** Unspent money from a top-up can be refunded to the same card or bank account it came from, through staff and the existing refund rules (PY-22, AR-4, a second person above the threshold), as long as the gateway still allows it. Credit that came from elsewhere is unchanged. Credit does not expire. **Counsel must confirm the wording in the Terms and Refund Policy.** |
+| TF-11 | **Card disputes.** If a customer's bank takes a top-up back, staff put a hold on the account's credit: it cannot be spent or refunded until they lift it. A hold needs `billing.refund.issue`, a note and a fresh code; lifting it needs a second person. What was already spent is followed up by Billing. |
+| TF-12 | **Switch.** A new operating switch "Add funds" (OS rules: two people on, one person off), off at first in every environment. Off stops new top-ups only; a payment already started is still credited, and credit can still be spent. |
+
+### 18.2 Threats
+
+| ID | STRIDE | Threat | L | I | Mitigation | Test |
+|---|---|---|---|---|---|---|
+| PT-89 | S/T | A forged or repeated webhook, or a changed return address, adds credit nobody paid for | 2 | 3 | TF-5, TF-6 | `CreditTopUpIntegrationTest` |
+| PT-90 | T | A small or other-currency payment is credited as the full amount | 2 | 3 | TF-5 exact amount and currency | `CreditTopUpIntegrationTest` |
+| PT-91 | E | A member without the right, or of another account, adds to or spends someone's credit | 2 | 3 | TF-2, TF-9 | `CreditTopUpControllerTest` |
+| PT-92 | S | Stolen cards are tested with many small top-ups | 3 | 2 | TF-2, TF-3; the gateway's own card checks; staff alert at the limit | `CreditTopUpRulesTest` |
+| PT-93 | S/R | A stolen card fills the balance, which buys domains that cannot be returned, and the bank later takes the money back | 2 | 3 | TF-3 ceilings, TF-9 keeps the review of flagged orders, TF-11; R-46 | `CreditHoldIntegrationTest` |
+| PT-94 | T | Two payments at once pay twice, or spend the same credit twice | 2 | 3 | AR-3 one lock; TF-9 | `CreditTopUpIntegrationTest` |
+| PT-95 | T | The account is used to move money: paid in with one card, out to another | 2 | 3 | TF-1, TF-10 back to the same payment only | `RefundsIntegrationTest` |
+| PT-96 | D | The switch is turned off and money already paid is lost | 2 | 2 | TF-12 started payments still settle | `CreditTopUpIntegrationTest` |
+
+### 18.3 Residual risks and what is needed first
+
+| ID | Item |
+|---|---|
+| R-46 | We do not receive dispute notices from the gateways automatically yet. Until then staff see disputes in the Paystack and Flutterwave dashboards and place the hold by hand. |
+| R-47 | Prepaid credit of a closed kind (only our own services) is understood not to be a stored-value or e-money product. Counsel must confirm this for Nigeria before the switch is turned on in production. |
+
+Before the switch is on in production: the accountant on TF-7, counsel on TF-10 and R-47, the text in the Terms and Refund Policy, and one small live top-up and refund at each gateway.
+
+### 18.4 Build order
+
+1. Top-up record, payment, verification, ledger entry, limits and switch.
+2. The "Add funds" window, receipt and Billing lines.
+3. Pay an invoice from credit.
+4. Credit hold and refund of an unspent top-up for staff.
+
+### 18.5 Decisions for the CEO
+
+1. The limits in TF-3.
+2. Unspent added money can be refunded to the same card or bank account (TF-10), not only kept as credit.
+3. The customer pays the gateway's processing fee on a top-up, by the same setting as invoices (TF-7).
