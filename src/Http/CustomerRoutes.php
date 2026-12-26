@@ -73,6 +73,10 @@ final class CustomerRoutes
         'POST /api/v1/cart/hosting' => 'orders.place',
         'GET /api/v1/hosting/domain-proof' => 'orders.place',
         'POST /api/v1/hosting/domain-proof' => 'orders.place',
+        // HO-16, HO-33: every member sees the hosting; owners, admins and technical members open it.
+        'GET /api/v1/hosting/services' => 'hosting.view',
+        'POST /api/v1/hosting/open' => 'hosting.manage',
+        'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',
         'GET /api/v1/checkout/review' => 'orders.place',
         'POST /api/v1/checkout/orders' => 'orders.place',

@@ -273,6 +273,9 @@ final class AuditEventType
     public const string HOSTING_SERVER_CHANGED = 'hosting_server.changed';
     public const string HOSTING_SERVER_MOVED = 'hosting_server.state_changed';
     public const string HOSTING_CHANGE_REFUSED = 'hosting.change_refused';
+    public const string HOSTING_SERVICE_CREATED = 'hosting.service_created';
+    public const string HOSTING_OPENED = 'hosting.opened';
+    public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 
     private function __construct()
     {

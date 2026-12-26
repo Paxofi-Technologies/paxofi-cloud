@@ -140,11 +140,13 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Application\Contracts\CatalogueStore;
 use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
 use PaxofiCloud\Application\Hosting\HostingServersAdmin;
+use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
 use PaxofiCloud\Application\Hosting\HostingStepUp;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
 use PaxofiCloud\Application\Billing\Documents\SellerDetailsAdmin;
@@ -899,6 +901,7 @@ final class IdentityProvider implements Provider
             return new AdminHostingController(
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
                 new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production'),
+                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions)),
             );
         });
 

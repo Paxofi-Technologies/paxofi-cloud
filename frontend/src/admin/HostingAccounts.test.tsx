@@ -1,0 +1,33 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { expectLabelledCells } from '../test/stackedTable';
+import { HostingAccountsPage } from './HostingAccounts';
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: 's'.repeat(32), order_id: 'o'.repeat(32), order_number: 'PXO-2026-000001', domain: 'shop-test.com', plan: 'Starter', state: 'active', server: 'Web 1', user_name: 'k3abcdef', simulated: true,
+  created_at: '2026-12-26T12:00:00+00:00', paid_until: '2027-12-26T12:00:00+00:00', ...over,
+});
+const reply = (status: number, services: unknown[]) => Promise.resolve(new Response(JSON.stringify({ services, limit: 100 }), { status, headers: { 'content-type': 'application/json' } }));
+
+describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
+  it('lists accounts and searches by domain', async () => {
+    const fetchImpl = vi.fn((path: string) => reply(200, path.endsWith('domain=') ? [row(), row({ id: 't'.repeat(32), domain: 'two-test.com', state: 'creating', paid_until: null })] : []));
+    render(<HostingAccountsPage fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    const table = await screen.findByRole('table');
+    expectLabelledCells(table);
+    expect(table).toHaveTextContent('k3abcdef');
+    expect(table).toHaveTextContent('Being set up');
+    expect(screen.queryByRole('button', { name: /cPanel/ })).toBeNull();
+
+    await userEvent.type(screen.getByLabelText('Domain starts with'), 'Nothing');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText(/No hosting account for a domain that starts with nothing/)).toBeInTheDocument();
+    expect(fetchImpl).toHaveBeenLastCalledWith('/admin-api/v1/hosting-services?domain=nothing', expect.anything());
+  });
+
+  it('says when the list cannot be loaded', async () => {
+    render(<HostingAccountsPage fetchImpl={vi.fn(() => reply(500, [])) as unknown as typeof fetch} />);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+  });
+});

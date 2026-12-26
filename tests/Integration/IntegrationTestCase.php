@@ -98,6 +98,9 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS ledger_accounts');
         $pdo->exec('DROP TABLE IF EXISTS invoice_lines');
         $pdo->exec('DROP TABLE IF EXISTS invoices');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_open_requests');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_simulated_accounts');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_services');
         $pdo->exec('DROP TABLE IF EXISTS order_line_hosting');
         $pdo->exec('DROP TABLE IF EXISTS order_lines');
         $pdo->exec('DROP TABLE IF EXISTS orders');

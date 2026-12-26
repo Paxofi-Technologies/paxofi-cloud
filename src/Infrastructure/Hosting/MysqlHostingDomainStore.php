@@ -41,6 +41,7 @@ final readonly class MysqlHostingDomainStore implements HostingDomainStore
              WHERE l.domain = :domain AND l.kind = 'hosting_create'
                AND (o.status IN ('paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled') OR (o.status = 'pending_payment' AND o.account_id = :account))
                AND NOT EXISTS (SELECT 1 FROM provisioning_jobs j WHERE j.order_id = l.order_id AND j.line_no = l.line_no AND j.state = 'failed')
+               AND NOT EXISTS (SELECT 1 FROM hosting_services s WHERE s.order_id = l.order_id AND s.line_no = l.line_no AND s.state = 'terminated')
              LIMIT 1",
             ['domain' => $domain, 'account' => $accountId],
         ) !== [];

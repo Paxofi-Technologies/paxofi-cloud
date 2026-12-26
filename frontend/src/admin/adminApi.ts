@@ -1045,6 +1045,46 @@ export async function fetchHostingServers(fetchImpl: typeof fetch = fetch): Prom
   return { kind: 'ok', data: { simulated: body.simulated === true, hostSuffix: typeof body.host_suffix === 'string' ? body.host_suffix : '', servers } };
 }
 
+/** One hosting account (THREAT-MODEL-HOSTING.md HO-34). */
+export interface HostingAccount {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  domain: string;
+  plan: string;
+  state: string;
+  server: string;
+  userName: string;
+  simulated: boolean;
+  createdAt: string;
+  paidUntil: string | null;
+}
+
+export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; accounts: HostingAccount[]; limit: number } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/hosting-services?${new URLSearchParams({ domain }).toString()}`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.services)) return { kind: 'failed' };
+  const accounts: HostingAccount[] = [];
+  for (const raw of body.services) {
+    const s = obj(raw);
+    if (!s || typeof s.id !== 'string' || typeof s.domain !== 'string' || typeof s.state !== 'string') return { kind: 'failed' };
+    accounts.push({
+      id: s.id,
+      orderId: String(s.order_id),
+      orderNumber: String(s.order_number),
+      domain: s.domain,
+      plan: String(s.plan),
+      state: s.state,
+      server: String(s.server),
+      userName: String(s.user_name),
+      simulated: s.simulated === true,
+      createdAt: String(s.created_at),
+      paidUntil: nullableString(s.paid_until),
+    });
+  }
+  return { kind: 'ok', accounts, limit: minor(body.limit) ?? 100 };
+}
+
 export const saveHostingServer = (
   csrfToken: string,
   body: { id: string | null; name: string; host_name?: string; max_accounts: number; max_disk_percent: number; code: string },

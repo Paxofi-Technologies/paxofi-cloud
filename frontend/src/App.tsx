@@ -7,6 +7,7 @@ import { DashboardScreen } from './screens/DashboardScreen';
 import { DomainSearchScreen } from './screens/DomainSearchScreen';
 import { HostingScreen } from './screens/HostingScreen';
 import { MyDomainsScreen } from './screens/MyDomainsScreen';
+import { MyHostingScreen } from './screens/MyHostingScreen';
 import { PaymentReturnScreen } from './screens/PaymentReturnScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
@@ -28,13 +29,14 @@ const NAV: readonly NavItem[] = [
   { id: 'domains', label: 'Domains', icon: <GlobeIcon />, section: 'Services' },
   { id: 'my-domains', label: 'My domains', icon: <TagIcon />, section: 'Services' },
   { id: 'hosting', label: 'Hosting', icon: <ServerIcon />, section: 'Services' },
+  { id: 'my-hosting', label: 'My hosting', icon: <CloudIcon />, section: 'Services' },
   { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon', section: 'Services' },
   { id: 'billing', label: 'Billing', icon: <ReceiptIcon />, section: 'Account' },
   { id: 'support', label: 'Support', icon: <LifebuoyIcon />, comingIn: 'Soon', section: 'Account' },
   { id: 'security', label: 'Security', icon: <ShieldIcon />, section: 'Account' },
 ];
 
-type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'checkout' | 'billing' | 'security';
+type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security';
 
 /** Each portal page has its own address, so refresh, links in emails and back/forward land on it. */
 const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
@@ -42,6 +44,7 @@ const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
   domains: '/domains',
   'my-domains': '/my-domains',
   hosting: '/hosting',
+  'my-hosting': '/my-hosting',
   checkout: '/checkout',
   billing: '/billing',
   security: '/security',
@@ -192,8 +195,9 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   // THREAT-MODEL-IDENTITY §6.33: the server refuses what the role does not allow; the portal only hides it.
   const canOrder = can(session, 'orders.place');
   const canSeeBilling = can(session, 'billing.view');
-  const nav = NAV.filter((item) => (item.id === 'domains' || item.id === 'hosting' ? canOrder : item.id === 'billing' ? canSeeBilling : true));
-  const shown: Screen = (screen === 'domains' || screen === 'hosting' || screen === 'checkout') && !canOrder ? 'dashboard' : screen === 'billing' && !canSeeBilling ? 'dashboard' : screen;
+  const canSeeHosting = can(session, 'hosting.view');
+  const nav = NAV.filter((item) => (item.id === 'domains' || item.id === 'hosting' ? canOrder : item.id === 'my-hosting' ? canSeeHosting : item.id === 'billing' ? canSeeBilling : true));
+  const shown: Screen = (screen === 'domains' || screen === 'hosting' || screen === 'checkout') && !canOrder ? 'dashboard' : (screen === 'billing' && !canSeeBilling) || (screen === 'my-hosting' && !canSeeHosting) ? 'dashboard' : screen;
 
   function go(next: Screen) {
     setPaymentId(null);
@@ -213,7 +217,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     <AppShell
       nav={nav}
       current={shown === 'checkout' ? 'domains' : shown}
-      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
+      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
       userName={session.fullName}
       topbarActions={
         canOrder && (
@@ -271,6 +275,9 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onCheckout={() => go('checkout')}
           onCartChange={() => setCartVersion((v) => v + 1)}
         />
+      )}
+      {shown === 'my-hosting' && (
+        <MyHostingScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} canManage={can(session, 'hosting.manage')} onOrder={canOrder ? () => go('hosting') : undefined} />
       )}
       {shown === 'checkout' && (
         <CheckoutScreen

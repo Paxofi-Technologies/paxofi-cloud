@@ -135,6 +135,21 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   privacy_not_applied: 'The transfer is complete and the domain is now with us, but the registrar refused to set the WHOIS privacy the customer ordered. Fix the cause at the registrar, then retry. Do not give up: that would refund a domain the customer now holds.',
   auth_code_missing: "The customer's transfer code is no longer kept, so nothing was sent. Give up and refund; the customer can order the transfer again.",
   auth_code_invalid: "The customer's transfer code could not be read for this domain, so nothing was sent. Give up and refund; the customer can order the transfer again.",
+  waiting_for_domain: 'The hosting waits until the domain in the same order is registered. It goes ahead by itself.',
+  domain_not_registered: 'The domain in the same order could not be registered, so no hosting was created. A refund for the line starts automatically.',
+  domain_not_active: "The domain is not active in the customer's account (expired, moved away or on hold), so no hosting was created. Fix that, then retry, or give up and refund.",
+  domain_unproven: 'The TXT record that proves the domain is the customer\'s can no longer be seen, so no hosting was created. Ask the customer to put it back, then retry, or give up and refund.',
+  proof_no_answer: 'The TXT record that proves the domain could not be read. It is tried again automatically.',
+  hosting_writes_off: 'Hosting changes are switched off on the Switches page, so nothing was sent. Turn the switch on, then retry.',
+  no_server_room: 'No open hosting server has room and this package, or the last check is over 30 minutes old. Look at Hosting servers, then retry.',
+  no_user_name: 'No free user name was found on the server. It is tried again automatically.',
+  already_hosted: 'This domain already has hosting with us. Nothing was created; give up and refund.',
+  account_unconfirmed: 'The server was asked to create the account but has not shown it yet. It is checked again automatically, and never created twice.',
+  account_differs: 'The server has an account with our user name but another domain or package. Nothing was changed. Check it on the server before retrying or refunding.',
+  server_paused: 'The hosting server has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt.',
+  server_unreachable: 'The hosting server could not be reached in time.',
+  server_refused: 'The hosting server refused the request, so no account was created. Check the server, then retry, or give up and refund.',
+  server_bad_answer: "The hosting server's reply could not be read.",
   staff_gave_up: 'A staff member gave up on this job.',
 };
 
@@ -1879,9 +1894,9 @@ function ReleaseOrderForm({
 }
 
 const JOB_ACTION_EXPLAINED: Record<StaffJobAction, string> = {
-  retry: 'Queues the job again with a fresh set of attempts. Use it once the cause is fixed. If the last attempt may have reached the registrar, the worker only looks the domain up; it never registers it again.',
+  retry: 'Queues the job again with a fresh set of attempts. Use it once the cause is fixed. If the last attempt may have reached the registrar, the worker looks the domain up and never registers it again. Hosting is always looked up on the server first.',
   approve_price: "Lets this one job register even though the registrar's cost is above the price paid, or unknown. Every other check still runs.",
-  register_again: 'Clears the "may have reached the registrar" mark and queues the job, so the worker registers the domain again.',
+  register_again: 'Clears the "may have reached the registrar" mark and queues the job, so the worker registers the domain again. For hosting it is the same as Retry.',
   give_up: 'Marks the job failed and finishes the order if nothing else is open. It does not refund: refund the customer from the payment below.',
 };
 

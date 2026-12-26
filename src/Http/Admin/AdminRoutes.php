@@ -165,6 +165,7 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/hosting-plans', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->plans($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->savePlan($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans/state', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->movePlan($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers/state', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->moveServer($r, $c)),

@@ -70,6 +70,7 @@ import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { GatewayWebhooks } from './GatewayWebhooks';
 import { PaymentFeesPage } from './PaymentFees';
+import { HostingAccountsPage } from './HostingAccounts';
 import { HostingPlansPage } from './HostingPlans';
 import { HostingServersPage } from './HostingServers';
 import { SellerDetailsPage } from './SellerDetails';
@@ -626,7 +627,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -661,6 +662,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null, about: 'Your password, passkeys, recovery codes and devices.' },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view', section: 'Customers', about: 'Find an order and see its payment and delivery.' },
+  { id: 'hosting-accounts', path: '/hosting-accounts', label: 'Hosting accounts', icon: <ServerIcon />, permission: 'customer.view', section: 'Customers', about: "Find a customer's hosting and the server it is on." },
   { id: 'customer-dns', path: '/customer-dns', label: 'Customer DNS', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the DNS records a customer set and whether they were sent.' },
   { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'Request, approve and follow refunds.' },
   { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset', section: 'Customers', about: 'Help a customer who lost their second step.' },
@@ -840,6 +842,7 @@ function Dashboard({
             </>
           )}
           {page === 'hosting-plans' && <HostingPlansPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'hosting-accounts' && <HostingAccountsPage fetchImpl={fetchImpl} />}
           {page === 'hosting-servers' && <HostingServersPage session={session} fetchImpl={fetchImpl} />}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}

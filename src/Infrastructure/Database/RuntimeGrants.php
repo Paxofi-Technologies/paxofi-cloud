@@ -120,6 +120,12 @@ final readonly class RuntimeGrants
         // HO-7: what was sold is never edited. HO-8: a proof's value and domain never change.
         'order_line_hosting' => ['SELECT', 'INSERT'],
         'hosting_domain_proofs' => ['SELECT', 'INSERT', 'UPDATE (check_requested_at, checked_at, last_code, verified_at)'],
+        // HO-3, HO-31: where an account lives, its user name and what was sold never change after it is written; services are never deleted.
+        'hosting_services' => ['SELECT', 'INSERT', 'UPDATE (state, activated_at, paid_until, state_changed_at)'],
+        // HO-16: a request goes when it is read or after a few minutes.
+        'hosting_open_requests' => ['SELECT', 'INSERT', 'UPDATE (answered_at, code, sealed_link)', 'DELETE'],
+        // HO-6: test sites only; empty in production.
+        'hosting_simulated_accounts' => ['SELECT', 'INSERT'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.

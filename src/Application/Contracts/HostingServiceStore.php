@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Contracts;
+
+use PaxofiCloud\Application\Hosting\HostingService;
+use PaxofiCloud\Application\Hosting\HostingServiceLine;
+
+/** Hosting services (THREAT-MODEL-HOSTING.md HO-9, HO-31). Customer reads filter by account. */
+interface HostingServiceStore
+{
+    public const string RESERVED = 'reserved';
+    public const string DOMAIN_TAKEN = 'domain_taken';
+    public const string USER_TAKEN = 'user_taken';
+
+    public function line(string $orderId, int $lineNo): ?HostingServiceLine;
+
+    /** The line's service, unless it was abandoned. */
+    public function forLine(string $orderId, int $lineNo): ?HostingService;
+
+    /**
+     * Writes the service before any call that creates something (HO-3). A
+     * service left behind by a failed job gives the domain back first.
+     *
+     * @return self::RESERVED|self::DOMAIN_TAKEN|self::USER_TAKEN
+     */
+    public function reserve(HostingService $service, \DateTimeImmutable $at): string;
+
+    /** Creating to active, once. False when it was not creating. */
+    public function activate(string $id, \DateTimeImmutable $paidUntil, \DateTimeImmutable $at): bool;
+
+    /** @return array<string, int> server ID => services on it that are not over */
+    public function liveCounts(): array;
+
+    /** @phpstan-impure */
+    public function find(string $accountId, string $id): ?HostingService;
+
+    /**
+     * The account's paid hosting, newest first; one being set up has no ID or a creating state.
+     *
+     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool}>
+     */
+    public function listFor(string $accountId): array;
+
+    /**
+     * For staff, newest first; `$domain` narrows to names that start with it.
+     *
+     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable}>
+     */
+    public function search(string $domain, int $limit): array;
+}

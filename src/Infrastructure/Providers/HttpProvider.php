@@ -18,6 +18,7 @@ use PaxofiCloud\Http\Controllers\AccountActivityController;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
 use PaxofiCloud\Http\Controllers\BillingDetailsController;
 use PaxofiCloud\Http\Controllers\CartController;
+use PaxofiCloud\Http\Controllers\CustomerHostingController;
 use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
@@ -152,6 +153,10 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/hosting/plans', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->plans($r));
             $router->get('/api/v1/hosting/domain-proof', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->proof($r));
             $router->post('/api/v1/hosting/domain-proof', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->prove($r));
+            $myHosting = static fn (): CustomerHostingController => Resolve::get($c, CustomerHostingController::class);
+            $router->get('/api/v1/hosting/services', static fn (HttpRequest $r): HttpResponse => $myHosting()->services($r));
+            $router->post('/api/v1/hosting/open', static fn (HttpRequest $r): HttpResponse => $myHosting()->open($r));
+            $router->post('/api/v1/hosting/open/result', static fn (HttpRequest $r): HttpResponse => $myHosting()->result($r));
             $router->post('/api/v1/cart/remove', static fn (HttpRequest $r): HttpResponse => $cart()->remove($r));
             $billing = static fn (): BillingDetailsController => Resolve::get($c, BillingDetailsController::class);
             $router->get('/api/v1/account/billing', static fn (HttpRequest $r): HttpResponse => $billing()->view($r));

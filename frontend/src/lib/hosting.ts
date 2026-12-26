@@ -138,3 +138,84 @@ export async function addHostingToCart(line: { plan: string; cycle: Cycle; domai
   const result = await postJson('/api/v1/cart/hosting', line, fetchImpl, { 'X-CSRF-Token': csrfToken });
   return result.kind === 'ok' ? { kind: 'ok', cart: readCart(result.data) } : refusal(result, 'The plan could not be added. Please try again.');
 }
+
+/** My hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). */
+export type HostingApp = 'cpanel' | 'email';
+
+export interface MyHosting {
+  /** Null until a server has been chosen for it. */
+  id: string | null;
+  domain: string;
+  plan: string;
+  cycle: string;
+  state: 'creating' | 'active' | 'suspended' | 'terminated';
+  paidUntil: string | null;
+  /** A made-up account on a test site: there is no cPanel behind it. */
+  simulated: boolean;
+}
+
+const SERVICE_STATES: readonly MyHosting['state'][] = ['creating', 'active', 'suspended', 'terminated'];
+
+export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; services: MyHosting[] } | { kind: 'error'; message: string }> {
+  try {
+    const response = await fetchImpl('/api/v1/hosting/services', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (!response.ok) return { kind: 'error', message: 'Your hosting could not be loaded. Please try again.' };
+    const list = rec(await response.json()).services;
+    const services: MyHosting[] = [];
+    for (const raw of Array.isArray(list) ? list : []) {
+      const s = rec(raw);
+      const state = SERVICE_STATES.find((x) => x === s.state);
+      if (typeof s.domain !== 'string' || typeof s.plan !== 'string' || state === undefined) continue;
+      services.push({
+        id: typeof s.id === 'string' ? s.id : null,
+        domain: s.domain,
+        plan: s.plan,
+        cycle: typeof s.cycle === 'string' ? s.cycle : '',
+        state,
+        paidUntil: typeof s.paid_until === 'string' ? s.paid_until : null,
+        simulated: s.simulated === true,
+      });
+    }
+    return { kind: 'ok', services };
+  } catch {
+    return { kind: 'error', message: OFFLINE };
+  }
+}
+
+const OPEN_PROBLEMS: Record<string, string> = {
+  service_not_found: 'This hosting is no longer in your account. Refresh the page.',
+  service_not_active: 'This hosting is not active now, so it cannot be opened.',
+};
+const OPEN_FAILED = 'The hosting server did not answer. Please try again in a minute.';
+
+/**
+ * Asks for a one-time link and waits for it. The key that opens the sealed
+ * link stays in this function: it is never stored or put in an address.
+ */
+export async function openHosting(
+  serviceId: string,
+  app: HostingApp,
+  csrfToken: string,
+  fetchImpl: typeof fetch = fetch,
+  pollMs = 1000,
+): Promise<{ kind: 'ok'; url: string } | { kind: 'error'; message: string }> {
+  const headers = { 'X-CSRF-Token': csrfToken };
+  const failed = (r: Exclude<ApiResult, { kind: 'ok' }>): { kind: 'error'; message: string } => {
+    const { message } = refusal(r, OPEN_FAILED);
+    return { kind: 'error', message: (r.kind === 'rejected' ? OPEN_PROBLEMS[r.code] : undefined) ?? message };
+  };
+  const asked = await postJson('/api/v1/hosting/open', { service_id: serviceId, app }, fetchImpl, headers);
+  if (asked.kind !== 'ok') return failed(asked);
+  const { request, key } = rec(asked.data);
+  if (typeof request !== 'string' || typeof key !== 'string') return { kind: 'error', message: OPEN_FAILED };
+  for (let tries = 0; tries < 45; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    const result = await postJson('/api/v1/hosting/open/result', { request, key }, fetchImpl, headers);
+    if (result.kind !== 'ok') return failed(result);
+    const { state, url, code } = rec(result.data);
+    if (state === 'waiting') continue;
+    if (state === 'ready' && typeof url === 'string' && url.startsWith('https://')) return { kind: 'ok', url };
+    return { kind: 'error', message: (typeof code === 'string' ? OPEN_PROBLEMS[code] : undefined) ?? OPEN_FAILED };
+  }
+  return { kind: 'error', message: OPEN_FAILED };
+}

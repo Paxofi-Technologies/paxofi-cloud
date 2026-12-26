@@ -86,6 +86,10 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-14 | **Safe to repeat.** After an unclear answer the worker calls `accountsummary` for the stored user name. The account exists with the same domain and package: success. It does not exist: create it. It exists with anything else: staff. Success is recorded only after that check, never from the raw text. |
 | HO-15 | **What we send.** Domain, user name, plan, contact email. Never: reseller rights, shell access, a forced DNS overwrite (`forcedns=0`), or owner. `metadata.output.raw` may contain HTML; it is never stored, logged or shown. |
 
+| HO-31 | **As built in part 3: the record.** `hosting_services` is written with the server and user name before the first call that creates anything, and those columns can never be changed by the application. The states are `creating`, `active`, `suspended`, `terminated` and `abandoned` (the job failed and nothing was created). The unique key of HO-9 covers the first three. A domain is given back only when the job ended as failed; an unclear one goes to staff and keeps the name. The paid period starts when the account is confirmed. |
+| HO-32 | **As built: the switch.** "Hosting changes" on the Switches page (`hosting_writes`) must be on for an account to be created; production also needs `HOSTING_WRITES=enabled`. Test sites obey the switch too. With it off, a paid line goes to staff. Checking an earlier attempt and opening cPanel still work. Production has no account adapter before part 5, so the job is not even claimed there. |
+| HO-35 | **As built: placement and breaker.** The reading's count and our own count of live services must both be under the server's limit, so accounts made since the last reading count too. Each server has its own circuit breaker. For a domain held elsewhere the TXT record is read again just before the account is made. |
+
 ### 4.4 Using the service
 
 | ID | Decision |
@@ -98,6 +102,9 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-21 | **DNS hints (SSL-002).** We resolve the domain ourselves and compare it with the server's address. When they differ, the page shows the A record to set. For a domain on our own name servers, the A and MX records are proposed at creation and are written only when the customer agrees and the DNS switch is on. Records already there are never replaced silently. |
 | HO-22 | **Changing plan (HST-006).** Up: a prorated invoice, then `changepackage` after payment. Down: refused while usage is above the new plan's limits; the difference becomes account credit. A fresh usage reading is taken first. One change at a time per service. |
 | HO-23 | **Suspend, unsuspend, terminate (Sprint 8 and 9).** The states `active`, `suspended`, `terminated` exist from the first migration. A suspended service cannot open cPanel. Deleting an account is irreversible, so it waits for its own section, with the final backup and the 14 days of HST-005. |
+
+| HO-33 | **As built: roles and opening.** `hosting.view` (every role) lists the account's hosting; `hosting.manage` (owner, admin, technical) opens cPanel and mailboxes. The key pair is made per press: the secret half goes to the browser and comes back only in a request body, and is not stored. Only the member who asked, on the same account, gets the answer, and only with that key. The service state is read again by the worker, so a suspension in between wins. The new tab has no opener; it receives our site's address without a path as referrer. On a test site no tab opens, because the simulated server does not exist. |
+| HO-34 | **As built: staff.** "Hosting accounts" lists accounts with server and user name for `customer.view`. It is read only, and staff have no way to open a customer's cPanel. |
 
 ### 4.5 The server itself
 
@@ -128,6 +135,8 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | H-16 | S | A forged or stale DNS answer proves a domain | HO-29 | `PublicDnsProofReaderTest`: one resolver, a longer value, another record type, a failure and an unknown answer all refused; stale proof refused at placement |
 | H-17 | T | A plan is ordered where hosting is not sold, or after it is retired | HO-27, HO-28 | `HostingOrderTest`: closed gate, retired plan, changed price, lost domain and no open server refused |
 | H-18 | D | One account floods the worker with DNS checks | HO-29 | Limit per account; three readings a loop |
+| H-19 | T | A lost or false answer makes a second account, or marks one active that does not exist | HO-14, HO-31 | `HostingCreateHandlerTest`: lost answer, unanswered check, different account; `HostingServiceIntegrationTest`: one account after a lost answer |
+| H-20 | E | A member keeps a request and opens cPanel after losing the role or after a suspension | HO-33 | `CustomerHostingTest`: suspended after the press, other member, one minute, second read |
 
 ## 6. Build order
 
@@ -135,7 +144,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 |---|---|---|
 | 1 (built) | Plans, prices and servers in the admin site; simulated server | No |
 | 2 (built) | Hosting plan with a domain at checkout; proof for outside domains | No |
-| 3 | Create the account; My hosting; open cPanel; mailboxes | No |
+| 3 (built) | Create the account; My hosting; open cPanel; mailboxes | No |
 | 4 | Usage, certificate status, DNS hints | No |
 | 5 | The real WHM calls, tried on a test server | **Yes** |
 | 6 | Change plan | For the last test |
@@ -156,7 +165,8 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-R1 | cPanel links may be usable more than once until they expire | Sealed, 60 seconds in our store, sent only to the signed-in member; confirmed in part 5 |
 | HO-R2 | A customer who takes over their own cPanel can add other domains there | Server setting in HO-25; daily check in Sprint 9 |
 | HO-R3 | One data centre per server | Off-server backups; a second server when the first is half full |
-| HO-R4 | Until part 3, two unpaid orders from different accounts can name the same domain | Hosting is sold only outside production until part 7; each account must still have proven the domain |
+| HO-R4 | Two orders from different accounts can both be paid for the same domain | Only one becomes an account (HO-9); the other goes to staff to refund; each account must have proven the domain |
+| HO-R5 | A new account cannot be told apart from one made by hand with the same random name, domain and package | Accepted: the name is random and checked as free first |
 
 ## 9. Review log
 
@@ -165,3 +175,4 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | 26 Dec 2026 | First version, before any code. Approved by the CEO in chat the same day. |
 | 26 Dec 2026 | Part 1 built: HO-26, H-15. |
 | 26 Dec 2026 | Part 2 built: HO-7 changed for transfers in; HO-27 to HO-30, H-16 to H-18, HO-R4. |
+| 26 Dec 2026 | Part 3 built: HO-31 to HO-35, H-19, H-20, HO-R4 changed, HO-R5. |
