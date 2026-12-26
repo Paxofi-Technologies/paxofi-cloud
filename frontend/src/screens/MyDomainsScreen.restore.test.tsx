@@ -40,12 +40,12 @@ describe('MyDomainsScreen grace, redemption and restore (THREAT-MODEL-PROVISIONI
     }) as unknown as typeof fetch;
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
 
-    const row = (await screen.findByText('lapsed.com')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('lapsed.com')).closest('article') as HTMLElement;
     expect(within(row).getByText('Expired: can be restored')).toBeInTheDocument();
     expect(within(row).getByText(/A restore fee applies; we confirm it before you pay/)).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Renew/ })).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Change name servers/ })).not.toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: /Make public/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('switch')).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole('button', { name: 'Ask us to restore lapsed.com' }));
 
@@ -61,7 +61,7 @@ describe('MyDomainsScreen grace, redemption and restore (THREAT-MODEL-PROVISIONI
     ) as unknown as typeof fetch;
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
 
-    const row = (await screen.findByText('lapsed.com')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('lapsed.com')).closest('article') as HTMLElement;
     expect(within(row).getByText('Expired: in grace period')).toBeInTheDocument();
     expect(within(row).getByText(/can no longer be renewed online/)).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
@@ -72,7 +72,7 @@ describe('MyDomainsScreen grace, redemption and restore (THREAT-MODEL-PROVISIONI
     const fetchImpl = vi.fn(() => Promise.resolve(json(200, { domains: [domain({ expires_at: iso(-80), grace_ends_at: iso(-50), redemption_ends_at: iso(-20) })] }))) as unknown as typeof fetch;
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
 
-    const row = (await screen.findByText('lapsed.com')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('lapsed.com')).closest('article') as HTMLElement;
     expect(within(row).getByText('This domain is no longer registered to you.')).toBeInTheDocument();
     expect(within(row).queryAllByRole('button')).toHaveLength(0);
   });
@@ -81,7 +81,7 @@ describe('MyDomainsScreen grace, redemption and restore (THREAT-MODEL-PROVISIONI
     const fetchImpl = vi.fn(() => Promise.resolve(json(200, { domains: [domain()] }))) as unknown as typeof fetch;
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={false} />);
 
-    const row = (await screen.findByText('lapsed.com')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('lapsed.com')).closest('article') as HTMLElement;
     expect(within(row).getByText('Expired: can be restored')).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Ask us to restore/ })).not.toBeInTheDocument();
   });

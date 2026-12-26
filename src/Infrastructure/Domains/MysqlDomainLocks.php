@@ -32,7 +32,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 final readonly class MysqlDomainLocks implements DomainLockStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
-    private const string OPEN = "('queued', 'running', 'retry_wait')";
+    public const string OPEN = "('queued', 'running', 'retry_wait')";
     private const string LOCK_KINDS = "('lock', 'unlock')";
     private const string NOT_LEFT = 'NOT EXISTS (SELECT 1 FROM domain_transfers_out x WHERE x.domain_id = d.id AND x.left_at IS NOT NULL)';
     /** The first active owner with a verified address (PV-278). */
@@ -40,7 +40,8 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
             WHERE m.account_id = d.account_id AND m.role = 'owner' AND i2.status = 'active' AND i2.verified_at IS NOT NULL
             ORDER BY m.created_at, m.identity_id LIMIT 1)";
-    private const string LATEST_LOCK = "SELECT r.id FROM domain_lock_requests r WHERE r.domain_id = d.id AND r.kind IN ('lock', 'unlock') AND r.state = 'succeeded'
+    /** The newest lock change that went through, for domain `d`. */
+    public const string LATEST_LOCK = "SELECT r.id FROM domain_lock_requests r WHERE r.domain_id = d.id AND r.kind IN ('lock', 'unlock') AND r.state = 'succeeded'
             ORDER BY r.state_changed_at DESC, r.requested_at DESC, r.id DESC LIMIT 1";
 
     private const string RECENT = 'SELECT COUNT(*) AS n, MIN(requested_at) AS oldest FROM domain_lock_requests

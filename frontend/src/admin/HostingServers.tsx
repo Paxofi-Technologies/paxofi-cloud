@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ServerIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import { fetchHostingServers, moveHostingServer, saveHostingServer, type HostingServer, type HostingServers, type StaffSession } from './adminApi';
 import { hostingFailure } from './hostingFailure';
@@ -40,8 +41,8 @@ export function HostingServersPage({ session, fetchImpl }: { session: StaffSessi
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Hosting servers">Loading hosting servers…</Card>;
-  if (data === 'failed') return <Card title="Hosting servers"><Alert tone="danger">The hosting servers could not be loaded. Refresh to try again.</Alert></Card>;
+  if (data === 'loading') return <Card title="Hosting servers" icon={<ServerIcon />}>Loading hosting servers…</Card>;
+  if (data === 'failed') return <Card title="Hosting servers" icon={<ServerIcon />}><Alert tone="danger">The hosting servers could not be loaded. Refresh to try again.</Alert></Card>;
 
   const done = () => {
     setEditing(null);
@@ -63,7 +64,7 @@ export function HostingServersPage({ session, fetchImpl }: { session: StaffSessi
       {data.simulated && <Alert tone="info">This is a test site. Servers here are simulated: nothing is called, and the readings are made up.</Alert>}
       {!data.simulated && data.hostSuffix === '' && <Alert tone="warning">No server address ending is set for this site, so no server can be added.</Alert>}
       {data.servers.length === 0 ? (
-        <Card title="No servers yet">
+        <Card title="No servers yet" icon={<ServerIcon />}>
           <p>Add a server to give hosting plans somewhere to run.</p>
         </Card>
       ) : (
@@ -99,7 +100,7 @@ const daysUntil = (day: string): number => (Date.parse(`${day}T00:00:00Z`) - Dat
 function ServerCard({ server, simulated, onEdit, onMove }: { server: HostingServer; simulated: boolean; onEdit: () => void; onMove: (to: string) => void }) {
   const state = STATES[server.state] ?? { label: server.state, tone: 'neutral' as const };
   return (
-    <Card title={server.name}>
+    <Card title={server.name} icon={<ServerIcon />}>
       <p>
         <Badge tone={state.tone}>{state.label}</Badge> {server.state === 'open' && !server.hasRoom && <Badge tone="warning">Cannot take new accounts now</Badge>}{' '}
         <span className="pc-muted">{server.hostName}</span>

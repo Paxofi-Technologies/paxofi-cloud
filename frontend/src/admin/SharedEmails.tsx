@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Modal, TextField } from '../components';
+import { MailIcon } from '../components/icons';
 import { CodeForm, type Common } from './ExistingDomainAssignments';
 import { changeSharedEmail } from './adminApi';
 
@@ -32,7 +33,7 @@ export function SharedEmailsCard({ emails, csrfToken, fetchImpl, onSaved }: Comm
   }
 
   return (
-    <Card title="Paxofi and shared emails">
+    <Card title="Paxofi and shared emails" icon={<MailIcon />}>
       <div className="pc-stack">
         <p className="pc-muted">Domains bought with one of these emails are never linked by themselves; staff assign them. Add every email Paxofi used to buy domains for customers.</p>
         {emails.length === 0 ? (

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, TextField } from '../components';
+import { PulseIcon, SearchIcon } from '../components/icons';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
 import {
@@ -127,7 +128,7 @@ export function TestLookupCard({
   const whois = result?.sources.find((s) => s.source === 'whois');
 
   return (
-    <Card title="Test a lookup">
+    <Card title="Test a lookup" icon={<SearchIcon />}>
       <form onSubmit={(e) => void run(e)} className="pc-stack" noValidate>
         <p className="pc-muted pc-small">
           Asks DNS, the registrar, RDAP and WHOIS about one name, whatever the extension is set to, and shows each answer. The name is not saved or
@@ -146,29 +147,29 @@ export function TestLookupCard({
           <p>
             <strong>{result.domain}</strong> <span className="pc-muted">· customer searches use: {result.mode === 'auto' ? 'automatic order' : `${SOURCE_LABELS[result.mode] ?? result.mode} only`}</span>
           </p>
-          <div className="pc-table-scroll">
-            <table className="pc-table" aria-label="Lookup test result">
-              <thead>
-                <tr>
-                  <th scope="col">Source</th>
-                  <th scope="col">Answer</th>
-                  <th scope="col">Server</th>
-                  <th scope="col">Time</th>
-                  <th scope="col">Note</th>
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table" aria-label="Lookup test result">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Source</th>
+                  <th role="columnheader" scope="col">Answer</th>
+                  <th role="columnheader" scope="col">Server</th>
+                  <th role="columnheader" scope="col">Time</th>
+                  <th role="columnheader" scope="col">Note</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {result.sources.map((s) => {
                   const status = STATUS[s.status] ?? { label: s.status, tone: 'neutral' as Tone };
                   return (
-                    <tr key={s.source}>
-                      <th scope="row">{SOURCE_LABELS[s.source] ?? s.source}</th>
-                      <td>
+                    <tr role="row" key={s.source}>
+                      <th role="rowheader" scope="row">{SOURCE_LABELS[s.source] ?? s.source}</th>
+                      <td data-label="Answer" role="cell">
                         <Badge tone={status.tone}>{status.label}</Badge>
                       </td>
-                      <td>{s.server ?? <span className="pc-muted">—</span>}</td>
-                      <td>{s.status === 'not_used' ? '—' : `${s.ms} ms`}</td>
-                      <td>{reasonText(s.reason)}</td>
+                      <td data-label="Server" role="cell">{s.server ?? <span className="pc-muted">—</span>}</td>
+                      <td data-label="Time" role="cell">{s.status === 'not_used' ? '—' : `${s.ms} ms`}</td>
+                      <td data-label="Note" role="cell">{reasonText(s.reason)}</td>
                     </tr>
                   );
                 })}
@@ -209,10 +210,10 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
     };
   }, [fetchImpl]);
 
-  if (data === 'loading') return <Card title="Lookup coverage and health">Loading lookup coverage…</Card>;
+  if (data === 'loading') return <Card title="Lookup coverage and health" icon={<PulseIcon />}>Loading lookup coverage…</Card>;
   if (data === 'failed')
     return (
-      <Card title="Lookup coverage and health">
+      <Card title="Lookup coverage and health" icon={<PulseIcon />}>
         <Alert tone="danger">The lookup coverage could not be loaded. Refresh to try again.</Alert>
       </Card>
     );
@@ -226,7 +227,7 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
   const rows = data.extensions.filter((r) => (needle === '' || r.tld.includes(needle)) && (!problemsOnly || hasProblem(r)));
 
   return (
-    <Card title="Lookup coverage and health">
+    <Card title="Lookup coverage and health" icon={<PulseIcon />}>
       <div className="pc-stack">
         <p className="pc-muted pc-small">
           Every day the worker checks each extension on sale with its registry's own name (nic.extension) through every source. "Works" means the
@@ -258,27 +259,27 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
         {data.health.length === 0 ? (
           <p className="pc-muted">No lookups in the last 24 hours.</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table" aria-label="Lookup health">
-              <thead>
-                <tr>
-                  <th scope="col">Source</th>
-                  <th scope="col">Server</th>
-                  <th scope="col">Answered</th>
-                  <th scope="col">No answer</th>
-                  <th scope="col">Failed</th>
-                  <th scope="col">Last problem</th>
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table" aria-label="Lookup health">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Source</th>
+                  <th role="columnheader" scope="col">Server</th>
+                  <th role="columnheader" scope="col">Answered</th>
+                  <th role="columnheader" scope="col">No answer</th>
+                  <th role="columnheader" scope="col">Failed</th>
+                  <th role="columnheader" scope="col">Last problem</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.health.map((h) => (
-                  <tr key={`${h.source}|${h.server ?? ''}`}>
-                    <th scope="row">{SOURCE_LABELS[h.source] ?? h.source}</th>
-                    <td>{h.server ?? <span className="pc-muted">—</span>}</td>
-                    <td>{h.answered}</td>
-                    <td>{h.unknown}</td>
-                    <td>{h.failed > 0 ? <Badge tone="danger">{h.failed}</Badge> : 0}</td>
-                    <td>{h.lastFailure ? `${reasonText(h.lastFailure)}${h.lastFailureAt ? `, ${formatWhen(h.lastFailureAt)}` : ''}` : ''}</td>
+                  <tr role="row" key={`${h.source}|${h.server ?? ''}`}>
+                    <th role="rowheader" scope="row">{SOURCE_LABELS[h.source] ?? h.source}</th>
+                    <td data-label="Server" role="cell">{h.server ?? <span className="pc-muted">—</span>}</td>
+                    <td data-label="Answered" role="cell">{h.answered}</td>
+                    <td data-label="No answer" role="cell">{h.unknown}</td>
+                    <td data-label="Failed" role="cell">{h.failed > 0 ? <Badge tone="danger">{h.failed}</Badge> : 0}</td>
+                    <td data-label="Last problem" role="cell">{h.lastFailure ? `${reasonText(h.lastFailure)}${h.lastFailureAt ? `, ${formatWhen(h.lastFailureAt)}` : ''}` : ''}</td>
                   </tr>
                 ))}
               </tbody>
@@ -290,38 +291,38 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
           <TextField label="Find an extension" value={filter} placeholder=".ng" autoComplete="off" onChange={(e) => setFilter(e.target.value)} />
           <Checkbox label="Only problems" checked={problemsOnly} onChange={() => setProblemsOnly((v) => !v)} />
         </div>
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Lookup coverage">
-            <thead>
-              <tr>
-                <th scope="col">Extension</th>
-                <th scope="col">RDAP</th>
-                <th scope="col">WHOIS</th>
-                <th scope="col">Registrar check</th>
-                <th scope="col">Last answer</th>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Lookup coverage">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Extension</th>
+                <th role="columnheader" scope="col">RDAP</th>
+                <th role="columnheader" scope="col">WHOIS</th>
+                <th role="columnheader" scope="col">Registrar check</th>
+                <th role="columnheader" scope="col">Last answer</th>
                 {SOURCES.map((s) => (
-                  <th scope="col" key={s}>
+                  <th role="columnheader" scope="col" key={s}>
                     Self-test: {SOURCE_LABELS[s]}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.slice(0, 300).map((r) => (
-                <tr key={r.tld}>
-                  <th scope="row">
+                <tr role="row" key={r.tld}>
+                  <th role="rowheader" scope="row">
                     .{r.tld} {!r.onSale && <Badge tone="neutral">Not priced</Badge>} {r.private && <Badge tone="info">Private extension</Badge>} {r.dnsOnly && <Badge tone="danger">DNS only</Badge>}
                   </th>
-                  <td>{r.private ? <span className="pc-muted">Not used</span> : (r.rdapServer ?? <span className="pc-muted">None</span>)}</td>
-                  <td>
+                  <td data-label="RDAP" role="cell">{r.private ? <span className="pc-muted">Not used</span> : (r.rdapServer ?? <span className="pc-muted">None</span>)}</td>
+                  <td data-label="WHOIS" role="cell">
                     {r.private && !r.whoisServer ? (
                       <span className="pc-muted">Not used</span>
                     ) : (
                       (r.whoisServer ?? <span className="pc-muted">{r.whoisAsked ? 'None' : 'Not learned yet'}</span>)
                     )}
                   </td>
-                  <td>{r.registrar ? 'Yes' : <span className="pc-muted">No</span>}</td>
-                  <td>
+                  <td data-label="Registrar check" role="cell">{r.registrar ? 'Yes' : <span className="pc-muted">No</span>}</td>
+                  <td data-label="Last answer" role="cell">
                     {r.last ? (
                       `${SOURCE_LABELS[r.last.source] ?? r.last.source}${r.last.server ? ` (${r.last.server})` : ''}, ${formatWhen(r.last.at)}`
                     ) : (
@@ -332,7 +333,7 @@ export function LookupCoverageCard({ fetchImpl }: { fetchImpl?: typeof fetch | u
                     const v = r.selfTest?.sources[s];
                     const verdict = v ? (VERDICTS[v.verdict] ?? { label: v.verdict, tone: 'neutral' as Tone }) : null;
                     return (
-                      <td key={s} title={v?.reason ? reasonText(v.reason) : undefined}>
+                      <td role="cell" data-label={`Self-test: ${SOURCE_LABELS[s]}`} key={s} title={v?.reason ? reasonText(v.reason) : undefined}>
                         {verdict ? <Badge tone={verdict.tone}>{verdict.label}</Badge> : <span className="pc-muted">—</span>}
                       </td>
                     );

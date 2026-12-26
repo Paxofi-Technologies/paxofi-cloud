@@ -40,9 +40,12 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
 
-    const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Private')).toBeInTheDocument();
-    await user.click(within(row).getByRole('button', { name: 'Make public' }));
+    const row = (await screen.findByText('example.com')).closest('article') as HTMLElement;
+    const privacy = within(row).getByRole('switch', { name: 'WHOIS privacy for example.com' });
+    expect(privacy).toBeChecked();
+    await user.click(privacy);
+    // It moves only once the change is done.
+    expect(privacy).toBeChecked();
 
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Make public' });
@@ -53,17 +56,46 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     expect(posted).toEqual([{ body: { domain_id: COM, privacy: 'public', consent: true }, csrf: 'csrf-1' }]);
     expect(await screen.findByText(/We are changing example\.com to public/)).toBeInTheDocument();
     expect(within(row).getByText('Changing to Public…')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Make public' })).toBeDisabled();
+    expect(privacy).toBeDisabled();
+  });
+
+  it('lists many domains as short lines, reads every page, and finds one by name or by what it needs', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 5 }, (_, i) => domain({ id: `f200000000000000000000000000001${i}`, name: `shop${i}.com` }));
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () => json(200, { domains: many, page: 1, more: true }),
+      'GET /api/v1/domains?page=2': () => json(200, { domains: [domain({ name: 'late.ng', suspended: 'phishing' })], page: 2, more: false }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
+
+    expect(await screen.findAllByRole('article')).toHaveLength(6);
+    expect(screen.getByText('6 of 6 domains')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Manage shop1.com' }));
+    expect(screen.getByRole('switch', { name: 'WHOIS privacy for shop1.com' })).toBeChecked();
+    // One is open at a time.
+    await user.click(screen.getByRole('button', { name: 'Manage shop2.com' }));
+    expect(screen.queryByRole('switch', { name: 'WHOIS privacy for shop1.com' })).toBeNull();
+
+    await user.type(screen.getByLabelText('Search your domains'), 'SHOP3');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await user.clear(screen.getByLabelText('Search your domains'));
+    await user.selectOptions(screen.getByLabelText('Show'), 'Needs attention');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    // What is wrong shows without opening it.
+    expect(screen.getByRole('article')).toHaveTextContent('Suspended: contact support');
   });
 
   it('says when the present privacy is not known, and offers to make it private', async () => {
     const user = userEvent.setup();
     const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain({ privacy_known: false })], page: 1, more: false }) });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
-    const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Not known')).toBeInTheDocument();
-    expect(within(row).queryByText('Private')).toBeNull();
-    await user.click(within(row).getByRole('button', { name: 'Make private' }));
+    const row = (await screen.findByText('example.com')).closest('article') as HTMLElement;
+    expect(within(row).getByText(/We do not know how it is set now/)).toBeInTheDocument();
+    const privacy = within(row).getByRole('switch', { name: 'WHOIS privacy for example.com' });
+    expect(privacy).not.toBeChecked();
+    await user.click(privacy);
     expect(await screen.findByText('Make example.com private?')).toBeInTheDocument();
   });
 
@@ -79,7 +111,7 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
 
-    await user.click(await screen.findByRole('button', { name: 'Make private' }));
+    await user.click(await screen.findByRole('switch', { name: 'WHOIS privacy for example.com' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Make private' }));
@@ -100,19 +132,20 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
 
-    const ng = (await screen.findByText('example.com.ng')).closest('tr') as HTMLElement;
-    expect(within(ng).getByText('Hidden by the .ng registry')).toBeInTheDocument();
+    const ng = (await screen.findByText('example.com.ng')).closest('article') as HTMLElement;
+    expect(within(ng).getByText(/Hidden by the \.ng registry/)).toBeInTheDocument();
     // R-29: the registry still publishes the organisation and country.
-    expect(within(ng).getByText('Your organisation name and country stay public.')).toBeInTheDocument();
+    expect(within(ng).getByText(/Your organisation name and country stay public\./)).toBeInTheDocument();
     // The row still offers DNS records; only the privacy switch is withheld.
-    expect(within(ng).queryByRole('button', { name: /private|public/i })).not.toBeInTheDocument();
-    const net = screen.getByText('example.net').closest('tr') as HTMLElement;
+    expect(within(ng).getByText('Private')).toBeInTheDocument();
+    expect(within(ng).queryByRole('switch')).not.toBeInTheDocument();
+    const net = screen.getByText('example.net').closest('article') as HTMLElement;
     expect(within(net).getByText('Not available for this domain yet')).toBeInTheDocument();
-    expect(within(net).queryByText('Your organisation name and country stay public.')).toBeNull();
-    const com = screen.getByText('example.com').closest('tr') as HTMLElement;
-    expect(within(com).getByText('Public')).toBeInTheDocument();
+    expect(within(net).queryByText(/Your organisation name/)).toBeNull();
+    const com = screen.getByText('example.com').closest('article') as HTMLElement;
+    expect(within(com).getByRole('switch', { name: 'WHOIS privacy for example.com' })).not.toBeChecked();
     expect(within(com).getByText('We could not change this; our team has been told.')).toBeInTheDocument();
-    expect(within(com).getByRole('button', { name: 'Make private' })).toBeEnabled();
+    expect(within(com).getByRole('switch', { name: 'WHOIS privacy for example.com' })).toBeEnabled();
     expect(screen.queryByText(/privacy_refused/)).not.toBeInTheDocument();
   });
 
@@ -125,7 +158,7 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
 
-    await user.click(await screen.findByRole('button', { name: 'Make private' }));
+    await user.click(await screen.findByRole('switch', { name: 'WHOIS privacy for example.com' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Make private' }));
     expect(await within(dialog).findByText('A change for this domain is already waiting. Please wait for it to finish.')).toBeInTheDocument();
@@ -140,7 +173,31 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={false} />);
 
     expect(await screen.findByText('Public')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Make (private|public)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  it('shows the transfer lock as it is and opens the transfer page to change it (PV-273, PV-276)', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () =>
+        json(200, {
+          domains: [
+            domain({ transfer_lock: { state: 'locked', pending: null } }),
+            domain({ id: 'f2000000000000000000000000000002', name: 'moving.com', transfer_lock: { state: 'locked', pending: 'unlock' } }),
+            domain({ id: 'f3000000000000000000000000000003', name: 'older.com' }),
+          ],
+        }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+
+    const lock = await screen.findByRole('switch', { name: 'Transfer lock for example.com' });
+    expect(lock).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Transfer lock for moving.com' })).toBeDisabled();
+    expect(screen.getByText('Unlocking…')).toBeInTheDocument();
+    // Not known to us, so no state is claimed.
+    expect(screen.queryByRole('switch', { name: 'Transfer lock for older.com' })).toBeNull();
+    await user.click(lock);
+    expect(await screen.findByRole('dialog', { name: /Transfer example\.com to another registrar/ })).toBeInTheDocument();
   });
 
   it('offers the search when there are no domains', async () => {

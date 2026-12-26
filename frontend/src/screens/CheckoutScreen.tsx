@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, RegistrantDataConsent } from '../components';
+import { CartIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatRate } from '../lib/billing';
 import { fetchCart, removeFromCart } from '../lib/cart';
@@ -178,7 +179,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
       )}
 
       {review && (
-        <Card title="Your order">
+        <Card title="Your order" icon={<CartIcon />}>
           {review.status === 'pending' && (
             <p className="pc-muted" role="status">
               Checking availability with the registry…

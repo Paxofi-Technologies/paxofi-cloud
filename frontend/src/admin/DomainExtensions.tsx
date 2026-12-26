@@ -1,6 +1,7 @@
 import { CatalogueBackupCard } from './CatalogueBackup';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, PROMO_LABELS, PromoLabel, TextField } from '../components';
+import { GlobeIcon, SlidersIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -100,15 +101,15 @@ export function DomainExtensionsPage({ session, fetchImpl }: { session: StaffSes
     setVersion((n) => n + 1);
   };
 
-  if (data === 'loading') return <Card title="Domain extensions"><p className="pc-muted">Loading extensions…</p></Card>;
-  if (data === 'failed') return <Card title="Domain extensions"><Alert tone="danger">Domain extensions could not be loaded.</Alert></Card>;
+  if (data === 'loading') return <Card title="Domain extensions" icon={<GlobeIcon />}><p className="pc-muted">Loading extensions…</p></Card>;
+  if (data === 'failed') return <Card title="Domain extensions" icon={<GlobeIcon />}><Alert tone="danger">Domain extensions could not be loaded.</Alert></Card>;
 
   const pageCount = Math.max(1, Math.ceil(data.total / data.pageSize));
 
   return (
     <>
       <PricingSettingsCard data={data} session={session} fetchImpl={fetchImpl} onSaved={() => reload('Pricing settings saved. Prices below are recalculated.')} />
-      <Card title="Domain extensions">
+      <Card title="Domain extensions" icon={<GlobeIcon />}>
         <p className="pc-muted">
           One selling price per extension. New registrations go to the cheapest registrar we can register with (DomainNameAPI, go54 or Namecheap) that has a fresh price list, unless you pin one. Existing domains stay with
           their registrar. Internal costs are never shown to customers.
@@ -137,25 +138,25 @@ export function DomainExtensionsPage({ session, fetchImpl }: { session: StaffSes
             Featured only
           </label>
         </div>
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Domain extensions">
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Domain extensions">
             <caption className="pc-muted">
               One-year prices. {data.total === 0 ? 'No extension matches.' : `${data.total} extensions.`}
               {data.pricing === null && ' Grey amounts are the registrar cost; selling prices appear once pricing settings are saved.'}
             </caption>
-            <thead>
-              <tr>
-                <th scope="col">Extension</th>
-                <th scope="col">Registrar</th>
-                <th scope="col">Register</th>
-                <th scope="col">Renew</th>
-                <th scope="col">Transfer</th>
-                <th scope="col">Restore</th>
-                <th scope="col">Grace / redemption</th>
-                {data.canManage && <th scope="col"><span className="pc-visually-hidden">Edit</span></th>}
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Extension</th>
+                <th role="columnheader" scope="col">Registrar</th>
+                <th role="columnheader" scope="col">Register</th>
+                <th role="columnheader" scope="col">Renew</th>
+                <th role="columnheader" scope="col">Transfer</th>
+                <th role="columnheader" scope="col">Restore</th>
+                <th role="columnheader" scope="col">Grace / redemption</th>
+                {data.canManage && <th role="columnheader" scope="col"><span className="pc-visually-hidden">Edit</span></th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.rows.map((row) => (
                 <ExtensionRowView key={row.tld} row={row} canManage={data.canManage} priced={data.pricing !== null} onEdit={() => setEditing(row.tld)} />
               ))}
@@ -223,8 +224,8 @@ function ExtensionRowView({ row, canManage, priced, onEdit }: { row: ExtensionRo
     return <span className="pc-muted">—</span>;
   };
   return (
-    <tr>
-      <td>
+    <tr role="row">
+      <td role="cell">
         <span className="pc-ext__name">.{row.tld}</span>{' '}
         {row.featuredOrder !== null && <Badge tone="info">Featured {row.featuredOrder}</Badge>}{' '}
         <PromoLabel label={row.label} />{' '}
@@ -232,20 +233,20 @@ function ExtensionRowView({ row, canManage, priced, onEdit }: { row: ExtensionRo
         <br />
         <small className="pc-muted">{CATEGORY_NAMES[row.categoryShown] ?? row.categoryShown}</small>
       </td>
-      <td>
+      <td role="cell" data-label="Registrar">
         {row.chosenRegistrar ? (REGISTRARS[row.chosenRegistrar] ?? row.chosenRegistrar) : <span className="pc-muted">{row.offers.length > 0 ? 'No registrar is on' : 'No fresh price'}</span>}
         {row.pinnedRegistrar && !row.pinUnavailable && <span className="pc-muted"> (pinned)</span>}
         {row.pinUnavailable && <Badge tone="danger">Pin unavailable</Badge>}
       </td>
-      <td>{cell('register')}</td>
-      <td>{cell('renew')}</td>
-      <td>{cell('transfer')}</td>
-      <td>{cell('restore')}</td>
-      <td>
+      <td role="cell" data-label="Register">{cell('register')}</td>
+      <td role="cell" data-label="Renew">{cell('renew')}</td>
+      <td role="cell" data-label="Transfer">{cell('transfer')}</td>
+      <td role="cell" data-label="Restore">{cell('restore')}</td>
+      <td role="cell" data-label="Grace / redemption">
         {row.graceDays} / {row.redemptionDays} days
       </td>
       {canManage && (
-        <td>
+        <td role="cell">
           <Button variant="secondary" onClick={onEdit} aria-haspopup="dialog">
             Edit
           </Button>
@@ -417,28 +418,30 @@ function ExtensionForm({
             {row.chosenRegistrar === null && (
               <p className="pc-muted">None of these registrars is on for new orders, so this extension is not on sale. Change it on the Switches page.</p>
             )}
-            <table className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
-              <thead>
-                <tr>
-                  <th scope="col">Registrar</th>
-                  <th scope="col">Register cost</th>
-                  <th scope="col">Renew cost</th>
+            <div className="pc-table-scroll pc-table-scroll--stack">
+              <table role="table" className="pc-table pc-ext__offers" aria-label={`Registrar costs for .${row.tld}`}>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Registrar</th>
+                  <th role="columnheader" scope="col">Register cost</th>
+                  <th role="columnheader" scope="col">Renew cost</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {row.offers.map((o) => (
-                  <tr key={o.registrar}>
-                    <td>
+                  <tr role="row" key={o.registrar}>
+                    <td role="cell">
                       {REGISTRARS[o.registrar] ?? o.registrar} {o.registrar === row.chosenRegistrar && <Badge tone="success">Chosen</Badge>}
                       {o.newOrders !== null && o.newOrders !== 'on' && <Badge tone="neutral">{ORDER_LEVEL_NAMES[o.newOrders]}</Badge>}
                       {!data.registrars.includes(o.registrar) && <span className="pc-muted">Comparison only</span>}
                     </td>
-                    <td>{formatMinor(o.register, o.currency)}</td>
-                    <td>{formatMinor(o.renew, o.currency)}</td>
+                    <td data-label="Register cost" role="cell">{formatMinor(o.register, o.currency)}</td>
+                    <td data-label="Renew cost" role="cell">{formatMinor(o.renew, o.currency)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           </>
         )}
       </fieldset>
@@ -626,7 +629,7 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
   }
 
   return (
-    <Card title="Pricing settings">
+    <Card title="Pricing settings" icon={<SlidersIcon />}>
       {p ? (
         <p>
           Markup {bpToPercent(p.markupBp)}% on the registrar cost; no price below cost + {bpToPercent(p.minMarginBp)}%. Prices round up to{' '}

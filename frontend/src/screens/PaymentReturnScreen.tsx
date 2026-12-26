@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, GatewayLogo } from '../components';
+import { ReceiptIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 import { fetchPayment, GATEWAY_LABELS, isGateway, requestPaymentCheck, type Payment } from '../lib/payments';
 
@@ -66,14 +67,14 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
 
   if (notFound)
     return (
-      <Card title="Payment">
+      <Card title="Payment" icon={<ReceiptIcon />}>
         <Alert tone="danger">We could not find this payment.</Alert>
         {back}
       </Card>
     );
   if (payment === null)
     return (
-      <Card title="Payment">
+      <Card title="Payment" icon={<ReceiptIcon />}>
         <p className="pc-muted" role="status">
           Checking your payment…
         </p>
@@ -85,7 +86,7 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
   const via = isGateway(payment.gateway) ? GATEWAY_LABELS[payment.gateway] : payment.gateway;
 
   return (
-    <Card title={`Payment for invoice ${payment.invoiceNumber}`}>
+    <Card title={`Payment for invoice ${payment.invoiceNumber}`} icon={<ReceiptIcon />}>
       <div className="pc-stack" role="status" aria-live="polite">
         {isGateway(payment.gateway) && <GatewayLogo gateway={payment.gateway} decorative />}
         {payment.state === 'succeeded' && <Alert tone="success">Payment received: {amount} via {via}. Thank you. Your order is now being processed.</Alert>}

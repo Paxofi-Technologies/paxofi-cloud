@@ -61,3 +61,24 @@ export const PulseIcon = () => (
 export const PowerIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M12 3v9" /><path d="M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
 );
+export const ListIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>
+);
+export const TransferIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" /></svg>
+);
+export const RenewIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4l1.7-2M20 20v-5h-5" /></svg>
+);
+export const SlidersIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+);
+export const WalletIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M4 7a2 2 0 0 1 2-2h11v3" /><rect x="4" y="8" width="16" height="11" rx="2" /><path d="M16 13.5h.01" /></svg>
+);
+export const ClockIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+);
+export const ScreenIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></svg>
+);

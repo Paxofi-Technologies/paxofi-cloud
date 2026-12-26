@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Modal, TextField, OrderItems } from '../components';
+import { Alert, Badge, Button, Card, CreditCard, Modal, OrderItems, SettingList, SettingRow, TextField } from '../components';
+import { ReceiptIcon, UserIcon, WalletIcon } from '../components/icons';
 import { cancelOrder, fetchOrders, isHostingRenewal, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { InvoiceView } from './InvoiceView';
@@ -85,45 +86,35 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
 
       {billing?.currency && (
-        <Card>
-          <div className="pc-row-between">
-            <div>
-              <p className="pc-muted">Billing currency</p>
-              <p>
-                <strong>{billing.currency === 'NGN' ? 'Nigerian naira (NGN)' : 'US dollar (USD)'}</strong>{' '}
-                {billing.currencyLocked ? <Badge tone="neutral">Fixed</Badge> : null}
-              </p>
-            </div>
+        <div className="pc-records">
+          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} />}
+        <Card title="How you pay" icon={<WalletIcon />} subtitle="The currency and tax on your orders.">
+          <SettingList>
+            <SettingRow
+              label="Billing currency"
+              note={
+                billing.currencyLocked
+                  ? 'Your currency is fixed by your first invoice. Contact support if you need to change it.'
+                  : 'Accounts in Nigeria pay in naira; everyone else pays in US dollars. Your first invoice fixes the currency.'
+              }
+            >
+              <strong>{billing.currency === 'NGN' ? 'Nigerian naira (NGN)' : 'US dollar (USD)'}</strong> {billing.currencyLocked ? <Badge tone="neutral">Fixed</Badge> : null}
+            </SettingRow>
             {billing.tax && (
-              <div>
-                <p className="pc-muted">Tax on your orders</p>
-                <p>
-                  <strong>
-                    {billing.tax.name} {formatRate(billing.tax.rateBp)}
-                  </strong>
-                </p>
-              </div>
+              <SettingRow label="Tax on your orders">
+                <strong>
+                  {billing.tax.name} {formatRate(billing.tax.rateBp)}
+                </strong>
+              </SettingRow>
             )}
-            {billing.credit !== null && (
-              <div>
-                <p className="pc-muted">Account credit</p>
-                <p>
-                  <strong>{formatMoney({ minor: billing.credit, currency: billing.currency })}</strong>
-                </p>
-              </div>
-            )}
-          </div>
-          <p className="pc-muted">
-            {billing.currencyLocked
-              ? 'Your currency is fixed by your first invoice. Contact support if you need to change it.'
-              : 'Accounts in Nigeria pay in naira; everyone else pays in US dollars. Your first invoice fixes the currency.'}
-          </p>
+          </SettingList>
         </Card>
+        </div>
       )}
 
       <OrdersCard csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} canCancel={canCancel} />
 
-      <Card title="Billing details">
+      <Card title="Billing details" icon={<UserIcon />} subtitle="The name and address on your invoices.">
         {billing === null && message === null ? (
           <p className="pc-muted" role="status">
             Loading…
@@ -223,7 +214,7 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
   }
 
   return (
-    <Card title="Orders">
+    <Card title="Orders" icon={<ReceiptIcon />} subtitle="Your orders and their invoices, newest first.">
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && (
 <Alert tone="success">{notice}</Alert>

@@ -56,6 +56,8 @@ const TEXT_PAIRS: [string, string][] = [
 ];
 
 const UI_PAIRS: [string, string][] = [
+  ['semantic.action.switchOn', 'semantic.surface.card'],
+  ['color.neutral.400', 'semantic.surface.card'],
   ['semantic.border.input', 'semantic.surface.card'],
   ['semantic.focus.ring', 'semantic.surface.card'],
   ['semantic.focus.ring', 'semantic.surface.page'],

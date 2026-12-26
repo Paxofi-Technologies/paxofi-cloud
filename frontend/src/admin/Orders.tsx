@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { CartIcon, GlobeIcon, ReceiptIcon, SearchIcon, ServerIcon, TransferIcon, UserIcon, WalletIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { changeFailed, changeOpen, UNCHANGEABLE_TEXT, type AbuseCategory } from '../lib/myDomains';
@@ -258,7 +259,7 @@ export function OrdersPage({
           </p>
         </div>
       </div>
-      <Card title="Find orders">
+      <Card title="Find orders" icon={<SearchIcon />}>
         <form className="pc-admin__filters" onSubmit={search}>
           <TextField
             label="Search"
@@ -286,7 +287,7 @@ export function OrdersPage({
           <Button type="submit">Search</Button>
         </form>
       </Card>
-      <Card title="Orders">
+      <Card title="Orders" icon={<CartIcon />}>
         {result === 'loading' && <p className="pc-muted">Loading orders…</p>}
         {result !== 'loading' && result.kind === 'invalid_filter' && (
           <Alert tone="warning">Search needs a whole value: an order number like PXO-2026-000123, an invoice number, a payment reference, a 32-character ID or a full email address.</Alert>
@@ -299,23 +300,23 @@ export function OrdersPage({
             {loaded.orders.length === 0 ? (
               <p className="pc-muted">No orders match.</p>
             ) : (
-              <div className="pc-table-scroll">
-                <table className="pc-table">
+              <div className="pc-table-scroll pc-table-scroll--stack">
+                <table role="table" className="pc-table">
                   <caption className="pc-visually-hidden">Orders, newest first</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Order</th>
-                      <th scope="col">Placed</th>
-                      <th scope="col">Customer</th>
-                      <th scope="col">Total</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Payment</th>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">Order</th>
+                      <th role="columnheader" scope="col">Placed</th>
+                      <th role="columnheader" scope="col">Customer</th>
+                      <th role="columnheader" scope="col">Total</th>
+                      <th role="columnheader" scope="col">Status</th>
+                      <th role="columnheader" scope="col">Payment</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {loaded.orders.map((order) => (
-                      <tr key={order.id}>
-                        <td>
+                      <tr role="row" key={order.id}>
+                        <td role="cell">
                           <button type="button" className="pc-link-button" onClick={() => setSelected(order.id)}>
                             {order.number}
                           </button>
@@ -326,8 +327,8 @@ export function OrdersPage({
                             </>
                           )}
                         </td>
-                        <td>{formatWhen(order.placedAt)}</td>
-                        <td>
+                        <td data-label="Placed" role="cell">{formatWhen(order.placedAt)}</td>
+                        <td data-label="Customer" role="cell">
                           <span className="pc-table__primary">{order.ownerName ?? 'No owner'}</span>
                           {order.ownerEmail !== null && (
                             <>
@@ -336,11 +337,11 @@ export function OrdersPage({
                             </>
                           )}
                         </td>
-                        <td>{formatMoney({ minor: order.totalMinor, currency: order.currency })}</td>
-                        <td>
+                        <td data-label="Total" role="cell">{formatMoney({ minor: order.totalMinor, currency: order.currency })}</td>
+                        <td data-label="Status" role="cell">
                           <OrderStatus status={order.status} />
                         </td>
-                        <td>
+                        <td data-label="Payment" role="cell">
                           {order.invoiceStatus !== null ? (INVOICE_STATUS_LABELS[order.invoiceStatus] ?? order.invoiceStatus) : 'No invoice'}
                           {order.lastAttemptState !== null && (
                             <>
@@ -466,7 +467,7 @@ function OrderDetailView({
     </Button>
   );
 
-  if (result === 'loading') return <Card title="Order">Loading the order…</Card>;
+  if (result === 'loading') return <Card title="Order" icon={<CartIcon />}>Loading the order…</Card>;
   if (result.kind !== 'loaded') {
     const message =
       result.kind === 'not_found'
@@ -477,7 +478,7 @@ function OrderDetailView({
             ? 'Too many requests. Wait a minute and try again.'
             : 'The order could not be loaded. Try again shortly.';
     return (
-      <Card title="Order">
+      <Card title="Order" icon={<CartIcon />}>
         <Alert tone={result.kind === 'failed' || result.kind === 'forbidden' ? 'danger' : 'warning'}>{message}</Alert>
         {back}
       </Card>
@@ -1008,7 +1009,7 @@ function OrderDetailBody({
       )}
       {/* PV-341: what helps the person checking a transfer decide; none of it refuses anything by itself (PV-342). */}
       {detail.transferCheck !== null && (
-        <Card title="Transfer check">
+        <Card title="Transfer check" icon={<TransferIcon />}>
           <dl className="pc-facts" aria-label="Transfer check signals">
             <div>
               <dt>Account opened</dt>
@@ -1055,7 +1056,7 @@ function OrderDetailBody({
       )}
       {mismatch && <Alert tone="danger">A payment arrived for a different amount than the invoice. The invoice stays unpaid and the money is held as unallocated until someone resolves it.</Alert>}
 
-      <Card title="Customer">
+      <Card title="Customer" icon={<UserIcon />}>
         <dl className="pc-facts">
           <div>
             <dt>Owner</dt>
@@ -1074,25 +1075,25 @@ function OrderDetailBody({
         </dl>
       </Card>
 
-      <Card title="Items">
-        <div className="pc-table-scroll">
-          <table className="pc-table">
+      <Card title="Items" icon={<CartIcon />}>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table">
             <caption className="pc-visually-hidden">Order items</caption>
-            <thead>
-              <tr>
-                <th scope="col">Domain</th>
-                <th scope="col">Years</th>
-                <th scope="col">Price</th>
-                <th scope="col">{order.taxName}</th>
-                <th scope="col">Total</th>
-                <th scope="col">Registrar</th>
-                <th scope="col">WHOIS</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Domain</th>
+                <th role="columnheader" scope="col">Years</th>
+                <th role="columnheader" scope="col">Price</th>
+                <th role="columnheader" scope="col">{order.taxName}</th>
+                <th role="columnheader" scope="col">Total</th>
+                <th role="columnheader" scope="col">Registrar</th>
+                <th role="columnheader" scope="col">WHOIS</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {lines.map((line) => (
-                <tr key={`${line.kind}-${line.domain}`}>
-                  <td className="pc-table__primary">
+                <tr role="row" key={`${line.kind}-${line.domain}`}>
+                  <td role="cell" className="pc-table__primary">
                     {line.domain}
                     {line.hosting && (
                       <div className="pc-small pc-muted">
@@ -1100,16 +1101,16 @@ function OrderDetailBody({
                       </div>
                     )}
                   </td>
-                  <td>{line.hosting ? '—' : line.years}</td>
-                  <td>{money(line.priceMinor)}</td>
-                  <td>{money(line.taxMinor)}</td>
-                  <td>{money(line.totalMinor)}</td>
-                  <td>
+                  <td data-label="Years" role="cell">{line.hosting ? '—' : line.years}</td>
+                  <td data-label="Price" role="cell">{money(line.priceMinor)}</td>
+                  <td data-label={order.taxName} role="cell">{money(line.taxMinor)}</td>
+                  <td data-label="Total" role="cell">{money(line.totalMinor)}</td>
+                  <td data-label="Registrar" role="cell">
                     {line.hosting ? '—' : line.registrar}
                     {/* PV-318: a failover moved the line from the registrar it was priced at. */}
                     {line.pricedRegistrar !== null && <div className="pc-small pc-muted">Moved from {line.pricedRegistrar} (registrar was down)</div>}
                   </td>
-                  <td>
+                  <td data-label="WHOIS" role="cell">
                     {line.hosting ? (
                       '—'
                     ) : line.whoisPrivacy === 'public' ? (
@@ -1137,7 +1138,7 @@ function OrderDetailBody({
         </dl>
       </Card>
 
-      <Card title="Invoice">
+      <Card title="Invoice" icon={<ReceiptIcon />}>
         {invoice === null ? (
           <p className="pc-muted">No invoice.</p>
         ) : (
@@ -1175,25 +1176,25 @@ function OrderDetailBody({
         )}
       </Card>
 
-      <Card title="Payment attempts">
+      <Card title="Payment attempts" icon={<WalletIcon />}>
         {attempts.length === 0 ? (
           <p className="pc-muted">The customer has not tried to pay yet.</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Payment attempts, newest first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Reference</th>
-                  <th scope="col">Gateway</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Charged</th>
-                  <th scope="col">Received</th>
-                  <th scope="col">Left to refund</th>
-                  <th scope="col">When</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Reference</th>
+                  <th role="columnheader" scope="col">Gateway</th>
+                  <th role="columnheader" scope="col">State</th>
+                  <th role="columnheader" scope="col">Charged</th>
+                  <th role="columnheader" scope="col">Received</th>
+                  <th role="columnheader" scope="col">Left to refund</th>
+                  <th role="columnheader" scope="col">When</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {attempts.map((attempt) => (
                   <AttemptRow key={attempt.reference} attempt={attempt} onRefund={onRefund} onCheck={onCheck} checking={checking === attempt.reference} />
                 ))}
@@ -1203,38 +1204,38 @@ function OrderDetailBody({
         )}
       </Card>
 
-      <Card title="Provisioning">
+      <Card title="Provisioning" icon={<ServerIcon />}>
         {provisioning.length === 0 ? (
           <p className="pc-muted">{order.status === 'fraud_review' ? 'Held for fraud review: nothing is provisioned until it is released.' : 'Nothing is provisioned until the order is paid.'}</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Provisioning jobs for this order, by line</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Domain</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Attempts</th>
-                  <th scope="col">Last result</th>
-                  <th scope="col">Timeline</th>
-                  {onJobAction !== undefined && <th scope="col">Actions</th>}
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Domain</th>
+                  <th role="columnheader" scope="col">State</th>
+                  <th role="columnheader" scope="col">Attempts</th>
+                  <th role="columnheader" scope="col">Last result</th>
+                  <th role="columnheader" scope="col">Timeline</th>
+                  {onJobAction !== undefined && <th role="columnheader" scope="col">Actions</th>}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {provisioning.map((job) => (
-                  <tr key={job.id}>
-                    <td>{job.domain}</td>
-                    <td>
+                  <tr role="row" key={job.id}>
+                    <td role="cell">{job.domain}</td>
+                    <td data-label="State" role="cell">
                       <Badge tone={JOB_TONES[job.state]}>{JOB_LABELS[job.state]}</Badge>
                       {job.uncertain && job.state !== 'succeeded' && (
                         <span className="pc-muted"> May have reached the registrar; checked before trying again.</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Attempts" role="cell">
                       {job.attempts}
                       {job.state === 'retry_wait' && job.nextAttemptAt !== null && <span className="pc-muted"> · next {formatWhen(job.nextAttemptAt)}</span>}
                     </td>
-                    <td>
+                    <td data-label="Last result" role="cell">
                       {job.providerRef !== null ? (
                         <code>{job.providerRef}</code>
                       ) : job.lastCode !== null ? (
@@ -1247,7 +1248,7 @@ function OrderDetailBody({
                       )}
                       {job.lossApproved && job.state !== 'succeeded' && <span className="pc-muted"> Price approved by staff.</span>}
                     </td>
-                    <td>
+                    <td data-label="Timeline" role="cell">
                       <details>
                         <summary>{job.events.length} events</summary>
                         <ol className="pc-muted">
@@ -1262,7 +1263,7 @@ function OrderDetailBody({
                       </details>
                     </td>
                     {onJobAction !== undefined && (
-                      <td>
+                      <td data-label="Actions" role="cell">
                         {job.actions.length === 0 ? (
                           <span className="pc-muted">—</span>
                         ) : (
@@ -1311,24 +1312,24 @@ function OrderDetailBody({
       </Card>
 
       {detail.domains.length > 0 && (
-        <Card title="Registered domains">
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+        <Card title="Registered domains" icon={<GlobeIcon />}>
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Domains registered from this order, with their WHOIS privacy and name servers</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Domain</th>
-                  <th scope="col">Registrar</th>
-                  <th scope="col">WHOIS privacy</th>
-                  <th scope="col">Last change</th>
-                  <th scope="col">Name servers</th>
-                  {(onMakeDomainPrivate !== undefined || onAbuseHold !== undefined) && <th scope="col">Actions</th>}
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Domain</th>
+                  <th role="columnheader" scope="col">Registrar</th>
+                  <th role="columnheader" scope="col">WHOIS privacy</th>
+                  <th role="columnheader" scope="col">Last change</th>
+                  <th role="columnheader" scope="col">Name servers</th>
+                  {(onMakeDomainPrivate !== undefined || onAbuseHold !== undefined) && <th role="columnheader" scope="col">Actions</th>}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {detail.domains.map((d) => (
-                  <tr key={d.id}>
-                    <td>
+                  <tr role="row" key={d.id}>
+                    <td role="cell">
                       {d.name}
                       {d.simulated && (
                         <>
@@ -1348,7 +1349,7 @@ function OrderDetailBody({
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Registrar" role="cell">
                       {d.registrar}
                       {/* PV-306: the daily sync found it gone at the registrar; renewal and transfer codes are refused until staff act. */}
                       {d.goneAtRegistrar && (
@@ -1369,11 +1370,11 @@ function OrderDetailBody({
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="WHOIS privacy" role="cell">
                       <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{d.privacy === 'private' ? 'Private' : 'Public'}</Badge>
                       {d.unchangeableReason !== null && <span className="pc-muted"> {UNCHANGEABLE_TEXT[d.unchangeableReason]}</span>}
                     </td>
-                    <td>
+                    <td data-label="Last change" role="cell">
                       {d.change === null ? (
                         <span className="pc-muted">—</span>
                       ) : (
@@ -1388,7 +1389,7 @@ function OrderDetailBody({
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Name servers" role="cell">
                       {/* PV-176: staff see the name servers and any change; there is no staff action to change them. */}
                       {d.nameServers.current ? d.nameServers.current.join(', ') : <span className="pc-muted">Set at registration</span>}
                       {d.nameServers.change !== null && (
@@ -1426,7 +1427,7 @@ function OrderDetailBody({
                       )}
                     </td>
                     {(onMakeDomainPrivate !== undefined || onAbuseHold !== undefined) && (
-                      <td>
+                      <td data-label="Actions" role="cell">
                         {/* PV-123: only to private; offered where the server would allow it, and the server checks again. */}
                         {onMakeDomainPrivate !== undefined && d.changeable && d.privacy === 'public' && !changeOpen(d) && d.abuseHold === null && (
                           <Button variant="secondary" onClick={() => onMakeDomainPrivate(d)}>
@@ -1462,23 +1463,23 @@ function OrderDetailBody({
         </Card>
       )}
 
-      <Card title="Refunds">
+      <Card title="Refunds" icon={<ReceiptIcon />}>
         {refunds.length === 0 ? (
           <p className="pc-muted">No refunds on this order.</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Refunds on this order, newest first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Payment</th>
-                  <th scope="col">Amount</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Credit note</th>
-                  <th scope="col">When</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Payment</th>
+                  <th role="columnheader" scope="col">Amount</th>
+                  <th role="columnheader" scope="col">State</th>
+                  <th role="columnheader" scope="col">Credit note</th>
+                  <th role="columnheader" scope="col">When</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {refunds.map((refund) => (
                   <OrderRefundRow key={refund.id} refund={refund} fetchImpl={fetchImpl} />
                 ))}
@@ -1489,38 +1490,38 @@ function OrderDetailBody({
       </Card>
 
       {outsideRefunds.length > 0 && (
-        <Card title="Refunded outside PaxofiCloud">
+        <Card title="Refunded outside PaxofiCloud" icon={<ReceiptIcon />}>
           <p className="pc-muted">Found at the gateway after a refund was made in its dashboard. These count against what is left to refund. Recording a completed one issues its credit note and updates the ledger; nothing is paid out again.</p>
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Refunds made outside PaxofiCloud</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Payment</th>
-                  <th scope="col">Gateway</th>
-                  <th scope="col">Gateway refund</th>
-                  <th scope="col">Amount</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">First seen</th>
-                  <th scope="col">In the books</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Payment</th>
+                  <th role="columnheader" scope="col">Gateway</th>
+                  <th role="columnheader" scope="col">Gateway refund</th>
+                  <th role="columnheader" scope="col">Amount</th>
+                  <th role="columnheader" scope="col">Status</th>
+                  <th role="columnheader" scope="col">First seen</th>
+                  <th role="columnheader" scope="col">In the books</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {outsideRefunds.map((r) => (
-                  <tr key={`${r.gateway}-${r.gatewayRefundId}`}>
-                    <td>
+                  <tr role="row" key={`${r.gateway}-${r.gatewayRefundId}`}>
+                    <td role="cell">
                       <code>{r.paymentReference}</code>
                     </td>
-                    <td>{r.gateway}</td>
-                    <td>
+                    <td data-label="Gateway" role="cell">{r.gateway}</td>
+                    <td data-label="Gateway refund" role="cell">
                       <code>{r.gatewayRefundId}</code>
                     </td>
-                    <td>{formatMoney({ minor: r.amountMinor, currency: r.currency })}</td>
-                    <td>
+                    <td data-label="Amount" role="cell">{formatMoney({ minor: r.amountMinor, currency: r.currency })}</td>
+                    <td data-label="Status" role="cell">
                       <Badge tone={r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'warning'}>{r.status === 'completed' ? 'Completed' : r.status === 'failed' ? 'Failed' : 'Processing'}</Badge>
                     </td>
-                    <td>{formatWhen(r.firstSeenAt)}</td>
-                    <td>
+                    <td data-label="First seen" role="cell">{formatWhen(r.firstSeenAt)}</td>
+                    <td data-label="In the books" role="cell">
                       {r.recordedCreditNote !== null ? (
                         <>Recorded as {r.recordedCreditNote}</>
                       ) : r.awaitingApproval ? (
@@ -1548,9 +1549,9 @@ function OrderDetailBody({
 
 function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetchImpl?: typeof fetch | undefined }) {
   return (
-    <tr>
-      <td>{refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}</td>
-      <td>
+    <tr role="row">
+      <td role="cell">{refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}</td>
+      <td role="cell" data-label="Amount">
         {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
         <br />
         <span className="pc-muted">{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</span>
@@ -1561,7 +1562,7 @@ function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetch
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="State">
         <RefundState state={refund.state} />
         {refund.failureReason !== null && (
           <>
@@ -1570,7 +1571,7 @@ function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetch
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Credit note">
         {refund.creditNoteId !== null && refund.creditNoteNumber !== null ? (
           <>
             {refund.creditNoteNumber} <PdfButton path={adminCreditNotePdfPath(refund.creditNoteId)} number={refund.creditNoteNumber} label={`Download credit note ${refund.creditNoteNumber} as PDF`} fetchImpl={fetchImpl} />
@@ -1579,7 +1580,7 @@ function OrderRefundRow({ refund, fetchImpl }: { refund: AdminOrderRefund; fetch
           (refund.creditNoteNumber ?? '—')
         )}
       </td>
-      <td>
+      <td role="cell" data-label="When">
         {formatWhen(refund.requestedAt)}
         {refund.completedAt !== null && (
           <>
@@ -1629,8 +1630,8 @@ function AttemptRow({
   const refundable = attempt.refundableMinor;
   const refundCurrency = attempt.paidCurrency ?? attempt.currency;
   return (
-    <tr>
-      <td>
+    <tr role="row">
+      <td role="cell">
         <code>{attempt.reference}</code>
         {attempt.gatewayTransactionId !== null && (
           <>
@@ -1639,8 +1640,8 @@ function AttemptRow({
           </>
         )}
       </td>
-      <td>{GATEWAY_LABELS[attempt.gateway] ?? attempt.gateway}</td>
-      <td>
+      <td role="cell" data-label="Gateway">{GATEWAY_LABELS[attempt.gateway] ?? attempt.gateway}</td>
+      <td role="cell" data-label="State">
         <AttemptState state={attempt.state} />
         {attempt.failureReason !== null && (
           <>
@@ -1649,7 +1650,7 @@ function AttemptRow({
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Charged">
         {money(attempt.amountMinor)}
         {attempt.surchargeMinor > 0 && (
           <>
@@ -1658,7 +1659,7 @@ function AttemptRow({
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Received">
         {attempt.paidMinor !== null ? money(attempt.paidMinor, attempt.paidCurrency ?? attempt.currency) : '—'}
         {attempt.gatewayFeeMinor !== null && (
           <>
@@ -1667,7 +1668,7 @@ function AttemptRow({
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Left to refund">
         {refundable !== null ? money(refundable, refundCurrency) : '—'}
         {onRefund !== undefined && refundable !== null && refundable > 0 && (
           <>
@@ -1697,7 +1698,7 @@ function AttemptRow({
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="When">
         {formatWhen(attempt.createdAt)}
         {attempt.paidAt !== null && (
           <>

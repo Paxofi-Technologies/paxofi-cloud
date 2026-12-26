@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, Badge, Button, Card, Modal } from '../components';
+import { RenewIcon } from '../components/icons';
 import { CodeForm, type Common } from './ExistingDomainAssignments';
 import { registrarName } from './registrarNames';
 import { turnOffRenewal, type ExistingDomains, type RegistrarSync, type RenewingDomain, type UnpaidRenewal } from './adminApi';
@@ -71,7 +72,7 @@ export function RegistrarRenewalsCard({
   }
 
   return (
-    <Card title="Automatic renewal at the registrars">
+    <Card title="Automatic renewal at the registrars" icon={<RenewIcon />}>
       <div className="pc-stack">
         <p className="pc-muted">
           Only PaxofiCloud should renew domains, after the customer pays. If a registrar renews one by itself, Paxofi pays for it. For customers&apos; domains we turn that off by ourselves, while the Registrar writes switch is on.

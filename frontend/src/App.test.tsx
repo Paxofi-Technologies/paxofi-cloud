@@ -62,7 +62,9 @@ describe('App routing and session (§6.11)', () => {
     const fetchImpl = vi
       .fn()
       .mockRejectedValueOnce(new TypeError('offline'))
-      .mockResolvedValueOnce(json(200, SESSION)) as unknown as typeof fetch;
+      .mockResolvedValueOnce(json(200, SESSION))
+      // Everything the dashboard asks for afterwards is still down.
+      .mockImplementation(() => Promise.resolve(json(503, {}))) as unknown as typeof fetch;
     render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));

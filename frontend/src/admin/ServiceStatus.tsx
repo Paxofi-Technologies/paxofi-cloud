@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
+import { PulseIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchServiceStatus, requestServiceCheck, type ServiceCheckResult, type ServiceStatusResult, type ServiceStatusRow, type StaffSession } from './adminApi';
@@ -129,6 +130,7 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
 
       <Card
         title="Services"
+        icon={<PulseIcon />}
         actions={
           <Button onClick={() => void checkNow()} loading={sending} disabled={running}>
             {running ? 'Checking…' : 'Check now'}
@@ -149,26 +151,26 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
         {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include reports.</Alert>}
         {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The service status could not be loaded. Try again shortly.</Alert>}
         {loaded && (
-          <div className="pc-table-scroll">
-            <table className="pc-table pc-table--wrap">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table pc-table--wrap">
               <caption className="pc-visually-hidden">Outside services and their status</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Service</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Last call</th>
-                  <th scope="col">Last problem</th>
-                  <th scope="col">Last 24 hours</th>
-                  <th scope="col">Check now</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Service</th>
+                  <th role="columnheader" scope="col">Status</th>
+                  <th role="columnheader" scope="col">Last call</th>
+                  <th role="columnheader" scope="col">Last problem</th>
+                  <th role="columnheader" scope="col">Last 24 hours</th>
+                  <th role="columnheader" scope="col">Check now</th>
                 </tr>
               </thead>
               {GROUPS.map((group) => {
                 const rows = loaded.services.filter((s) => s.group === group.id);
                 if (rows.length === 0) return null;
                 return (
-                  <tbody key={group.id}>
-                    <tr>
-                      <th scope="colgroup" colSpan={6}>
+                  <tbody role="rowgroup" key={group.id}>
+                    <tr role="row">
+                      <th role="columnheader" scope="colgroup" colSpan={6}>
                         {group.label}
                       </th>
                     </tr>
@@ -176,16 +178,16 @@ export function ServiceStatusPage({ session, fetchImpl }: { session: StaffSessio
                       const ok = (s.day.ok ?? 0) + (s.day.answered ?? 0);
                       const failed = FAILED.reduce((n, k) => n + (s.day[k] ?? 0), 0);
                       return (
-                        <tr key={s.key}>
-                          <th scope="row">{s.label}</th>
-                          <td>
+                        <tr role="row" key={s.key}>
+                          <th role="rowheader" scope="row">{s.label}</th>
+                          <td data-label="Status" role="cell">
                             <Badge tone={STATUS[s.status].tone}>{s.group === 'dns' && s.status === 'idle' ? 'Not checked yet' : STATUS[s.status].label}</Badge>
                             {s.outagesInRow >= 2 && <div className="pc-muted">{`${s.outagesInRow} failures in a row`}</div>}
                           </td>
-                          <td>{s.lastAt ? `${formatWhen(s.lastAt)} · ${outcome(s.lastOutcome, s.lastCode)} · ${s.lastMs} ms` : <span className="pc-muted">None</span>}</td>
-                          <td>{s.lastFailAt ? `${formatWhen(s.lastFailAt)} · ${outcome(s.lastFailOutcome, s.lastFailCode)}` : <span className="pc-muted">None</span>}</td>
-                          <td>{ok + failed === 0 ? <span className="pc-muted">No calls</span> : `${ok} OK · ${failed} failed`}</td>
-                          <td>
+                          <td data-label="Last call" role="cell">{s.lastAt ? `${formatWhen(s.lastAt)} · ${outcome(s.lastOutcome, s.lastCode)} · ${s.lastMs} ms` : <span className="pc-muted">None</span>}</td>
+                          <td data-label="Last problem" role="cell">{s.lastFailAt ? `${formatWhen(s.lastFailAt)} · ${outcome(s.lastFailOutcome, s.lastFailCode)}` : <span className="pc-muted">None</span>}</td>
+                          <td data-label="Last 24 hours" role="cell">{ok + failed === 0 ? <span className="pc-muted">No calls</span> : `${ok} OK · ${failed} failed`}</td>
+                          <td data-label="Check now" role="cell">
                             <CheckCell result={check?.results[s.key]} pending={running && s.group !== 'dns'} />
                           </td>
                         </tr>

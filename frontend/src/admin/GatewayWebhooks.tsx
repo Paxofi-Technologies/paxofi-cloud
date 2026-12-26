@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card } from '../components';
+import { PulseIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import { fetchWebhookStatus, type GatewayWebhookStatus } from './adminApi';
 
@@ -30,7 +31,7 @@ export function GatewayWebhooks({ fetchImpl }: { fetchImpl?: typeof fetch | unde
   }, [fetchImpl]);
 
   return (
-    <Card title="Webhooks received">
+    <Card title="Webhooks received" icon={<PulseIcon />}>
       <p className="pc-muted">
         Each gateway must send its webhooks to the address below. Paste it into the gateway dashboard; on staging, use the gateway&apos;s Test settings, and on production its Live
         settings.

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { ReceiptIcon, SlidersIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -49,8 +50,8 @@ export function PaymentFeesPage({ session, fetchImpl }: { session: StaffSession;
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Payment fees">Loading payment fees…</Card>;
-  if (data === 'failed') return <Card title="Payment fees"><Alert tone="danger">The payment fees could not be loaded. Refresh to try again.</Alert></Card>;
+  if (data === 'loading') return <Card title="Payment fees" icon={<ReceiptIcon />}>Loading payment fees…</Card>;
+  if (data === 'failed') return <Card title="Payment fees" icon={<ReceiptIcon />}><Alert tone="danger">The payment fees could not be loaded. Refresh to try again.</Alert></Card>;
 
   const amounts = data.settings[0]?.examples.map((e) => e.amount) ?? [];
 
@@ -69,39 +70,39 @@ export function PaymentFeesPage({ session, fetchImpl }: { session: StaffSession;
         Keep each gateway's own "charge the customer the fee" option turned off in its dashboard. If both are on, the customer pays twice and the payment is
         held as a mismatch.
       </Alert>
-      <Card title="Settings">
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Payment fee settings">
-            <thead>
-              <tr>
-                <th scope="col">Gateway</th>
-                <th scope="col">Fee</th>
+      <Card title="Settings" icon={<SlidersIcon />}>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Payment fee settings">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Gateway</th>
+                <th role="columnheader" scope="col">Fee</th>
                 {amounts.map((a) => (
-                  <th scope="col" key={a} className="pc-num">
+                  <th role="columnheader" scope="col" key={a} className="pc-num">
                     On {formatMoney({ minor: a, currency: 'NGN' })}
                   </th>
                 ))}
-                <th scope="col">Last changed</th>
-                {data.canManage && <th scope="col"><span className="pc-visually-hidden">Change</span></th>}
+                <th role="columnheader" scope="col">Last changed</th>
+                {data.canManage && <th role="columnheader" scope="col"><span className="pc-visually-hidden">Change</span></th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.settings.map((s) => (
-                <tr key={`${s.gateway}-${s.currency}`}>
-                  <th scope="row">
+                <tr role="row" key={`${s.gateway}-${s.currency}`}>
+                  <th role="rowheader" scope="row">
                     {s.gatewayLabel} <span className="pc-muted">({s.currency})</span>
                   </th>
-                  <td>
+                  <td data-label="Fee" role="cell">
                     <Badge tone={s.enabled ? 'success' : 'neutral'}>{s.enabled ? 'On' : 'Off'}</Badge> {describe(s)}
                   </td>
                   {s.examples.map((e) => (
-                    <td key={e.amount} className="pc-num">
+                    <td role="cell" data-label={`On ${formatMoney({ minor: e.amount, currency: 'NGN' })}`} key={e.amount} className="pc-num">
                       {formatMoney({ minor: e.fee, currency: s.currency })}
                     </td>
                   ))}
-                  <td>{s.updatedAt ? formatWhen(s.updatedAt) : 'Never'}</td>
+                  <td data-label="Last changed" role="cell">{s.updatedAt ? formatWhen(s.updatedAt) : 'Never'}</td>
                   {data.canManage && (
-                    <td>
+                    <td role="cell">
                       <Button variant="secondary" onClick={() => setEditing(s)} aria-label={`Change the fee for ${s.gatewayLabel}`}>
                         Change
                       </Button>
