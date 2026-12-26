@@ -437,6 +437,25 @@ A customer who has lost the authenticator and every recovery code cannot sign in
 | T-81 | E/S | One staff member, acting alone, dishonestly or after being talked into it, starts the removal of a customer's two-step verification, and with it a path into the account's domains | 2 | 3 | A second member must approve with their own fresh code within 24 hours; nothing is sent and no clock runs before; the service and the database refuse a self-approval; asking and approving are audited with both people | IAM-013 | `MfaResetsTest`, `MfaResetIntegrationTest`, `MfaResets.test.tsx` |
 | T-82 | E | Someone who got in through a recovery moves the domains away before the owner notices | 2 | 3 | For 48 hours after a recovery completes: no unlock, no transfer code, no owner contact change, no name server change; the owner was emailed at approval and at completion | IAM-013 | `MfaResetsTest`, `DomainTransferOutTest`, `DomainContactsTest`, `DomainNameServersTest` |
 
+### 6.36 Resetting a staff member's sign-in from the Staff page (CEO request 26 Dec 2026): proposed, not approved, not built
+
+§6.30 left this reset on the server only, until the console had an admin reset. The CEO asks for it on the Staff page, for admins whose role allows it. This changes the "never from the web" rule of T-64 for ordinary staff members and keeps it for admins.
+
+- **Who.** A staff manager (`staff.manage`: Security Admin or Super Admin), with a fresh code (§6.28, §6.29). There is no new permission.
+- **What.** Each active member has **Reset sign-in** on the Staff page. The dialog says what happens and asks for the code. The effect is exactly §6.30: password, authenticator, recovery codes and passkeys stop working, every session ends, roles stay, and a new 24-hour setup link goes to the member's stored email. The link is never shown to the admin.
+- **Not for admins.** A member who holds `staff.manage`, or has a grant of it waiting, cannot be reset here (`admin_member`), and nobody can reset themselves (`own_sign_in`). For them the GitHub action with its reviewer stays. So one stolen admin session cannot lock out the other admins.
+- **The email address cannot be changed here.** The reset helps only someone who still opens their work mailbox. Otherwise the member is removed and invited again with the new address.
+- **Limits.** 5 resets an hour for each admin, and 2 a day for each member.
+- **Everyone hears.** The member's email says an admin reset it and what to do if that was not expected. Every other admin is emailed who reset whom. The audit records `staff.sign_in_reset` with actor, subject and `via: console`; refusals too.
+- **The GitHub action stays** as the way in when no admin can sign in.
+
+| ID | Type | Threat | Likelihood | Impact | Control |
+|---|---|---|---|---|---|
+| T-83 | S/E | Someone with an admin's open session resets a member to take the account over | 1 | 3 | A fresh code; the link goes only to the member's own mailbox and is never shown; the address cannot be changed here; the member and the other admins are emailed |
+| T-84 | D | Someone resets every member to stop the team working | 1 | 2 | Admins cannot be reset here; 5 an hour; other admins are emailed; setting up again takes minutes |
+
+**Tests:** without the permission, with a wrong code, for oneself, for an admin and for a waiting admin grant it is refused and nothing changes; the reply, logs and audit never hold the link; both limits; old password, passkey and sessions stop working; roles stay.
+
 ## 7. Sprint 1 security test plan
 
 Every test below must exist and pass before the Identity epic can close. They
@@ -692,3 +711,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-20 | §6.34 customer email change (IAM-015, launch plan A7): step-up, confirmation link to the new address, early notice and a 48-hour undo link to the old one, undo restores the address, ends every session and voids the password, old address reserved during the undo window, one change per 48 hours, domain unlock and transfer codes held for 48 hours; T-70 to T-75, R-7, O-5; T-28 updated. Written before the code. | Claude (security engineering) |
 | 2026-12-20 | §6.35 support-led two-step recovery (IAM-013, launch plan A8): `customer.mfa_reset` for Support, fresh staff code, two recorded identity checks and a ticket reference, 24-hour delay, email with a cancel link, cancel from the Security page or by staff, reset applied only at the next password sign-in after the delay; T-76 to T-80; T-16 and R-7 updated. Written before the code. | Claude (security engineering) |
 | 2026-12-22 | §6.35 amended (staff domain-control policy, provisioning §4.40): a second member approves every support-led two-step recovery (T-81, migration 0071), and domain control waits 48 hours after one completes (T-82). CEO approved in chat before the code. | Claude (security engineering) |
+| 2026-12-26 | §6.36 proposed: resetting a staff member's sign-in from the Staff page (CEO request), not for admins, who keep the GitHub action; T-83, T-84. Waiting for the CEO's approval; no code yet. | Claude (security engineering) |
