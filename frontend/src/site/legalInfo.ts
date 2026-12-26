@@ -12,6 +12,11 @@
  * 23 Dec 2026: version 2026-12-22 adds Privacy Policy section 5 (registrant
  * details sent outside Nigeria; provisioning PV-356). The CEO confirmed in
  * chat that counsel approves it (recorded on PR #305).
+ *
+ * 26 Dec 2026: version 2026-12-26 changes Privacy Policy section 5: the
+ * customer's agreement to the sharing, ICANN and data escrow, and the United
+ * Kingdom for DomainNameAPI (provisioning PV-384). The CEO confirmed in chat the
+ * same day that counsel approves it (recorded on its pull request).
  */
 export const LEGAL_TEXT_APPROVED = true;
 
@@ -20,7 +25,7 @@ export const LEGAL_TEXT_APPROVED = true;
  * server's TERMS_VERSION default (config/identity.php), which sign-up records
  * with the time of acceptance (PW-T5); legalInfo.test.ts checks this.
  */
-export const LEGAL_VERSION = '2026-12-22';
+export const LEGAL_VERSION = '2026-12-26';
 
 /** The five legal pages, by path. */
 export const LEGAL_PAGES = [

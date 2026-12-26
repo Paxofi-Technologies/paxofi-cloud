@@ -866,6 +866,16 @@ Written before the code; design approved by the CEO, 24 Dec 2026. Running the re
 | PV-381 | **Source of the formats.** Spaceship: its official documentation (read 24 Dec 2026). Namecheap and Dynadot do not let their documentation be read from our tools, so their formats come from published client libraries (two that agree for Namecheap, one tested on the sandbox for Dynadot). Each must be tried once against the real account before launch (R-56). |
 | PV-382 | **Staging (amends PV-76, PV-321).** The three own checks are simulated on staging. A name starting `simulate-check-down-` makes the default check fail as in an outage, so five such orders show the whole move; five `simulate-timeout-` orders show it for a failing register call. |
 
+### 4.46 The customer's agreement to sharing contact details (PV-383 to PV-385)
+
+CEO decision, 26 Dec 2026: "We need tick box and also add the UK." DomainNameAPI's published Reseller Agreement (10.1, 10.2, read 26 Dec 2026) asks resellers to inform customers and obtain their explicit consent before contact details go to registries, ICANN and other authorised parties, and its GDPR Policy names a United Kingdom company, while the Reseller Agreement names another company.
+
+| ID | Decision |
+|---|---|
+| PV-383 | **A tick, enforced by the server.** Checkout, transfer in and the owner contact change each need `contact_consent: true`. Missing or false is refused with `contact_consent_required`; the box is never ticked for the customer and is separate from the Terms and from the consent to publish in WHOIS (PV-103). The audit event records it; the order also keeps the version of the terms in force. Renewals, restores and auto-renew send no new contact details and ask nothing. |
+| PV-384 | **Privacy Policy version 2026-12-26 (amends PV-356, PV-357).** Section 5 says we ask for this agreement and how to withdraw it, and that ICANN and its data escrow providers may receive the details. DomainNameAPI is shown as Turkey and the United Kingdom, in the policy and the notice. The CEO confirmed counsel's approval on 26 Dec 2026, so the pages no longer say "Draft" (PW-8). |
+| PV-385 | **The basis stays the contract.** Without these details a domain cannot be registered, so the agreement is asked for as the registrar's terms require and does not replace the bases in PV-355. Counsel to confirm. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -1036,6 +1046,7 @@ Written before the code; design approved by the CEO, 24 Dec 2026. Running the re
 | PV-T164 | D | Failover does nothing in a real outage, because the name check still needs the registrar that is down or good answers hide failed registrations; paid orders wait or fail | 2 | 3 | PV-374, PV-376, PV-378 | `RegistrarOutageIntegrationTest`, with the real breaker, handler and failover |
 | PV-T165 | D | After an outage nothing ever tries the recovered registrar, and orders keep moving to a dearer one | 2 | 2 | PV-375, PV-376 | `RegistrarOutageIntegrationTest`, `RegistrarCircuitIntegrationTest` |
 | PV-T166 | T | A misread reply from a new name check says "available" for a taken or premium name | 2 | 3 | PV-380 strict answers; Dynadot `register_premium` false, Spaceship price class, Namecheap sends no premium flag | adapter tests |
+| PV-T167 | R | Contact details are sent to a registrar without the customer's agreement, or nobody can show that it was given | 2 | 2 | PV-383 refused by the server when missing, recorded in the audit event | `CheckoutTest`, `DomainTransferInTest`, `DomainTransfersControllerTest`, `DomainContactsTest`, screen tests |
 
 ## 6. Residual risks
 
@@ -1096,6 +1107,7 @@ Written before the code; design approved by the CEO, 24 Dec 2026. Running the re
 | R-54 | Not every registrar reports ICANN verification status through its API; for those, My domains can show only the deadline, and reminders cannot stop early (PV-331). DomainNameAPI's status read was confirmed on OTE on 21 Dec 2026; the others are not yet checked. |
 | R-55 | At launch the registrar-side hold for an abusive domain is made by hand in the registrar's dashboard (PV-337), so it depends on staff following the runbook. |
 | R-56 | The Namecheap and Dynadot name checks are built from client libraries, not from the registrars' own documentation (PV-381). If a format is wrong the answer is `unknown`: nothing is bought, and the order waits and is then refunded. | Open: try each once with the real account before launch. |
+| R-57 | Orders placed before version 2026-12-26 have no recorded agreement (PV-383). | Accepted: staging only; production has no customers yet. |
 | R-50 | **Closed 20 Dec 2026 by PV-301.** DomainNameAPI's transfer call has no privacy field (PV-293), so a domain transferred in there keeps the privacy it had at the losing registrar, not the privacy the customer ordered (PV-264). | Claude: after a DomainNameAPI transfer completes, queue the ordered privacy as a change with no person as requester (PV-118 path); must ship before DomainNameAPI joins the PV-268 list (PV-300). |
 
 ## 7. Review log
@@ -1172,3 +1184,4 @@ Written before the code; design approved by the CEO, 24 Dec 2026. Running the re
 | 24 Dec 2026 | Before code: section 4.43 (staff view of a customer's DNS, PV-359 to PV-365), PV-T-DNS1 to PV-T-DNS5. CEO approved in chat. Built the same day: the Customer DNS page and its link from an order, "Send again" for a stuck change, the audit events, and the staff policy and route guard entries. No migration. |
 | 22 Dec 2026 | Before code: section 4.40 (staff domain-control policy and two-person override, PV-343 to PV-347), PV-T159, PV-T160; identity §6.35 amended (T-81, T-82). CEO approved in chat. Built the same day: migration 0071, the approve step and its console screen, the 48-hour holds, the route guard and `docs/engineering/STAFF-DOMAIN-CONTROL-POLICY.md`. |
 | 24 Dec 2026 | Before code: section 4.45 (failover with separate breakers and a second name check, PV-374 to PV-382), PV-T164 to PV-T166, R-56. Amends PV-72, PV-76, PV-288, PV-313, PV-315 and PV-321. CEO approved in chat. |
+| 26 Dec 2026 | Section 4.46 (agreement to sharing contact details, United Kingdom added), PV-383 to PV-385, PV-T167, R-57. CEO decision in chat; built the same day. Counsel's approval of the policy text confirmed by the CEO the same day; the basis in PV-385 is still to be confirmed. |

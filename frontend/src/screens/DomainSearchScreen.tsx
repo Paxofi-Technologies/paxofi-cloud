@@ -355,7 +355,9 @@ export function DomainSearchScreen({
     } else setCartError(outcome.message);
   }
 
-  const lines = cart?.lines ?? [];
+  // The total covers hosting plans too, so they are counted with the domains.
+  const hostingCount = cart?.hosting.length ?? 0;
+  const inCartCount = (cart?.lines.length ?? 0) + hostingCount;
 
   // A name handed over from the landing page is searched once, on arrival.
   const searchedInitial = useRef(false);
@@ -492,10 +494,10 @@ export function DomainSearchScreen({
         )}
 
         {cartError && <Alert tone="danger">{cartError}</Alert>}
-        {lines.length > 0 && (
+        {inCartCount > 0 && (
           <div className="pc-cartbar" role="status">
             <span>
-              <strong>{lines.length}</strong> {lines.length === 1 ? 'domain' : 'domains'} in your cart ·{' '}
+              <strong>{inCartCount}</strong> {hostingCount > 0 ? (inCartCount === 1 ? 'item' : 'items') : inCartCount === 1 ? 'domain' : 'domains'} in your cart ·{' '}
               <strong>
                 {cart?.total.ngn !== null && cart?.total.ngn !== undefined
                   ? formatMoney({ minor: cart.total.ngn, currency: 'NGN' })

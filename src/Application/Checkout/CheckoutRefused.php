@@ -9,6 +9,8 @@ final class CheckoutRefused extends \RuntimeException
 {
     public const string TOO_MANY = 'too_many_requests';
     public const string CART_EMPTY = 'cart_empty';
+    /** Domains and hosting plans together are more than one order holds. */
+    public const string CART_TOO_LARGE = 'cart_too_large';
     public const string BILLING_REQUIRED = 'billing_details_required';
     /** CD-30: saved details from before the postcode was required. */
     public const string POSTCODE_REQUIRED = 'billing_postcode_required';
@@ -17,6 +19,8 @@ final class CheckoutRefused extends \RuntimeException
     public const string REVIEW_PENDING = 'review_pending';
     public const string REVIEW_BLOCKED = 'review_blocked';
     public const string TERMS_REQUIRED = 'terms_not_accepted';
+    /** PV-383: the customer has not agreed to their contact details going to the registrar and registry. */
+    public const string CONTACT_CONSENT_REQUIRED = 'contact_consent_required';
     public const string COUNTRY_CONFIRMATION = 'billing_country_confirmation_required';
     public const string PRICE_CHANGED = 'price_changed';
     public const string KEY_INVALID = 'idempotency_key_invalid';

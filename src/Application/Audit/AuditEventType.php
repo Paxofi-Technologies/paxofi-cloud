@@ -265,6 +265,18 @@ final class AuditEventType
     public const string DOMAIN_TRANSFER_OUT_STARTED = 'domain.transfer_out_started';
     public const string DOMAIN_TRANSFER_OUT_COMPLETED = 'domain.transfer_out_completed';
 
+    // Hosting plans and servers (THREAT-MODEL-HOSTING.md HO-1, HO-2): ids, states, limits and counts only; never a host name.
+    public const string HOSTING_PLAN_CREATED = 'hosting_plan.created';
+    public const string HOSTING_PLAN_CHANGED = 'hosting_plan.changed';
+    public const string HOSTING_PLAN_MOVED = 'hosting_plan.state_changed';
+    public const string HOSTING_SERVER_ADDED = 'hosting_server.added';
+    public const string HOSTING_SERVER_CHANGED = 'hosting_server.changed';
+    public const string HOSTING_SERVER_MOVED = 'hosting_server.state_changed';
+    public const string HOSTING_CHANGE_REFUSED = 'hosting.change_refused';
+    public const string HOSTING_SERVICE_CREATED = 'hosting.service_created';
+    public const string HOSTING_OPENED = 'hosting.opened';
+    public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
+
     private function __construct()
     {
     }

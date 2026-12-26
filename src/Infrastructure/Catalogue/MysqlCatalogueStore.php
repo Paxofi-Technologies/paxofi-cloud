@@ -74,7 +74,7 @@ final readonly class MysqlCatalogueStore implements CatalogueStore
         if ($rows === []) {
             return [];
         }
-        $cycles = $this->grouped('SELECT plan_id, cycle FROM catalogue_plan_cycles ORDER BY plan_id, cycle', 'plan_id');
+        $cycles = $this->grouped('SELECT plan_id, cycle FROM catalogue_plan_cycles WHERE offered = 1 ORDER BY plan_id, cycle', 'plan_id');
         $prices = $this->grouped('SELECT plan_id, cycle, currency, first_term_minor, renewal_minor, effective_from FROM catalogue_prices', 'plan_id');
         $options = $this->grouped('SELECT id, plan_id, code, label, kind, required, min_value, max_value FROM catalogue_plan_options ORDER BY sort_order, code', 'plan_id');
         $choices = $this->grouped('SELECT option_id, code, label FROM catalogue_option_choices ORDER BY sort_order, code', 'option_id');

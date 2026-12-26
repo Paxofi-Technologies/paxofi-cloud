@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
+use PaxofiCloud\Application\Hosting\HostingOpenWorker;
+use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
@@ -58,6 +61,9 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): ServiceCheckWorker)|null $serviceCheck Service status Check now (SS-7), a few services a loop
      * @param (\Closure(): ServiceDownAlerts)|null $serviceAlerts down and recovery emails (SS-9 to SS-13), at most once a minute
      * @param (\Closure(): NameServerChecks)|null $nameServers checks of ns1 to ns3 (SS-14), once a minute
+     * @param (\Closure(): HostingServerReadings)|null $hostingReadings how full each hosting server is (THREAT-MODEL-HOSTING.md HO-2), one server a minute at most
+     * @param (\Closure(): HostingDomainProofWorker)|null $hostingProofs customers' "Check now" for a domain held elsewhere (HO-8), every loop
+     * @param (\Closure(): HostingOpenWorker)|null $hostingOpens customers' "Open cPanel" (HO-16), every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -74,6 +80,9 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $serviceCheck = null,
         private ?\Closure $serviceAlerts = null,
         private ?\Closure $nameServers = null,
+        private ?\Closure $hostingReadings = null,
+        private ?\Closure $hostingProofs = null,
+        private ?\Closure $hostingOpens = null,
     ) {
     }
 
@@ -117,6 +126,10 @@ final readonly class ProvidersWorkCommand implements Command
         $nextSelfTest = 0;
         $nameServerChecks = null;
         $nextNameServerCheck = 0;
+        $serverReadings = null;
+        $nextServerReading = 0;
+        $proofs = null;
+        $opens = null;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -174,6 +187,34 @@ final readonly class ProvidersWorkCommand implements Command
                     $this->console->error('DNS server check is not configured: ' . $e->getMessage());
                 } catch (\Throwable $e) {
                     $this->console->error('DNS server check failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingReadings !== null && !$once && time() >= $nextServerReading) {
+                $nextServerReading = time() + self::SCHEDULE_CHECK_SECONDS;
+                try {
+                    $serverReadings ??= ($this->hostingReadings)();
+                    $serverReadings->runOnce();
+                } catch (\Throwable $e) {
+                    // The last reading goes stale after 30 minutes and the server takes no new accounts (HO-3).
+                    $this->console->error('Hosting server reading failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingProofs !== null && !$once) {
+                try {
+                    $proofs ??= ($this->hostingProofs)();
+                    $handled += $proofs->runOnce();
+                } catch (\Throwable $e) {
+                    // The page keeps saying "checking" and the next loop tries again. Names are never logged.
+                    $this->console->error('Hosting domain check failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingOpens !== null && !$once) {
+                try {
+                    $opens ??= ($this->hostingOpens)();
+                    $handled += $opens->runOnce();
+                } catch (\Throwable $e) {
+                    // The page gives up after a minute and offers the button again (HO-16).
+                    $this->console->error('Opening hosting failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

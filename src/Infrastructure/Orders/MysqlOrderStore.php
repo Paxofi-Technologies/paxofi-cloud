@@ -98,13 +98,14 @@ final readonly class MysqlOrderStore implements OrderStore
                 foreach ($order->lines as $i => $line) {
                     $this->connection->execute(
                         'INSERT INTO order_lines (order_id, line_no, kind, domain, years, price_minor, tax_minor, total_minor, renewal_price_minor, registrar, cost_minor, cost_currency, fx_set_id, whois_privacy, whois_public_consent_at, renews_domain_id)
-                         VALUES (:order, :no, :kind, :domain, 1, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx, :privacy, :consent, :renews)',
+                         VALUES (:order, :no, :kind, :domain, :years, :price, :tax, :total, :renew, :registrar, :cost, :cost_currency, :fx, :privacy, :consent, :renews)',
                         [
                             'order' => $order->orderId,
                             'no' => $i + 1,
                             'kind' => $line->kind(),
                             'renews' => $line->renewsDomainId,
                             'domain' => $line->domain,
+                            'years' => $line->years(),
                             'price' => $line->priceMinor,
                             'tax' => $line->taxMinor,
                             'total' => $line->totalMinor(),
@@ -114,10 +115,27 @@ final readonly class MysqlOrderStore implements OrderStore
                             'cost_currency' => $line->costCurrency,
                             'fx' => $line->fxSetId,
                             // PV-141: a renewal keeps the domain's privacy as it is.
-                            'privacy' => $line->renewsDomainId === null ? $line->privacy->value : null,
+                            'privacy' => $line->renewsDomainId === null && $line->hosting === null ? $line->privacy->value : null,
                             'consent' => $line->publicConsentAt === null ? null : self::utc($line->publicConsentAt),
                         ],
                     );
+                    if ($line->hosting !== null) {
+                        // HO-7: the plan and period as sold, in the same transaction.
+                        $this->connection->execute(
+                            'INSERT INTO order_line_hosting (order_id, line_no, plan_id, plan_name, package, cycle, months, domain_source)
+                             VALUES (:order, :no, :plan, :name, :package, :cycle, :months, :source)',
+                            [
+                                'order' => $order->orderId,
+                                'no' => $i + 1,
+                                'plan' => $line->hosting->planId,
+                                'name' => $line->hosting->planName,
+                                'package' => $line->hosting->package,
+                                'cycle' => $line->hosting->cycle->value,
+                                'months' => $line->hosting->cycle->months(),
+                                'source' => $line->hosting->source->value,
+                            ],
+                        );
+                    }
                     if ($line->sealedAuthCode !== null) {
                         // PV-261: the sealed transfer code is stored with its line, in the same transaction.
                         $this->connection->execute(
@@ -334,9 +352,10 @@ final readonly class MysqlOrderStore implements OrderStore
             // PV-66: a line registered by the staging simulator says so; never set in production (PV-16).
             // PV-109: the WHOIS choice as registered: a staff switch to private wins, and no choice means private.
             'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated,
-                    CASE WHEN p.order_id IS NOT NULL THEN \'private\' ELSE l.whois_privacy END AS whois_privacy
+                    CASE WHEN p.order_id IS NOT NULL THEN \'private\' ELSE l.whois_privacy END AS whois_privacy, h.plan_name, h.cycle
              FROM order_lines l LEFT JOIN domains d ON d.order_id = l.order_id AND d.line_no = l.line_no
              LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
+             LEFT JOIN order_line_hosting h ON h.order_id = l.order_id AND h.line_no = l.line_no
              WHERE l.order_id = :id ORDER BY l.line_no',
             ['id' => $orderId],
         ) as $row) {
@@ -349,6 +368,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'renewal_price' => Row::int($row, 'renewal_price_minor'),
                 'simulated' => Row::int($row, 'simulated') === 1,
                 'whois_privacy' => WhoisPrivacy::ofStored(is_string($row['whois_privacy'] ?? null) ? $row['whois_privacy'] : null)->value,
+                'hosting' => is_string($row['plan_name'] ?? null) ? ['plan' => $row['plan_name'], 'cycle' => Row::string($row, 'cycle')] : null,
             ];
         }
 

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Alert, Button, Checkbox, Modal, RegistrantDataNotice, TextField } from '../components';
+import { Alert, Button, Checkbox, Modal, RegistrantDataConsent, TextField } from '../components';
 import { formatRate } from '../lib/billing';
 import { newIdempotencyKey } from '../lib/checkout';
 import { formatMoney, money } from '../lib/money';
@@ -28,6 +28,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
   const [privacy, setPrivacy] = useState<Privacy>('private');
   const [consent, setConsent] = useState(false);
   const [terms, setTerms] = useState(false);
+  const [contactConsent, setContactConsent] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -44,6 +45,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
       setPrivacy('private');
       setConsent(false);
       setTerms(false);
+      setContactConsent(false);
       setProblem(null);
       setCodeError(undefined);
     }
@@ -76,7 +78,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
     setBusy(true);
     setProblem(null);
     const result = await placeTransfer(
-      { domain: quote.domain, authCode: code, privacy, publicConsent: privacy === 'public' && consent, acceptTerms: terms },
+      { domain: quote.domain, authCode: code, privacy, publicConsent: privacy === 'public' && consent, acceptTerms: terms, contactConsent },
       key.current,
       csrfToken,
       fetchImpl,
@@ -91,7 +93,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
   }
 
   const price = quote?.price ?? null;
-  const ready = quote?.transferable === true && price !== null && terms && (privacy === 'private' || consent);
+  const ready = quote?.transferable === true && price !== null && terms && contactConsent && (privacy === 'private' || consent);
 
   return (
     <Modal
@@ -167,7 +169,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
                 {privacy === 'public' && <Checkbox label={publicConsentText(quote.domain)} checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
               </div>
             )}
-            <RegistrantDataNotice />
+            <RegistrantDataConsent checked={contactConsent} onChange={setContactConsent} />
             <TextField
               label="Transfer code (EPP code)"
               hint="Ask your current registrar for it. Also make sure the domain is unlocked there."

@@ -137,7 +137,16 @@ use PaxofiCloud\Application\Domains\DomainSearchAdmin;
 use PaxofiCloud\Application\Domains\LookupCoverage;
 use PaxofiCloud\Application\Domains\LookupHealth;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
+use PaxofiCloud\Application\Contracts\CatalogueStore;
+use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
+use PaxofiCloud\Application\Hosting\HostingServersAdmin;
+use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
+use PaxofiCloud\Application\Hosting\HostingStepUp;
+use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
 use PaxofiCloud\Application\Billing\Documents\SellerDetailsAdmin;
@@ -869,6 +878,31 @@ final class IdentityProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));
+        });
+
+        // Hosting plans and servers (THREAT-MODEL-HOSTING.md HO-1 to HO-4): the web tier reads and writes our database only, never a server.
+        $container->singleton(AdminHostingController::class, static function (Container $c): AdminHostingController {
+            $secondFactor = self::staffSecondFactor($c);
+            $configuration = Resolve::get($c, Configuration::class);
+            $suffix = $configuration->get('app.hosting_server_suffix');
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+            $servers = new MysqlHostingServerStore($connection, $repository, $transactions);
+            $plans = new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class));
+            $audit = Resolve::get($c, AuditTrail::class);
+            $stepUp = new HostingStepUp(
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                $audit,
+            );
+            $authorizer = Resolve::get($c, StaffAuthorizer::class);
+
+            return new AdminHostingController(
+                new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
+                new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production'),
+                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions)),
+            );
         });
 
         // Payment processing fee (payments PY-20, PT-28): catalogue.manage and a fresh code to change; audited.

@@ -20,4 +20,12 @@ enum BillingCycle: string
             self::Triennial => 36,
         };
     }
+
+    /** The end of a term that starts then: the same day of a later month, or that month's last day. */
+    public function endsAfter(\DateTimeImmutable $start): \DateTimeImmutable
+    {
+        $end = $start->modify('+' . $this->months() . ' months');
+
+        return $end->format('j') === $start->format('j') ? $end : $end->modify('last day of previous month');
+    }
 }

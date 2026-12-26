@@ -109,9 +109,9 @@ final class DomainTransferInTest extends TestCase
     }
 
     /** @return array{order_id: string, order_number: string, invoice_number: string, replayed: bool} */
-    private function place(string $domain = 'alice-shop.com', string $code = self::CODE, WhoisPrivacy $privacy = WhoisPrivacy::Private, bool $consent = false, bool $terms = true, string $key = self::KEY, string $identity = self::ALICE_ID, ?DomainTransferIn $service = null): array
+    private function place(string $domain = 'alice-shop.com', string $code = self::CODE, WhoisPrivacy $privacy = WhoisPrivacy::Private, bool $consent = false, bool $terms = true, string $key = self::KEY, string $identity = self::ALICE_ID, ?DomainTransferIn $service = null, bool $contactConsent = true): array
     {
-        return ($service ?? $this->service())->place($identity, self::ALICE, $domain, $code, $privacy, $consent, $terms, $key, ClientContext::ip('192.0.2.10'));
+        return ($service ?? $this->service())->place($identity, self::ALICE, $domain, $code, $privacy, $consent, $terms, $key, ClientContext::ip('192.0.2.10'), $contactConsent);
     }
 
     private function refusedWith(string $reason, \Closure $call): void
@@ -244,6 +244,7 @@ final class DomainTransferInTest extends TestCase
             $this->refusedWith(DomainTransferInRefused::INVALID, fn () => $this->place(code: $code));
         }
         $this->refusedWith(DomainTransferInRefused::TERMS_REQUIRED, fn () => $this->place(terms: false));
+        $this->refusedWith(DomainTransferInRefused::CONTACT_CONSENT_REQUIRED, fn () => $this->place(contactConsent: false));
         $this->refusedWith(DomainTransferInRefused::KEY_INVALID, fn () => $this->place(key: 'short'));
         $this->refusedWith(DomainTransferInRefused::NOT_ALLOWED, fn () => $this->place(identity: self::TECH_ID));
         self::assertSame([], $this->orders->orders);

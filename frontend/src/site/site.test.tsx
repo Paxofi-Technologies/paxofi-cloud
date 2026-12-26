@@ -26,9 +26,9 @@ describe('public pages need no session (PW-4)', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: counsel approved version 2026-12-22 (CEO, 23 Dec 2026, PR #305), so the draft notice is gone.
+    // PW-8: counsel approved version 2026-12-26 (CEO, 26 Dec 2026), so no page says it is a draft.
     expect(LEGAL_TEXT_APPROVED).toBe(true);
-    expect(screen.queryByText(/Draft: under legal review/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Draft: under legal review/)).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
     // Every page links to every legal page and the security contact.
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });

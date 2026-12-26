@@ -8,7 +8,24 @@ use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
+use PaxofiCloud\Application\Contracts\HostingAccounts;
+use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
+use PaxofiCloud\Application\Hosting\CircuitBreakingHostingAccounts;
+use PaxofiCloud\Application\Hosting\HostingCreateHandler;
+use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
+use PaxofiCloud\Application\Hosting\HostingOpenWorker;
+use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
+use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
@@ -784,7 +801,7 @@ final readonly class CliProvider implements Provider
                 return new ProvisioningWorker(
                     self::provisioningJobs($c),
                     new SystemClock(),
-                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : [])],
+                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : []), ...self::hostingHandlers($c, $appEnv)],
                     alerts: $alerts,
                     logger: Resolve::get($c, Logger::class),
                     privacy: new DomainPrivacyWorker(
@@ -926,6 +943,22 @@ final readonly class CliProvider implements Provider
                 new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
                 new SystemClock(),
                 NameServerAddresses::fromSetting((string) getenv('DNS_SERVER_ADDRESSES')),
+            ), $appEnv === 'production' ? null : static fn (): HostingServerReadings => new HostingServerReadings(
+                // THREAT-MODEL-HOSTING.md HO-6: only the simulated server exists; the WHM adapter comes with build part 5.
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new SimulatedHostingServers($appEnv, self::simulatedHosting($c, $appEnv)->count(...)),
+                new SystemClock(),
+            ), static fn (): HostingDomainProofWorker => new HostingDomainProofWorker(
+                new MysqlHostingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                self::domainProofs($appEnv),
+                new SystemClock(),
+            ), $appEnv === 'production' ? null : static fn (): HostingOpenWorker => new HostingOpenWorker(
+                new MysqlHostingOpeningStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlHostingServiceStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                self::hostingAccounts($c, $appEnv),
+                new SodiumHostingLinks(),
+                new SystemClock(),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
@@ -1187,5 +1220,49 @@ final readonly class CliProvider implements Provider
     private static function provisioningJobs(Container $c): MysqlProvisioningJobStore
     {
         return new MysqlProvisioningJobStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+    }
+
+    /**
+     * Creating hosting accounts (THREAT-MODEL-HOSTING.md HO-11). Production has no server adapter until build
+     * part 5, so there the job kind has no handler and is never claimed (PV-10).
+     *
+     * @return list<HostingCreateHandler>
+     */
+    private static function hostingHandlers(Container $c, string $appEnv): array
+    {
+        if ($appEnv === 'production') {
+            return [];
+        }
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+
+        return [new HostingCreateHandler(
+            new MysqlHostingServiceStore($connection, $repository, $transactions),
+            new MysqlHostingServerStore($connection, $repository, $transactions),
+            new MysqlHostingDomainStore($connection, $repository),
+            self::domainProofs($appEnv),
+            self::hostingAccounts($c, $appEnv),
+            new HostingWriteGuard(HostingWriteGuard::ceiling((string) getenv('HOSTING_WRITES'), $appEnv), Resolve::get($c, SwitchReader::class)),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+        )];
+    }
+
+    private static function domainProofs(string $appEnv): HostingDomainProofReader
+    {
+        return $appEnv === 'production' ? new PublicDnsProofReader() : new SimulatedDomainProofs($appEnv, new PublicDnsProofReader());
+    }
+
+    private static function simulatedHosting(Container $c, string $appEnv): SimulatedHostingAccounts
+    {
+        return new SimulatedHostingAccounts(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SystemClock(), $appEnv);
+    }
+
+    /** HO-11: one breaker per server. Its email names registrars, so it is not sent; the Hosting servers page and the job show the fault. */
+    private static function hostingAccounts(Container $c, string $appEnv): HostingAccounts
+    {
+        return new CircuitBreakingHostingAccounts(
+            self::simulatedHosting($c, $appEnv),
+            new RegistrarCircuit(Resolve::get($c, RedisClient::class), Resolve::get($c, AuditTrail::class), Resolve::get($c, Logger::class)),
+        );
     }
 }

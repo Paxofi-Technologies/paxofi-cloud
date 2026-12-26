@@ -6,14 +6,14 @@
  * registrar that is missing here.
  */
 export const REGISTRARS = [
-  { id: 'domainnameapi', name: 'DomainNameAPI', country: 'Turkey' },
+  { id: 'domainnameapi', name: 'DomainNameAPI', country: 'Turkey and the United Kingdom' },
   { id: 'namecheap', name: 'Namecheap', country: 'the United States' },
   { id: 'dynadot', name: 'Dynadot', country: 'the United States' },
   { id: 'spaceship', name: 'Spaceship', country: 'the United States' },
   { id: 'go54', name: 'go54', country: 'Nigeria' },
 ] as const;
 
-/** "DomainNameAPI (Turkey), Namecheap (the United States), …, go54 (Nigeria)". */
+/** "DomainNameAPI (Turkey and the United Kingdom), Namecheap (the United States), …, go54 (Nigeria)". */
 export function registrarList(): string {
   const items = REGISTRARS.map((r) => `${r.name} (${r.country})`);
   return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;

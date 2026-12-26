@@ -88,16 +88,17 @@ final readonly class DomainContacts
     }
 
     /**
-     * @param array<array-key, mixed> $input domain_id, contact (the step-up fields already removed)
+     * @param array<array-key, mixed> $input domain_id, contact, contact_consent (the step-up fields already removed)
      * @throws DomainContactsRefused
      */
     public function request(string $identityId, string $accountId, ClientContext $client, array $input): DomainContactPage
     {
-        $keys = array_keys($input);
+        $consent = $input['contact_consent'] ?? false;
+        $keys = array_keys(array_diff_key($input, ['contact_consent' => true]));
         sort($keys);
         $domainId = $input['domain_id'] ?? null;
         $fields = $input['contact'] ?? null;
-        if ($keys !== ['contact', 'domain_id'] || !is_string($domainId) || preg_match(self::ID, $domainId) !== 1 || !is_array($fields)) {
+        if ($keys !== ['contact', 'domain_id'] || !is_string($domainId) || preg_match(self::ID, $domainId) !== 1 || !is_array($fields) || !is_bool($consent)) {
             throw new DomainContactsRefused(DomainContactsRefused::MALFORMED);
         }
         $actor = ['actor' => $identityId, 'domain' => $domainId];
@@ -111,6 +112,9 @@ final readonly class DomainContacts
         // PV-345, T-81: and a support-led two-step recovery.
         if ($this->recoveries?->ownerRecentlyRecovered($accountId, $this->clock->now()) === true) {
             throw $this->refused($client, $accountId, $actor, DomainContactsRefused::RECENT_RECOVERY);
+        }
+        if (!$consent) {
+            throw $this->refused($client, $accountId, $actor, DomainContactsRefused::CONTACT_CONSENT_REQUIRED);
         }
         $state = $this->store->state($accountId, $domainId);
         if ($state === null) {
@@ -136,6 +140,7 @@ final readonly class DomainContacts
         $this->audit->record(AuditEventType::DOMAIN_CONTACT_CHANGE_REQUESTED, AuditEvent::SUCCESS, $client, $identityId, $accountId, $actor + [
             'change' => $result->changeId,
             'email_changed' => $result->emailChanged,
+            'contact_consent' => true,
         ]);
         // The member who asked is told, naming no domain and no contact.
         $this->alerts?->securityChanged($identityId, $client, self::SECURITY_CHANGE);

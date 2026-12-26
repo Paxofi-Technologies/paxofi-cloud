@@ -14,11 +14,11 @@ final class CustomerRoleTest extends TestCase
     public function testTheMatrixIsExactlyTheThreatModelTable(): void
     {
         $expected = [
-            'owner' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details'],
-            'admin' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage'],
-            'billing' => ['orders.view', 'domains.view', 'billing.view', 'payments.make'],
-            'technical' => ['orders.view', 'domains.view', 'domains.manage'],
-            'read_only' => ['orders.view', 'domains.view', 'billing.view'],
+            'owner' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details', 'hosting.view', 'hosting.manage'],
+            'admin' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'hosting.view', 'hosting.manage'],
+            'billing' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'hosting.view'],
+            'technical' => ['orders.view', 'domains.view', 'domains.manage', 'hosting.view', 'hosting.manage'],
+            'read_only' => ['orders.view', 'domains.view', 'billing.view', 'hosting.view'],
         ];
         $actual = [];
         foreach (CustomerRole::cases() as $role) {

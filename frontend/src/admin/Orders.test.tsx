@@ -853,6 +853,15 @@ describe('OrdersPage (PY-21)', () => {
       expect(await within(dialog).findByText(/Cancel that refund first/)).toBeInTheDocument();
     });
 
+    it('shows the plan, period and domain source of a hosting line, and no registrar (HO-7)', async () => {
+      const user = userEvent.setup();
+      const hosted = { ...detail, lines: [detail.lines[0], { ...detail.lines[0], kind: 'hosting_create', years: 0, registrar: '', hosting: { plan: 'Starter', cycle: 'annual', domain_source: 'outside' } }] };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: hosted } })} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      const row = (await screen.findByText('Starter hosting, 1 year · domain held elsewhere')).closest('tr');
+      expect(within(row as HTMLElement).getAllByText('—')).toHaveLength(3);
+    });
+
     it('explains a held transfer in as the staff check every transfer gets, not a country mismatch (PV-287)', async () => {
       const user = userEvent.setup();
       const transfer = { ...held, order: { ...held.order, billing_country: 'NG', visitor_country: 'NG' }, lines: [{ ...detail.lines[0], kind: 'domain_transfer_in' }] };

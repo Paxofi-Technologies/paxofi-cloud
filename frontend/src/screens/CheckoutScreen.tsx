@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, RegistrantDataNotice } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, RegistrantDataConsent } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatRate } from '../lib/billing';
 import { fetchCart, removeFromCart } from '../lib/cart';
 import { fetchReview, newIdempotencyKey, placeOrder, startReview, type LineStatus, type Review } from '../lib/checkout';
+import { hostingLabel, HOSTING_PROBLEMS } from '../lib/hosting';
 import { formatMoney } from '../lib/money';
 import { NG_STILL_PUBLIC } from '../lib/myDomains';
 
@@ -38,6 +39,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [terms, setTerms] = useState(false);
+  const [contactConsent, setContactConsent] = useState(false);
   const [confirmCountry, setConfirmCountry] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState<{ orderNumber: string; invoiceNumber: string } | null>(null);
@@ -76,9 +78,9 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
     };
   }, [attempt, csrfToken, fetchImpl, pollMs]);
 
-  async function remove(domain: string) {
+  async function remove(domain: string, hosting = false) {
     const cart = await fetchCart(fetchImpl);
-    const line = cart.kind === 'ok' ? cart.cart.lines.find((l) => l.domain === domain) : undefined;
+    const line = cart.kind === 'ok' ? (hosting ? cart.cart.hosting : cart.cart.lines).find((l) => l.domain === domain) : undefined;
     if (line) await removeFromCart(line.id, csrfToken, fetchImpl);
     onCartChange?.();
     setAttempt((n) => n + 1);
@@ -103,7 +105,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   async function submit() {
     if (!review) return;
     setPlacing(true);
-    const result = await placeOrder(review.id, terms, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl, {
+    const result = await placeOrder(review.id, terms, contactConsent, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl, {
       publicDomains,
       consent: publishConsent,
     });
@@ -125,7 +127,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
           <h1>Order placed</h1>
         </div>
         <Alert tone="success" title={`Order ${placed.orderNumber}`}>
-          Invoice {placed.invoiceNumber} is waiting for payment. Online payment opens soon: nothing is charged and no domain is registered until you pay. The
+          Invoice {placed.invoiceNumber} is waiting for payment. Online payment opens soon: nothing is charged, and no domain is registered or hosting set up, until you pay. The
           price is held for 72 hours.
         </Alert>
         <div className="pc-row">
@@ -182,6 +184,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
               Checking availability with the registry…
             </p>
           )}
+          {review.lines.length > 0 && (
           <div className="pc-table-scroll pc-table-scroll--stack">
           <table className="pc-table" role="table">
             <thead role="rowgroup">
@@ -244,6 +247,44 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
             </tbody>
           </table>
           </div>
+          )}
+          {review.hosting.length > 0 && (
+            <div className="pc-table-scroll pc-table-scroll--stack">
+              <table className="pc-table" role="table" aria-label="Web hosting">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Web hosting</th>
+                    <th scope="col" role="columnheader">Domain</th>
+                    <th scope="col" role="columnheader" className="pc-num">Price</th>
+                    <th scope="col" role="columnheader" className="pc-num">Renews at</th>
+                    <th scope="col" role="columnheader">
+                      <span className="pc-visually-hidden">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {review.hosting.map((h) => (
+                    <tr role="row" key={h.domain}>
+                      <td role="cell">
+                        <strong>{h.plan === '' ? 'Hosting' : hostingLabel(h.plan, h.cycle)}</strong>
+                        {h.problem !== null && <p className="pc-small pc-field__error">{HOSTING_PROBLEMS[h.problem] ?? 'This plan cannot be ordered now. Remove it to continue.'}</p>}
+                      </td>
+                      <td role="cell" data-label="Domain">{h.domain}</td>
+                      <td role="cell" className="pc-num" data-label="Price">{h.price > 0 ? money(h.price) : '—'}</td>
+                      <td role="cell" className="pc-num" data-label="Renews at">{h.renewalPrice > 0 ? money(h.renewalPrice) : '—'}</td>
+                      <td role="cell" className="pc-num">
+                        {h.problem !== null && (
+                          <Button size="sm" variant="secondary" aria-label={`Remove hosting for ${h.domain}`} onClick={() => void remove(h.domain, true)}>
+                            Remove
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <dl className="pc-totals">
             <div>
@@ -262,12 +303,13 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
             </div>
           </dl>
           <p className="pc-small pc-muted">
-            Renewal prices are before tax and may change; we tell you before any renewal. Auto-renew is off: you renew each domain yourself.
+            Renewal prices are before tax and may change; we tell you before any renewal. Auto-renew is off: you renew each item yourself.
           </p>
-          <p className="pc-small pc-muted">
-            WHOIS privacy is free. With it, the public WHOIS shows the registrar&apos;s privacy service instead of your name, address, email and phone.
-          </p>
-          <RegistrantDataNotice />
+          {review.lines.length > 0 && (
+            <p className="pc-small pc-muted">
+              WHOIS privacy is free. With it, the public WHOIS shows the registrar&apos;s privacy service instead of your name, address, email and phone.
+            </p>
+          )}
 
           {review.status === 'ready' && !review.blocked && (
             <div className="pc-stack">
@@ -285,13 +327,15 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                   onChange={(e) => setPublishConsent(e.target.checked)}
                 />
               )}
+              {/* PV-383: hosting alone sends no contact details to a registrar, so there is nothing to agree to. */}
+              {review.lines.length > 0 && <RegistrantDataConsent checked={contactConsent} onChange={setContactConsent} />}
               <Checkbox
                 label={`I agree to the PaxofiCloud Terms of Service (version ${review.termsVersion}).`}
                 checked={terms}
                 onChange={(e) => setTerms(e.target.checked)}
               />
               <div className="pc-row">
-                <Button onClick={() => void submit()} disabled={placing || !terms || (review.confirmBillingCountry && !confirmCountry) || (publicDomains.length > 0 && !publishConsent)}
+                <Button onClick={() => void submit()} disabled={placing || !terms || (review.lines.length > 0 && !contactConsent) || (review.confirmBillingCountry && !confirmCountry) || (publicDomains.length > 0 && !publishConsent)}
                 >
                   {placing ? 'Placing order…' : `Place order · ${money(review.total)}`}
                 </Button>

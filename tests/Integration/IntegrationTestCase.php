@@ -98,6 +98,10 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS ledger_accounts');
         $pdo->exec('DROP TABLE IF EXISTS invoice_lines');
         $pdo->exec('DROP TABLE IF EXISTS invoices');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_open_requests');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_simulated_accounts');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_services');
+        $pdo->exec('DROP TABLE IF EXISTS order_line_hosting');
         $pdo->exec('DROP TABLE IF EXISTS order_lines');
         $pdo->exec('DROP TABLE IF EXISTS orders');
         $pdo->exec('DROP TABLE IF EXISTS document_sequences');
@@ -128,6 +132,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS password_reset_tokens');
         $pdo->exec('DROP TABLE IF EXISTS email_verification_tokens');
         $pdo->exec('DROP TABLE IF EXISTS account_members');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_domain_proofs');
         $pdo->exec('DROP TABLE IF EXISTS accounts');
         $pdo->exec('DROP TABLE IF EXISTS identities');
         $pdo->exec('DROP TABLE IF EXISTS example_accounts');
@@ -143,6 +148,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS domain_cost_snapshots');
         $pdo->exec('DROP TABLE IF EXISTS fx_rate_values');
         $pdo->exec('DROP TABLE IF EXISTS fx_rate_sets');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_server_packages');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_servers');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_option_prices');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_option_choices');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_plan_options');

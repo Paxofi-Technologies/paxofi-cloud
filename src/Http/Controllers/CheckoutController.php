@@ -20,7 +20,7 @@ use PaxofiCloud\Http\RequestId;
  * Checkout (THREAT-MODEL-COMMERCE.md CD-23, CD-24):
  * POST /api/v1/checkout/review (no fields: the server cart decides),
  * GET /api/v1/checkout/review?id=, and
- * POST /api/v1/checkout/orders {review_id, accept_terms, confirm_billing_country?} with an Idempotency-Key header.
+ * POST /api/v1/checkout/orders {review_id, accept_terms, contact_consent, confirm_billing_country?} with an Idempotency-Key header.
  */
 final readonly class CheckoutController
 {
@@ -71,11 +71,13 @@ final readonly class CheckoutController
         $data = JsonBody::object($request);
         $keys = $data === null ? [] : array_keys($data);
         // PV-103: `whois_public` lists the domains to publish; `whois_public_consent` is the customer's tick. Both optional.
-        $optional = ['confirm_billing_country', 'whois_public', 'whois_public_consent'];
+        $optional = ['confirm_billing_country', 'whois_public', 'whois_public_consent', 'contact_consent'];
+        // PV-383: a missing `contact_consent` counts as not agreed.
         $public = $data['whois_public'] ?? [];
         if ($data === null || !isset($data['review_id'], $data['accept_terms']) || array_diff($keys, ['accept_terms', 'review_id', ...$optional]) !== []
             || !is_string($data['review_id']) || !is_bool($data['accept_terms']) || !is_bool($data['confirm_billing_country'] ?? false)
-            || !is_array($public) || !array_is_list($public) || count($public) > 20 || !is_bool($data['whois_public_consent'] ?? false)) {
+            || !is_array($public) || !array_is_list($public) || count($public) > 20 || !is_bool($data['whois_public_consent'] ?? false)
+            || !is_bool($data['contact_consent'] ?? false)) {
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
         try {
@@ -89,6 +91,7 @@ final readonly class CheckoutController
                 RequestClient::of($request),
                 $public,
                 ($data['whois_public_consent'] ?? false) === true,
+                ($data['contact_consent'] ?? false) === true,
             );
         } catch (CheckoutRefused $e) {
             return self::refused($request, $e);

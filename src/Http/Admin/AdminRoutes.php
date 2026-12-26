@@ -25,6 +25,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
@@ -68,9 +69,10 @@ final class AdminRoutes
      * @param \Closure(): AdminMfaResetsController $mfaResets
      * @param \Closure(): AdminOperatingSwitchesController $switches
      * @param \Closure(): AdminCustomerDnsController $customerDns
+     * @param \Closure(): AdminHostingController $hosting
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -158,6 +160,15 @@ final class AdminRoutes
             // Tax rates: a change adds a row from now or a future date and also needs a fresh code (CD-28).
             new AdminRoute('GET', '/admin-api/v1/tax-rates', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/tax-rates', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $taxRates()->change($r, $c)),
+
+            // Hosting (THREAT-MODEL-HOSTING.md HO-1, HO-2): plans need catalogue.manage, servers provider_credentials.manage; every change a fresh code.
+            new AdminRoute('GET', '/admin-api/v1/hosting-plans', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->plans($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-plans', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->savePlan($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-plans/state', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->movePlan($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-servers/state', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->moveServer($r, $c)),
 
             // Payment processing fee (PY-20): a change also needs a fresh code and is audited with old and new values.
             new AdminRoute('GET', '/admin-api/v1/payment-fees', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $paymentFees()->overview($r, $c)),
