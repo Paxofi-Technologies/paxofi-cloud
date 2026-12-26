@@ -243,10 +243,11 @@
 .pc-pay__option .pc-button { height: auto; white-space: normal; }
 @media (max-width: 480px) { .pc-pay__actions { display: grid; grid-template-columns: minmax(0, 1fr); } .pc-pay__option { padding: var(--pc-space-3); } }
 @media print {
-  body * { visibility: hidden; }
-  .pc-invoice, .pc-invoice * { visibility: visible; }
-  .pc-invoice { position: absolute; inset: 0; padding: 24px; background: #fff; color: #000; }
-  .pc-invoice__actions, .pc-pay, .pc-invoice__credits .pc-button { display: none; }
+  /* Printing an open invoice prints only the invoice: its dialog must not crop it, and the page behind must not add blank sheets. */
+  body:has(.pc-invoice) *:not(:has(.pc-invoice), .pc-invoice, .pc-invoice *) { display: none; }
+  body:has(.pc-invoice), body *:has(.pc-invoice) { display: block; position: static; max-width: none; max-height: none; margin: 0; padding: 0; overflow: visible; transform: none; border: 0; box-shadow: none; background: #fff; }
+  .pc-invoice { background: #fff; color: #000; }
+  .pc-invoice .pc-invoice__actions, .pc-invoice .pc-pay, .pc-invoice .pc-alert, .pc-invoice__credits .pc-button { display: none; }
 }
 
 /* ---------- Staff console home ---------- */
