@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | CRT-004, HST-001, HST-002, HST-003, HST-006, HST-007, HST-008, SSL-001, SSL-002 (Sprint 6); HST-004, HST-005 (Sprint 8) and HST-009 (Sprint 9) are designed here where they shape the data |
 | Standard | OWASP ASVS 5.0 — Level 2; **Level 3** for the WHM token |
-| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Parts 1 to 4 and 6 are built. **§4.6 (part 7) is a proposal and waits for the CEO's approval.** |
+| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Parts 1 to 4 and 6 are built. §4.6 (part 7) was approved by the CEO in chat on 26 Dec 2026 and is not built yet. |
 
 Facts about WHM come from cPanel's own reference (api.docs.cpanel.net, API version 11.140, read
 26 Dec 2026). What the reference does not say is listed in §7 and must be tried on a real server.
@@ -123,7 +123,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-24 | **Separate project and network.** WHM servers run customers' code. They have their own provider project, no route to PaxofiCloud's servers, and none of our keys. |
 | HO-25 | **A written server checklist** before a server becomes `open`: automatic updates; two-step sign-in for WHM; WHM reachable only from our address and staff; account isolation (each customer in a separate environment); no shell by default; hourly mail limits per account; customers cannot add common or other people's domains; malware scan; daily backups off the server with a proven restore. It becomes a PDF setup guide. |
 
-### 4.6 Renewals, reminders and suspension (part 7, proposed, not built)
+### 4.6 Renewals, reminders and suspension (part 7, approved, not built)
 
 The dates, for a service paid until day 0:
 
@@ -246,3 +246,4 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 26 Dec 2026 | Part 4 built: HO-36 to HO-39, H-21, H-22, HO-R6. HO-20 narrowed by HO-37. |
 | 26 Dec 2026 | Part 6 built: HO-40 to HO-43, H-23 to H-26, HO-R7, HO-R8. |
 | 26 Dec 2026 | Part 7 proposed: §4.6 (HO-44 to HO-58), H-27 to H-33, HO-R9, HO-R10. Not approved yet; no code. |
+| 26 Dec 2026 | Part 7 (§4.6) approved by the CEO in chat. No code yet. |
