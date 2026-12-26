@@ -87,7 +87,7 @@ final class CreditTopUpRulesTest extends TestCase
 
             public function isOn(OperatingSwitch $switch, string $scope = ''): bool
             {
-                return $switch === OperatingSwitch::AddFunds && $scope === '' && ($this->on)();
+                return $switch === OperatingSwitch::TopUp && $scope === '' && ($this->on)();
             }
         };
 
@@ -141,7 +141,7 @@ final class CreditTopUpRulesTest extends TestCase
     {
         $this->on = false;
 
-        self::assertSame(PaymentRefused::ADD_FUNDS_OFF, $this->refusal(fn () => $this->start()));
+        self::assertSame(PaymentRefused::TOP_UP_OFF, $this->refusal(fn () => $this->start()));
         $options = $this->topUps()->options(self::ALICE_ID, self::ALICE, 1_000_000);
         self::assertSame([false, [], []], [$options['enabled'], $options['gateways'], $options['fees']]);
         self::assertSame([], $this->store->created);

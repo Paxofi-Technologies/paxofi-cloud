@@ -6,7 +6,7 @@ import { fetchBilling } from '../lib/billing';
 import { fetchMyHosting, type MyHosting } from '../lib/hosting';
 import { formatMoney, type Money } from '../lib/money';
 import { fetchMyDomains, type OwnedDomain } from '../lib/myDomains';
-import { AddFunds } from './AddFunds';
+import { TopUpButton } from './TopUpButton';
 import { attention, day, renewingSoon, serviceLines, type Where } from '../lib/overview';
 
 export interface DashboardScreenProps {
@@ -23,7 +23,7 @@ export interface DashboardScreenProps {
   /** Real two-step verification state; the banner shows only when it is off. */
   mfaEnabled?: boolean;
   onSetUpMfa?: () => void;
-  /** Needed to add funds; without it the button is left out. */
+  /** Needed to top up; without it the button is left out. */
   csrfToken?: string | undefined;
   /** Whether the role may pay invoices (§6.33); the server refuses otherwise. */
   canPay?: boolean;
@@ -165,7 +165,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
 
           <div className="pc-grid-2 pc-dash">
             <div className="pc-stack">
-              {credit && <CreditCard credit={credit} action={canPay && csrfToken !== undefined && <AddFunds csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+              {credit && <CreditCard credit={credit} action={canPay && csrfToken !== undefined && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
               <Card title="Next invoice" icon={<ClockIcon />} className={next ? 'pc-card--due' : undefined}>
                 {next ? (
                   <>

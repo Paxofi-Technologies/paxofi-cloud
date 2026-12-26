@@ -24,7 +24,7 @@ use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\TopUpLimits;
 
 /**
- * Adding funds to account credit (THREAT-MODEL-PAYMENTS.md §18, TF-1 to
+ * Topping up account credit (THREAT-MODEL-PAYMENTS.md §18, TF-1 to
  * TF-7, TF-12). The web tier only records what the customer asked for and an
  * `initiated` payment attempt; from there the payment goes the same way as
  * one for an invoice, and credit is added only by PaymentVerifier. The
@@ -53,7 +53,7 @@ final readonly class CreditTopUps
     }
 
     /**
-     * What the "Add funds" window may offer. With an amount, each gateway's
+     * What the "Top up" window may offer. With an amount, each gateway's
      * fee and total for it (TF-7); they are worked out again at start().
      *
      * @return array{enabled: bool, currency: string, credit: int, minimum: int, maximum: int, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>}
@@ -65,7 +65,7 @@ final readonly class CreditTopUps
         $currency = $this->currency($accountId);
         $limits = TopUpLimits::for($currency);
         $standing = $this->topUps->standing($accountId, $currency, $this->clock->now());
-        $enabled = $this->switches->isOn(OperatingSwitch::AddFunds);
+        $enabled = $this->switches->isOn(OperatingSwitch::TopUp);
         $gateways = $enabled ? $this->offered($currency) : [];
         $fees = [];
         if ($amountMinor !== null && $amountMinor >= $limits->minimum && $amountMinor <= $limits->maximum) {
@@ -107,8 +107,8 @@ final readonly class CreditTopUps
         if ($previous !== null) {
             return self::replay($previous, $requestHash);
         }
-        if (!$this->switches->isOn(OperatingSwitch::AddFunds)) {
-            throw new PaymentRefused(PaymentRefused::ADD_FUNDS_OFF);
+        if (!$this->switches->isOn(OperatingSwitch::TopUp)) {
+            throw new PaymentRefused(PaymentRefused::TOP_UP_OFF);
         }
         $currency = $this->currency($accountId);
         $limits = TopUpLimits::for($currency);

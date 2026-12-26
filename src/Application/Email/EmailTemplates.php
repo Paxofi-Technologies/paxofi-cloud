@@ -1451,7 +1451,7 @@ final readonly class EmailTemplates
         $reference = self::paymentReference($parameters['reference'] ?? '');
         $link = $this->appUrl . '/billing';
         $lead = $topUp
-            ? "We received a payment of {$paid} (reference {$reference}) to add funds to your account ({$invoice}), but it should have been {$expected}, so we have not added it to your credit yet."
+            ? "We received a payment of {$paid} (reference {$reference}) to top up your account ({$invoice}), but it should have been {$expected}, so we have not added it to your credit yet."
             : "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
         $footer = 'Your money is safe. Our billing team will contact you to apply or refund it; you can also contact support and quote the reference above.';
         $text = <<<TXT
@@ -1493,7 +1493,7 @@ final readonly class EmailTemplates
         $what = match ($parameters['kind'] ?? '') {
             'credited' => 'was credited to the customer\'s account because the invoice was no longer unpaid (already paid, expired or cancelled). The customer was told they can ask for a refund.',
             'mismatch' => $topUp
-                ? 'to add funds did not match the amount or currency asked for, so no credit was added and the money is in unallocated receipts. Contact the customer to apply or refund it.'
+                ? 'to top up did not match the amount or currency asked for, so no credit was added and the money is in unallocated receipts. Contact the customer to apply or refund it.'
                 : 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
             default => throw new \InvalidArgumentException('Unknown payment review kind.'),
         };
@@ -1557,7 +1557,7 @@ final readonly class EmailTemplates
         $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
 
         return new EmailMessage($to, 'Payment receipt: ' . $added . ' added to your credit', $text, $this->html(
-            'Funds added',
+            'Your credit was topped up',
             sprintf('Hi %s,', self::e($name)),
             self::e($lead),
             'View billing',

@@ -3,11 +3,11 @@ import type { Currency } from './money';
 import { isGateway, type Gateway } from './payments';
 
 /**
- * Adding funds to account credit (THREAT-MODEL-PAYMENTS.md §18). The browser
+ * Topping up account credit (THREAT-MODEL-PAYMENTS.md §18). The browser
  * sends the amount the customer chose and a gateway; the currency, the fee,
  * the limits and the account are the server's.
  */
-export interface AddFundsOptions {
+export interface TopUpOptions {
   enabled: boolean;
   currency: Currency;
   credit: number;
@@ -35,12 +35,12 @@ const int = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteg
 const currency = (v: unknown): Currency | null => (v === 'NGN' || v === 'USD' ? v : null);
 
 const ERRORS: Record<string, string> = {
-  add_funds_off: 'Adding funds is not available right now. Please try again later.',
+  top_up_off: 'Topping up is not available right now. Please try again later.',
   top_up_amount: 'That amount is outside the limits. Enter another one.',
   credit_limit: 'That would take you over the most credit an account can hold or add in a day. Enter a smaller amount.',
   gateway_unavailable: 'That payment method is not available right now. Choose another one.',
-  billing_details_required: 'Save your billing details first, then add funds.',
-  email_unconfirmed: 'Confirm your email address first, then add funds.',
+  billing_details_required: 'Save your billing details first, then top up.',
+  email_unconfirmed: 'Confirm your email address first, then top up.',
   not_account_owner: 'Your role in this account cannot make payments.',
 };
 
@@ -51,7 +51,7 @@ export function parseAmount(text: string): number | null {
   return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
 
-export async function fetchAddFunds(amount: number | null, fetchImpl: typeof fetch = fetch): Promise<AddFundsOptions | null> {
+export async function fetchTopUpOptions(amount: number | null, fetchImpl: typeof fetch = fetch): Promise<TopUpOptions | null> {
   try {
     const response = await fetchImpl(`/api/v1/credit/top-ups/options${amount === null ? '' : `?amount=${amount}`}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     if (!response.ok) return null;
@@ -59,7 +59,7 @@ export async function fetchAddFunds(amount: number | null, fetchImpl: typeof fet
     const code = currency(o.currency);
     if (code === null) return null;
     const gateways = (Array.isArray(o.gateways) ? o.gateways : []).filter((g): g is Gateway => typeof g === 'string' && isGateway(g));
-    const fees: AddFundsOptions['fees'] = {};
+    const fees: TopUpOptions['fees'] = {};
     for (const entry of Array.isArray(o.fees) ? o.fees : []) {
       const f = rec(entry);
       const fee = int(f.fee);

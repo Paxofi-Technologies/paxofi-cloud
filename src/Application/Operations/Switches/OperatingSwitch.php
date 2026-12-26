@@ -30,13 +30,13 @@ enum OperatingSwitch: string
     // THREAT-MODEL-EXISTING-DOMAINS.md ED-20.
     case DomainMatching = 'domain_matching';
     // THREAT-MODEL-PAYMENTS.md TF-12.
-    case AddFunds = 'add_funds';
+    case TopUp = 'top_up';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::AddFunds => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::TopUp => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -53,7 +53,7 @@ enum OperatingSwitch: string
             self::NewOrders => 'New domain orders',
             self::HostingWrites => 'Hosting changes',
             self::DomainMatching => 'Automatic linking of existing domains',
-            self::AddFunds => 'Add funds',
+            self::TopUp => 'Top up',
         };
     }
 
@@ -69,7 +69,7 @@ enum OperatingSwitch: string
             self::NewOrders => 'Which registrars get new domain orders. On: the cheapest registrar that is on gets the order. Backup only: used only when the chosen registrar is down. Off: no new orders; paid orders still complete. Paused: no new orders, and paid orders not yet sent wait. Domains customers already own are not affected.',
             self::HostingWrites => 'Creating web hosting accounts on our hosting servers. Off stops it; paid orders go to staff. Customers can still open the hosting they already have.',
             self::DomainMatching => 'A domain already in our registrar accounts goes to the customer whose confirmed email is the owner email at the registrar. Off: such domains wait for staff on the Existing domains page. Add the emails that belong to Paxofi or are shared there first; it cannot be turned on without them.',
-            self::AddFunds => 'Customers can add money to their account credit with Paystack or Flutterwave. Off stops new top-ups; a payment already started is still added, and customers can still spend their credit.',
+            self::TopUp => 'Customers can add money to their account credit with Paystack or Flutterwave. Off stops new top-ups; a payment already started is still added, and customers can still spend their credit.',
         };
     }
 
@@ -83,7 +83,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::AddFunds => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::TopUp => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,

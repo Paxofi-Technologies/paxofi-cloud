@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { parseAmount } from '../lib/credit';
 import { expectLabelledCells } from '../test/stackedTable';
-import { AddFunds } from './AddFunds';
+import { TopUpButton } from './TopUpButton';
 import { PaymentReturnScreen } from './PaymentReturnScreen';
 import { TopUpsCard } from './TopUpsCard';
 
@@ -32,12 +32,12 @@ function api({ options = {}, start = json(201, { payment_id: PAYMENT }) }: { opt
 
 const open = async (fetchImpl: typeof fetch, navigate = vi.fn()) => {
   const user = userEvent.setup();
-  const { unmount } = render(<AddFunds csrfToken="csrf-1" fetchImpl={fetchImpl} navigate={navigate} pollMs={1} quoteMs={0} />);
-  await user.click(await screen.findByRole('button', { name: 'Add funds' }));
+  const { unmount } = render(<TopUpButton csrfToken="csrf-1" fetchImpl={fetchImpl} navigate={navigate} pollMs={1} quoteMs={0} />);
+  await user.click(await screen.findByRole('button', { name: 'Top up' }));
   return { user, navigate, unmount };
 };
 
-describe('AddFunds (THREAT-MODEL-PAYMENTS.md TF-1, TF-3, TF-7)', () => {
+describe('TopUpButton (THREAT-MODEL-PAYMENTS.md TF-1, TF-3, TF-7)', () => {
   it('shows the fee and total before paying, sends only the amount and gateway, then opens the gateway page', async () => {
     const { fetchImpl, calls } = api();
     const { user, navigate } = await open(fetchImpl);
@@ -78,9 +78,9 @@ describe('AddFunds (THREAT-MODEL-PAYMENTS.md TF-1, TF-3, TF-7)', () => {
   it('is not offered while the switch is off, without a gateway, or when the server refuses', async () => {
     for (const options of [{ enabled: false }, { gateways: [] }, { currency: 'GBP' }]) {
       const { fetchImpl } = api({ options });
-      const { unmount } = render(<AddFunds csrfToken="c" fetchImpl={fetchImpl} />);
+      const { unmount } = render(<TopUpButton csrfToken="c" fetchImpl={fetchImpl} />);
       await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-      expect(screen.queryByRole('button', { name: 'Add funds' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Top up' })).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -105,12 +105,12 @@ describe('AddFunds (THREAT-MODEL-PAYMENTS.md TF-1, TF-3, TF-7)', () => {
   });
 });
 
-describe('Funds added', () => {
+describe('Your credit was topped up', () => {
   it('confirms the credit, not an order, on the way back from the gateway (TF-5)', async () => {
     const fetchImpl = vi.fn(() => Promise.resolve(json(200, payment('succeeded')))) as unknown as typeof fetch;
     render(<PaymentReturnScreen paymentId={PAYMENT} csrfToken="c" fetchImpl={fetchImpl} onBilling={vi.fn()} pollMs={1} />);
     expect(await screen.findByText(/₦10,000\.00 is now in your account credit/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Add funds' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Top-up' })).toBeInTheDocument();
     expect(screen.queryByText(/order is now being processed/)).not.toBeInTheDocument();
   });
 

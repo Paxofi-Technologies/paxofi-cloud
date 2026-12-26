@@ -1,4 +1,4 @@
--- Adding funds to account credit (payments threat model §18, TF-4).
+-- Topping up account credit (payments threat model §18, TF-4).
 -- A top-up is what the customer asked to add; it is not an invoice and sells
 -- nothing. It is written once and never changed: whether it is open, paid or
 -- failed is read from its one payment attempt, so the two cannot disagree.

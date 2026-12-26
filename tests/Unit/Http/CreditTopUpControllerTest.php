@@ -57,7 +57,7 @@ final class CreditTopUpControllerTest extends TestCase
         $on = new class implements SwitchReader {
             public function isOn(OperatingSwitch $switch, string $scope = ''): bool
             {
-                return $switch === OperatingSwitch::AddFunds;
+                return $switch === OperatingSwitch::TopUp;
             }
         };
         $this->sessions = new Sessions(new InMemorySessionStore(), $clock);

@@ -515,7 +515,7 @@ final class CommerceProvider implements Provider
             Resolve::get($c, Sessions::class),
         ));
         // Paying invoices (payments PY-5, PY-6, PY-17): the web tier records attempts; the payments worker starts checkouts.
-        // Adding funds to account credit (payments §18).
+        // Topping up account credit (payments §18).
         $container->singleton(CreditTopUpController::class, static function (Container $c): CreditTopUpController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
             $connection = Resolve::get($c, Connection::class);

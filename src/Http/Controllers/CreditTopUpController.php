@@ -17,7 +17,7 @@ use PaxofiCloud\Http\RequestClient;
 use PaxofiCloud\Http\RequestId;
 
 /**
- * Adding funds to account credit (THREAT-MODEL-PAYMENTS.md §18):
+ * Topping up account credit (THREAT-MODEL-PAYMENTS.md §18):
  *   GET  /api/v1/credit/top-ups/options[?amount=]   limits, gateways and, for an amount, each gateway's fee
  *   GET  /api/v1/credit/top-ups                    what the account added
  *   POST /api/v1/credit/top-ups {amount, gateway}   with an Idempotency-Key header
@@ -96,7 +96,7 @@ final readonly class CreditTopUpController
             PaymentRefused::TOO_MANY => 429,
             PaymentRefused::KEY_INVALID => 400,
             PaymentRefused::NOT_OWNER => 403,
-            PaymentRefused::KEY_REUSED, PaymentRefused::ADD_FUNDS_OFF, PaymentRefused::CREDIT_LIMIT, PaymentRefused::BILLING_DETAILS, PaymentRefused::EMAIL_UNCONFIRMED => 409,
+            PaymentRefused::KEY_REUSED, PaymentRefused::TOP_UP_OFF, PaymentRefused::CREDIT_LIMIT, PaymentRefused::BILLING_DETAILS, PaymentRefused::EMAIL_UNCONFIRMED => 409,
             default => 422,
         };
         $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];

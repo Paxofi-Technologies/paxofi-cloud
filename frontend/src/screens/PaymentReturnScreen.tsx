@@ -90,7 +90,7 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
   const retry = topUp ? 'you can try again from Billing' : 'you can try again from your invoice';
 
   return (
-    <Card title={topUp ? 'Add funds' : `Payment for invoice ${payment.invoiceNumber}`} icon={<ReceiptIcon />}>
+    <Card title={topUp ? 'Top-up' : `Payment for invoice ${payment.invoiceNumber}`} icon={<ReceiptIcon />}>
       <div className="pc-stack" role="status" aria-live="polite">
         {isGateway(payment.gateway) && <GatewayLogo gateway={payment.gateway} decorative />}
         {payment.state === 'succeeded' && (

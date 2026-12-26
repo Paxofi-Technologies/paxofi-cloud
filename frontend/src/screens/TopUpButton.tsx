@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, GatewayLogo, Modal, TextField } from '../components';
-import { fetchAddFunds, parseAmount, startTopUp, type AddFundsOptions } from '../lib/credit';
+import { fetchTopUpOptions, parseAmount, startTopUp, type TopUpOptions } from '../lib/credit';
 import { formatMoney, type Currency } from '../lib/money';
 import { GATEWAY_LABELS, newIdempotencyKey, openCheckout, type Gateway } from '../lib/payments';
 
-export interface AddFundsProps {
+export interface TopUpButtonProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
   /** Full-page navigation to the gateway; tests replace it. */
@@ -20,23 +20,23 @@ const QUICK: Record<Currency, number[]> = { NGN: [500_000, 1_000_000, 2_500_000,
 const short = (minor: number, currency: Currency) => formatMoney({ minor, currency }).replace(/\.00$/, '');
 
 /**
- * "Add funds" on the account credit card (THREAT-MODEL-PAYMENTS.md TF-1,
+ * "Top up" on the account credit card (THREAT-MODEL-PAYMENTS.md TF-1,
  * TF-7). It appears only when the server says it is on. The price with each
  * gateway's fee is the server's and is shown before paying; card details are
  * entered on the gateway's page only.
  */
-export function AddFunds({ csrfToken, fetchImpl, navigate = (url) => window.location.assign(url), pollMs = 1000, quoteMs = 350 }: AddFundsProps) {
-  const [options, setOptions] = useState<AddFundsOptions | null>(null);
+export function TopUpButton({ csrfToken, fetchImpl, navigate = (url) => window.location.assign(url), pollMs = 1000, quoteMs = 350 }: TopUpButtonProps) {
+  const [options, setOptions] = useState<TopUpOptions | null>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [quote, setQuote] = useState<{ amount: number; options: AddFundsOptions | null } | null>(null);
+  const [quote, setQuote] = useState<{ amount: number; options: TopUpOptions | null } | null>(null);
   const [busy, setBusy] = useState<Gateway | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const active = useRef(true);
 
   useEffect(() => {
     active.current = true;
-    void fetchAddFunds(null, fetchImpl).then((o) => {
+    void fetchTopUpOptions(null, fetchImpl).then((o) => {
       if (active.current) setOptions(o);
     });
     return () => {
@@ -51,7 +51,7 @@ export function AddFunds({ csrfToken, fetchImpl, navigate = (url) => window.loca
     if (!open || !allowed || amount === null) return;
     let current = true;
     const timer = setTimeout(() => {
-      void fetchAddFunds(amount, fetchImpl).then((o) => {
+      void fetchTopUpOptions(amount, fetchImpl).then((o) => {
         if (current) setQuote({ amount, options: o });
       });
     }, quoteMs);
@@ -89,12 +89,12 @@ export function AddFunds({ csrfToken, fetchImpl, navigate = (url) => window.loca
     <>
       <div className="pc-wallet__action">
         <Button onClick={() => setOpen(true)} aria-haspopup="dialog">
-          Add funds
+          Top up
         </Button>
       </div>
       <Modal
         open={open}
-        title="Add funds"
+        title="Top up your credit"
         description="Put money in your account credit now and use it for renewals later. It can only pay for PaxofiCloud services on this account."
         onClose={close}
       >

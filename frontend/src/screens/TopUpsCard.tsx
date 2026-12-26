@@ -27,7 +27,7 @@ export function TopUpsCard({ fetchImpl }: { fetchImpl?: typeof fetch | undefined
 
   if (topUps === null || topUps.length === 0) return null;
   return (
-    <Card title="Funds added" icon={<WalletIcon />} subtitle="Payment receipts, not tax invoices. You get an invoice for each service you buy.">
+    <Card title="Top-ups" icon={<WalletIcon />} subtitle="Payment receipts, not tax invoices. You get an invoice for each service you buy.">
       <div className="pc-table-scroll pc-table-scroll--stack">
         <table className="pc-table" role="table">
           <thead role="rowgroup">

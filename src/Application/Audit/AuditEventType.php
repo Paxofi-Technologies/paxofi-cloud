@@ -181,7 +181,7 @@ final class AuditEventType
     public const string PAYMENT_CREDITED = 'payment.credited';
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment.amount_mismatch';
     public const string PAYMENT_ABANDONED = 'payment.abandoned';
-    // Adding funds to account credit (payments TF-3, TF-5): amounts and fixed codes only.
+    // Topping up account credit (payments TF-3, TF-5): amounts and fixed codes only.
     public const string PAYMENT_TOPPED_UP = 'payment.topped_up';
     public const string PAYMENT_TOP_UP_REFUSED = 'payment.top_up_refused';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';

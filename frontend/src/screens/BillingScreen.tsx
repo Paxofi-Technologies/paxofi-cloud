@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Card, CreditCard, Modal, OrderItems, SettingList,
 import { ReceiptIcon, UserIcon, WalletIcon } from '../components/icons';
 import { cancelOrder, fetchOrders, isHostingRenewal, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
-import { AddFunds } from './AddFunds';
+import { TopUpButton } from './TopUpButton';
 import { InvoiceView } from './InvoiceView';
 import { TopUpsCard } from './TopUpsCard';
 import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
@@ -95,7 +95,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
 
       {billing?.currency && (
         <div className="pc-records">
-          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} action={canPay && <AddFunds csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} action={canPay && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
         <Card title="How you pay" icon={<WalletIcon />} subtitle="The currency and tax on your orders.">
           <SettingList>
             <SettingRow

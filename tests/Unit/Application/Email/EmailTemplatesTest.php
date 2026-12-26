@@ -796,7 +796,7 @@ final class EmailTemplatesTest extends TestCase
             'expected_minor' => '1000000', 'expected_currency' => 'NGN',
         ];
         $customer = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::PAYMENT_AMOUNT_MISMATCH, $mismatch, 'k1');
-        self::assertStringContainsString('to add funds to your account (PXT-2026-000007)', $customer->textBody);
+        self::assertStringContainsString('to top up your account (PXT-2026-000007)', $customer->textBody);
         $billing = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_PAYMENT_REVIEW, $mismatch, 'k2');
         self::assertStringContainsString('Top-up: PXT-2026-000007', $billing->textBody);
         self::assertStringNotContainsString('invoice is still unpaid', $billing->textBody);

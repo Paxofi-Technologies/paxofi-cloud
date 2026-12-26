@@ -23,8 +23,8 @@ final class PaymentRefused extends \RuntimeException
     public const string PAYMENT_IN_PROGRESS = 'payment_in_progress';
     // Paying from account credit (TF-9).
     public const string CREDIT_NOT_ENOUGH = 'credit_not_enough';
-    // Adding funds to account credit (TF-2, TF-3, TF-12).
-    public const string ADD_FUNDS_OFF = 'add_funds_off';
+    // Topping up account credit (TF-2, TF-3, TF-12).
+    public const string TOP_UP_OFF = 'top_up_off';
     public const string TOP_UP_AMOUNT = 'top_up_amount';
     public const string CREDIT_LIMIT = 'credit_limit';
     public const string BILLING_DETAILS = 'billing_details_required';
