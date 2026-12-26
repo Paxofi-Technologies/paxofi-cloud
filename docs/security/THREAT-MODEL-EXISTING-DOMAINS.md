@@ -66,7 +66,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 |---|---|
 | ED-17 | **"Existing domains" page.** Each registrar shows its last pull, the number found and any fault, with **Pull now**. The list shows domain, registrar, expiry, masked owner email, and state: *waiting*, *linked*, *hidden* or *gone*. It can be searched and filtered. |
 | ED-18 | **Actions.** *Pull now* (one registrar or one domain, at most once every 10 minutes for each registrar); *Link to account* (ED-11); *Unlink* (two people; the domain leaves the account, nothing changes at the registrar; refused while an order or change for it is open); *Hide* for Paxofi's own domains, which can then never be matched, claimed or linked until shown again. |
-| ED-19 | **Permissions.** The page needs `customer.view`. Pull and hide need `provisioning.job.manage`; propose and approve need a new `domains.link`, given to Super Admin and Operations. |
+| ED-19 | **Permissions.** The page needs `customer.view`. Pull and hide need `provisioning.job.manage`; propose and approve need a new `domains.link`, given to Super Admin and Provisioning Operator. |
 | ED-20 | **Switch.** "Automatic linking of existing domains" on the Switches page starts off and takes two people to turn on. With it off, pulls, codes and staff links still work, so the first list can be checked by hand. |
 | ED-21 | **Audit.** Every pull, match, code sent, claim, proposal, approval, unlink and hide is recorded with ids and fixed codes, never an email address. |
 
