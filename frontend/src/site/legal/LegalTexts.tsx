@@ -135,9 +135,13 @@ export function PrivacyPage() {
         </ul>
         <p>
           We choose the registrar for each domain, and if one is unavailable we may register it with another on this list. Each registry is in the country
-          that runs its extension. We send these details only for your domains and nothing else, under data-processing terms with each registrar, and
+          that runs its extension. ICANN, which sets the rules for many extensions, and its data escrow providers may also receive the details. We send these details only for your domains and nothing else, under data-processing terms with each registrar, and
           otherwise because the transfer is necessary to provide the domain you asked for, as the Nigeria Data Protection Act 2023 allows. WHOIS privacy
           (section 6) hides the details from public lookups, but the registrar and the registry still receive them.
+        </p>
+        <p>
+          We ask for your agreement to this before you order or transfer a domain or change its owner contact. You can withdraw it at any time by writing to
+          us, but a domain cannot stay registered without these details, so we would then have to stop managing it for you.
         </p>
       </Section>
       <Section title="6. Public WHOIS data">

@@ -142,6 +142,7 @@ const MESSAGES: Record<string, string> = {
   review_not_found: 'This checkout has expired. Start again to see current prices.',
   review_pending: 'We are still checking your domains with the registry. One moment.',
   review_blocked: 'Remove the domains that cannot be registered, then review again.',
+  contact_consent_required: 'Please agree to sharing the contact details. If you do not see the tick box, reload the page.',
   terms_not_accepted: 'Please accept the Terms of Service.',
   billing_country_confirmation_required: 'Please confirm your billing country.',
   price_changed: 'A price changed since you started. Review your order again to see the new total.',
@@ -183,6 +184,8 @@ export async function fetchReview(id: string, fetchImpl: typeof fetch = fetch): 
 export async function placeOrder(
   reviewId: string,
   acceptTerms: boolean,
+  /** PV-383: the customer agrees to their contact details going to the registrar and registry. */
+  contactConsent: boolean,
   confirmBillingCountry: boolean | null,
   idempotencyKey: string,
   csrfToken: string,
@@ -190,7 +193,7 @@ export async function placeOrder(
   /** PV-103: the domains to register without WHOIS privacy, and the customer's consent to publishing them. */
   whois: { publicDomains: string[]; consent: boolean } = { publicDomains: [], consent: false },
 ): Promise<PlaceResult> {
-  const body: Record<string, unknown> = { review_id: reviewId, accept_terms: acceptTerms };
+  const body: Record<string, unknown> = { review_id: reviewId, accept_terms: acceptTerms, contact_consent: contactConsent };
   if (confirmBillingCountry !== null) body.confirm_billing_country = confirmBillingCountry;
   if (whois.publicDomains.length > 0) {
     body.whois_public = whois.publicDomains;

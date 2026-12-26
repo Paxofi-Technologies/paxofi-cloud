@@ -55,13 +55,17 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(place).toBeDisabled();
 
     await user.click(screen.getByLabelText(/Terms of Service \(version 2026-10-01\)/));
+    // PV-383: the sharing tick starts empty and the order waits for it.
+    expect(screen.getByLabelText(/contact details are shared with the registrar/)).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    await user.click(screen.getByLabelText(/contact details are shared with the registrar/));
     await user.click(place);
 
     expect(await screen.findByText('Order PXO-2026-000001')).toBeInTheDocument();
     expect(screen.getByText(/nothing is charged and no domain is registered until you pay/)).toBeInTheDocument();
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/^[a-f0-9]{32}$/);
-    expect(bodies[0]).toEqual({ review_id: ID, accept_terms: true });
+    expect(bodies[0]).toEqual({ review_id: ID, accept_terms: true, contact_consent: true });
   });
 
   it('blocks taken and premium names and offers to remove them', async () => {
@@ -121,12 +125,13 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
 
     await user.click(await screen.findByLabelText(/Terms of Service/));
+    await user.click(screen.getByLabelText(/contact details are shared with the registrar/));
     expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
     await user.click(screen.getByLabelText(/billing address is in GH/));
     await user.click(screen.getByRole('button', { name: /Place order/ }));
 
     expect(await screen.findByText(/A price changed since you started/)).toBeInTheDocument();
-    expect(body).toEqual({ review_id: ID, accept_terms: true, confirm_billing_country: true });
+    expect(body).toEqual({ review_id: ID, accept_terms: true, contact_consent: true, confirm_billing_country: true });
   });
 
   it('keeps every line private unless the customer opts out, and needs consent to publish (PV-102 to PV-104)', async () => {
@@ -152,6 +157,7 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(screen.getAllByText('Your organisation name and country stay public.')).toHaveLength(1);
     expect(screen.queryByLabelText('Privacy Protection Enabled for paxofi-test.ng')).toBeNull();
     await user.click(screen.getByLabelText(/Terms of Service/));
+    await user.click(screen.getByLabelText(/contact details are shared with the registrar/));
     const place = screen.getByRole('button', { name: /Place order/ });
     expect(place).toBeDisabled();
     expect(screen.getByLabelText(/published in the public WHOIS for paxofi-test.net\./)).not.toBeChecked();
@@ -162,7 +168,7 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     await user.click(place);
 
     expect(await screen.findByText('Order PXO-2026-000002')).toBeInTheDocument();
-    expect(body).toEqual({ review_id: ID, accept_terms: true, whois_public: ['paxofi-test.com', 'paxofi-test.net'], whois_public_consent: true });
+    expect(body).toEqual({ review_id: ID, accept_terms: true, contact_consent: true, whois_public: ['paxofi-test.com', 'paxofi-test.net'], whois_public_consent: true });
   });
 
   it('ignores malformed reviews', () => {

@@ -192,7 +192,7 @@ final class CheckoutTest extends TestCase
         self::assertSame(1_650_000, $review['subtotal'], 'only available lines count');
 
         $this->expectExceptionObject(new CheckoutRefused(CheckoutRefused::REVIEW_BLOCKED));
-        $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+        $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
     }
 
     public function testPlacesOneOrderEmptiesTheCartLocksTheCurrencyAndAudits(): void
@@ -200,7 +200,7 @@ final class CheckoutTest extends TestCase
         $this->cart(self::ALICE, 'paxofi-test.com', 'paxofi-test.ng');
         $id = $this->readyReview();
 
-        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
 
         self::assertFalse($placed['replayed']);
         self::assertSame('PXO-2026-000001', $placed['order_number']);
@@ -216,6 +216,7 @@ final class CheckoutTest extends TestCase
         self::assertTrue($this->billing->find(self::ALICE)?->currencyLocked());
         self::assertSame([], (new DomainCart($this->redis, $this->quotes(), $this->limiter))->domains(self::ALICE));
         self::assertSame([AuditEventType::ORDER_PLACED], $this->audit->types());
+        self::assertTrue($this->audit->events[0]->details['contact_consent'] ?? null, 'PV-383');
 
         $this->expectExceptionObject(new CheckoutRefused(CheckoutRefused::REVIEW_NOT_FOUND));
         $this->checkout()->review(self::ALICE, $id);
@@ -241,7 +242,7 @@ final class CheckoutTest extends TestCase
         ];
         foreach ($refusals as $i => [$public, $consent, $reason]) {
             try {
-                $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY . $i, AuditFixtures::client(), $public, $consent);
+                $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY . $i, AuditFixtures::client(), $public, $consent, contactConsent: true);
                 self::fail('placed: ' . $reason);
             } catch (CheckoutRefused $e) {
                 self::assertSame($reason, $e->reason);
@@ -249,7 +250,7 @@ final class CheckoutTest extends TestCase
         }
         self::assertCount(0, $this->orders->orders, 'nothing was placed');
 
-        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.com'], true);
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.com'], true, contactConsent: true);
         $order = $this->orders->orders[$placed['order_id']];
         self::assertSame([WhoisPrivacy::Public, WhoisPrivacy::Private], array_map(static fn ($l): WhoisPrivacy => $l->privacy, $order->lines));
         self::assertEquals($this->clock->now(), $order->lines[0]->publicConsentAt, 'PV-T69: the consent time is on the public line');
@@ -270,12 +271,12 @@ final class CheckoutTest extends TestCase
         self::assertSame([false], array_column($this->checkout()->review(self::ALICE, $id)['lines'], 'privacy_offered'));
 
         try {
-            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
             self::fail('placed private');
         } catch (CheckoutRefused $e) {
             self::assertSame(CheckoutRefused::WHOIS_PRIVACY_UNAVAILABLE, $e->reason);
         }
-        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.com'], true);
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), ['paxofi-test.com'], true, contactConsent: true);
         self::assertSame(WhoisPrivacy::Public, $this->orders->orders[$placed['order_id']]->lines[0]->privacy);
     }
 
@@ -283,8 +284,8 @@ final class CheckoutTest extends TestCase
     {
         $this->cart(self::ALICE, 'paxofi-test.com');
         $id = $this->readyReview();
-        $first = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
-        $again = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+        $first = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
+        $again = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
 
         self::assertTrue($again['replayed']);
         self::assertSame($first['order_id'], $again['order_id']);
@@ -293,7 +294,7 @@ final class CheckoutTest extends TestCase
         $this->cart(self::ALICE, 'paxofi-test.ng');
         $other = $this->readyReview();
         $this->expectExceptionObject(new CheckoutRefused(CheckoutRefused::KEY_REUSED));
-        $this->checkout()->place(self::ALICE_ID, self::ALICE, $other, true, false, self::KEY, AuditFixtures::client());
+        $this->checkout()->place(self::ALICE_ID, self::ALICE, $other, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
     }
 
     public function testAPriceChangeAfterTheReviewStopsTheOrder(): void
@@ -303,7 +304,7 @@ final class CheckoutTest extends TestCase
         $this->costs['com'] = 1300;
 
         try {
-            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
             self::fail('a changed price must stop the order');
         } catch (CheckoutRefused $e) {
             self::assertSame(CheckoutRefused::PRICE_CHANGED, $e->reason);
@@ -319,7 +320,7 @@ final class CheckoutTest extends TestCase
         $this->taxes->add(new TaxRate('NG', 'VAT', new BasisPoints(1000)), $this->clock->now(), 'staff');
 
         try {
-            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
             self::fail('a changed tax must stop the order');
         } catch (CheckoutRefused $e) {
             self::assertSame(CheckoutRefused::PRICE_CHANGED, $e->reason);
@@ -333,7 +334,7 @@ final class CheckoutTest extends TestCase
         $id = $this->readyReview();
         $this->billTo(self::BOB, 'NG');
 
-        foreach ([fn () => $this->checkout()->review(self::BOB, $id), fn () => $this->checkout()->place(self::BOB_ID, self::BOB, $id, true, false, self::KEY, AuditFixtures::client())] as $call) {
+        foreach ([fn () => $this->checkout()->review(self::BOB, $id), fn () => $this->checkout()->place(self::BOB_ID, self::BOB, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true)] as $call) {
             try {
                 $call();
                 self::fail('another account must not see the review');
@@ -381,16 +382,23 @@ final class CheckoutTest extends TestCase
             [self::ALICE_ID, true, str_repeat('k', 16) . '<x>', CheckoutRefused::KEY_INVALID],
         ] as [$identity, $terms, $key, $reason]) {
             try {
-                $this->checkout()->place($identity, self::ALICE, $id, $terms, false, $key, AuditFixtures::client());
+                $this->checkout()->place($identity, self::ALICE, $id, $terms, false, $key, AuditFixtures::client(), contactConsent: true);
                 self::fail('must be refused: ' . $reason);
             } catch (CheckoutRefused $e) {
                 self::assertSame($reason, $e->reason);
             }
         }
+        // PV-383: no agreement to share the contact details, no order.
+        try {
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            self::fail('placed without the contact consent');
+        } catch (CheckoutRefused $e) {
+            self::assertSame(CheckoutRefused::CONTACT_CONSENT_REQUIRED, $e->reason);
+        }
         // CD-30: the postcode is checked again at placement.
         $this->billing->save(self::ALICE, BillingDetails::stored('Test Person', null, '1 Test Street', null, 'Ikeja', 'Lagos', null, 'NG', '+2348000000000', null), Currency::NGN, $this->clock->now());
         try {
-            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
             self::fail('placed without a postcode');
         } catch (CheckoutRefused $e) {
             self::assertSame(CheckoutRefused::POSTCODE_REQUIRED, $e->reason);
@@ -410,12 +418,12 @@ final class CheckoutTest extends TestCase
         self::assertSame(0, $review['tax']['amount']);
 
         try {
-            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client());
+            $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, false, self::KEY, AuditFixtures::client(), contactConsent: true);
             self::fail('confirmation required');
         } catch (CheckoutRefused $e) {
             self::assertSame(CheckoutRefused::COUNTRY_CONFIRMATION, $e->reason);
         }
-        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, true, self::KEY, AuditFixtures::client());
+        $placed = $this->checkout()->place(self::ALICE_ID, self::ALICE, $id, true, true, self::KEY, AuditFixtures::client(), contactConsent: true);
         $order = $this->orders->orders[$placed['order_id']];
         self::assertTrue($order->flaggedForReview);
         self::assertSame('NG', $order->visitorCountry);

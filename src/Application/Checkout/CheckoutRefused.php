@@ -17,6 +17,8 @@ final class CheckoutRefused extends \RuntimeException
     public const string REVIEW_PENDING = 'review_pending';
     public const string REVIEW_BLOCKED = 'review_blocked';
     public const string TERMS_REQUIRED = 'terms_not_accepted';
+    /** PV-383: the customer has not agreed to their contact details going to the registrar and registry. */
+    public const string CONTACT_CONSENT_REQUIRED = 'contact_consent_required';
     public const string COUNTRY_CONFIRMATION = 'billing_country_confirmation_required';
     public const string PRICE_CHANGED = 'price_changed';
     public const string KEY_INVALID = 'idempotency_key_invalid';

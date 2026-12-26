@@ -111,7 +111,7 @@ final class DomainTransfersControllerTest extends TestCase
     /** @return array<string, mixed> */
     private static function body(): array
     {
-        return ['domain' => 'example.com', 'auth_code' => self::CODE, 'privacy' => 'private', 'accept_terms' => true];
+        return ['domain' => 'example.com', 'auth_code' => self::CODE, 'privacy' => 'private', 'accept_terms' => true, 'contact_consent' => true];
     }
 
     public function testASessionAndCsrfAreNeededAndTheCodeIsNeverEchoed(): void
@@ -142,6 +142,11 @@ final class DomainTransfersControllerTest extends TestCase
         self::assertSame(422, $bad->status());
         self::assertStringContainsString('validation_failed', $bad->body());
         self::assertStringNotContainsString('short', $bad->body());
+        // PV-383: left out counts as not agreed; anything but a boolean is malformed.
+        $silent = $this->post($session, array_diff_key(self::body(), ['contact_consent' => true]), key: 'transfer-key-0000003');
+        self::assertSame(422, $silent->status());
+        self::assertStringContainsString('contact_consent_required', $silent->body());
+        self::assertSame(400, $this->post($session, ['contact_consent' => 'yes'] + self::body())->status());
         $unknown = $this->post($session, ['domain' => 'example.io'] + self::body(), key: 'transfer-key-0000002');
         self::assertSame(422, $unknown->status());
         self::assertStringContainsString('transfer_unavailable', $unknown->body());

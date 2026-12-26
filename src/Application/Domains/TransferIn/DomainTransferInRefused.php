@@ -14,6 +14,8 @@ final class DomainTransferInRefused extends \RuntimeException
     public const string UNAVAILABLE = 'transfer_unavailable';
     public const string ALREADY_WITH_US = 'already_with_us';
     public const string PENDING = 'transfer_pending';
+    /** PV-383: no agreement to contact details going to the registrar and registry. */
+    public const string CONTACT_CONSENT_REQUIRED = 'contact_consent_required';
     public const string TERMS_REQUIRED = 'terms_not_accepted';
     public const string CONSENT_REQUIRED = 'whois_consent_required';
     public const string PRIVACY_UNAVAILABLE = 'whois_privacy_unavailable';
