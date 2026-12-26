@@ -39,14 +39,14 @@ interface HostingServiceStore
     /**
      * The account's paid hosting, newest first; one being set up has no ID or a creating state.
      *
-     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool}>
+     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null}>
      */
     public function listFor(string $accountId): array;
 
     /**
      * For staff, newest first; `$domain` narrows to names that start with it.
      *
-     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable}>
+     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool}>
      */
     public function search(string $domain, int $limit): array;
 }

@@ -351,7 +351,7 @@ final readonly class MysqlOrderStore implements OrderStore
         foreach ($this->repository->fetchAll(
             // PV-66: a line registered by the staging simulator says so; never set in production (PV-16).
             // PV-109: the WHOIS choice as registered: a staff switch to private wins, and no choice means private.
-            'SELECT l.domain, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated,
+            'SELECT l.domain, l.kind, l.years, l.price_minor, l.tax_minor, l.total_minor, l.renewal_price_minor, COALESCE(d.simulated, 0) AS simulated,
                     CASE WHEN p.order_id IS NOT NULL THEN \'private\' ELSE l.whois_privacy END AS whois_privacy, h.plan_name, h.cycle
              FROM order_lines l LEFT JOIN domains d ON d.order_id = l.order_id AND d.line_no = l.line_no
              LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
@@ -368,7 +368,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'renewal_price' => Row::int($row, 'renewal_price_minor'),
                 'simulated' => Row::int($row, 'simulated') === 1,
                 'whois_privacy' => WhoisPrivacy::ofStored(is_string($row['whois_privacy'] ?? null) ? $row['whois_privacy'] : null)->value,
-                'hosting' => is_string($row['plan_name'] ?? null) ? ['plan' => $row['plan_name'], 'cycle' => Row::string($row, 'cycle')] : null,
+                'hosting' => is_string($row['plan_name'] ?? null) ? ['plan' => $row['plan_name'], 'cycle' => Row::string($row, 'cycle'), 'change' => Row::string($row, 'kind') === 'hosting_change'] : null,
             ];
         }
 

@@ -9,6 +9,7 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\Ledger;
 use PaxofiCloud\Application\Contracts\OrderCompensationStore;
+use PaxofiCloud\Application\Contracts\PlanChangeCredits;
 use PaxofiCloud\Application\Contracts\RefundPayoutStore;
 use PaxofiCloud\Application\Contracts\RefundStore;
 use PaxofiCloud\Application\Payments\Compensation;
@@ -54,7 +55,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * order and change a refund only from the state they expect, so a second
  * worker or a late answer changes nothing (PT-51).
  */
-final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore, OrderCompensationStore
+final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore, OrderCompensationStore, PlanChangeCredits
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
     /** PY-31: a refund is sent to the gateway at most this many times. */
@@ -340,7 +341,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             'order_number' => Row::string($r, 'order_number'),
             'requested_by' => self::nullableString($r, 'requested_by'),
             'requested_by_name' => self::nullableString($r, 'requested_by_name') ?? self::AUTOMATIC_REQUESTER,
-            'automatic' => Row::string($r, 'requested_via') === 'compensation',
+            'automatic' => Row::string($r, 'requested_via') !== 'staff',
             'requested_at' => self::atom(Row::string($r, 'requested_at')),
             'approved_by_name' => self::nullableString($r, 'approved_by_name'),
             'approved_at' => self::nullableAtom($r, 'approved_at'),
@@ -555,6 +556,56 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         );
 
         return new Compensation($orderId, $accountId, CompensationOutcome::Requested, null, $refund);
+    }
+
+    /**
+     * RC-6: part of a paid invoice goes to account credit because the hosting
+     * it paid for moved to a smaller plan. The same locks, limits, approval
+     * rule and credit note as any refund to credit.
+     */
+    public function creditPlanChange(string $refundId, string $invoiceId, int $amountMinor, \DateTimeImmutable $now): RefundOutcome
+    {
+        /** @var RefundOutcome */
+        return $this->transactions->transaction(function () use ($refundId, $invoiceId, $amountMinor, $now): RefundOutcome {
+            $attempt = $this->repository->fetchAll(
+                "SELECT a.id, a.account_id, a.invoice_id, a.state, a.paid_minor, a.paid_currency, a.surcharge_minor FROM payment_attempts a
+                 WHERE a.invoice_id = :invoice AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.source_key = CONCAT('payment:', a.id)) FOR UPDATE",
+                ['invoice' => $invoiceId],
+            )[0] ?? null;
+            $invoice = $this->repository->fetchAll('SELECT account_id, currency, total_minor FROM invoices WHERE id = :id FOR UPDATE', ['id' => $invoiceId])[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
+            if ($this->repository->fetchAll('SELECT id FROM refunds WHERE id = :id FOR SHARE', ['id' => $refundId]) !== []) {
+                $row = $this->refundRow($refundId, false);
+
+                return self::outcome($row, RefundState::from(Row::string($row, 'state')));
+            }
+            $currency = Currency::fromCode(Row::string($invoice, 'currency'));
+            if ($attempt !== null) {
+                if ($this->refundableCurrency($attempt) !== $currency) {
+                    throw new RefundRefused(RefundRefused::NOT_REFUNDABLE);
+                }
+                $before = $this->liveRefunds(Row::string($attempt, 'id'), null);
+                $this->checkRefundable(Row::int($attempt, 'paid_minor'), $before, $amountMinor);
+            } elseif ($this->paidFromCredit($invoiceId)) {
+                $before = array_sum($this->returnedSoFar($invoiceId, null));
+                $this->checkRefundable(Row::int($invoice, 'total_minor'), $before, $amountMinor);
+            } else {
+                throw new RefundRefused(RefundRefused::NOT_REFUNDABLE);
+            }
+            $needsApproval = RefundPolicy::needsApproval($currency, $before, $amountMinor);
+            $at = self::utc($now);
+            $this->connection->execute(
+                "INSERT INTO refunds (id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, note, needs_approval,
+                     requested_by, requested_via, requested_at, state_changed_at)
+                 VALUES (:id, :account, :attempt, :invoice, 'credit', 'pending_approval', :amount, :currency, :reason, NULL, :needs, NULL, 'plan_change', :at, :changed)",
+                [
+                    'id' => $refundId, 'account' => Row::string($invoice, 'account_id'), 'attempt' => $attempt === null ? null : Row::string($attempt, 'id'), 'invoice' => $invoiceId,
+                    'amount' => $amountMinor, 'currency' => $currency->value, 'reason' => RefundReason::PlanChange->value, 'needs' => $needsApproval ? 1 : 0, 'at' => $at, 'changed' => $at,
+                ],
+            );
+            $row = $this->refundRow($refundId, false);
+
+            return $needsApproval ? self::outcome($row, RefundState::PendingApproval) : $this->settleApproval($row, $attempt, null, $now);
+        });
     }
 
     /** AR-1: the invoice was paid from account credit (its one `credit_applied` entry). */

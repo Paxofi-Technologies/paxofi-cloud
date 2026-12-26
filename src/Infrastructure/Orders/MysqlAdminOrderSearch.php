@@ -228,8 +228,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
                 'failure_reason' => self::nullableString($r, 'failure_reason'),
                 'requested_at' => self::time(Row::string($r, 'requested_at')),
                 'completed_at' => ($completedAt = self::nullableString($r, 'completed_at')) === null ? null : self::time($completedAt),
-                // PV-40: an automatic refund of undelivered lines.
-                'automatic' => Row::string($r, 'requested_via') === 'compensation',
+                // PV-40: an automatic refund: undelivered lines, or a smaller hosting plan.
+                'automatic' => Row::string($r, 'requested_via') !== 'staff',
             ], $this->repository->fetchAll(
                 'SELECT r.id, a.reference, r.state, r.destination, r.reason, r.amount_minor, r.currency, cn.id AS credit_note_id, cn.number AS credit_note_number,
                         r.failure_reason, r.requested_at, r.completed_at, r.requested_via

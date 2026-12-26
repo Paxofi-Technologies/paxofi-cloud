@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
+use PaxofiCloud\Domain\Hosting\PackageLimits;
 
 /** A hosting server that keeps accounts in memory and fails when told to. */
 final class ScriptedHostingAccounts implements HostingAccounts
@@ -29,6 +30,10 @@ final class ScriptedHostingAccounts implements HostingAccounts
     public int $takenNames = 0;
     /** Null: the server names something outside the bounds. */
     public ?HostingUsage $usage = null;
+    /** @var array<string, PackageLimits> by package */
+    public array $packages = [];
+    /** True: the package is changed before changePackage() fails (a lost answer). */
+    public bool $changesAnyway = false;
 
     public function simulated(): bool
     {
@@ -64,6 +69,23 @@ final class ScriptedHostingAccounts implements HostingAccounts
         $this->calling('usage:' . $userName);
 
         return $this->usage ?? throw new \InvalidArgumentException('out of range');
+    }
+
+    public function packageLimits(HostingServer $server, string $package): PackageLimits
+    {
+        $this->calling('limits:' . $package);
+
+        return $this->packages[$package] ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
+    }
+
+    public function changePackage(HostingServer $server, string $userName, string $package): void
+    {
+        $changed = new FoundHostingAccount(($this->accounts[$userName] ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED))->domain, $package);
+        if ($this->changesAnyway) {
+            $this->accounts[$userName] = $changed;
+        }
+        $this->calling('change:' . $package);
+        $this->accounts[$userName] = $changed;
     }
 
     public function startCertificateCheck(HostingServer $server, string $userName): void

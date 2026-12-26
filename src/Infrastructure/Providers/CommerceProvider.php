@@ -45,12 +45,14 @@ use PaxofiCloud\Application\Hosting\HostingCart;
 use PaxofiCloud\Application\Hosting\HostingCheckout;
 use PaxofiCloud\Application\Hosting\HostingDomains;
 use PaxofiCloud\Application\Hosting\HostingOffers;
+use PaxofiCloud\Application\Hosting\HostingPlanChanges;
 use PaxofiCloud\Http\Controllers\CartController;
 use PaxofiCloud\Http\Controllers\CustomerHostingController;
 use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
@@ -116,6 +118,7 @@ use PaxofiCloud\Http\Controllers\CatalogueController;
 use PaxofiCloud\Http\Controllers\DomainCheckController;
 use PaxofiCloud\Http\Controllers\DomainPricesController;
 use PaxofiCloud\Http\Controllers\DomainSearchController;
+use PaxofiCloud\Http\Controllers\HostingPlanChangeController;
 use PaxofiCloud\Application\Domains\DomainPriceList;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
 use PaxofiCloud\Application\Domains\DomainSearch;
@@ -207,6 +210,25 @@ final class CommerceProvider implements Provider
             Resolve::get($c, HostingDomains::class),
             Resolve::get($c, Sessions::class),
         ));
+        // Changing plan (HO-40 to HO-43): prices and orders here; the provider worker checks and applies.
+        $container->singleton(HostingPlanChangeController::class, static function (Container $c): HostingPlanChangeController {
+            $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
+            [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+
+            return new HostingPlanChangeController(new HostingPlanChanges(
+                new MysqlHostingPlanChangeStore($connection, $repository, $transactions),
+                Resolve::get($c, HostingOffers::class),
+                new MysqlHostingServerStore($connection, $repository, $transactions),
+                new MysqlBillingStore($connection, $repository),
+                new MysqlTaxRateStore($connection, $repository),
+                Resolve::get($c, MysqlOrderStore::class),
+                new MysqlNamedLock($repository),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                is_string($terms) ? $terms : '',
+            ), Resolve::get($c, Sessions::class));
+        });
         // My hosting (HO-16): the web tier asks and hands over a sealed link; only the worker calls a server.
         $container->singleton(CustomerHostingController::class, static fn (Container $c): CustomerHostingController => new CustomerHostingController(
             new CustomerHosting(

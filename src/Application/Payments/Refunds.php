@@ -72,7 +72,7 @@ final readonly class Refunds
         return [
             'can_approve' => $principal->can(Permission::RefundApprove),
             'threshold_minor' => RefundPolicy::THRESHOLD_MINOR,
-            'reasons' => array_map(static fn (RefundReason $r): array => ['code' => $r->value, 'label' => $r->label()], RefundReason::cases()),
+            'reasons' => array_map(static fn (RefundReason $r): array => ['code' => $r->value, 'label' => $r->label()], RefundReason::forStaff()),
             'refunds' => array_map(static function (array $row) use ($staffId): array {
                 $row['mine'] = $row['requested_by'] === $staffId;
                 unset($row['requested_by']);
@@ -94,7 +94,7 @@ final readonly class Refunds
         $reference = is_string($input['payment_reference']) ? PaymentReference::tryFrom($input['payment_reference']) : null;
         $amount = $input['amount_minor'];
         $destination = is_string($input['destination']) ? RefundDestination::tryFrom($input['destination']) : null;
-        $reason = is_string($input['reason']) ? RefundReason::tryFrom($input['reason']) : null;
+        $reason = is_string($input['reason']) ? RefundReason::tryFromStaff($input['reason']) : null;
         $note = $input['note'];
         if ($reference === null || !is_int($amount) || $amount <= 0 || $amount > 10_000_000_000_000 || $destination === null || $reason === null
             || ($note !== null && !is_string($note))) {
@@ -184,7 +184,7 @@ final readonly class Refunds
 
         $gateway = is_string($input['gateway']) ? Gateway::tryFrom($input['gateway']) : null;
         $gatewayRefundId = $input['gateway_refund_id'];
-        $reason = is_string($input['reason']) ? RefundReason::tryFrom($input['reason']) : null;
+        $reason = is_string($input['reason']) ? RefundReason::tryFromStaff($input['reason']) : null;
         $note = $input['note'];
         if ($gateway === null || !is_string($gatewayRefundId) || preg_match('/^[1-9][0-9]{0,19}$/D', $gatewayRefundId) !== 1 || $reason === null
             || ($note !== null && !is_string($note))) {

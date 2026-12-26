@@ -97,6 +97,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS external_refunds');
         $pdo->exec('DROP TABLE IF EXISTS external_refund_checks');
         $pdo->exec('DROP TABLE IF EXISTS credit_notes');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_plan_change_credits');
         $pdo->exec('DROP TABLE IF EXISTS refunds');
         $pdo->exec('DROP TABLE IF EXISTS gateway_events');
         $pdo->exec('DROP TABLE IF EXISTS payment_attempts');
@@ -109,6 +110,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS hosting_open_requests');
         $pdo->exec('DROP TABLE IF EXISTS hosting_simulated_accounts');
         $pdo->exec('DROP TABLE IF EXISTS hosting_service_readings');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_plan_changes');
         $pdo->exec('DROP TABLE IF EXISTS hosting_services');
         $pdo->exec('DROP TABLE IF EXISTS order_line_hosting');
         $pdo->exec('DROP TABLE IF EXISTS order_lines');

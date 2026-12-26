@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
+use PaxofiCloud\Domain\Hosting\PackageLimits;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 
 /** One breaker per hosting server, so a server that is down stops only its own calls (THREAT-MODEL-HOSTING.md HO-11, H-09). */
@@ -53,6 +54,20 @@ final readonly class CircuitBreakingHostingAccounts implements HostingAccounts
     public function usage(HostingServer $server, string $userName): HostingUsage
     {
         return $this->call($server, fn (): HostingUsage => $this->accounts->usage($server, $userName));
+    }
+
+    public function packageLimits(HostingServer $server, string $package): PackageLimits
+    {
+        return $this->call($server, fn (): PackageLimits => $this->accounts->packageLimits($server, $package));
+    }
+
+    public function changePackage(HostingServer $server, string $userName, string $package): void
+    {
+        $this->call($server, function () use ($server, $userName, $package): null {
+            $this->accounts->changePackage($server, $userName, $package);
+
+            return null;
+        });
     }
 
     public function startCertificateCheck(HostingServer $server, string $userName): void

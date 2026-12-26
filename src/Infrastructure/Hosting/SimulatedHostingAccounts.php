@@ -14,13 +14,15 @@ use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
+use PaxofiCloud\Domain\Hosting\PackageLimits;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
  * The accounts of the staging hosting server, kept in our database
  * (THREAT-MODEL-HOSTING.md HO-6). To try the difficult cases, a domain
  * starting with simulate-lost is created but the answer is lost,
- * simulate-refused is refused, and simulate-differs gets another package.
+ * simulate-refused is refused, and simulate-differs gets another package. One
+ * starting with simulate-full uses more than the smallest package allows.
  */
 final readonly class SimulatedHostingAccounts implements HostingAccounts
 {
@@ -30,6 +32,9 @@ final readonly class SimulatedHostingAccounts implements HostingAccounts
     public const string LOST = 'simulate-lost';
     public const string REFUSED = 'simulate-refused';
     public const string DIFFERS = 'simulate-differs';
+    public const string FULL = 'simulate-full';
+    /** Disk space in MB. */
+    private const array PACKAGES = ['paxofi_starter' => 10_240, 'paxofi_business' => 51_200, 'paxofi_pro' => 102_400];
 
     public function __construct(private Connection $connection, private Repository $repository, private Clock $clock, string $appEnv)
     {
@@ -88,13 +93,33 @@ final readonly class SimulatedHostingAccounts implements HostingAccounts
 
     public function usage(HostingServer $server, string $userName): HostingUsage
     {
-        if ($this->find($server, $userName) === null) {
-            throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
-        }
+        $account = $this->find($server, $userName) ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
         // Made up, but the same each time for one account.
         $seed = (int) hexdec(substr(hash('sha256', $userName), 0, 7));
 
-        return new HostingUsage(200 + $seed % 4_000, 10_240, 500 + $seed % 20_000, null, 1 + $seed % 6, 1 + $seed % 3, self::ADDRESS);
+        return new HostingUsage((str_starts_with($account->domain, self::FULL) ? 20_000 : 200) + $seed % 4_000, self::PACKAGES[$account->package] ?? null, 500 + $seed % 20_000, null, 1 + $seed % 6, 1 + $seed % 3, self::ADDRESS);
+    }
+
+    public function packageLimits(HostingServer $server, string $package): PackageLimits
+    {
+        self::answers($server);
+
+        return new PackageLimits(self::PACKAGES[$package] ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED), null, null, null);
+    }
+
+    public function changePackage(HostingServer $server, string $userName, string $package): void
+    {
+        $account = $this->find($server, $userName);
+        if ($account === null || !isset(self::PACKAGES[$package])) {
+            throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
+        }
+        $this->connection->execute(
+            'UPDATE hosting_simulated_accounts SET package = :package WHERE server_id = :server AND user_name = :user',
+            ['package' => $package, 'server' => $server->id, 'user' => $userName],
+        );
+        if (str_starts_with($account->domain, self::LOST)) {
+            throw new HostingServerUnreadable(HostingServerUnreadable::UNREACHABLE);
+        }
     }
 
     public function startCertificateCheck(HostingServer $server, string $userName): void

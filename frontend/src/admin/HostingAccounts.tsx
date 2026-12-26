@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchHostingAccounts, type HostingAccount } from './adminApi';
+import { JOB_CODE_TEXT } from './Orders';
 
 const STATES: Record<string, { tone: Tone; label: string }> = {
   creating: { tone: 'info', label: 'Being set up' },
@@ -10,6 +11,15 @@ const STATES: Record<string, { tone: Tone; label: string }> = {
   suspended: { tone: 'warning', label: 'Suspended' },
   terminated: { tone: 'neutral', label: 'Ended' },
   abandoned: { tone: 'neutral', label: 'Not created' },
+};
+
+/** HO-41, HO-43: how far a change of plan is. */
+const CHANGE_STATES: Record<string, string> = {
+  checking: 'checking that it fits',
+  fits: 'waiting for the customer to confirm',
+  ordered: 'waiting for payment, or being applied',
+  applying: 'being applied',
+  crediting: 'credit being booked',
 };
 
 /** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Read only; staff cannot open a customer's cPanel here. */
@@ -94,7 +104,16 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
                           <Badge tone={state.tone}>{state.label}</Badge> {a.simulated && <Badge tone="neutral">Test</Badge>}
                         </td>
                         <td role="cell" data-label="Plan">
-                          {a.plan}
+                          <div>
+                            {a.plan}
+                            {a.change !== null && (
+                              <div className="pc-small pc-muted">
+                                Changing to {a.change.plan}: {CHANGE_STATES[a.change.state] ?? a.change.state}
+                                {a.change.code !== null && `. ${JOB_CODE_TEXT[a.change.code] ?? a.change.code}`}
+                              </div>
+                            )}
+                            {a.creditStuck && <Badge tone="danger">Credit for a smaller plan not booked: refund it by hand</Badge>}
+                          </div>
                         </td>
                         <td role="cell" data-label="Server">
                           {a.server}

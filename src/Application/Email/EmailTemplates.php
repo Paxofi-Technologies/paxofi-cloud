@@ -155,7 +155,7 @@ final readonly class EmailTemplates
     /** Report sources the delivery alert can name. */
     private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
     /** Provisioning PV-43: job kinds in plain words. */
-    private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in', 'hosting_create' => 'web hosting'];
+    private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in', 'hosting_create' => 'web hosting', 'hosting_change' => 'change of hosting plan'];
     /** Provisioning PV-55: registrars that have a circuit breaker. */
     private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)', OrderScope::GO54_NIGERIAN => 'go54 (Whogohost), Nigerian extensions', 'namecheap' => 'Namecheap', 'dynadot' => 'Dynadot', 'spaceship' => 'Spaceship'];
 
@@ -1583,7 +1583,7 @@ final readonly class EmailTemplates
         $reason = RefundReason::tryFrom($parameters['reason'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown refund reason.');
         $actor = trim($parameters['actor_name'] ?? '');
         $actor = $actor === '' ? (str_starts_with($event, 'payout_') ? 'none (the payments worker)'
-            : (($parameters['automatic'] ?? '') === '1' ? 'none (automatic refund of lines that could not be delivered)' : 'not recorded')) : self::personName($actor);
+            : (($parameters['automatic'] ?? '') === '1' ? (($parameters['reason'] ?? '') === RefundReason::PlanChange->value ? 'none (the customer moved to a smaller plan)' : 'none (automatic refund of lines that could not be delivered)') : 'not recorded')) : self::personName($actor);
         $link = $this->adminUrl . '/refunds';
         $lead = "A refund of {$amount} for invoice {$invoice} {$what}. Staff member: {$actor}.";
         $text = <<<TXT
