@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, GatewayLogo } from '../components';
 import { formatMoney } from '../lib/money';
 import {
-  fetchPayment,
   fetchPaymentOptions,
-  FAILURE_TEXT,
   GATEWAY_LABELS,
-  isCheckoutUrl,
   newIdempotencyKey,
+  openCheckout,
   startPayment,
   type Gateway,
   type PaymentOptions,
@@ -22,9 +20,6 @@ export interface PayPanelProps {
   /** Milliseconds between checks while the gateway page is prepared. */
   pollMs?: number;
 }
-
-const POLL_LIMIT = 30;
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Pay an unpaid invoice (PY-5, PY-6, PY-17). Offers only the gateways the
@@ -53,31 +48,9 @@ export function PayPanel({ orderId, csrfToken, fetchImpl, navigate = (url) => wi
     setBusy(gateway);
     setProblem(null);
     const started = await startPayment(csrfToken, orderId, gateway, newIdempotencyKey(), fetchImpl);
-    if (started.kind === 'error') {
-      if (active.current) {
-        setProblem(started.message);
-        setBusy(null);
-      }
-      return;
-    }
-    for (let i = 0; i < POLL_LIMIT && active.current; i++) {
-      const payment = await fetchPayment(started.paymentId, fetchImpl);
-      if (payment !== null && payment !== 'not_found') {
-        if (payment.state === 'pending' && payment.checkoutUrl !== null && isCheckoutUrl(payment.checkoutUrl)) {
-          navigate(payment.checkoutUrl);
-          return;
-        }
-        if (payment.state === 'failed') {
-          const reason = payment.failureReason !== null ? FAILURE_TEXT[payment.failureReason] : undefined;
-          setProblem(`${GATEWAY_LABELS[gateway]} could not open its payment page.${reason ? ` ${reason}` : ''} Try again or choose another payment method.`);
-          setBusy(null);
-          return;
-        }
-      }
-      await wait(pollMs);
-    }
-    if (active.current) {
-      setProblem('The payment page is taking longer than usual. Please try again in a minute.');
+    const failed = started.kind === 'error' ? started.message : await openCheckout(started.paymentId, gateway, { fetchImpl, navigate, pollMs, isActive: () => active.current });
+    if (failed !== null && active.current) {
+      setProblem(failed);
       setBusy(null);
     }
   }

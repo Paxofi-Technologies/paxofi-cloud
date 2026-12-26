@@ -149,6 +149,18 @@ final class CreditTopUpIntegrationTest extends IntegrationTestCase
         self::assertSame(1_000_000, $this->ledger->balance(LedgerAccount::ClearingPaystack, Currency::NGN));
         self::assertSame(0, $this->credit->available(self::BOB, Currency::NGN));
         self::assertSame(1, self::column("SELECT COUNT(*) FROM journal_entries WHERE kind = 'credit_topup'"));
+
+        $open = $this->topUp(200_000, at: $this->now->modify('+1 minute'));
+        $this->topUps->create($open);
+        $failed = $this->topUp(300_000);
+        $this->topUps->create($failed);
+        $this->attempts->markFailed($failed->attemptId, 'gateway_down', $this->now);
+        self::assertSame(
+            [['PXT-2026-000002', 'open', 200_000, 0], ['PXT-2026-000001', 'added', 1_000_000, 25_381]],
+            array_map(static fn (array $r): array => [$r['number'], $r['state'], $r['credit'], $r['fee']], $this->topUps->recent(self::ALICE, 50)),
+            'TF-8: Billing lists what was paid or is open, not what came to nothing',
+        );
+        self::assertSame([], $this->topUps->recent(self::BOB, 50));
     }
 
     public function testADifferentAmountAddsNoCredit(): void

@@ -132,6 +132,9 @@ final readonly class PaymentVerifier
                 'currency' => strtolower($paid->currency->value),
             ],
         );
+        if ($result === 'topped_up') {
+            $this->notices->toppedUp($attempt);
+        }
         if ($result === 'credited') {
             // PY-12: real money for an invoice that is no longer unpaid; Billing follows up.
             $this->logger->warning('payments.credited_to_account', ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value]);

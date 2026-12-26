@@ -374,7 +374,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
     public function noticeDetails(string $attemptId): ?array
     {
         $row = $this->repository->fetchAll(
-            "SELECT COALESCE(i.number, t.number) AS number, o.email, o.full_name FROM payment_attempts a
+            "SELECT COALESCE(i.number, t.number) AS number, a.surcharge_minor, o.email, o.full_name FROM payment_attempts a
              LEFT JOIN invoices i ON i.id = a.invoice_id
              LEFT JOIN credit_topups t ON t.id = a.topup_id
              LEFT JOIN account_members m ON m.account_id = a.account_id AND m.role = 'owner'
@@ -390,6 +390,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
 
         return [
             'invoice_number' => Row::string($row, 'number'),
+            'fee_minor' => Row::int($row, 'surcharge_minor'),
             'owner_email' => is_string($email) && $email !== '' ? $email : null,
             'owner_name' => is_string($name) ? $name : '',
         ];

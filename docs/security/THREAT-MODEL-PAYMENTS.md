@@ -272,6 +272,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
 | 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-13, R-14), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
 | 2026-12-26 | Section 18 approved by the CEO with the three points in 18.5; step 1 built (18.6): the top-up record, its payment, the ledger entry, the limits and the switch. Changed while building: a top-up has no state of its own, it is read from its one payment. | Claude (security engineering) |
+| 2026-12-26 | Section 18, step 2 built (18.6): the "Add funds" window, the receipt, the list on Billing and the staff alert of PT-92. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -463,7 +464,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 
 ## 18. Adding funds to account credit (CEO request 26 Dec 2026)
 
-**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Step 1 of 18.4 is built (18.6); the switch stays off until all four steps are.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Steps 1 and 2 of 18.4 are built (18.6); the switch stays off until all four steps are.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
 
 ### 18.1 Design decisions
 
@@ -525,4 +526,8 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 - **Limits (TF-3).** "Per day" is the last 24 hours and counts top-ups that are open, paid or held for staff; the hourly limit counts every start, also failed ones (PT-92). The ceiling counts the ledger credit before refunds on their way out.
 - **Dollars.** No gateway collects US dollars yet (`Gateway::collects`), so a dollar account can add nothing until one does; the dollar limits are in place.
 - **Different amount.** The customer and Billing get the existing mismatch emails, worded for a top-up. No credit is added.
-- **Until step 4** the staff refund and outside-refund screens answer "not found" for a top-up's payment reference. A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it comes with the emails of step 2.
+- **Until step 4** the staff refund and outside-refund screens answer "not found" for a top-up's payment reference. A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it came with step 2.
+
+**Step 2 (26 Dec 2026).** "Add funds" on the credit card of the dashboard and Billing, for members who may pay, and only while the switch is on and a gateway is connected. The window shows each gateway's total, its fee and the credit that will be added, all from the server, before anything starts. The return page says that the credit was added, not that an order is processed. `GET /api/v1/credit/top-ups` (`billing.view`) lists what was added or is still open on Billing under "Funds added"; tries that came to nothing are left out.
+
+- **Emails.** `credit-added` is the owner's receipt ("This is a payment receipt, not a tax invoice"), sent once by the worker that recorded the money. `billing-top-up-limit` tells Billing, or the security admins when nobody holds Billing, that an account reached the hourly limit (PT-92): the account ID only, at most once a day for each account.

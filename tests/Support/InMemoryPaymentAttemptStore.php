@@ -30,7 +30,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
     public bool $failNextRecord = false;
     /** @var array<string, string> identity ID => email */
     public array $emails = [];
-    /** @var array<string, array{invoice_number: string, owner_email: ?string, owner_name: string}> attempt ID => what noticeDetails() answers */
+    /** @var array<string, array{invoice_number: string, fee_minor: int, owner_email: ?string, owner_name: string}> attempt ID => what noticeDetails() answers */
     public array $notices = [];
     /** Simulates a cancel or expiry that commits just before the insert. */
     public bool $closedBeforeCreate = false;

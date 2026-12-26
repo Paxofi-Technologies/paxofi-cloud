@@ -30,10 +30,13 @@ use PaxofiCloud\Domain\Payments\TopUpLimits;
  * one for an invoice, and credit is added only by PaymentVerifier. The
  * amount is the customer's choice within TF-3; the currency, the fee and the
  * total are ours.
+ *
+ * @phpstan-import-type TopUpRow from CreditTopUpStore
  */
 final readonly class CreditTopUps
 {
     private const string KEY = '/^[A-Za-z0-9_-]{16,64}$/';
+    private const int HISTORY = 50;
 
     /** @param 'dev'|'staging'|'prod' $environment */
     public function __construct(
@@ -45,6 +48,7 @@ final readonly class CreditTopUps
         private AuditTrail $audit,
         private Clock $clock,
         private string $environment,
+        private TopUpLimitAlert $alert,
     ) {
     }
 
@@ -145,6 +149,9 @@ final readonly class CreditTopUps
                 'amount_minor' => $amountMinor,
                 'currency' => strtolower($currency->value),
             ]);
+            if ($e->reason === PaymentRefused::TOO_MANY) {
+                $this->alert->reached($accountId);
+            }
             throw $e;
         }
         $this->audit->record(AuditEventType::PAYMENT_STARTED, AuditEvent::SUCCESS, $client, $identityId, $accountId, [
@@ -157,6 +164,17 @@ final readonly class CreditTopUps
         ]);
 
         return ['payment_id' => $topUp->attemptId, 'replayed' => false];
+    }
+
+    /**
+     * TF-8: what the account added, newest first, for Billing. Tries that
+     * came to nothing are left out.
+     *
+     * @return list<TopUpRow>
+     */
+    public function history(string $accountId): array
+    {
+        return $this->topUps->recent($accountId, self::HISTORY);
     }
 
     /** @throws PaymentRefused */

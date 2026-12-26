@@ -108,6 +108,7 @@ use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Payments\CreditTopUps;
+use PaxofiCloud\Application\Payments\TopUpLimitAlert;
 use PaxofiCloud\Application\Payments\InvoicePayments;
 use PaxofiCloud\Application\Payments\OrderCancellation;
 use PaxofiCloud\Infrastructure\Payments\MysqlCreditTopUpStore;
@@ -530,6 +531,12 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 ProviderConnection::environmentFor(is_string($env) ? $env : ''),
+                new TopUpLimitAlert(
+                    Resolve::get($c, StaffDirectory::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                    Resolve::get($c, Logger::class),
+                ),
             ), Resolve::get($c, Sessions::class));
         });
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {

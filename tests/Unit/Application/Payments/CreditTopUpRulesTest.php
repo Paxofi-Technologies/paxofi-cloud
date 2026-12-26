@@ -7,10 +7,12 @@ namespace PaxofiCloud\Tests\Unit\Application\Payments;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Billing\BillingDetails;
+use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Payments\CreditTopUps;
 use PaxofiCloud\Application\Payments\PaymentRefused;
+use PaxofiCloud\Application\Payments\TopUpLimitAlert;
 use PaxofiCloud\Domain\Ledger\JournalLine;
 use PaxofiCloud\Domain\Ledger\Postings;
 use PaxofiCloud\Domain\Money\Currency;
@@ -18,13 +20,18 @@ use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentFeeRule;
 use PaxofiCloud\Domain\Payments\TopUpLimits;
+use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryCreditTopUpStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentAttemptStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentFeeSettingsStore;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -41,6 +48,9 @@ final class CreditTopUpRulesTest extends TestCase
     private InMemoryBillingStore $billing;
     private InMemoryPaymentFeeSettingsStore $fees;
     private InMemoryAuditLog $audit;
+    private InMemoryStaffDirectory $staff;
+    private RecordingOutbox $outbox;
+    private ScriptedRateLimiter $limiter;
     private bool $on = true;
 
     protected function setUp(): void
@@ -53,6 +63,11 @@ final class CreditTopUpRulesTest extends TestCase
         $this->bill(Currency::NGN);
         $this->fees = new InMemoryPaymentFeeSettingsStore();
         $this->audit = new InMemoryAuditLog();
+        $this->staff = new InMemoryStaffDirectory();
+        $this->staff->add('b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0', 'active', StaffRole::Billing);
+        $this->staff->profiles['b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'] = ['email' => 'billing@example.test', 'full_name' => 'Bola Billing'];
+        $this->outbox = new RecordingOutbox();
+        $this->limiter = new ScriptedRateLimiter();
     }
 
     private function bill(Currency $currency): void
@@ -76,7 +91,7 @@ final class CreditTopUpRulesTest extends TestCase
             }
         };
 
-        return new CreditTopUps($this->store, $this->attempts, $this->billing, $this->fees, $switches, AuditFixtures::trail($this->audit), new MutableClock(new \DateTimeImmutable('2026-12-26T10:00:00Z')), 'staging');
+        return new CreditTopUps($this->store, $this->attempts, $this->billing, $this->fees, $switches, AuditFixtures::trail($this->audit), new MutableClock(new \DateTimeImmutable('2026-12-26T10:00:00Z')), 'staging', new TopUpLimitAlert($this->staff, $this->outbox, $this->limiter, new RecordingLogger()));
     }
 
     /** @return array{payment_id: string, replayed: bool} */
@@ -185,6 +200,11 @@ final class CreditTopUpRulesTest extends TestCase
         self::assertSame(PaymentRefused::TOO_MANY, $this->refusal(fn () => $this->start()));
         self::assertSame([AuditEventType::PAYMENT_TOP_UP_REFUSED], $this->audit->types());
         self::assertSame('too_many_attempts', $this->audit->events[0]->details['reason']);
+        self::assertSame([['billing@example.test', EmailTemplates::BILLING_TOP_UP_LIMIT, self::ALICE]], array_map(static fn (array $q): array => [$q['to'], $q['template'], $q['parameters']['account'] ?? ''], $this->outbox->queued));
+
+        $this->store->refuse = new PaymentRefused(PaymentRefused::CREDIT_LIMIT);
+        self::assertSame(PaymentRefused::CREDIT_LIMIT, $this->refusal(fn () => $this->start()));
+        self::assertCount(1, $this->outbox->queued, 'reaching the ceiling alarms nobody');
     }
 
     /** TF-3. */

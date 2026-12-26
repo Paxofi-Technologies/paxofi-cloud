@@ -6,6 +6,7 @@ import { fetchBilling } from '../lib/billing';
 import { fetchMyHosting, type MyHosting } from '../lib/hosting';
 import { formatMoney, type Money } from '../lib/money';
 import { fetchMyDomains, type OwnedDomain } from '../lib/myDomains';
+import { AddFunds } from './AddFunds';
 import { attention, day, renewingSoon, serviceLines, type Where } from '../lib/overview';
 
 export interface DashboardScreenProps {
@@ -22,6 +23,8 @@ export interface DashboardScreenProps {
   /** Real two-step verification state; the banner shows only when it is off. */
   mfaEnabled?: boolean;
   onSetUpMfa?: () => void;
+  /** Needed to add funds; without it the button is left out. */
+  csrfToken?: string | undefined;
   /** Whether the role may pay invoices (§6.33); the server refuses otherwise. */
   canPay?: boolean;
   fetchImpl?: typeof fetch | undefined;
@@ -40,7 +43,7 @@ const statusTone = (status: string) => (status === 'pending_payment' ? 'warning'
  * The customer's home page (THREAT-MODEL-COMMERCE.md CD-29, CD-32). Every figure comes from the
  * account's own orders, domains and hosting; what could not be read is left out, never guessed.
  */
-export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHosting, fullName, mfaEnabled = true, onSetUpMfa, canPay = true, fetchImpl }: DashboardScreenProps) {
+export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHosting, fullName, mfaEnabled = true, onSetUpMfa, canPay = true, csrfToken, fetchImpl }: DashboardScreenProps) {
   const firstName = fullName.split(' ')[0] || fullName;
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -162,7 +165,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
 
           <div className="pc-grid-2 pc-dash">
             <div className="pc-stack">
-              {credit && <CreditCard credit={credit} />}
+              {credit && <CreditCard credit={credit} action={canPay && csrfToken !== undefined && <AddFunds csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
               <Card title="Next invoice" icon={<ClockIcon />} className={next ? 'pc-card--due' : undefined}>
                 {next ? (
                   <>

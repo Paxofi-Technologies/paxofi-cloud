@@ -19,6 +19,7 @@ use PaxofiCloud\Http\RequestId;
 /**
  * Adding funds to account credit (THREAT-MODEL-PAYMENTS.md §18):
  *   GET  /api/v1/credit/top-ups/options[?amount=]   limits, gateways and, for an amount, each gateway's fee
+ *   GET  /api/v1/credit/top-ups                    what the account added
  *   POST /api/v1/credit/top-ups {amount, gateway}   with an Idempotency-Key header
  * The payment is then polled at /api/v1/payments/detail like any other.
  * Amounts are minor units. The account, person and currency come from the
@@ -47,6 +48,17 @@ final readonly class CreditTopUpController
         } catch (PaymentRefused $e) {
             return self::refused($request, $e);
         }
+    }
+
+    /** GET /api/v1/credit/top-ups: the account's top-ups for Billing (TF-8). */
+    public function history(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: false);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+
+        return self::json(200, ['top_ups' => $this->topUps->history($session->accountId)]);
     }
 
     public function start(HttpRequest $request): HttpResponse

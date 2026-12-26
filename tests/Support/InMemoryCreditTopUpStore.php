@@ -42,4 +42,19 @@ final class InMemoryCreditTopUpStore implements CreditTopUpStore
 
         return 'PXT-2026-000001';
     }
+
+    public function recent(string $accountId, int $limit): array
+    {
+        $rows = [];
+        foreach ($this->created as $topUp) {
+            if ($topUp->accountId === $accountId) {
+                $rows[] = [
+                    'number' => 'PXT-2026-000001', 'reference' => $topUp->reference->value, 'gateway' => $topUp->gateway->value, 'state' => 'open', 'credit' => $topUp->credit->minorUnits,
+                    'fee' => $topUp->fee->minorUnits, 'currency' => $topUp->credit->currency->value, 'created_at' => $topUp->createdAt->format(\DATE_ATOM), 'paid_at' => null,
+                ];
+            }
+        }
+
+        return array_slice($rows, 0, $limit);
+    }
 }

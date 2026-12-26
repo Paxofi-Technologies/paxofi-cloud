@@ -119,7 +119,7 @@ interface PaymentAttemptStore
      * is not an active identity, so no email goes to a suspended or
      * unverified one. Null when the attempt does not exist.
      *
-     * @return array{invoice_number: string, owner_email: ?string, owner_name: string}|null
+     * @return array{invoice_number: string, fee_minor: int, owner_email: ?string, owner_name: string}|null
      */
     public function noticeDetails(string $attemptId): ?array;
 }

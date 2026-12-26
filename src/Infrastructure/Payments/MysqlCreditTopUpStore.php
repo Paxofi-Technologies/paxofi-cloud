@@ -56,6 +56,42 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
         }
     }
 
+    public function recent(string $accountId, int $limit): array
+    {
+        $rows = [];
+        foreach ($this->repository->fetchAll(
+            "SELECT t.number, t.amount_minor, t.currency, t.created_at, a.reference, a.gateway, a.state, a.surcharge_minor, a.paid_at
+             FROM credit_topups t JOIN payment_attempts a ON a.topup_id = t.id AND a.account_id = t.account_id
+             WHERE t.account_id = :account AND a.state NOT IN ('failed', 'abandoned')
+             ORDER BY t.created_at DESC, t.id LIMIT " . max(1, min(100, $limit)),
+            ['account' => $accountId],
+        ) as $row) {
+            $paid = $row['paid_at'] ?? null;
+            $rows[] = [
+                'number' => Row::string($row, 'number'),
+                'reference' => Row::string($row, 'reference'),
+                'gateway' => Row::string($row, 'gateway'),
+                'state' => match (PaymentAttemptState::from(Row::string($row, 'state'))) {
+                    PaymentAttemptState::Initiated, PaymentAttemptState::Pending, PaymentAttemptState::Unknown => 'open',
+                    PaymentAttemptState::AmountMismatch => 'review',
+                    default => 'added',
+                },
+                'credit' => Row::int($row, 'amount_minor'),
+                'fee' => Row::int($row, 'surcharge_minor'),
+                'currency' => Row::string($row, 'currency'),
+                'created_at' => self::atom(Row::string($row, 'created_at')),
+                'paid_at' => is_string($paid) ? self::atom($paid) : null,
+            ];
+        }
+
+        return $rows;
+    }
+
+    private static function atom(string $mysqlUtc): string
+    {
+        return (new \DateTimeImmutable($mysqlUtc, new \DateTimeZone('UTC')))->format(\DATE_ATOM);
+    }
+
     private function insert(NewCreditTopUp $topUp): string
     {
         $account = $topUp->accountId;

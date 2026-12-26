@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Payments\CreditTopUps;
 use PaxofiCloud\Application\Payments\PaymentRefused;
+use PaxofiCloud\Application\Payments\TopUpLimitAlert;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\SessionCookie;
@@ -23,7 +24,11 @@ use PaxofiCloud\Tests\Support\InMemoryCreditTopUpStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentAttemptStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentFeeSettingsStore;
 use PaxofiCloud\Tests\Support\InMemorySessionStore;
+use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-PAYMENTS.md TF-2; PT-91: who pays, for which account and in which currency is never in the request. */
@@ -57,7 +62,7 @@ final class CreditTopUpControllerTest extends TestCase
         };
         $this->sessions = new Sessions(new InMemorySessionStore(), $clock);
         $this->controller = new CreditTopUpController(
-            new CreditTopUps($this->store, $attempts, $billing, new InMemoryPaymentFeeSettingsStore(), $on, AuditFixtures::trail(new InMemoryAuditLog()), $clock, 'staging'),
+            new CreditTopUps($this->store, $attempts, $billing, new InMemoryPaymentFeeSettingsStore(), $on, AuditFixtures::trail(new InMemoryAuditLog()), $clock, 'staging', new TopUpLimitAlert(new InMemoryStaffDirectory(), new RecordingOutbox(), new ScriptedRateLimiter(), new RecordingLogger())),
             $this->sessions,
         );
     }
@@ -127,6 +132,16 @@ final class CreditTopUpControllerTest extends TestCase
         $this->store->refuse = new PaymentRefused(PaymentRefused::TOO_MANY, 3600);
         $busy = $this->post($session, ['amount' => 1_000_000, 'gateway' => 'paystack']);
         self::assertSame([429, ['3600']], [$busy->status(), (array) ($busy->headers()['retry-after'] ?? [])]);
+    }
+
+    public function testTheHistoryIsTheAccountsOwn(): void
+    {
+        $session = $this->signIn();
+        $this->post($session, ['amount' => 1_000_000, 'gateway' => 'paystack']);
+        $read = fn (IssuedSession $s): string => $this->controller->history(new Request('GET', '/api/v1/credit/top-ups', ['cookie' => SessionCookie::NAME . '=' . $s->sessionId]))->body();
+        self::assertStringContainsString('"credit":1000000', $read($session));
+        self::assertSame('{"top_ups":[]}', $read($this->sessions->issue(self::VIEWER, str_repeat('b', 32), AuditFixtures::client())));
+        self::assertSame(401, $this->controller->history(new Request('GET', '/api/v1/credit/top-ups'))->status());
     }
 
     public function testTheOptions(): void

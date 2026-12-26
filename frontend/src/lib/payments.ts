@@ -38,6 +38,8 @@ export interface Payment {
   currency: Currency;
   invoiceNumber: string;
   orderId: string;
+  /** The top-up's number when this payment adds funds to account credit; null for an invoice. */
+  topupNumber: string | null;
   checkoutUrl: string | null;
   failureReason: string | null;
 }
@@ -99,6 +101,7 @@ function readPayment(data: unknown): Payment | null {
     currency: code,
     invoiceNumber: str(p.invoice_number),
     orderId: str(p.order_id),
+    topupNumber: typeof p.topup_number === 'string' ? p.topup_number : null,
     checkoutUrl: typeof p.checkout_url === 'string' ? p.checkout_url : null,
     failureReason: typeof p.failure_reason === 'string' ? p.failure_reason : null,
   };
@@ -153,6 +156,35 @@ export async function fetchPayment(id: string, fetchImpl: typeof fetch = fetch):
   } catch {
     return null;
   }
+}
+
+const POLL_LIMIT = 30;
+
+/**
+ * Waits for the server to have the gateway's checkout page, then goes there
+ * (PY-6). Returns null once it has left the page or the caller went away,
+ * otherwise what to tell the customer.
+ */
+export async function openCheckout(
+  paymentId: string,
+  gateway: Gateway,
+  { fetchImpl, navigate, pollMs, isActive }: { fetchImpl?: typeof fetch | undefined; navigate: (url: string) => void; pollMs: number; isActive: () => boolean },
+): Promise<string | null> {
+  for (let i = 0; i < POLL_LIMIT && isActive(); i++) {
+    const payment = await fetchPayment(paymentId, fetchImpl);
+    if (payment !== null && payment !== 'not_found') {
+      if (payment.state === 'pending' && payment.checkoutUrl !== null && isCheckoutUrl(payment.checkoutUrl)) {
+        navigate(payment.checkoutUrl);
+        return null;
+      }
+      if (payment.state === 'failed') {
+        const reason = payment.failureReason !== null ? FAILURE_TEXT[payment.failureReason] : undefined;
+        return `${GATEWAY_LABELS[gateway]} could not open its payment page.${reason ? ` ${reason}` : ''} Try again or choose another payment method.`;
+      }
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+  return isActive() ? 'The payment page is taking longer than usual. Please try again in a minute.' : null;
 }
 
 /** Back from the gateway: ask the server to check now (PY-10). The server limits this to once per 30 seconds. */
