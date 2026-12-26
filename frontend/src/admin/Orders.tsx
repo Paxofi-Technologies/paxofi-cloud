@@ -12,6 +12,7 @@ import { fetchAdminOrder, fetchAdminOrders, fetchAdminRefunds, recordOutsideRefu
 import { REFUND_DESTINATION_LABELS, REFUND_FAILURE_LABELS, RefundState, RequestForm, refundFailure, type RefundStart } from './Refunds';
 import { formatRate } from './TaxRates';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
+import { hostingLabel } from '../lib/hosting';
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_payment: 'Awaiting payment',
@@ -154,6 +155,9 @@ const JOB_ACTION_LABELS: Record<StaffJobAction, string> = {
 };
 
 /** PV-287: every transfer in is held for a staff check, so its hold is not a country mismatch. */
+/** THREAT-MODEL-HOSTING.md HO-7: where a hosting line's domain comes from. */
+const HOSTING_DOMAIN: Record<string, string> = { cart: 'new domain in this order', account: 'domain already with us', outside: 'domain held elsewhere' };
+
 const isTransferIn = (lines: readonly AdminOrderLine[]): boolean => lines.some((l) => l.kind === 'domain_transfer_in');
 
 function OrderStatus({ status }: { status: string }) {
@@ -1066,19 +1070,28 @@ function OrderDetailBody({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <tr key={line.domain}>
-                  <td className="pc-table__primary">{line.domain}</td>
-                  <td>{line.years}</td>
+                <tr key={`${line.kind}-${line.domain}`}>
+                  <td className="pc-table__primary">
+                    {line.domain}
+                    {line.hosting && (
+                      <div className="pc-small pc-muted">
+                        {hostingLabel(line.hosting.plan, line.hosting.cycle)} · {HOSTING_DOMAIN[line.hosting.domainSource] ?? line.hosting.domainSource}
+                      </div>
+                    )}
+                  </td>
+                  <td>{line.hosting ? '—' : line.years}</td>
                   <td>{money(line.priceMinor)}</td>
                   <td>{money(line.taxMinor)}</td>
                   <td>{money(line.totalMinor)}</td>
                   <td>
-                    {line.registrar}
+                    {line.hosting ? '—' : line.registrar}
                     {/* PV-318: a failover moved the line from the registrar it was priced at. */}
                     {line.pricedRegistrar !== null && <div className="pc-small pc-muted">Moved from {line.pricedRegistrar} (registrar was down)</div>}
                   </td>
                   <td>
-                    {line.whoisPrivacy === 'public' ? (
+                    {line.hosting ? (
+                      '—'
+                    ) : line.whoisPrivacy === 'public' ? (
                       <Badge tone="warning">Public (customer agreed)</Badge>
                     ) : line.whoisStaffPrivate ? (
                       'Private (set by staff)'

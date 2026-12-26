@@ -8,9 +8,13 @@ use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
+use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
+use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
@@ -933,6 +937,10 @@ final readonly class CliProvider implements Provider
                 // THREAT-MODEL-HOSTING.md HO-6: only the simulated server exists; the WHM adapter comes with build part 5.
                 new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 new SimulatedHostingServers($appEnv),
+                new SystemClock(),
+            ), static fn (): HostingDomainProofWorker => new HostingDomainProofWorker(
+                new MysqlHostingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                $appEnv === 'production' ? new PublicDnsProofReader() : new SimulatedDomainProofs($appEnv, new PublicDnsProofReader()),
                 new SystemClock(),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments

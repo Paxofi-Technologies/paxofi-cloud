@@ -337,3 +337,13 @@
 .pc-site a.pc-button, .pc-results a.pc-button { text-decoration: none; }
 .pc-legal .pc-cookie-list { list-style: none; padding: 0; gap: var(--pc-space-3); }
 .pc-cookie-list li { display: grid; gap: var(--pc-space-1); padding: var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-md); background: var(--pc-semantic-surface-card); overflow-wrap: anywhere; }
+
+/* ---------- Hosting plans (THREAT-MODEL-HOSTING.md HO-7) ---------- */
+.pc-plans { list-style: none; margin: 0 0 var(--pc-space-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--pc-space-4); }
+.pc-plan { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pc-space-2); padding: var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); overflow-wrap: anywhere; }
+.pc-plan--chosen { border-color: var(--pc-semantic-action-primary); box-shadow: 0 0 0 1px var(--pc-semantic-action-primary); }
+.pc-plan > * { margin: 0; }
+.pc-plan .pc-button { margin-top: auto; }
+.pc-plan__price strong { font-size: var(--pc-font-size-lg); }
+.pc-stack--sm { gap: var(--pc-space-3); }
+.pc-cart__lines .pc-cart__domain--wrap { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }

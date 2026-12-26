@@ -68,6 +68,11 @@ final class CustomerRoutes
         'GET /api/v1/cart' => 'orders.place',
         'POST /api/v1/cart/domains' => 'orders.place',
         'POST /api/v1/cart/remove' => 'orders.place',
+        // THREAT-MODEL-HOSTING.md HO-7, HO-8: choosing a plan and proving a domain are buying.
+        'GET /api/v1/hosting/plans' => 'orders.place',
+        'POST /api/v1/cart/hosting' => 'orders.place',
+        'GET /api/v1/hosting/domain-proof' => 'orders.place',
+        'POST /api/v1/hosting/domain-proof' => 'orders.place',
         'POST /api/v1/checkout/review' => 'orders.place',
         'GET /api/v1/checkout/review' => 'orders.place',
         'POST /api/v1/checkout/orders' => 'orders.place',

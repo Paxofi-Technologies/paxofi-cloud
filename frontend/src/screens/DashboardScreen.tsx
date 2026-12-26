@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, GatewayLogos, OrderItems } from '../components';
 import { CheckIcon, GlobeIcon, ReceiptIcon } from '../components/icons';
-import { fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
+import { fetchOrders, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 
 export interface DashboardScreenProps {
@@ -54,7 +54,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
 
   const unpaid = (orders ?? []).filter((o) => o.status === 'pending_payment');
   const paid = (orders ?? []).filter((o) => PAID.has(o.status));
-  const domainsOrdered = paid.reduce((n, o) => n + o.lines.length, 0);
+  const domainsOrdered = paid.reduce((n, o) => n + o.lines.filter((l) => l.hosting === null).length, 0);
   // Orders come newest first, so the last unpaid one is the oldest and due first.
   const next = unpaid.length > 0 ? unpaid[unpaid.length - 1] : undefined;
 
@@ -136,7 +136,7 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                         <tr role="row" key={o.id}>
                           <td role="cell" className="pc-nowrap pc-table__primary">{o.number}</td>
                           <td role="cell" className="pc-table__items" data-label="Items">
-                  <OrderItems domains={o.lines.map((l) => l.domain)} />
+                  <OrderItems domains={o.lines.map(orderItem)} />
                 </td>
                           <td role="cell" data-label="Status">
                             <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>

@@ -36,7 +36,15 @@ use PaxofiCloud\Application\Catalogue\PublicCatalogue;
 use PaxofiCloud\Application\Contracts\CatalogueStore;
 use PaxofiCloud\Application\Cart\DomainCart;
 use PaxofiCloud\Application\Identity\Session\Sessions;
+use PaxofiCloud\Application\Hosting\HostingCart;
+use PaxofiCloud\Application\Hosting\HostingCheckout;
+use PaxofiCloud\Application\Hosting\HostingDomains;
+use PaxofiCloud\Application\Hosting\HostingOffers;
 use PaxofiCloud\Http\Controllers\CartController;
+use PaxofiCloud\Http\Controllers\HostingOrderController;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Billing\BillingDetailsService;
 use PaxofiCloud\Http\Controllers\BillingDetailsController;
@@ -154,10 +162,46 @@ final class CommerceProvider implements Provider
             Resolve::get($c, RedisClient::class),
             new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
         )));
+        // Hosting orders (THREAT-MODEL-HOSTING.md HO-7, HO-8): the web tier reads our database only; the worker reads DNS.
+        $container->singleton(HostingOffers::class, static function (Container $c): HostingOffers {
+            [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+
+            return new HostingOffers(
+                new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
+                new MysqlHostingServerStore($connection, $repository, $transactions),
+                new SystemClock(),
+                Resolve::get($c, Configuration::class)->get('app.hosting_orders') === true,
+            );
+        });
+        $container->singleton(HostingDomains::class, static function (Container $c): HostingDomains {
+            $configuration = Resolve::get($c, Configuration::class);
+            $reserved = $configuration->get('app.hosting_reserved_domains');
+            $suffix = $configuration->get('app.hosting_server_suffix');
+
+            return new HostingDomains(
+                new MysqlHostingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, ExtensionQuotes::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                array_values(array_filter([...(is_array($reserved) ? $reserved : []), $suffix], static fn (mixed $name): bool => is_string($name) && $name !== '')),
+            );
+        });
+        $container->singleton(HostingCart::class, static fn (Container $c): HostingCart => new HostingCart(
+            Resolve::get($c, RedisClient::class),
+            Resolve::get($c, HostingOffers::class),
+            Resolve::get($c, HostingDomains::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+        ));
+        $container->singleton(HostingOrderController::class, static fn (Container $c): HostingOrderController => new HostingOrderController(
+            Resolve::get($c, HostingOffers::class),
+            Resolve::get($c, HostingDomains::class),
+            Resolve::get($c, Sessions::class),
+        ));
         // Signed-in domain cart (CD-20): lines only, re-quoted on every read.
         $container->singleton(CartController::class, static fn (Container $c): CartController => new CartController(
             new DomainCart(Resolve::get($c, RedisClient::class), Resolve::get($c, ExtensionQuotes::class), new RedisRateLimiter(Resolve::get($c, RedisClient::class))),
             Resolve::get($c, Sessions::class),
+            Resolve::get($c, HostingCart::class),
         ));
         // Billing details and the tax table (CD-21, CD-22): the session's account only.
         $container->singleton(BillingDetailsController::class, static fn (Container $c): BillingDetailsController => new BillingDetailsController(
@@ -202,6 +246,7 @@ final class CommerceProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 is_string($terms) ? $terms : '',
+                new HostingCheckout(Resolve::get($c, HostingCart::class), Resolve::get($c, HostingOffers::class), Resolve::get($c, HostingDomains::class)),
             ), Resolve::get($c, Sessions::class));
         });
         // Orders, and the owner's cancel of an unpaid order (payments PY-16, PT-23, PT-24).

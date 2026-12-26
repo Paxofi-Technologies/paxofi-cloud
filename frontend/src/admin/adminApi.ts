@@ -1507,7 +1507,7 @@ export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: ty
 
 export interface AdminOrderLine {
   domain: string;
-  /** domain_register, domain_renew or domain_transfer_in. */
+  /** domain_register, domain_renew, domain_transfer_in or hosting_create. */
   kind: string;
   years: number;
   priceMinor: number;
@@ -1516,6 +1516,8 @@ export interface AdminOrderLine {
   registrar: string;
   /** PV-318: the registrar the line was priced at, when a failover moved it; null when it did not move. */
   pricedRegistrar: string | null;
+  /** THREAT-MODEL-HOSTING.md HO-7: a hosting line's plan, period and where its domain comes from; null for a domain. */
+  hosting: { plan: string; cycle: string; domainSource: string } | null;
   /** PV-109: what the domain is registered with; anything but `public` reads as private (PV-102). */
   whoisPrivacy: 'private' | 'public';
   /** PV-108 (2): staff switched the line to private. */
@@ -1977,6 +1979,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
   const lines: AdminOrderLine[] = [];
   for (const raw of Array.isArray(body?.lines) ? body.lines : []) {
     const l = obj(raw);
+    const h = obj(l?.hosting);
     const price = minor(l?.price_minor);
     const lineTax = minor(l?.tax_minor);
     const lineTotal = minor(l?.total_minor);
@@ -1990,6 +1993,7 @@ export async function fetchAdminOrder(id: string, fetchImpl: typeof fetch = fetc
         totalMinor: lineTotal,
         registrar: typeof l.registrar === 'string' ? l.registrar : '',
         pricedRegistrar: typeof l.priced_registrar === 'string' ? l.priced_registrar : null,
+        hosting: h && typeof h.plan === 'string' ? { plan: h.plan, cycle: String(h.cycle), domainSource: String(h.domain_source) } : null,
         whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
         whoisStaffPrivate: l.whois_staff_private === true,
       });

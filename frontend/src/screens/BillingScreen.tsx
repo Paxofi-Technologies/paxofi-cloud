@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField, OrderItems } from '../components';
-import { cancelOrder, fetchOrders, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
+import { cancelOrder, fetchOrders, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { InvoiceView } from './InvoiceView';
 import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
@@ -260,7 +260,7 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
                   </td>
                   <td role="cell" data-label="Placed">{new Date(o.placedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}</td>
                   <td role="cell" className="pc-table__items" data-label="Items">
-                  <OrderItems domains={o.lines.map((l) => l.domain)} publicDomains={o.lines.filter((l) => l.whoisPrivacy === 'public').map((l) => l.domain)} />
+                  <OrderItems domains={o.lines.map(orderItem)} publicDomains={o.lines.filter((l) => l.whoisPrivacy === 'public').map((l) => l.domain)} />
                 </td>
                   <td role="cell" data-label="Status">
                     <Badge tone={o.status === 'pending_payment' ? 'warning' : o.status === 'fulfilled' ? 'success' : 'neutral'}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>

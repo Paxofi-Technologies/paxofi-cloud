@@ -117,6 +117,9 @@ final readonly class RuntimeGrants
         // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
         'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
         'hosting_server_packages' => ['SELECT', 'INSERT', 'DELETE'],
+        // HO-7: what was sold is never edited. HO-8: a proof's value and domain never change.
+        'order_line_hosting' => ['SELECT', 'INSERT'],
+        'hosting_domain_proofs' => ['SELECT', 'INSERT', 'UPDATE (check_requested_at, checked_at, last_code, verified_at)'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.

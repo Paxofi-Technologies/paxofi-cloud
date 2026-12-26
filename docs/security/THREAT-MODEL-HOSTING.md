@@ -67,10 +67,14 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 
 | ID | Decision |
 |---|---|
-| HO-7 | **A plan needs a domain (CRT-004).** The customer picks one: a new registration or a transfer in the same cart, a domain they already have with us, or a domain held elsewhere. Without one, checkout is refused. The plan, cycle, prices and domain are locked on the order line; the server recalculates every price. |
+| HO-7 | **A plan needs a domain (CRT-004).** The customer picks one: a new registration in the same cart, a domain they already have with us, or a domain held elsewhere. Without one, checkout is refused. The plan, cycle, prices and domain are locked on the order line; the server recalculates every price. A domain being transferred in is not in the cart (it is its own order), so it is chosen once the transfer is complete, or proven like a domain held elsewhere. |
 | HO-8 | **A domain held elsewhere must be proven.** Mail between accounts on one server is delivered on that server, so an account for a domain the customer does not own could receive other people's mail. The customer adds a TXT record with a random value to the domain, and we read it from several resolvers before the order can be placed. It is checked again just before the account is created. Public suffixes, our own domains and names already hosted here are refused. |
 | HO-9 | **One live service per domain**, enforced by a unique key in the database. |
 | HO-10 | **Order of work.** With a new domain in the same order, the hosting job waits for the registration to succeed. If the registration fails, the hosting line is not started and is refunded with it (PV-33). If the hosting fails, the domain stays the customer's and only the hosting line is refunded. |
+| HO-27 | **Not sold in production yet.** `hosting_orders` is off in production, in code, until a service can be renewed and suspended (part 7). Elsewhere a plan is offered only while HO-1 holds at that moment; with no open server nothing is offered. |
+| HO-28 | **As built in part 2: the order line.** A hosting line has the kind `hosting_create`, no registrar, exchange-rate set, years or WHOIS choice; the database refuses a mixed line. `order_line_hosting` keeps the plan, package, period and domain source as sold, and is never edited. The review and the placement each recalculate the plan, prices, tax and domain; any difference refuses the order. A paid line makes a job that waits, because its handler comes in part 3. Hosting alone shares no contact details with a registrar, so it does not ask for that agreement (PV-383). |
+| HO-29 | **As built: the proof.** The TXT record is `_paxoficloud.<domain>` with `paxoficloud-verify=` and 128 random bits, one per account and domain. The web tier only asks; the provider worker reads it from two public resolvers over verified HTTPS, and **both** must show the exact value. A resolver that does not answer changes nothing; a missing record ends the proof. It counts for 24 hours, checked again at placement. 30 requests an hour and 50 domains per account. The two resolvers see the domain name, never who asked. |
+| HO-30 | **As built: already hosted.** A name is refused when it is on a paid hosting line of anyone, or an unpaid one of the same account. Someone else's unpaid order does not count, so nobody can block a name for free. This is an early check; the unique key of HO-9 comes with the services table in part 3 and is what holds against two orders at once. Outside production a name starting `simulate-verified` passes without a record. |
 
 ### 4.3 Creating the account
 
@@ -121,13 +125,16 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | H-13 | E | A customer escapes to the server and reaches our platform | HO-24 | Checked at set-up; no key of ours on the server |
 | H-14 | T | Creating hosting overwrites the customer's DNS | HO-15, HO-21 | Existing records unchanged without consent |
 | H-15 | T | A half-priced plan, or a price typed as 0, is sold | HO-26 | `HostingAdminTest`: each missing or zero amount refused, nothing saved |
+| H-16 | S | A forged or stale DNS answer proves a domain | HO-29 | `PublicDnsProofReaderTest`: one resolver, a longer value, another record type, a failure and an unknown answer all refused; stale proof refused at placement |
+| H-17 | T | A plan is ordered where hosting is not sold, or after it is retired | HO-27, HO-28 | `HostingOrderTest`: closed gate, retired plan, changed price, lost domain and no open server refused |
+| H-18 | D | One account floods the worker with DNS checks | HO-29 | Limit per account; three readings a loop |
 
 ## 6. Build order
 
 | Part | What | Needs a real server |
 |---|---|---|
 | 1 (built) | Plans, prices and servers in the admin site; simulated server | No |
-| 2 | Hosting plan with a domain at checkout; proof for outside domains | No |
+| 2 (built) | Hosting plan with a domain at checkout; proof for outside domains | No |
 | 3 | Create the account; My hosting; open cPanel; mailboxes | No |
 | 4 | Usage, certificate status, DNS hints | No |
 | 5 | The real WHM calls, tried on a test server | **Yes** |
@@ -149,6 +156,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-R1 | cPanel links may be usable more than once until they expire | Sealed, 60 seconds in our store, sent only to the signed-in member; confirmed in part 5 |
 | HO-R2 | A customer who takes over their own cPanel can add other domains there | Server setting in HO-25; daily check in Sprint 9 |
 | HO-R3 | One data centre per server | Off-server backups; a second server when the first is half full |
+| HO-R4 | Until part 3, two unpaid orders from different accounts can name the same domain | Hosting is sold only outside production until part 7; each account must still have proven the domain |
 
 ## 9. Review log
 
@@ -156,3 +164,4 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 |---|---|
 | 26 Dec 2026 | First version, before any code. Approved by the CEO in chat the same day. |
 | 26 Dec 2026 | Part 1 built: HO-26, H-15. |
+| 26 Dec 2026 | Part 2 built: HO-7 changed for transfers in; HO-27 to HO-30, H-16 to H-18, HO-R4. |
