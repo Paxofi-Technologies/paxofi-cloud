@@ -2015,7 +2015,12 @@ final readonly class EmailTemplates
         [$end, $over] = [$day(0), $day(RenewalReminder::END_DAYS + $extra)];
         $details = ['Domain' => $domain, 'Plan' => $plan];
         [$path, $button] = ['/my-hosting', 'Go to My hosting'];
-        $kept = 'The files and mailboxes are kept on the server for a short time. If you want this hosting back, contact our support team as soon as you can.';
+        $keptUntil = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $parameters['kept_until'] ?? '', new \DateTimeZone('UTC'));
+        $keptDay = $keptUntil === false ? null : $keptUntil->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->format('j M Y');
+        $return = ($parameters['comeback'] ?? '0') === '1' ? 'If you want this hosting back, choose "Get this hosting back" on My hosting before then and pay the invoice.' : 'If you want this hosting back or need a copy of your files, contact our support team before then.';
+        // An email queued by the version before this one has no date.
+        $kept = $keptDay === null ? 'The files and mailboxes are kept on the server for a short time. If you want this hosting back, contact our support team as soon as you can.'
+            : "We keep the files, mailboxes and databases until {$keptDay}. After that we delete them for good. {$return}";
         switch ($parameters['stage'] ?? '') {
             case 'suspended':
                 $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
@@ -2058,6 +2063,14 @@ final readonly class EmailTemplates
             case 'ended_off':
                 $subject = "Your hosting for {$domain} has ended";
                 $lead = "The paid period of the {$plan} hosting for {$domain} is over and renewal was turned off, so it has ended. There is nothing to pay. {$kept}";
+                break;
+            case 'deleting':
+                if ($keptDay === null) {
+                    throw new \InvalidArgumentException('Unreadable hosting email.');
+                }
+                $subject = "Last warning: the files of {$domain} will be deleted";
+                $lead = "The {$plan} hosting for {$domain} has ended. From {$keptDay} we delete its files, mailboxes and databases for good, and nobody can bring them back after that. {$return} If you no longer need them, you do not have to do anything.";
+                $details += ['Kept until' => $keptDay];
                 break;
             default:
                 throw new \InvalidArgumentException('Unreadable hosting email.');

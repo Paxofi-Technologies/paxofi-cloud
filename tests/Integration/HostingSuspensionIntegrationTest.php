@@ -56,7 +56,7 @@ final class HostingSuspensionIntegrationTest extends HostingIntegrationTestCase
 
     private function renew(): void
     {
-        (new HostingRenewalRun($this->renewals, $this->plans, $this->billing, $this->taxes, $this->orders, new RecordingLock(), $this->outbox, AuditFixtures::trail(), $this->clock, '2026-12-26', static function (): void {
+        (new HostingRenewalRun($this->renewals, $this->renewalInvoices(), new RecordingLock(), $this->outbox, AuditFixtures::trail(), $this->clock, static function (): void {
         }))->runOnce();
     }
 
@@ -68,6 +68,7 @@ final class HostingSuspensionIntegrationTest extends HostingIntegrationTestCase
 
         return (new HostingSuspensionRun(
             $this->suspensions,
+            $this->closures,
             new HostingSuspender($this->servers, $this->accounts, new HostingWriteGuard(true, $switches)),
             $this->outbox,
             AuditFixtures::trail(),
@@ -679,7 +680,7 @@ final class HostingSuspensionIntegrationTest extends HostingIntegrationTestCase
         $staff->add(str_repeat('8', 32), 'active', StaffRole::Support);
         $stepUp = new HostingStepUp(new ScriptedRateLimiter(), static fn (string $staffId, string $code): bool => $code === '123456', AuditFixtures::trail());
 
-        return new HostingServicesAdmin(new StaffAuthorizer($staff, AuditFixtures::trail()), $this->services, $this->suspensions, $stepUp, $this->clock, AuditFixtures::trail(), $this->outbox);
+        return new HostingServicesAdmin(new StaffAuthorizer($staff, AuditFixtures::trail()), $this->services, $this->suspensions, $this->closures, $stepUp, $this->clock, AuditFixtures::trail(), $this->outbox);
     }
 
     /** @param \Closure(): void $call */

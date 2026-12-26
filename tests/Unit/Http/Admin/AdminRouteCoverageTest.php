@@ -138,6 +138,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/hosting-suspensions/release' => 'service.suspend.billing',
         'POST /admin-api/v1/hosting-services/stop' => 'hosting.suspend',
         'POST /admin-api/v1/hosting-services/lift' => 'hosting.suspend',
+        'POST /admin-api/v1/hosting-services/keep' => 'hosting.suspend',
+        'POST /admin-api/v1/hosting-services/stop-keeping' => 'hosting.suspend',
         'POST /admin-api/v1/hosting-services/extra-days' => 'service.suspend.billing',
         'GET /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
         'POST /admin-api/v1/hosting-servers' => 'provider_credentials.manage',

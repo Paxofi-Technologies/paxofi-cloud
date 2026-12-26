@@ -65,9 +65,16 @@ final readonly class CustomerHosting
         }
 
         return array_map(static fn (array $s): array => [
+            // HO-82, HO-85: until when the files are kept, and whether the hosting can still come back.
+            'closure' => $s['closure'] === null ? null : [
+                'kept_until' => $s['closure']['kept_until']->format(\DATE_ATOM),
+                'pay_until' => $s['closure']['pay_until']?->format(\DATE_ATOM),
+                'comeback' => $s['closure']['comeback'],
+                'can_ask' => in_array($s['closure']['comeback'], [null, HostingRenewal::MAKING], true) && $s['stop_cause'] === null && ($s['closure']['held'] || $s['closure']['kept_until'] > $now),
+            ],
             'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
             // HO-49: the paid period is over and the renewal is not paid.
-            'overdue' => $s['renewal'] !== null && $s['paid_until'] !== null && $s['paid_until'] <= $now,
+            'overdue' => $s['renewal'] !== null && $s['state'] !== ServiceState::Terminated->value && $s['paid_until'] !== null && $s['paid_until'] <= $now,
             // HO-72: when it is suspended if the renewal stays unpaid, with any time staff gave.
             'suspends_on' => $s['renewal'] !== null && $s['renews'] && $s['state'] === ServiceState::Active->value ? $s['paid_until']?->modify('+' . (RenewalReminder::SUSPEND_DAYS + $s['extra_days']) . ' days')->format(\DATE_ATOM) : null,
             // HO-70: why staff stopped it, in the words of the email.

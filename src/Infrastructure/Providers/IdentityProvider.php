@@ -19,6 +19,7 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
@@ -938,7 +939,7 @@ final class IdentityProvider implements Provider
             return new AdminHostingController(
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
                 new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production', new MysqlProviderCredentialStatus($repository)),
-                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit, Resolve::get($c, EmailOutbox::class)),
+                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), new MysqlHostingClosureStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit, Resolve::get($c, EmailOutbox::class)),
             );
         });
 

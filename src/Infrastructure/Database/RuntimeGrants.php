@@ -145,6 +145,9 @@ final readonly class RuntimeGrants
         'hosting_extra_days' => ['SELECT', 'INSERT'],
         'hosting_credit_renewals' => ['SELECT', 'INSERT'],
         'hosting_credit_renewal_runs' => ['SELECT', 'INSERT', 'UPDATE (outcome, finished_at)'],
+        // HO-82 to HO-85: when it ended is written once; the days it is kept only grow.
+        'hosting_closures' => ['SELECT', 'INSERT', 'UPDATE (kept_until, noticed_at, comeback_renewal_id, closed_at, close_code)'],
+        'hosting_closure_holds' => ['SELECT', 'INSERT', 'UPDATE (lifted_at, lifted_by, lift_note)'],
         'hosting_ending_notices' => ['SELECT', 'INSERT'],
         // HO-51: the list of a day never changes; it is only released.
         'hosting_suspension_holds' => ['SELECT', 'INSERT', 'UPDATE (released_at, released_by)'],

@@ -7,6 +7,7 @@ namespace PaxofiCloud\Http\Controllers;
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
+use PaxofiCloud\Application\Hosting\HostingComeback;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewal;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
 use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
@@ -28,10 +29,13 @@ use PaxofiCloud\Http\RequestId;
  * and paying the renewal from account credit (HO-46):
  *   GET  /api/v1/hosting/renewal-credit                credit, terms and which services have it on
  *   POST /api/v1/hosting/renewal-credit {service_id, enabled, accept_terms}
+ * and getting hosting back that has ended (HO-85):
+ *   GET  /api/v1/hosting/comeback?service_id=          what it costs
+ *   POST /api/v1/hosting/comeback {service_id, total}  makes the invoice
  */
 final readonly class HostingPlanChangeController
 {
-    public function __construct(private HostingPlanChanges $changes, private HostingRenewalChoice $renewal, private HostingCreditRenewal $credit, private Sessions $sessions)
+    public function __construct(private HostingPlanChanges $changes, private HostingRenewalChoice $renewal, private HostingCreditRenewal $credit, private HostingComeback $comeback, private Sessions $sessions)
     {
     }
 
@@ -102,6 +106,32 @@ final readonly class HostingPlanChangeController
         }
         try {
             return self::json(200, $this->credit->change($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
+        } catch (PlanChangeRefused $e) {
+            return self::refused($request, $e);
+        }
+    }
+
+    public function comeback(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: false);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        try {
+            return self::json(200, $this->comeback->quote($session->identityId, $session->accountId, $request->query()['service_id'] ?? null));
+        } catch (PlanChangeRefused $e) {
+            return self::refused($request, $e);
+        }
+    }
+
+    public function askComeback(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        try {
+            return self::json(200, $this->comeback->ask($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
         } catch (PlanChangeRefused $e) {
             return self::refused($request, $e);
         }
