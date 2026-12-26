@@ -69,7 +69,7 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     const onBilling = vi.fn();
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew onBilling={onBilling} />);
 
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
     expect(within(row).getByText('Expires soon')).toBeInTheDocument();
     await user.click(within(row).getByRole('button', { name: 'Renew' }));
 
@@ -101,7 +101,7 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
 
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
     expect(within(row).getByText('Expired: in grace period')).toBeInTheDocument();
     expect(within(row).getByText(/Renew by/)).toBeInTheDocument();
     await user.click(within(row).getByRole('button', { name: 'Renew' }));
@@ -156,10 +156,10 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
     unmount();
 
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
-    const old = (await screen.findByText('old.com.ng')).closest('tr') as HTMLElement;
+    const old = (await screen.findByText('old.com.ng')).closest('article') as HTMLElement;
     expect(within(old).getByText('No longer registered')).toBeInTheDocument();
     expect(within(old).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
-    const waiting = screen.getByText('waiting.com.ng').closest('tr') as HTMLElement;
+    const waiting = screen.getByText('waiting.com.ng').closest('article') as HTMLElement;
     expect(within(waiting).getByText(/invoice PXC-2026-000011/)).toBeInTheDocument();
     expect(within(waiting).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Renew' })).toHaveLength(1);
@@ -171,11 +171,11 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
         json(200, { domains: [domain(), domain({ id: 'f1000000000000000000000000000002', name: 'gone.com.ng', gone_at_registrar: true })] }),
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
-    const gone = (await screen.findByText('gone.com.ng')).closest('tr') as HTMLElement;
+    const gone = (await screen.findByText('gone.com.ng')).closest('article') as HTMLElement;
     expect(within(gone).getByText('Being checked')).toBeInTheDocument();
     expect(within(gone).getByText(/renewal and transfer codes are paused/)).toBeInTheDocument();
     expect(within(gone).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
-    const fine = screen.getByText('shop.com.ng').closest('tr') as HTMLElement;
+    const fine = screen.getByText('shop.com.ng').closest('article') as HTMLElement;
     expect(within(fine).queryByText('Being checked')).not.toBeInTheDocument();
     expect(within(fine).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
   });
@@ -191,14 +191,14 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
         }),
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew canManage />);
-    const held = (await screen.findByText('held.com')).closest('tr') as HTMLElement;
+    const held = (await screen.findByText('held.com')).closest('article') as HTMLElement;
     expect(within(held).getByText('Suspended: contact support')).toBeInTheDocument();
     expect(within(held).getByText(/used for a botnet/)).toBeInTheDocument();
     expect(within(held).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
-    expect(within(held).queryByRole('button', { name: 'Make private' })).not.toBeInTheDocument();
-    const fine = screen.getByText('shop.com.ng').closest('tr') as HTMLElement;
+    expect(within(held).queryByRole('switch', { name: /WHOIS privacy/ })).not.toBeInTheDocument();
+    const fine = screen.getByText('shop.com.ng').closest('article') as HTMLElement;
     expect(within(fine).queryByText('Suspended: contact support')).not.toBeInTheDocument();
-    expect(within(fine).getByRole('button', { name: 'Make private' })).toBeInTheDocument();
+    expect(within(fine).getByRole('switch', { name: /WHOIS privacy/ })).toBeInTheDocument();
   });
 
   it('pushes Renew only from 60 days before expiry; earlier, a quiet Renew early link opens the same dialog', async () => {
@@ -214,10 +214,10 @@ describe('MyDomainsScreen renewal (THREAT-MODEL-PROVISIONING.md PV-140 to PV-151
       'GET /api/v1/domains/renewal?domain_id=f1000000000000000000000000000004': () => json(200, quote({ domain_id: 'f1000000000000000000000000000004', domain: 'renewed.com.ng', state: 'active' })),
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canRenew />);
-    const soon = (await screen.findByText('soon.com.ng')).closest('tr') as HTMLElement;
+    const soon = (await screen.findByText('soon.com.ng')).closest('article') as HTMLElement;
     expect(within(soon).getByRole('button', { name: 'Renew' })).toBeInTheDocument();
     expect(within(soon).queryByRole('button', { name: 'Renew early' })).not.toBeInTheDocument();
-    const later = screen.getByText('renewed.com.ng').closest('tr') as HTMLElement;
+    const later = screen.getByText('renewed.com.ng').closest('article') as HTMLElement;
     expect(within(later).queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
     await user.click(within(later).getByRole('button', { name: 'Renew early' }));
     expect(await screen.findByRole('dialog', { name: /Renew renewed\.com\.ng for 1 year/ })).toBeInTheDocument();

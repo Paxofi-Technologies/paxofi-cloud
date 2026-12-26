@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, Modal } from '../components';
+import { Alert, Badge, Button, Card, Modal, SettingList, SettingRow, Switch } from '../components';
+import { ServerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { chooseHostingRenewal, fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
 import { CREDIT_OUTCOMES, fetchHostingCredit, type HostingCredit } from '../lib/hostingCredit';
@@ -112,8 +113,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
         )}
       </div>
       {services.length === 0 && (
-        <Card title="No hosting yet">
-          <p>Hosting you order appears here, usually a few minutes after you pay.</p>
+        <Card title="No hosting yet" icon={<ServerIcon />} subtitle="Hosting you order appears here, usually a few minutes after you pay.">
           {onOrder && (
             <div className="pc-row">
               <Button onClick={onOrder}>See hosting plans</Button>
@@ -126,11 +126,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
         const fromCredit = s.id !== null && s.renews && (s.state === 'active' || s.state === 'suspended') ? credit?.services[s.id] : undefined;
         const busy = (app: HostingApp) => opening !== null && opening.id === s.id && opening.app === app;
         return (
-          <Card key={s.id ?? s.domain} title={s.domain}>
-            <div className="pc-row">
-              <Badge tone={state.tone}>{state.label}</Badge>
-              {s.simulated && <Badge tone="neutral">Test</Badge>}
-            </div>
+          <Card key={s.id ?? s.domain} as="article" className="pc-record" icon={<ServerIcon />} title={s.domain} subtitle={hostingLabel(s.plan, s.cycle)} actions={s.simulated ? <Badge tone="neutral">Test</Badge> : undefined}>
             {s.state === 'suspended' && (
               <p className="pc-small pc-muted">
                 {s.stoppedFor === 'unpaid'
@@ -138,34 +134,6 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
                   : `We suspended this hosting${s.stopText === null ? '' : ` because ${s.stopText}`}. The website and mailboxes do not work; nothing has been deleted. Contact support and quote the domain name. If you think this is a mistake, tell us why.`}
               </p>
             )}
-            {state.note !== null && <p className="pc-small pc-muted">{state.note}</p>}
-            <dl className="pc-facts">
-              <div>
-                <dt>Plan</dt>
-                <dd>{hostingLabel(s.plan, s.cycle)}</dd>
-              </div>
-              {s.paidUntil !== null && (
-                <div>
-                  <dt>Paid until</dt>
-                  <dd>{day(s.paidUntil)}</dd>
-                </div>
-              )}
-              {s.canChooseRenewal && (
-                <div>
-                  <dt>Renewal</dt>
-                  <dd>{s.renews ? 'On. We send an invoice before the period ends' : 'Off'}</dd>
-                </div>
-              )}
-              {fromCredit !== undefined && (
-                <div>
-                  <dt>Renew from account credit</dt>
-                  <dd>
-                    {fromCredit.enabled ? 'On' : 'Off'}
-                    {fromCredit.enabled && s.renewal !== null && fromCredit.lastOutcome !== null && CREDIT_OUTCOMES[fromCredit.lastOutcome] !== undefined && `. ${CREDIT_OUTCOMES[fromCredit.lastOutcome]}`}
-                  </dd>
-                </div>
-              )}
-            </dl>
             {s.change !== null && (
               <p className="pc-small" role="status">
                 {s.change.state === 'ordered' ? `Waiting for payment to change to ${s.change.plan}.` : s.change.state === 'applying' ? `Being changed to ${s.change.plan}.` : `Now on ${s.change.plan}. Your credit is being worked out.`}
@@ -194,13 +162,33 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
                 {s.renewal.price !== s.renewal.lastPrice && ` The price is ${formatMoney(money(s.renewal.price, s.renewal.currency))} before tax; the last period was ${formatMoney(money(s.renewal.lastPrice, s.renewal.currency))}.`}
               </Alert>
             )}
-            {fromCredit !== undefined && (
-              <div className="pc-row">
-                <Button variant="secondary" size="sm" onClick={() => setCrediting(s)} aria-haspopup="dialog" aria-label={`${fromCredit.enabled ? 'Stop renewing' : 'Renew'} ${s.domain} from account credit`}>
-                  {fromCredit.enabled ? 'Stop renewing from credit' : 'Renew from account credit'}
-                </Button>
-              </div>
-            )}
+            <SettingList>
+              <SettingRow label="Status" note={state.note ?? undefined}>
+                <Badge tone={state.tone}>{state.label}</Badge>
+              </SettingRow>
+              {s.paidUntil !== null && (
+                <SettingRow label="Paid until">
+                  <strong>{day(s.paidUntil)}</strong>
+                </SettingRow>
+              )}
+              {s.canChooseRenewal && (
+                <SettingRow label="Renewal" note={s.renews ? 'We send an invoice before the period ends.' : undefined}>
+                  {onOrder && canManage && s.state === 'active' ? (
+                    <Switch label={`Renewal for ${s.domain}`} checked={s.renews} asks onChange={() => setRenewing(s)} />
+                  ) : (
+                    <span>{s.renews ? 'On' : 'Off'}</span>
+                  )}
+                </SettingRow>
+              )}
+              {fromCredit !== undefined && (
+                <SettingRow
+                  label="Renew from account credit"
+                  note={fromCredit.enabled && s.renewal !== null && fromCredit.lastOutcome !== null ? CREDIT_OUTCOMES[fromCredit.lastOutcome] : undefined}
+                >
+                  <Switch label={`Renew ${s.domain} from account credit`} checked={fromCredit.enabled} asks onChange={() => setCrediting(s)} />
+                </SettingRow>
+              )}
+            </SettingList>
             {s.state === 'active' && canManage && (
               <div className="pc-row">
                 <Button onClick={() => void open(s, 'cpanel')} loading={busy('cpanel')} disabled={opening !== null} aria-label={`Open cPanel for ${s.domain}`}>
@@ -212,11 +200,6 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
                 {onOrder && (
                   <Button variant="secondary" onClick={() => setChanging(s)} aria-label={`Change plan for ${s.domain}`}>
                     Change plan
-                  </Button>
-                )}
-                {onOrder && s.canChooseRenewal && (
-                  <Button variant="secondary" onClick={() => setRenewing(s)} aria-haspopup="dialog" aria-label={`${s.renews ? 'Turn off' : 'Turn on'} renewal for ${s.domain}`}>
-                    {s.renews ? 'Turn off renewal' : 'Turn on renewal'}
                   </Button>
                 )}
               </div>

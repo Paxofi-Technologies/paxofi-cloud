@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 520" fill="none">
   <defs>
     <linearGradient id="suit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#C9D5F0"/></linearGradient>
-    <linearGradient id="visor" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2B4BC4"/><stop offset="1" stop-color="#081440"/></linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2F5C9E"/><stop offset="1" stop-color="#071527"/></linearGradient>
     <linearGradient id="flag" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#FF8A3D"/><stop offset="1" stop-color="#FF6A13"/></linearGradient>
     <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#9FB6F2"/></linearGradient>
   </defs>
@@ -20,7 +20,7 @@
   <circle cx="90" cy="338" r="21" fill="#FF6A13"/><circle cx="317" cy="226" r="21" fill="#FF6A13"/>
   <!-- body -->
   <rect x="126" y="214" width="124" height="158" rx="48" fill="url(#suit)"/>
-  <rect x="156" y="280" width="64" height="42" rx="10" fill="#0B1B4D"/>
+  <rect x="156" y="280" width="64" height="42" rx="10" fill="#0B1F3A"/>
   <circle cx="172" cy="301" r="6" fill="#FF6A13"/><path d="M186 295h22M186 307h14" stroke="#7FA0FF" stroke-width="5" stroke-linecap="round"/>
   <!-- helmet -->
   <circle cx="188" cy="146" r="90" fill="url(#suit)"/>

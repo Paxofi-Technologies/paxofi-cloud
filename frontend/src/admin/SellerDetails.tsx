@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Button, Card, Modal, TextField } from '../components';
+import { ReceiptIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -37,8 +38,8 @@ export function SellerDetailsPage({ session, fetchImpl }: { session: StaffSessio
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Seller details">Loading the seller details…</Card>;
-  if (data === 'failed') return <Card title="Seller details"><Alert tone="danger">The seller details could not be loaded. Refresh to try again.</Alert></Card>;
+  if (data === 'loading') return <Card title="Seller details" icon={<ReceiptIcon />}>Loading the seller details…</Card>;
+  if (data === 'failed') return <Card title="Seller details" icon={<ReceiptIcon />}><Alert tone="danger">The seller details could not be loaded. Refresh to try again.</Alert></Card>;
 
   const d = data.details;
   return (
@@ -55,7 +56,7 @@ export function SellerDetailsPage({ session, fetchImpl }: { session: StaffSessio
       ) : (
         <Alert tone="warning">Invoice and credit note PDFs are off until the legal name, address and TIN are entered.</Alert>
       )}
-      <Card title="Printed on invoices">
+      <Card title="Printed on invoices" icon={<ReceiptIcon />}>
         {d === null ? (
           <p className="pc-muted">Nothing entered yet.</p>
         ) : (

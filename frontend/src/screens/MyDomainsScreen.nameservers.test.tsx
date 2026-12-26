@@ -28,7 +28,7 @@ const domain = (nameservers: Record<string, unknown> = {}, over: Record<string, 
   ...over,
 });
 
-const rowOf = async () => (await screen.findByText('example.com')).closest('tr') as HTMLElement;
+const rowOf = async () => (await screen.findByText('example.com')).closest('article') as HTMLElement;
 
 describe('MyDomainsScreen name servers (THREAT-MODEL-PROVISIONING.md PV-166 to PV-173)', () => {
   it('changes name servers with the password and code, sending the CSRF token', async () => {
@@ -138,7 +138,7 @@ describe('MyDomainsScreen name servers (THREAT-MODEL-PROVISIONING.md PV-166 to P
     const row = await rowOf();
     expect(within(row).getByText(/registry refused these name servers/)).toBeInTheDocument();
     expect(screen.queryByText(/nameservers_refused/)).not.toBeInTheDocument();
-    const org = screen.getByText('example.org').closest('tr') as HTMLElement;
+    const org = screen.getByText('example.org').closest('article') as HTMLElement;
     expect(within(org).getByText('Name server changes are not available for this domain yet')).toBeInTheDocument();
     expect(within(org).queryByRole('button', { name: /Change name servers/ })).not.toBeInTheDocument();
   });

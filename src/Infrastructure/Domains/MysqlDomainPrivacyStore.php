@@ -64,7 +64,10 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 WHEN " . MysqlVerificationReminderStore::START . " = TIMESTAMP('2000-01-01') THEN NULL
                 WHEN UTC_TIMESTAMP(6) < " . self::CONFIRM_BY . " THEN 'waiting'
                 WHEN g.verified = 0 AND g.verification_read_at >= " . MysqlVerificationReminderStore::START . " THEN 'not_confirmed'
-            END AS verification, " . self::CONFIRM_BY . " AS verification_by
+            END AS verification, " . self::CONFIRM_BY . " AS verification_by,
+            (SELECT lk.kind FROM domain_lock_requests lk WHERE lk.id = (" . MysqlDomainLocks::LATEST_LOCK . ")) AS lock_kind,
+            (SELECT lo.kind FROM domain_lock_requests lo WHERE lo.domain_id = d.id AND lo.kind IN ('lock', 'unlock') AND lo.state IN " . MysqlDomainLocks::OPEN . "
+             ORDER BY lo.requested_at DESC LIMIT 1) AS lock_open
         FROM domains d
         LEFT JOIN domain_registry_reads g ON g.domain_id = d.id
         LEFT JOIN domain_abuse_holds h ON h.open_domain_id = d.id
@@ -392,6 +395,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             $existing,
             ($linkedAt = self::optional($row, 'staff_linked_at')) === null ? null : self::time($linkedAt),
             !$existing || WhoisPrivacy::byRegistry($tld) || $succeeded !== null,
+            self::optional($row, 'lock_kind'),
+            self::optional($row, 'lock_open'),
         );
     }
 

@@ -1,3 +1,4 @@
+import { ScreenIcon } from './icons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -61,12 +62,8 @@ export function SignedInDevices({
   const others = Array.isArray(sessions) ? sessions.filter((s) => !s.current) : [];
 
   return (
-    <Card>
+    <Card title="Where you're signed in" icon={<ScreenIcon />} subtitle="Devices signed in to your account now. Locations are approximate. If you don't recognise one, sign it out and change your password.">
       <div className="pc-stack">
-        <div>
-          <h2>Where you're signed in</h2>
-          <p className="pc-muted">Devices signed in to your account now. Locations are approximate. If you don't recognise one, sign it out and change your password.</p>
-        </div>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         {target && (
           <ConfirmSignOut

@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ClockIcon, GlobeIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
 import { STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField, isStepUpCode } from './StepUpCode';
@@ -64,7 +65,7 @@ export function AddDomain({ registrars, checks, busy, onAdd }: { registrars: str
   const [registrar, setRegistrar] = useState(registrars[0] ?? '');
   const [name, setName] = useState('');
   return (
-    <Card title="Add a domain">
+    <Card title="Add a domain" icon={<GlobeIcon />}>
       <p className="pc-muted">For a domain that is missing from the list, at any of our registrars. We ask the registrar if it is in our account, and change nothing there.</p>
       <form
         className="pc-admin__filters"
@@ -282,7 +283,7 @@ export function ProposalsCard({ proposals, csrfToken, fetchImpl, onSaved }: Comm
 
   const p = asking?.proposal;
   return (
-    <Card title="Approvals">
+    <Card title="Approvals" icon={<ClockIcon />}>
       <p className="pc-muted">Two staff members decide together: one asks, another approves.</p>
       <div className="pc-table-scroll pc-table-scroll--stack">
         <table className="pc-table" role="table" aria-label="Approvals">

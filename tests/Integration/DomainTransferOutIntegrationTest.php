@@ -128,6 +128,41 @@ final class DomainTransferOutIntegrationTest extends IntegrationTestCase
     }
 
     /** PV-305, PV-306, PV-308: what the daily sync's last read changes for the customer, transfer out and staff. */
+    public function testTheDomainListShowsTheLockAndAnyChangeThatIsWaiting(): void
+    {
+        $seen = [$this->listedLock()];
+        $this->locks->queueLock(self::DOMAIN, self::ALICE, $this->now);
+        $seen[] = $this->listedLock();
+        $this->runAll();
+        $seen[] = $this->listedLock();
+        $this->now = $this->now->modify('+1 minute');
+        $this->add(LockRequest::UNLOCK);
+        $seen[] = $this->listedLock();
+        $this->runAll();
+        $seen[] = $this->listedLock();
+        $this->now = $this->now->modify('+1 minute');
+        $this->add(LockRequest::AUTH_CODE);
+        $seen[] = $this->listedLock();
+
+        self::assertSame([
+            ['state' => 'unknown', 'pending' => null],
+            ['state' => 'unknown', 'pending' => 'lock'],
+            ['state' => 'locked', 'pending' => null],
+            ['state' => 'locked', 'pending' => 'unlock'],
+            ['state' => 'unlocked', 'pending' => null],
+            ['state' => 'unlocked', 'pending' => null],
+        ], $seen, 'PV-386: a waiting change never shows as done, and a code request is not a lock');
+    }
+
+    /** @return array{state: string, pending: ?string} */
+    private function listedLock(): array
+    {
+        $domain = $this->domains->find(self::ALICE, self::DOMAIN);
+        self::assertNotNull($domain);
+
+        return $domain->toArray()['transfer_lock'];
+    }
+
     public function testTheLastRegistryReadReachesTheDomainTransferOutAndTheSummary(): void
     {
         $read = self::pdo()->prepare("INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry) VALUES (?, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR, 'found', '2026-12-20')");

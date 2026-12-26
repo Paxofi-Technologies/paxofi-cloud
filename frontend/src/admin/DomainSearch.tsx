@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { ListIcon, SearchIcon, SlidersIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { LookupCoverageCard, TestLookupCard } from './LookupTools';
@@ -55,10 +56,10 @@ export function DomainSearchPage({ session, fetchImpl }: { session: StaffSession
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Domain search">Loading domain search settings…</Card>;
+  if (data === 'loading') return <Card title="Domain search" icon={<SearchIcon />}>Loading domain search settings…</Card>;
   if (data === 'failed')
     return (
-      <Card title="Domain search">
+      <Card title="Domain search" icon={<SearchIcon />}>
         <Alert tone="danger">The domain search settings could not be loaded. Refresh to try again.</Alert>
       </Card>
     );
@@ -81,37 +82,37 @@ export function DomainSearchPage({ session, fetchImpl }: { session: StaffSession
         </Alert>
       )}
       <SettingsCard key={`s-${version}`} data={data} session={session} fetchImpl={fetchImpl} onSaved={() => setVersion((v) => v + 1)} />
-      <Card title="How each extension is checked">
+      <Card title="How each extension is checked" icon={<ListIcon />}>
         <p className="pc-muted pc-small">
           Automatic tries DNS first (a name with nameservers is taken), then the registrar, then RDAP, then WHOIS. WHOIS servers are found from IANA unless you
           set one. Anything unclear shows as "Couldn't check", never as available, and checkout always confirms with the registrar.
         </p>
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Lookup per extension">
-            <thead>
-              <tr>
-                <th scope="col">Extension</th>
-                <th scope="col">Checked by</th>
-                <th scope="col">WHOIS server</th>
-                <th scope="col">"No match" phrase</th>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Lookup per extension">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Extension</th>
+                <th role="columnheader" scope="col">Checked by</th>
+                <th role="columnheader" scope="col">WHOIS server</th>
+                <th role="columnheader" scope="col">"No match" phrase</th>
                 {data.canManage && (
-                  <th scope="col">
+                  <th role="columnheader" scope="col">
                     <span className="pc-visually-hidden">Change</span>
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.extensions.map((e) => (
-                <tr key={e.tld}>
-                  <th scope="row">
+                <tr role="row" key={e.tld}>
+                  <th role="rowheader" scope="row">
                     .{e.tld} {e.inSearch && <Badge tone="info">In search</Badge>}
                   </th>
-                  <td>{MODES[e.mode] ?? e.mode}</td>
-                  <td>{e.whoisServer ?? <span className="pc-muted">From IANA</span>}</td>
-                  <td>{e.whoisPhrase ?? <span className="pc-muted">Built-in</span>}</td>
+                  <td data-label="Checked by" role="cell">{MODES[e.mode] ?? e.mode}</td>
+                  <td data-label="WHOIS server" role="cell">{e.whoisServer ?? <span className="pc-muted">From IANA</span>}</td>
+                  <td data-label='"No match" phrase' role="cell">{e.whoisPhrase ?? <span className="pc-muted">Built-in</span>}</td>
                   {data.canManage && (
-                    <td>
+                    <td role="cell">
                       <Button variant="secondary" size="sm" onClick={() => setEditing(e)} aria-label={`Change how .${e.tld} is checked`}>
                         Change
                       </Button>
@@ -210,7 +211,7 @@ function SettingsCard({
   }
 
   return (
-    <Card title="Search extensions and name ideas">
+    <Card title="Search extensions and name ideas" icon={<SlidersIcon />}>
       <form onSubmit={(e) => void save(e)} className="pc-stack" noValidate>
         <p className="pc-muted pc-small">
           Every search checks the extension the customer typed plus the ones ticked here, in the order you tick them (the first {data.limits.perSearch} are

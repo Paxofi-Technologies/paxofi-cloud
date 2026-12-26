@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { ClockIcon, ShieldIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -80,36 +81,36 @@ export function MfaResetsPage({ session, fetchImpl }: { session: StaffSession; f
         </div>
       </div>
       <ScheduleForm session={session} fetchImpl={fetchImpl} onScheduled={() => setReload((n) => n + 1)} />
-      <Card title="Last 30 days">
+      <Card title="Last 30 days" icon={<ClockIcon />}>
         {result === 'loading' && <p className="pc-muted">Loading resets…</p>}
         {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include two-step resets.</Alert>}
         {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The resets could not be loaded. Try again shortly.</Alert>}
         {result !== 'loading' && result.kind === 'loaded' && result.resets.length === 0 && <p className="pc-muted">No resets in the last 30 days.</p>}
         {result !== 'loading' && result.kind === 'loaded' && result.resets.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Two-step resets, newest first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Checks</th>
-                  <th scope="col">Asked</th>
-                  <th scope="col">Takes effect</th>
-                  <th scope="col">State</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Customer</th>
+                  <th role="columnheader" scope="col">Checks</th>
+                  <th role="columnheader" scope="col">Asked</th>
+                  <th role="columnheader" scope="col">Takes effect</th>
+                  <th role="columnheader" scope="col">State</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {result.resets.map((r) => (
-                  <tr key={r.id}>
-                    <td>
+                  <tr role="row" key={r.id}>
+                    <td role="cell">
                       <span className="pc-table__primary">{r.email}</span>
                       <br />
                       <span className="pc-small pc-muted">Ticket {r.reference}</span>
                     </td>
-                    <td className="pc-small">{r.checks.map((c) => CHECK_LABELS[c] ?? c).join('; ')}</td>
-                    <td>{formatWhen(r.createdAt)}</td>
-                    <td>{r.effectiveAt === null ? <span className="pc-muted">After approval</span> : formatWhen(r.effectiveAt)}</td>
-                    <td>
+                    <td data-label="Checks" role="cell" className="pc-small">{r.checks.map((c) => CHECK_LABELS[c] ?? c).join('; ')}</td>
+                    <td data-label="Asked" role="cell">{formatWhen(r.createdAt)}</td>
+                    <td data-label="Takes effect" role="cell">{r.effectiveAt === null ? <span className="pc-muted">After approval</span> : formatWhen(r.effectiveAt)}</td>
+                    <td data-label="State" role="cell">
                       <Badge tone={STATE_LABELS[r.state].tone}>{STATE_LABELS[r.state].label}</Badge>
                       {r.state === 'awaiting_approval' && r.mine && <div className="pc-small pc-muted">You asked: another member must approve.</div>}
                       {(r.state === 'pending' || r.state === 'awaiting_approval') && (
@@ -204,7 +205,7 @@ function ScheduleForm({ session, fetchImpl, onScheduled }: { session: StaffSessi
   }
 
   return (
-    <Card title="Ask for a reset">
+    <Card title="Ask for a reset" icon={<ShieldIcon />}>
       <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate>
         {done && <Alert tone="success">Asked. A different member of staff must approve it within a day; until then nothing is sent to the customer.</Alert>}
         {problem && <Alert tone="danger">{problem}</Alert>}

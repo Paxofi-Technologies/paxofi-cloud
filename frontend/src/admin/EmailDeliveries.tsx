@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, TextField } from '../components';
+import { MailIcon, SearchIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchEmailDeliveries, fetchEmailDeliveryEvents, type EmailDeliveriesResult, type EmailDeliveryEvent, type EmailDeliveryFilters } from './adminApi';
@@ -95,7 +96,7 @@ export function EmailDeliveriesPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
           </p>
         </div>
       </div>
-      <Card title="Find emails">
+      <Card title="Find emails" icon={<SearchIcon />}>
         <form className="pc-admin__filters" onSubmit={search}>
           <TextField
             label="Recipient"
@@ -137,39 +138,39 @@ export function EmailDeliveriesPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
           <Button type="submit">Search</Button>
         </form>
       </Card>
-      <Card title="Emails">
+      <Card title="Emails" icon={<MailIcon />}>
         {result === 'loading' && <p className="pc-muted">Loading emails…</p>}
         {result !== 'loading' && result.kind === 'invalid_filter' && <Alert tone="warning">Enter a whole email address, or clear the recipient field.</Alert>}
         {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include customer records.</Alert>}
         {result !== 'loading' && result.kind === 'failed' && <Alert tone="danger">The emails could not be loaded. Try again shortly.</Alert>}
         {loaded && loaded.messages.length === 0 && <p className="pc-muted">No emails match.</p>}
         {loaded && loaded.messages.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Emails, newest first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Email</th>
-                  <th scope="col">Queued</th>
-                  <th scope="col">Sending</th>
-                  <th scope="col">Delivery report</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Email</th>
+                  <th role="columnheader" scope="col">Queued</th>
+                  <th role="columnheader" scope="col">Sending</th>
+                  <th role="columnheader" scope="col">Delivery report</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {loaded.messages.map((m) => (
-                  <tr key={m.id}>
-                    <td>
+                  <tr role="row" key={m.id}>
+                    <td role="cell">
                       <span className="pc-table__primary">{templateLabel(m.template)}</span>
                       <br />
                       <span className="pc-small pc-muted">{m.provider !== null ? (PROVIDER_LABELS[m.provider] ?? m.provider) : 'Not sent yet'}</span>
                     </td>
-                    <td>{formatWhen(m.createdAt)}</td>
-                    <td>
+                    <td data-label="Queued" role="cell">{formatWhen(m.createdAt)}</td>
+                    <td data-label="Sending" role="cell">
                       {STATUS_LABELS[m.status] ?? m.status}
                       {m.sentAt !== null && <span className="pc-small pc-muted"> · {formatWhen(m.sentAt)}</span>}
                       {m.lastError !== null && <p className="pc-small pc-muted">{m.lastError}</p>}
                     </td>
-                    <td>
+                    <td data-label="Delivery report" role="cell">
                       {m.outcome === null ? (
                         <span className="pc-muted">{m.status === 'sent' ? 'No report yet' : '—'}</span>
                       ) : (

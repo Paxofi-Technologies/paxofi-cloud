@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, PromoLabel, TextField } from '../components';
-import { CheckIcon, SearchIcon } from '../components/icons';
+import { CheckIcon, GlobeIcon, SearchIcon } from '../components/icons';
 import { describeWait, postJson } from '../lib/api';
 import { addDomainToCart, fetchCart, removeFromCart, type Cart, type CartResult } from '../lib/cart';
 import { formatMoney } from '../lib/money';
@@ -478,7 +478,7 @@ export function DomainSearchScreen({
 
       <div aria-live="polite" className="pc-stack">
         {results && (
-          <Card title="Results" actions={<span className="pc-small pc-muted">{confirming ? 'Confirming with the registry…' : 'Checked with the registry; confirmed again at checkout.'}</span>}>
+          <Card title="Results" icon={<SearchIcon />} actions={<span className="pc-small pc-muted">{confirming ? 'Confirming with the registry…' : 'Checked with the registry; confirmed again at checkout.'}</span>}>
             {results.length === 0 ? (
               <p className="pc-muted">No extensions are on sale yet. Please check back soon.</p>
             ) : (
@@ -488,7 +488,7 @@ export function DomainSearchScreen({
         )}
 
         {ideas.length > 0 && (
-          <Card title="More ideas" actions={<span className="pc-small pc-muted">Available right now; confirmed again at checkout.</span>}>
+          <Card title="More ideas" icon={<GlobeIcon />} actions={<span className="pc-small pc-muted">Available right now; confirmed again at checkout.</span>}>
             <ul className="pc-results">{ideas.map((r) => row(r, false))}</ul>
           </Card>
         )}

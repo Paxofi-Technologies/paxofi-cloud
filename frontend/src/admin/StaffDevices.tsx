@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
+import { ScreenIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -48,7 +49,7 @@ export function StaffDevices({ csrfToken, fetchImpl }: { csrfToken: string; fetc
   const others = Array.isArray(sessions) ? sessions.filter((s) => !s.current) : [];
 
   return (
-    <Card title="Where you're signed in">
+    <Card title="Where you're signed in" icon={<ScreenIcon />}>
       <div className="pc-stack">
         <p className="pc-muted">Devices signed in to your staff account now. Locations are approximate. If you don't recognise one, sign it out and tell the security team.</p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
@@ -73,32 +74,32 @@ export function StaffDevices({ csrfToken, fetchImpl }: { csrfToken: string; fetc
         {sessions === 'loading' && <p role="status">Loading…</p>}
         {sessions === null && <Alert tone="danger">We could not load your signed-in devices. Please reload the page.</Alert>}
         {Array.isArray(sessions) && sessions.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">Devices signed in to your staff account</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Device</th>
-                  <th scope="col">Where</th>
-                  <th scope="col">IP address</th>
-                  <th scope="col">Signed in</th>
-                  <th scope="col">Last active</th>
-                  <th scope="col">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Device</th>
+                  <th role="columnheader" scope="col">Where</th>
+                  <th role="columnheader" scope="col">IP address</th>
+                  <th role="columnheader" scope="col">Signed in</th>
+                  <th role="columnheader" scope="col">Last active</th>
+                  <th role="columnheader" scope="col">
                     <span className="pc-visually-hidden">Action</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {sessions.map((s) => (
-                  <tr key={s.id}>
-                    <td>
+                  <tr role="row" key={s.id}>
+                    <td role="cell">
                       <span className="pc-table__primary">{s.device}</span> {s.current && <Badge tone="success">This device</Badge>}
                     </td>
-                    <td>{s.location ?? 'Unknown'}</td>
-                    <td>{s.ip ?? 'Unknown'}</td>
-                    <td>{formatWhen(s.signedInAt)}</td>
-                    <td>{formatWhen(s.lastActiveAt)}</td>
-                    <td>
+                    <td data-label="Where" role="cell">{s.location ?? 'Unknown'}</td>
+                    <td data-label="IP address" role="cell">{s.ip ?? 'Unknown'}</td>
+                    <td data-label="Signed in" role="cell">{formatWhen(s.signedInAt)}</td>
+                    <td data-label="Last active" role="cell">{formatWhen(s.lastActiveAt)}</td>
+                    <td role="cell">
                       {!s.current && (
                         <Button
                           size="sm"
