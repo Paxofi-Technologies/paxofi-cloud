@@ -4,7 +4,7 @@
 # Built by CI from a clean checkout after `composer install --no-dev`; nothing
 # is fetched during the image build, so no credentials ever enter it.
 #   docker build -f docker/production/php.Dockerfile -t paxoficloud-php:<sha> .
-FROM php:8.4-fpm@sha256:1071b5609d16d60674f78eea8cf9bd7e9e79169ecb566d015c931c5ee789bb13
+FROM php:8.4-fpm@sha256:5361cdab417e1b2b01e23634a5e093b12ad3a8c1fbcac4ee9e0e954fad2ba5d7
 
 RUN set -eux; \
     docker-php-ext-install -j"$(nproc)" pdo_mysql opcache bcmath; \

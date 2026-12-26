@@ -44,3 +44,36 @@ updates:
       # (26.7 broke the nightly backup) is a planned move, not a routine bump.
       - dependency-name: mysql
         update-types: ["version-update:semver-major"]
+
+  # The images staging and production are built from and run (deploy threat
+  # model D-03). A merged update changes no server until a deploy is approved.
+  # New PHP, Node.js and nginx release lines are planned moves, not routine
+  # bumps; new builds of the line we run still arrive, as digest updates.
+  - package-ecosystem: docker
+    directory: "/docker/production"
+    schedule:
+      interval: weekly
+    groups:
+      production-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: php
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: nginx
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directories: ["/deploy/staging", "/deploy/production"]
+    schedule:
+      interval: weekly
+    groups:
+      # Both directories together, so staging proves the images production gets.
+      server-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: mysql
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: redis
+        update-types: ["version-update:semver-major"]
