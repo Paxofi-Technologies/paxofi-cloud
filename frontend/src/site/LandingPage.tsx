@@ -4,6 +4,7 @@ import { formatMoney } from '../lib/money';
 import type { PriceRow } from '../screens/DomainPriceList';
 import { PublicLayout } from './PublicLayout';
 import { extensionSearchPath, fetchHomeData, type HomeData, type HomePlan, type HomeProduct } from './homeData';
+import { reveal, revealItems, revealScene } from './reveal';
 import astronautImage from './images/hero-astronaut.svg';
 import groundImage from './images/hero-ground.svg';
 import planetImage from './images/hero-planet.svg';
@@ -162,7 +163,7 @@ function DomainCards({ priced, loading }: { priced: PriceRow[]; loading: boolean
     );
   }
   return (
-    <ul className="pc-hx-tlds" aria-label="Featured extensions">
+    <ul ref={revealItems} className="pc-hx-tlds" aria-label="Featured extensions">
       {priced.slice(0, 8).map((row, i) => (
         <li key={row.tld}>
           <a href={extensionSearchPath(row.tld)} className={`pc-hx-tld${i === 0 ? ' pc-hx-tld--hot' : ''}`}>
@@ -258,11 +259,11 @@ function Plans({ products }: { products: HomeProduct[] }) {
           </div>
         )}
       </div>
-      <ul className="pc-hx-plans" aria-label={`${product.name} plans`}>
+      <ul key={product.slug} ref={revealItems} className="pc-hx-plans" aria-label={`${product.name} plans`}>
         {product.plans.map((plan) => (
           <li key={plan.slug} className="pc-hx-plan">
             <h3>{plan.name}</h3>
-            <PlanPriceLine plan={plan} yearly={showYearly} />
+            <PlanPriceLine key={showYearly ? 'yearly' : 'monthly'} plan={plan} yearly={showYearly} />
             <a href="/register" className="pc-hx-btn pc-hx-btn--outline" aria-label={`Get started with ${plan.name}`}>
               Get started
             </a>
@@ -277,7 +278,7 @@ function Plans({ products }: { products: HomeProduct[] }) {
 /** A picture of the domain page in the portal, with an example name. Decorative: the list beside it says the same. */
 function DomainPanel() {
   return (
-    <div className="pc-hx-panel" aria-hidden="true">
+    <div ref={revealScene} className="pc-hx-panel" aria-hidden="true">
       <div className="pc-hx-panel__top">
         <span className="pc-hx-panel__globe">
           <Icon name="globe" />
@@ -336,6 +337,7 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
     <PublicLayout current="/" wide>
       <section className="pc-hx-hero" aria-labelledby="home-title">
         <span className="pc-hx-hero__stars" aria-hidden="true" />
+        <span className="pc-hx-hero__comet" aria-hidden="true" />
         <img className="pc-hx-hero__planet" src={planetImage} alt="" />
         <img className="pc-hx-hero__ground" src={groundImage} alt="" />
         <img className="pc-hx-hero__astronaut" src={astronautImage} alt="" />
@@ -384,7 +386,7 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
             <h2 id="home-manage" className="pc-hx-title">
               Your domain, under your control
             </h2>
-            <ul className="pc-hx-features">
+            <ul ref={revealItems} className="pc-hx-features">
               {CONTROLS.map((c) => (
                 <li key={c.title}>
                   <Icon name={c.icon} size={30} />
@@ -404,7 +406,7 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
           <h2 id="home-steps" className="pc-hx-title pc-hx-title--center">
             From idea to online in three steps
           </h2>
-          <ol className="pc-hx-steps">
+          <ol ref={revealItems} className="pc-hx-steps">
             {STEPS.map((s) => (
               <li key={s.title}>
                 <h3>{s.title}</h3>
@@ -429,7 +431,7 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
           <h2 id="home-why" className="pc-hx-title pc-hx-title--center">
             Why PaxofiCloud
           </h2>
-          <ul className="pc-hx-reasons">
+          <ul ref={revealItems} className="pc-hx-reasons">
             {REASONS.map((r) => (
               <li key={r.title}>
                 <span className="pc-hx-reasons__icon">
@@ -464,7 +466,7 @@ export function LandingPage({ onSearch, fetchImpl }: { onSearch: (name: string) 
 
       <section className="pc-hx-section pc-hx-section--flush" aria-labelledby="home-cta">
         <div className="pc-hx-wrap">
-          <div className="pc-hx-cta">
+          <div ref={reveal} className="pc-hx-cta">
             <div>
               <h2 id="home-cta">Is your name still free?</h2>
               <p>Check it now. Creating an account is free, and you only pay when you buy something.</p>
