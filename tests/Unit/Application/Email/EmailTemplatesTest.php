@@ -264,6 +264,19 @@ final class EmailTemplatesTest extends TestCase
         (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => 'Ada', 'token' => self::TOKEN], 'k2');
     }
 
+    /** §6.36: a reset from the Staff page says so, and every admin reads who did it. */
+    public function testAResetFromTheStaffPageNamesWhoDidIt(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $to = new EmailAddress('ada@example.ng');
+        $reset = $templates->render($to, EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => 'Bob', 'token' => self::TOKEN, 'by' => 'admin'], 'k');
+        self::assertStringContainsString('An admin reset your PaxofiCloud admin sign-in', $reset->textBody);
+        $notice = $templates->render($to, EmailTemplates::STAFF_SIGN_IN_RESET_NOTICE, ['name' => 'Ada', 'staff_name' => 'Bob <b>Smith</b>', 'by_name' => 'Eve Admin'], 'k');
+        self::assertStringContainsString('Eve Admin reset the PaxofiCloud admin sign-in of Bob bSmithb.', $notice->textBody);
+        self::assertStringNotContainsString('<b>', $notice->htmlBody);
+        self::assertStringContainsString('href="https://admin.paxofi.com/staff"', $notice->htmlBody);
+    }
+
     public function testAdminUrlMustBeHttpsToo(): void
     {
         $this->expectException(\InvalidArgumentException::class);

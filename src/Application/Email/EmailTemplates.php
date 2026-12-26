@@ -50,6 +50,8 @@ final readonly class EmailTemplates
     public const string STAFF_INVITATION = 'staff-invitation';
     /** §6.30: an operator reset the member's sign-in; a fresh setup link. */
     public const string STAFF_SIGN_IN_RESET = 'staff-sign-in-reset';
+    /** §6.36: every staff manager hears that a member's sign-in was reset on the Staff page. */
+    public const string STAFF_SIGN_IN_RESET_NOTICE = 'staff-sign-in-reset-notice';
     public const string STAFF_ACTIVATED = 'staff-activated';
     public const string STAFF_ROLES_ADDED = 'staff-roles-added';
     public const string STAFF_SIGN_IN_CODE = 'staff-sign-in-code';
@@ -201,7 +203,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -217,7 +219,8 @@ final readonly class EmailTemplates
             self::EMAIL_CHANGED => $this->emailChanged($to, $name, self::token($parameters), $parameters, $idempotencyKey),
             self::MFA_RESET_SCHEDULED => $this->mfaResetScheduled($to, $name, self::token($parameters), $parameters, $idempotencyKey),
             self::STAFF_INVITATION => $this->staffInvitation($to, $name, self::token($parameters), $idempotencyKey),
-            self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), $idempotencyKey),
+            self::STAFF_SIGN_IN_RESET => $this->staffSignInReset($to, $name, self::token($parameters), ($parameters['by'] ?? '') === 'admin' ? 'An admin' : 'An operator', $idempotencyKey),
+            self::STAFF_SIGN_IN_RESET_NOTICE => $this->staffSignInResetNotice($to, $name, self::personName($parameters['staff_name'] ?? ''), self::personName($parameters['by_name'] ?? ''), $idempotencyKey),
             self::STAFF_ACTIVATED => $this->staffActivated($to, $name, self::personName($parameters['staff_name'] ?? ''), $idempotencyKey),
             self::STAFF_ROLES_ADDED => $this->staffRolesAdded($to, $name, $parameters['roles'] ?? '', $idempotencyKey),
             self::STAFF_SIGN_IN_CODE => $this->staffSignInCode($to, $name, $parameters, $idempotencyKey),
@@ -276,7 +279,7 @@ final readonly class EmailTemplates
         ), self::VERIFY_EMAIL, $key);
     }
 
-    private function staffSignInReset(EmailAddress $to, string $name, string $token, string $key): EmailMessage
+    private function staffSignInReset(EmailAddress $to, string $name, string $token, string $by, string $key): EmailMessage
     {
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff sign-in reset links cannot be sent.');
@@ -285,7 +288,7 @@ final readonly class EmailTemplates
         $text = <<<TXT
             Hi {$name},
 
-            An operator reset your {$this->productName} admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app:
+            {$by} reset your {$this->productName} admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app:
 
             {$link}
 
@@ -297,7 +300,7 @@ final readonly class EmailTemplates
         return new EmailMessage($to, "Your {$this->productName} admin sign-in was reset", $text, $this->html(
             "Your {$this->productName} admin sign-in was reset",
             sprintf('Hi %s,', self::e($name)),
-            sprintf('An operator reset your %s admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app.', self::e($this->productName)),
+            sprintf('%s reset your %s admin sign-in. Your password, authenticator app, recovery codes and passkeys no longer work, and you have been signed out everywhere. Your roles are unchanged. Set up your sign-in again: choose a password and add an authenticator app.', self::e($by), self::e($this->productName)),
             'Set up sign-in',
             $link,
             'This link expires in 24 hours. If you did not ask for this reset, tell the security team now.',
@@ -938,6 +941,20 @@ final readonly class EmailTemplates
     }
 
     /** §6.18: tells the other staff managers that someone finished enrolment, so a stolen invitation is noticed. */
+    private function staffSignInResetNotice(EmailAddress $to, string $name, string $staffName, string $byName, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $link = $this->adminUrl . '/staff';
+        $subject = 'A staff member\'s sign-in was reset';
+        $lead = "{$byName} reset the {$this->productName} admin sign-in of {$staffName}. They were signed out everywhere and got a link by email to set it up again. Their roles are unchanged.";
+        $footer = 'If nobody on your team asked for this, talk to both of them now.';
+        $text = "Hi {$name},\n\n{$lead}\n\n{$footer}\n\nReview staff: {$link}\n\n{$this->productName}\n";
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), 'Review staff', $link, $footer), self::STAFF_SIGN_IN_RESET_NOTICE, $key);
+    }
+
     private function staffActivated(EmailAddress $to, string $name, string $staffName, string $key): EmailMessage
     {
         if ($this->adminUrl === null) {

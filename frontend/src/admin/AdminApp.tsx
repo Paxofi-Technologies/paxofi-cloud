@@ -20,6 +20,7 @@ import {
   STAFF_ROLES,
   ceremony,
   endStaffMemberSessions,
+  resetStaffSignIn,
   fetchAuditLog,
   fetchProviderConnections,
   fetchDomainCosts,
@@ -1207,6 +1208,8 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
   // T-58: the member whose sessions are about to be ended everywhere.
   const [ending, setEnding] = useState<{ id: string; name: string } | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
+  // §6.36: the member whose sign-in is about to be reset.
+  const [resetting, setResetting] = useState<StaffMember | null>(null);
   // §6.26: resending an invitation that never arrived or expired.
   const [resending, setResending] = useState<string | null>(null);
   // §6.27: the invitation waiting for "Yes, cancel invitation", and whether that request is running.
@@ -1229,10 +1232,19 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
     setEnded(null);
     setNotice(null);
     setEnding(null);
+    setResetting(null);
     setApproving(null);
     setWithdrawing(null);
     setChanging(member);
     setChoice(roleChoices(member)[0]?.value ?? '');
+  }
+
+  function resetProblem(result: ApiResult): string | null {
+    if (result.kind !== 'rejected') return null;
+    if (result.code === 'step_up_failed') return STEP_UP_CODE_WRONG;
+    if (result.code === 'admin_member') return 'This person can manage staff now, so their sign-in cannot be reset here.';
+    if (result.code === 'not_active') return 'This person is not active any more. Refresh the page.';
+    return null;
   }
 
   function roleProblem(result: ApiResult): string | null {
@@ -1322,6 +1334,24 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
             }}
           />
         )}
+        {resetting && (
+          <ConfirmWithCode
+            key={`reset-${resetting.id}`}
+            title={`Reset ${resetting.fullName}'s sign-in`}
+            lead={`For someone who lost their phone or cannot sign in. Their password, authenticator app, recovery codes and passkeys stop working, and they are signed out everywhere. Their roles stay. We send a link to ${resetting.email} to set it all up again; it works for 24 hours. Confirm with a fresh code from your authenticator app or a recovery code. Every admin gets an email about it.`}
+            action="Reset sign-in"
+            describe={resetProblem}
+            submit={(code) => resetStaffSignIn(session.csrfToken, resetting.id, code, fetchImpl)}
+            onCancel={() => setResetting(null)}
+            onDone={(result) => {
+              if (result.kind !== 'ok') return false;
+              setNotice({ tone: 'success', text: `${resetting.fullName}'s sign-in was reset. A link to set it up again is on its way to ${resetting.email}. If it does not arrive, press Resend invitation.` });
+              setResetting(null);
+              setVersion((n) => n + 1);
+              return true;
+            }}
+          />
+        )}
         {changing && (
           <ConfirmWithCode
             key={changing.id}
@@ -1406,11 +1436,26 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
                             onClick={() => {
                               setEnded(null);
                               setChanging(null);
+                              setResetting(null);
                               setEnding({ id: member.id, name: member.fullName });
                             }}
                           >
                             Sign out everywhere
                           </Button>
+                          {member.signInResettable && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                startChange(member);
+                                setChanging(null);
+                                setResetting(member);
+                              }}
+                              aria-label={`Reset sign-in for ${member.fullName}`}
+                            >
+                              Reset sign-in
+                            </Button>
+                          )}
                         </div>
                       )}
                       {member.status === 'invited' && (

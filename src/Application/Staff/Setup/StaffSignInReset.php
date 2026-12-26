@@ -22,7 +22,8 @@ use PaxofiCloud\Application\Staff\Session\StaffSessions;
 /**
  * Operator reset of a staff member's sign-in (THREAT-MODEL-IDENTITY.md §6.30,
  * T-64): for a member who lost the authenticator phone and has no recovery
- * code or passkey left. Only from the host (CLI); never from the web.
+ * code or passkey left. From the host (CLI) for anyone; from the Staff page
+ * through StaffSignInResetByAdmin (§6.36), which decides who may reset whom.
  *
  * In one transaction the member goes back to invited, the password,
  * authenticator and recovery codes are removed, every passkey is disabled and
@@ -46,21 +47,23 @@ final readonly class StaffSignInReset
     }
 
     /**
+     * @param string|null $adminId the staff manager who asked on the Staff page; null for an operator on the host
+     * @param (\Closure(string): bool)|null $allowed asked again with the member's row locked; false refuses
      * @return string the member's staff ID
      * @throws StaffSignInResetRefused when no active member has this address
      */
-    public function reset(string $email, ClientContext $client): string
+    public function reset(string $email, ClientContext $client, ?string $adminId = null, ?\Closure $allowed = null): string
     {
         try {
             $address = new EmailAddress($email);
         } catch (\InvalidArgumentException) {
-            $this->refuse($client);
+            $this->refuse($client, $adminId);
         }
 
         $token = PasskeyTokens::newToken();
-        $staffId = $this->transactions->transaction(function () use ($address, $token): ?string {
+        $staffId = $this->transactions->transaction(function () use ($address, $token, $adminId, $allowed): ?string {
             $member = $this->members->activeMemberWithEmailForUpdate($address->hash());
-            if ($member === null) {
+            if ($member === null || ($allowed !== null && !$allowed($member['staff_id']))) {
                 return null;
             }
             $now = $this->clock->now();
@@ -71,25 +74,31 @@ final readonly class StaffSignInReset
             $this->members->cancelOpenInvitations($member['staff_id']);
             $this->members->addInvitation(hash('sha256', $token), $member['staff_id'], null, $now, $now->modify('+' . StaffInvitations::TTL_SECONDS . ' seconds'));
             // T-64: the stored address and name only.
-            $this->outbox->enqueue(new EmailAddress($member['email']), EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => $member['full_name'], 'token' => $token]);
+            $this->outbox->enqueue(new EmailAddress($member['email']), EmailTemplates::STAFF_SIGN_IN_RESET, ['name' => $member['full_name'], 'token' => $token, 'by' => $adminId === null ? 'operator' : 'admin']);
 
             return $member['staff_id'];
         });
         if (!is_string($staffId)) {
-            $this->refuse($client);
+            $this->refuse($client, $adminId);
         }
 
         $ended = $this->sessions->revokeAllExcept($staffId, null);
-        $this->audit->record(AuditEventType::STAFF_SIGN_IN_RESET, AuditEvent::SUCCESS, $client, details: ['subject' => $staffId, 'via' => 'operator', 'sessions_ended' => $ended]);
+        $this->audit->record(AuditEventType::STAFF_SIGN_IN_RESET, AuditEvent::SUCCESS, $client, details: ['subject' => $staffId] + self::via($adminId) + ['sessions_ended' => $ended]);
 
         return $staffId;
     }
 
     /** @throws StaffSignInResetRefused */
-    private function refuse(ClientContext $client): never
+    private function refuse(ClientContext $client, ?string $adminId): never
     {
-        $this->audit->record(AuditEventType::STAFF_SIGN_IN_RESET_REFUSED, AuditEvent::FAILURE, $client, details: ['reason' => self::NOT_ACTIVE, 'via' => 'operator']);
+        $this->audit->record(AuditEventType::STAFF_SIGN_IN_RESET_REFUSED, AuditEvent::FAILURE, $client, details: ['reason' => self::NOT_ACTIVE] + self::via($adminId));
 
         throw new StaffSignInResetRefused(self::NOT_ACTIVE);
+    }
+
+    /** @return array<string, string> */
+    private static function via(?string $adminId): array
+    {
+        return $adminId === null ? ['via' => 'operator'] : ['via' => 'console', 'actor' => $adminId];
     }
 }
