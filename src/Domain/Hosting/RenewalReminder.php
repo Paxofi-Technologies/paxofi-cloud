@@ -13,7 +13,8 @@ final class RenewalReminder
 {
     /** The invoice is made this long before the period ends. */
     public const int INVOICE_DAYS = 14;
-    public const int SUSPEND_DAYS = 7;
+    /** The CEO's decision of 26 Dec 2026; it was 7. */
+    public const int SUSPEND_DAYS = 3;
     /** The invoice can be paid until this long after it. */
     public const int END_DAYS = 30;
 
@@ -25,7 +26,7 @@ final class RenewalReminder
     public const string LAST = 'last';
 
     /** Latest first: days after the end of the period. */
-    public const array STAGES = [self::LAST => 23, self::LATE => 3, self::DUE => 0, self::D1 => -1, self::D7 => -7, self::INVOICE => -self::INVOICE_DAYS];
+    public const array STAGES = [self::LAST => 23, self::LATE => 2, self::DUE => 0, self::D1 => -1, self::D7 => -7, self::INVOICE => -self::INVOICE_DAYS];
 
     public static function dueStage(\DateTimeImmutable $paidUntil, \DateTimeImmutable $now): ?string
     {

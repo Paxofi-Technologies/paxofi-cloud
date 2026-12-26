@@ -30,7 +30,7 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
     /** The latest stage whose time has passed, as RenewalReminder::dueStage. */
     private const string STAGE = "CASE
         WHEN :s_last >= DATE_ADD(r.term_start, INTERVAL 23 DAY) THEN 'last'
-        WHEN :s_late >= DATE_ADD(r.term_start, INTERVAL 3 DAY) THEN 'late'
+        WHEN :s_late >= DATE_ADD(r.term_start, INTERVAL 2 DAY) THEN 'late'
         WHEN :s_due >= r.term_start THEN 'due'
         WHEN :s_d1 >= DATE_SUB(r.term_start, INTERVAL 1 DAY) THEN 'd1'
         WHEN :s_d7 >= DATE_SUB(r.term_start, INTERVAL 7 DAY) THEN 'd7'

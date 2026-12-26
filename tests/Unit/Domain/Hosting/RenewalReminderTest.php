@@ -15,11 +15,13 @@ final class RenewalReminderTest extends TestCase
     {
         $end = new \DateTimeImmutable('2027-12-01 09:00:00 UTC');
         $seen = [];
-        foreach ([-14, -8, -7, -1, 0, 2, 3, 22, 23, 29, 30] as $days) {
+        foreach ([-14, -8, -7, -1, 0, 1, 2, 22, 23, 29, 30] as $days) {
             $seen[$days] = RenewalReminder::dueStage($end, $end->modify(sprintf('%+d days', $days)));
         }
-        self::assertSame([-14 => 'invoice', -8 => 'invoice', -7 => 'd7', -1 => 'd1', 0 => 'due', 2 => 'due', 3 => 'late', 22 => 'late', 23 => 'last', 29 => 'last', 30 => null], $seen);
+        self::assertSame([-14 => 'invoice', -8 => 'invoice', -7 => 'd7', -1 => 'd1', 0 => 'due', 1 => 'due', 2 => 'late', 22 => 'late', 23 => 'last', 29 => 'last', 30 => null], $seen);
         self::assertNull(RenewalReminder::dueStage($end, $end->modify('-15 days')));
+        // Two warnings are out before the hosting is suspended.
+        self::assertLessThan(RenewalReminder::SUSPEND_DAYS, RenewalReminder::STAGES[RenewalReminder::LATE]);
     }
 
     /** H-30: a year of monthly renewals from the 31st neither gains nor loses days. */

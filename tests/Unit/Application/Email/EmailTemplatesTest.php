@@ -861,7 +861,7 @@ final class EmailTemplatesTest extends TestCase
         // 23:30 UTC is the next day in Lagos.
         self::assertSame([
             'last' => 'Last reminder: your hosting for example.com.ng ends on 1 Jan 2028',
-            'late' => 'Your hosting for example.com.ng will be suspended on 9 Dec 2027',
+            'late' => 'Your hosting for example.com.ng will be suspended on 5 Dec 2027',
             'due' => 'Your hosting for example.com.ng is due now',
             'd1' => 'Your hosting for example.com.ng needs to be paid by 2 Dec 2027',
             'd7' => 'Your hosting for example.com.ng is paid until 2 Dec 2027',

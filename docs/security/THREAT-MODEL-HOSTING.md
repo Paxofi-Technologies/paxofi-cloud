@@ -130,8 +130,8 @@ The dates, for a service paid until day 0:
 | Day | What happens |
 |---|---|
 | -14 | The renewal invoice is made and emailed |
-| -7, -1, 0, +3 | One reminder each, while it is unpaid |
-| +7 | The account is suspended on the server; nothing is deleted. The customer is told |
+| -7, -1, 0, +2 | One reminder each, while it is unpaid |
+| +3 | The account is suspended on the server; nothing is deleted. The customer is told |
 | +23 | Last warning: the hosting ends in a week |
 | +30 | The service ends and the invoice closes. The account stays suspended on the server (HO-55) |
 
@@ -140,10 +140,10 @@ The dates, for a service paid until day 0:
 | HO-44 | **The renewal invoice (INV-006).** A run in the provider worker, from 01:00 WAT each day, makes one order and invoice per service and term, 14 days before the paid period ends. The database allows one per service and term end, so a second run, a second worker or a restart makes nothing twice (LIF-001). Its line has the kind `hosting_renew`. It is payable until day +30, not 3 days like a new order. It is placed in the name of the member who bought the hosting, or the owner when that member has left; it charges nobody. Terms are accepted when it is paid. |
 | HO-45 | **The price** is the renewal price of the service's plan in force when the invoice is made, with the VAT in force. A later price change does not touch an invoice already made. The email and the page show the new price next to the last one when they differ. A plan that is no longer sold still renews. When no renewal price can be found, nothing is invoiced, staff are alerted, and that service is not suspended for it. |
 | HO-46 | **Paying.** Payment is what it is today, by hosted checkout. A member may also turn on "Renew from account credit" for a service. It is off by default, needs `payments.make`, and follows the rules of domain auto-renew (PV-235 to PV-242): the whole total or nothing, tried once a day from day -7. Saved cards (PAY-010, LIF-003) stay out. |
-| HO-47 | **What paying gives.** The next term starts where the last one ended, also when paid early or up to day +7, so nobody gains or loses days. A service paid while suspended also gets back the days it was suspended, because it could not be used. The term, its price and its start are written once, by the paid job. |
+| HO-47 | **What paying gives.** The next term starts where the last one ended, also when paid early or up to day +3, so nobody gains or loses days. A service paid while suspended also gets back the days it was suspended, because it could not be used. The term, its price and its start are written once, by the paid job. |
 | HO-48 | **Changing plan near a renewal** (completes HO-40 and HO-41). Confirming a change first cancels an unpaid renewal invoice, and the run makes a new one at the new plan's price. It is refused while that invoice has a payment under way, and after it is paid until the next term starts. **In a renewed term the comparison uses renewal prices on both sides.** With first-term prices, a customer could get credit back for moving to a larger plan. |
 | HO-49 | **Reminders (LIF-002).** One row per service, term and stage, written with the email in one transaction, so each is sent once. After an outage only the latest stage that is due is sent, not all of them. They go to the account owner through the existing email service, and carry the domain, plan, amount and date, and a link to Billing, never a payment link. |
-| HO-50 | **Suspending for non-payment (HST-004, LIF-004).** From day +7, and only when all of this still holds, read in one transaction: the invoice is unpaid, no payment on it is under way, and an overdue reminder was queued at least 3 days earlier. The worker looks at the account, suspends it with the reason `Overdue invoice PXC-…`, looks again, and believes only the second look (as HO-14). "Hosting changes" being off makes it wait. It never happens at night: only from 09:00 to 17:00 WAT. |
+| HO-50 | **Suspending for non-payment (HST-004, LIF-004).** From day +3 (the CEO's decision of 26 Dec 2026; it was +7), and only when all of this still holds, read in one transaction: the invoice is unpaid, no payment on it is under way, and an overdue reminder was queued at least 2 days earlier. The worker looks at the account, suspends it with the reason `Overdue invoice PXC-…`, looks again, and believes only the second look (as HO-14). "Hosting changes" being off makes it wait. It never happens at night: only from 09:00 to 17:00 WAT. |
 | HO-51 | **A brake.** When one day's run would suspend more than 10 services **and** more than 10% of the active ones, it suspends none and alerts staff. A wrong clock, a payment fault or a bad release must not switch off every customer. A member of staff who may do so releases that day's list with a fresh code. |
 | HO-52 | **Back on by itself (LIF-005).** A paid renewal job lifts the suspension, looks again, and marks the service active; the target is 5 minutes. A lost answer is asked again, never guessed. The customer is told. |
 | HO-53 | **Why it is suspended is kept apart.** `hosting_suspensions` holds one open row per service and reason: `billing`, `abuse` or `staff`. The account is unsuspended only when no row is open. So paying an invoice never brings back a site that was stopped for phishing. |
@@ -247,7 +247,7 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | HO-R6 | A domain behind a service such as Cloudflare always shows as pointing somewhere else | The page says it can be ignored; judging the other certificate would mean connecting to an address we do not choose (HO-37) |
 | HO-R7 | An account with more extra domains than the smaller plan allows is not refused | Our usage reading has no count of them yet; to settle in part 5, before public sale |
 | HO-R8 | Usage can grow between the check and the change | Minutes for a smaller plan; the server's own limits still apply and nothing is deleted |
-| HO-R9 | Each late customer gets up to 7 days of hosting before being stopped, and one who never pays keeps it | Part of the 7 days' grace the CEO set; the cost per account is small, and the same domain cannot order again while it is suspended |
+| HO-R9 | Each late customer gets up to 3 days of hosting before being stopped, and one who never pays keeps it | Part of the 3 days' grace the CEO set; the cost per account is small, and the same domain cannot order again while it is suspended |
 | HO-R10 | An ended account uses disk until part 8 exists | None can be due for deletion until about 6 weeks after the first sale |
 
 ## 9. Review log
@@ -263,3 +263,4 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 26 Dec 2026 | Part 7 proposed: §4.6 (HO-44 to HO-58), H-27 to H-33, HO-R9, HO-R10. Not approved yet; no code. |
 | 26 Dec 2026 | Part 7 (§4.6) approved by the CEO in chat. No code yet. |
 | 26 Dec 2026 | Part 7, first step built: HO-59 to HO-63, H-28, H-30, H-32. |
+| 26 Dec 2026 | The CEO changed the suspension date from day +7 to day +3. The last reminder before it moves from +3 to +2, and the notice required before suspending from 3 days to 2. The end stays at day +30. |
