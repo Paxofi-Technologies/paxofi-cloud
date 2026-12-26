@@ -136,6 +136,34 @@ final class AuditEventType
     /** PV-319: a paid registration moved to another registrar because its own was down. */
     public const string PROVISIONING_REGISTRAR_FAILOVER = 'provisioning.registrar_failover';
     /** PV-310: the daily sync marked a domain gone at its registrar, saw it again, or found a different expiry there. */
+    public const string EXISTING_DOMAINS_SYNC_REQUESTED = 'existing_domains.sync_requested';
+    public const string EXISTING_DOMAINS_SYNCED = 'existing_domains.synced';
+    public const string EXISTING_DOMAIN_HIDDEN = 'existing_domains.hidden';
+    public const string EXISTING_DOMAIN_SHOWN = 'existing_domains.shown';
+    public const string EXISTING_DOMAIN_CHECK_REQUESTED = 'existing_domains.check_requested';
+    public const string EXISTING_DOMAIN_CUSTOMER_SEARCHED = 'existing_domains.customer_searched';
+    public const string EXISTING_DOMAIN_PROPOSED = 'existing_domains.proposed';
+    public const string EXISTING_DOMAIN_APPROVED = 'existing_domains.approved';
+    public const string EXISTING_DOMAIN_DECLINED = 'existing_domains.declined';
+    public const string EXISTING_DOMAIN_LINKED = 'existing_domains.linked';
+    public const string EXISTING_DOMAIN_LINK_FAILED = 'existing_domains.link_failed';
+    public const string EXISTING_DOMAIN_UNLINKED = 'existing_domains.unlinked';
+    /** ED-8: linked by the owner's confirmed email. */
+    public const string EXISTING_DOMAIN_MATCHED = 'existing_domains.matched';
+    public const string EXISTING_DOMAIN_CLAIM_REQUESTED = 'existing_domains.claim_requested';
+    public const string EXISTING_DOMAIN_CLAIM_CODE_SENT = 'existing_domains.claim_code_sent';
+    public const string EXISTING_DOMAIN_CLAIM_CONFIRMED = 'existing_domains.claim_confirmed';
+    public const string EXISTING_DOMAIN_CLAIM_REFUSED = 'existing_domains.claim_refused';
+    /** ED-10: linked after the code. */
+    public const string EXISTING_DOMAIN_CLAIMED = 'existing_domains.claimed';
+    public const string EXISTING_DOMAIN_SHARED_EMAILS_CHANGED = 'existing_domains.shared_emails_changed';
+    public const string REGISTRAR_RENEWAL_CHANGED = 'registrar_renewal.changed';
+    public const string REGISTRAR_RENEWAL_OFF_REQUESTED = 'registrar_renewal.off_requested';
+    public const string REGISTRAR_RENEWAL_TURNED_OFF = 'registrar_renewal.turned_off';
+    public const string REGISTRAR_RENEWAL_UNPAID = 'registrar_renewal.unpaid';
+    public const string REGISTRAR_RENEWAL_CLOSED = 'registrar_renewal.closed';
+    public const string REGISTRAR_RENEWAL_CHECKED = 'registrar_renewal.checked';
+    public const string EXISTING_DOMAIN_CHANGE_REFUSED = 'existing_domains.change_refused';
     public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
     public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';
     public const string DOMAIN_REGISTRY_EXPIRY_DIFFERS = 'domain.registry_expiry_differs';
@@ -273,6 +301,9 @@ final class AuditEventType
     public const string HOSTING_SERVER_CHANGED = 'hosting_server.changed';
     public const string HOSTING_SERVER_MOVED = 'hosting_server.state_changed';
     public const string HOSTING_CHANGE_REFUSED = 'hosting.change_refused';
+    public const string HOSTING_SERVICE_CREATED = 'hosting.service_created';
+    public const string HOSTING_OPENED = 'hosting.opened';
+    public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 
     private function __construct()
     {

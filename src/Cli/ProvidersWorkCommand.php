@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
+use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
+use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
@@ -60,6 +63,9 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): ServiceDownAlerts)|null $serviceAlerts down and recovery emails (SS-9 to SS-13), at most once a minute
      * @param (\Closure(): NameServerChecks)|null $nameServers checks of ns1 to ns3 (SS-14), once a minute
      * @param (\Closure(): HostingServerReadings)|null $hostingReadings how full each hosting server is (THREAT-MODEL-HOSTING.md HO-2), one server a minute at most
+     * @param (\Closure(): HostingDomainProofWorker)|null $hostingProofs customers' "Check now" for a domain held elsewhere (HO-8), every loop
+     * @param (\Closure(): HostingOpenWorker)|null $hostingOpens customers' "Open cPanel" (HO-16), every loop
+     * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -77,6 +83,9 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $serviceAlerts = null,
         private ?\Closure $nameServers = null,
         private ?\Closure $hostingReadings = null,
+        private ?\Closure $hostingProofs = null,
+        private ?\Closure $hostingOpens = null,
+        private ?\Closure $existingDomains = null,
     ) {
     }
 
@@ -122,6 +131,9 @@ final readonly class ProvidersWorkCommand implements Command
         $nextNameServerCheck = 0;
         $serverReadings = null;
         $nextServerReading = 0;
+        $proofs = null;
+        $opens = null;
+        $existing = null;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -189,6 +201,34 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The last reading goes stale after 30 minutes and the server takes no new accounts (HO-3).
                     $this->console->error('Hosting server reading failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingProofs !== null && !$once) {
+                try {
+                    $proofs ??= ($this->hostingProofs)();
+                    $handled += $proofs->runOnce();
+                } catch (\Throwable $e) {
+                    // The page keeps saying "checking" and the next loop tries again. Names are never logged.
+                    $this->console->error('Hosting domain check failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingOpens !== null && !$once) {
+                try {
+                    $opens ??= ($this->hostingOpens)();
+                    $handled += $opens->runOnce();
+                } catch (\Throwable $e) {
+                    // The page gives up after a minute and offers the button again (HO-16).
+                    $this->console->error('Opening hosting failed: ' . $e::class);
+                }
+            }
+            if ($this->existingDomains !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers which registrar is resting (ED-2).
+                    $existing ??= ($this->existingDomains)();
+                    $handled += $existing->runOnce();
+                } catch (\Throwable $e) {
+                    // By class only: a message could hold an owner's details (ED-3).
+                    $this->console->error('Existing domains sync failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

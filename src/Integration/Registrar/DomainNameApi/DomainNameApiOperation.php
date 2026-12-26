@@ -18,6 +18,7 @@ enum DomainNameApiOperation
     case BulkSearch;
     case AccountBalance;
     case DomainInfo;
+    case DomainList;
     case VerificationCheck;
     case RegisterWithContacts;
     case Renew;
@@ -30,6 +31,7 @@ enum DomainNameApiOperation
     case Lock;
     case Unlock;
     case Privacy;
+    case RenewalMode;
 
     /** @return array{0: 'GET'|'POST'|'PUT'|'DELETE', 1: string, 2: RegistrarAction} */
     public function spec(): array
@@ -39,6 +41,8 @@ enum DomainNameApiOperation
             self::BulkSearch => ['POST', '/domains/bulk-search', RegistrarAction::Availability],
             self::AccountBalance => ['GET', '/deposit/accounts/me', RegistrarAction::AccountBalance],
             self::DomainInfo => ['GET', '/domains/info', RegistrarAction::DomainDetails],
+            // THREAT-MODEL-EXISTING-DOMAINS.md ED-1.
+            self::DomainList => ['GET', '/domains', RegistrarAction::DomainDetails],
             self::VerificationCheck => ['GET', '/contacts/verification/check', RegistrarAction::DomainDetails],
             self::RegisterWithContacts => ['POST', '/domains/register-with-contacts', RegistrarAction::Register],
             self::Renew => ['POST', '/domains/renew', RegistrarAction::Renew],
@@ -51,6 +55,8 @@ enum DomainNameApiOperation
             self::Lock => ['POST', '/domains/lock', RegistrarAction::TransferLock],
             self::Unlock => ['POST', '/domains/unlock', RegistrarAction::TransferLock],
             self::Privacy => ['POST', '/domains/privacy', RegistrarAction::Privacy],
+            // THREAT-MODEL-EXISTING-DOMAINS.md ED-25: a write, so the guard checks it first.
+            self::RenewalMode => ['POST', '/domains/renewal-mode', RegistrarAction::RenewalSetting],
         };
     }
 

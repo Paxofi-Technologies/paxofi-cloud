@@ -178,6 +178,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
           )}
           {page.fromInvoice && page.contact && <p className="pc-small pc-muted">These are the details from your invoice when the domain was registered.</p>}
           {page.unchangeableReason === 'contact_support' && <p className="pc-small">Contact support to change this.</p>}
+          {page.unchangeableReason === 'recently_linked' && <p className="pc-small">{CONTACT_ERRORS.recently_linked}</p>}
           {page.unchangeableReason === 'domain_suspended' && <p className="pc-small">{CONTACT_ERRORS.domain_suspended}</p>}
           {page.unchangeableReason === null && !page.mayChange && <p className="pc-small pc-muted">{CONTACT_ERRORS.owner_or_admin_only}</p>}
           {page.mayChange && page.changeable && (

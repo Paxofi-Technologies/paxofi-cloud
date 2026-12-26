@@ -25,12 +25,16 @@ enum OperatingSwitch: string
     case TransfersOut = 'transfers_out';
     case ContactChanges = 'contact_changes';
     case NewOrders = 'new_orders';
+    // THREAT-MODEL-HOSTING.md HO-6, HO-32.
+    case HostingWrites = 'hosting_writes';
+    // THREAT-MODEL-EXISTING-DOMAINS.md ED-20.
+    case DomainMatching = 'domain_matching';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -45,6 +49,8 @@ enum OperatingSwitch: string
             self::TransfersOut => 'Transfers out (lock and transfer code)',
             self::ContactChanges => 'Owner contact changes',
             self::NewOrders => 'New domain orders',
+            self::HostingWrites => 'Hosting changes',
+            self::DomainMatching => 'Automatic linking of existing domains',
         };
     }
 
@@ -58,6 +64,8 @@ enum OperatingSwitch: string
             self::TransfersOut => 'Customers can unlock their domains at this registrar and have the transfer code emailed to the account owner.',
             self::ContactChanges => 'Customers can change the owner contact details of their domains at this registrar. The registrar then emails the new owner address to confirm it.',
             self::NewOrders => 'Which registrars get new domain orders. On: the cheapest registrar that is on gets the order. Backup only: used only when the chosen registrar is down. Off: no new orders; paid orders still complete. Paused: no new orders, and paid orders not yet sent wait. Domains customers already own are not affected.',
+            self::HostingWrites => 'Creating web hosting accounts on our hosting servers. Off stops it; paid orders go to staff. Customers can still open the hosting they already have.',
+            self::DomainMatching => 'A domain already in our registrar accounts goes to the customer whose confirmed email is the owner email at the registrar. Off: such domains wait for staff on the Existing domains page. Add the emails that belong to Paxofi or are shared there first; it cannot be turned on without them.',
         };
     }
 
@@ -71,7 +79,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,

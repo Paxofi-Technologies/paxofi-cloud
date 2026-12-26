@@ -25,6 +25,7 @@ final class DomainContactsRefused extends \RuntimeException
     public const string UNCHANGED = ContactChangeRequestResult::UNCHANGED;
     public const string TOO_MANY = ContactChangeRequestResult::TOO_MANY;
     public const string SUSPENDED = ContactChangeRequestResult::SUSPENDED;
+    public const string RECENTLY_LINKED = ContactChangeRequestResult::RECENTLY_LINKED;
 
     /** @param array<string, string> $errors field => message, for INVALID only */
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0, public readonly array $errors = [])

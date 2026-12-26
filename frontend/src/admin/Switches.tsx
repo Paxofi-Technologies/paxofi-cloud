@@ -92,6 +92,8 @@ export function switchRefusal(result: ApiResult): string {
           return 'This request is no longer waiting: it was approved, cancelled or cancelled by a turn-off.';
         case 'switch_unavailable':
           return 'This registrar is not ready for this yet, so the switch cannot be turned on.';
+        case 'switch_not_ready':
+          return 'First add the emails that belong to Paxofi or are shared, on the Existing domains page. Then ask again.';
         case 'permission_denied':
           return 'Your roles do not include changing switches.';
         default:

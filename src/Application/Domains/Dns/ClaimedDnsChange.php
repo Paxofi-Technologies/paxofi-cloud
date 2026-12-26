@@ -13,6 +13,7 @@ final readonly class ClaimedDnsChange
         public string $id,
         public string $domainId,
         public string $accountId,
+        /** The order, or the domain itself when it has none (ED-16): what a staff alert names. */
         public string $orderId,
         public string $zone,
         public bool $simulated,

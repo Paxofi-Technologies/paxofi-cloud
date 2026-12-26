@@ -25,6 +25,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
@@ -70,9 +71,10 @@ final class AdminRoutes
      * @param \Closure(): AdminOperatingSwitchesController $switches
      * @param \Closure(): AdminCustomerDnsController $customerDns
      * @param \Closure(): AdminHostingController $hosting
+     * @param \Closure(): AdminExistingDomainsController $existingDomains
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -85,6 +87,7 @@ final class AdminRoutes
         $customerView = AdminAccess::permission(Permission::CustomerView);
         $refundIssue = AdminAccess::permission(Permission::RefundIssue);
         $jobManage = AdminAccess::permission(Permission::ProvisioningJobManage);
+        $domainsLink = AdminAccess::permission(Permission::DomainsLink);
         $refundApprove = AdminAccess::permission(Permission::RefundApprove);
         $mfaReset = AdminAccess::permission(Permission::CustomerMfaReset);
         $switchesView = AdminAccess::permission(Permission::OperationsSwitchesView);
@@ -165,6 +168,20 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/hosting-plans', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->plans($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->savePlan($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans/state', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->movePlan($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/existing-domains', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/sync', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->sync($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/hide', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->hide($r, $c)),
+            // ED-22: any registrar; ED-11, ED-18: who a domain belongs to, by two staff members.
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/check', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->check($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/customers', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->customers($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/assign', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->assign($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/unassign', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->unassign($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/decide', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->decide($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/renewal-off', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->renewalOff($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/renewal-closed', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->renewalClosed($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/renewal-checked', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->renewalChecked($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/shared-email', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->sharedEmail($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers/state', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->moveServer($r, $c)),

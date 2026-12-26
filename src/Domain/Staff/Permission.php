@@ -19,6 +19,8 @@ enum Permission: string
     case RefundIssue = 'billing.refund.issue';
     case RefundApprove = 'billing.refund.approve';
     case ProvisioningJobManage = 'provisioning.job.manage';
+    // THREAT-MODEL-EXISTING-DOMAINS.md ED-19: propose and approve which customer a domain we already hold belongs to.
+    case DomainsLink = 'domains.link';
     case ServiceSuspendBilling = 'service.suspend.billing';
     case ServiceSuspendOperations = 'service.suspend.operations';
     case ServiceSuspendAbuse = 'service.suspend.abuse';

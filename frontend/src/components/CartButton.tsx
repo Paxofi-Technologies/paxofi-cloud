@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { fetchCart, removeFromCart, type Cart } from '../lib/cart';
+import { hostingLabel, HOSTING_PROBLEMS } from '../lib/hosting';
 import { formatMoney } from '../lib/money';
 import { Button } from './Button';
 import { CartIcon } from './icons';
@@ -63,7 +64,8 @@ export function CartButton({ csrfToken, fetchImpl, onCheckout, onFindDomains, ve
   }
 
   const lines = cart?.lines ?? [];
-  const count = lines.length;
+  const hosting = cart?.hosting ?? [];
+  const count = lines.length + hosting.length;
   const price = (usd: number, ngn: number | null) => (ngn !== null ? formatMoney({ minor: ngn, currency: 'NGN' }) : formatMoney({ minor: usd, currency: 'USD' }));
 
   return (
@@ -71,7 +73,7 @@ export function CartButton({ csrfToken, fetchImpl, onCheckout, onFindDomains, ve
       <button
         type="button"
         className="pc-cart__button"
-        aria-label={count === 0 ? 'Cart, empty' : `Cart, ${count} ${count === 1 ? 'domain' : 'domains'}`}
+        aria-label={count === 0 ? 'Cart, empty' : `Cart, ${count} ${hosting.length === 0 ? (count === 1 ? 'domain' : 'domains') : count === 1 ? 'item' : 'items'}`}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
@@ -96,6 +98,19 @@ export function CartButton({ csrfToken, fetchImpl, onCheckout, onFindDomains, ve
                   <span className="pc-cart__domain">{l.domain}</span>
                   <span className="pc-small">{l.register ? price(l.register.usd, l.register.ngn) : 'Not for sale'}</span>
                   <button type="button" className="pc-link-button pc-small" onClick={() => void remove(l.id)} aria-label={`Remove ${l.domain}`}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+              {hosting.map((h) => (
+                <li key={h.id}>
+                  <span className="pc-cart__domain pc-cart__domain--wrap">
+                    {h.planName === null ? 'Hosting' : hostingLabel(h.planName, h.cycle)}
+                    <span className="pc-small pc-muted"> · {h.domain}</span>
+                    {h.problem !== null && <span className="pc-small pc-field__error"> {HOSTING_PROBLEMS[h.problem] ?? 'This plan cannot be ordered now.'}</span>}
+                  </span>
+                  <span className="pc-small">{h.price ? price(h.price.usd, h.price.ngn) : 'Not for sale'}</span>
+                  <button type="button" className="pc-link-button pc-small" onClick={() => void remove(h.id)} aria-label={`Remove hosting for ${h.domain}`}>
                     Remove
                   </button>
                 </li>

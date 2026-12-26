@@ -18,7 +18,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Staff reads of a customer's DNS and "Send again" in MySQL
  * (THREAT-MODEL-PROVISIONING.md PV-359 to PV-365). A resend holds the lock of
- * the domain's order row, the lock every customer edit takes, so a newer
+ * the domain's own row, the lock every customer edit takes, so a newer
  * change cannot be queued between the check and the write.
  */
 final readonly class MysqlStaffDnsStore implements StaffDnsStore
@@ -56,7 +56,7 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
     {
         $row = $this->repository->fetchAll(
             "SELECT o.number, idn.full_name, idn.email FROM domains d
-             JOIN orders o ON o.id = d.order_id
+             LEFT JOIN orders o ON o.id = d.order_id
              LEFT JOIN account_members m ON m.account_id = d.account_id AND m.role = 'owner'
              LEFT JOIN identities idn ON idn.id = m.identity_id
              WHERE d.id = :id ORDER BY m.created_at, idn.id LIMIT 1",
@@ -64,7 +64,7 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
         )[0] ?? [];
 
         return [
-            'order_number' => Row::string($row, 'number'),
+            'order_number' => is_string($row['number'] ?? null) ? $row['number'] : null,
             'owner_name' => is_string($row['full_name'] ?? null) ? $row['full_name'] : null,
             'owner_email' => is_string($row['email'] ?? null) ? $row['email'] : null,
         ];
@@ -102,8 +102,8 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
         /** @var DnsResendResult */
         return $this->transactions->transaction(function () use ($changeId, $now): DnsResendResult {
             $locked = $this->repository->fetchAll(
-                'SELECT d.id, ' . self::NOT_LEFT . ' AS held FROM orders o JOIN domains d ON d.order_id = o.id JOIN dns_changes c ON c.domain_id = d.id
-                 WHERE c.id = :id FOR UPDATE OF o',
+                'SELECT d.id, ' . self::NOT_LEFT . ' AS held FROM domains d JOIN dns_changes c ON c.domain_id = d.id
+                 WHERE c.id = :id FOR UPDATE OF d',
                 ['id' => $changeId],
             )[0] ?? null;
             $domain = $locked === null ? null : $this->domains->find(null, Row::string($locked, 'id'));

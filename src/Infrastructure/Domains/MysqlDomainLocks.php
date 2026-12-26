@@ -25,7 +25,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Lock requests and transfers out in MySQL (THREAT-MODEL-PROVISIONING.md
  * PV-275 to PV-282). A customer request is checked and written under the
- * lock of the domain's order row, as name server changes are; every job
+ * lock of the domain's own row, as name server changes are; every job
  * state change is a conditional update on the expected state and lease.
  * Nothing here ever holds a transfer code (PV-278).
  */
@@ -100,9 +100,9 @@ final readonly class MysqlDomainLocks implements DomainLockStore
     {
         /** @var LockRequestResult */
         return $this->transactions->transaction(function () use ($request, $available, $limit, $windowSeconds): LockRequestResult {
-            // PV-275: one request at a time per order; the domain is read only after the lock is held.
+            // PV-275: one request at a time per domain; the domain is read only after the lock is held.
             $locked = $this->repository->fetchAll(
-                'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o',
+                'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE',
                 ['id' => $request->domainId, 'account' => $request->accountId],
             );
             $domain = $locked === [] ? null : $this->domains->find($request->accountId, $request->domainId);
@@ -122,6 +122,10 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             // PV-336: on abuse hold; locking stays allowed, unlock and codes do not.
             if ($domain->abuseHold !== null && $request->kind !== LockRequest::LOCK) {
                 return new LockRequestResult(LockRequestResult::SUSPENDED);
+            }
+            // ED-12: no way out for 7 days after staff linked it, so its owner can object first.
+            if ($domain->heldAfterLink($request->now) && $request->kind !== LockRequest::LOCK) {
+                return new LockRequestResult(LockRequestResult::RECENTLY_LINKED);
             }
             $isCode = $request->kind === LockRequest::AUTH_CODE;
             if ($isCode ? $state->codeOpen : $state->openLockKind !== null) {
@@ -164,7 +168,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.attempts, d.account_id, d.order_id FROM domain_lock_requests c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM domain_lock_requests c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -190,7 +194,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedLockRequest {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.kind, c.domain_id, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated
+                "SELECT c.id, c.kind, c.domain_id, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated
                  FROM domain_lock_requests c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                  ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
@@ -273,6 +277,8 @@ final readonly class MysqlDomainLocks implements DomainLockStore
             'SELECT d.id, d.account_id, d.name, d.registrar, d.simulated, NULL AS unlocked_at, NULL AS started_at, idn.email, idn.full_name
              FROM domains d ' . self::OWNER . '
              WHERE (' . implode(' OR ', $keys) . ') AND ' . self::NOT_LEFT . '
+               -- ED-13: linking a domain we already held changes nothing at the registrar, so only domains bought here are locked by themselves.
+               AND d.source = \'order\'
                AND NOT EXISTS (SELECT 1 FROM domain_lock_requests r WHERE r.domain_id = d.id AND r.kind IN ' . self::LOCK_KINDS . ')
              ORDER BY d.registered_at, d.id LIMIT ' . max(1, min(100, $limit)),
             $params,
@@ -298,7 +304,7 @@ final readonly class MysqlDomainLocks implements DomainLockStore
         /** @var bool */
         return $this->transactions->transaction(function () use ($domainId, $accountId, $now): bool {
             $this->repository->fetchAll(
-                'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id WHERE d.id = :id FOR UPDATE OF o',
+                'SELECT d.id FROM domains d WHERE d.id = :id FOR UPDATE',
                 ['id' => $domainId],
             );
             $open = $this->repository->fetchAll(

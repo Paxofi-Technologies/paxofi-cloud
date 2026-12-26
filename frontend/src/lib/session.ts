@@ -24,7 +24,9 @@ export type CustomerPermission =
   | 'orders.place'
   | 'orders.cancel'
   | 'domains.manage'
-  | 'account.billing_details';
+  | 'account.billing_details'
+  | 'hosting.view'
+  | 'hosting.manage';
 
 export function can(session: SignedIn, permission: CustomerPermission): boolean {
   return session.permissions.includes(permission);

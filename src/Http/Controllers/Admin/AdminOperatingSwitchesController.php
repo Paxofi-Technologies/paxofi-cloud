@@ -103,7 +103,7 @@ final readonly class AdminOperatingSwitchesController
                 SwitchRefused::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfterSeconds]),
                 SwitchRefused::STEP_UP, SwitchRefused::SELF_APPROVAL, SwitchRefused::NOT_REQUESTER => ProblemDetails::response(403, $e->reason, RequestId::of($request)),
                 SwitchRefused::NOT_FOUND => ProblemDetails::response(404, $e->reason, RequestId::of($request)),
-                SwitchRefused::ALREADY_ON, SwitchRefused::ALREADY_OFF, SwitchRefused::ALREADY_SET, SwitchRefused::PENDING, SwitchRefused::EXPIRED, SwitchRefused::UNAVAILABLE => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+                SwitchRefused::ALREADY_ON, SwitchRefused::ALREADY_OFF, SwitchRefused::ALREADY_SET, SwitchRefused::PENDING, SwitchRefused::EXPIRED, SwitchRefused::UNAVAILABLE, SwitchRefused::NOT_READY => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
                 default => ProblemDetails::response(422, 'validation_failed', RequestId::of($request), errors: $e->errors),
             };
         }

@@ -79,6 +79,13 @@ abstract class IntegrationTestCase extends TestCase
         if ($renewsKey !== false && (int) $renewsKey->fetchColumn() > 0) {
             $pdo->exec('ALTER TABLE order_lines DROP FOREIGN KEY fk_order_lines_renews');
         }
+        $pdo->exec('DROP TABLE IF EXISTS domain_claims');
+        $pdo->exec('DROP TABLE IF EXISTS domain_shared_emails');
+        $pdo->exec('DROP TABLE IF EXISTS existing_domain_email_checks');
+        $pdo->exec('DROP TABLE IF EXISTS domain_assignments');
+        $pdo->exec('DROP TABLE IF EXISTS registrar_domain_checks');
+        $pdo->exec('DROP TABLE IF EXISTS registrar_renewals_seen');
+        $pdo->exec('DROP TABLE IF EXISTS registrar_domains');
         $pdo->exec('DROP TABLE IF EXISTS domains');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_job_events');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_jobs');
@@ -98,6 +105,11 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS ledger_accounts');
         $pdo->exec('DROP TABLE IF EXISTS invoice_lines');
         $pdo->exec('DROP TABLE IF EXISTS invoices');
+        $pdo->exec('DROP TABLE IF EXISTS registrar_domain_syncs');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_open_requests');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_simulated_accounts');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_services');
+        $pdo->exec('DROP TABLE IF EXISTS order_line_hosting');
         $pdo->exec('DROP TABLE IF EXISTS order_lines');
         $pdo->exec('DROP TABLE IF EXISTS orders');
         $pdo->exec('DROP TABLE IF EXISTS document_sequences');
@@ -128,6 +140,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS password_reset_tokens');
         $pdo->exec('DROP TABLE IF EXISTS email_verification_tokens');
         $pdo->exec('DROP TABLE IF EXISTS account_members');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_domain_proofs');
         $pdo->exec('DROP TABLE IF EXISTS accounts');
         $pdo->exec('DROP TABLE IF EXISTS identities');
         $pdo->exec('DROP TABLE IF EXISTS example_accounts');

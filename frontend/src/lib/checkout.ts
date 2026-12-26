@@ -1,4 +1,5 @@
 import { describeWait, postJson } from './api';
+import { hostingLabel } from './hosting';
 import type { Currency } from './money';
 
 /** Checkout and orders (THREAT-MODEL-COMMERCE.md CD-23…CD-26). Only server figures are shown; nothing here sends a price. */
@@ -17,11 +18,22 @@ export interface ReviewLine {
   privacyByRegistry: boolean;
 }
 
+/** A hosting plan in the order (THREAT-MODEL-HOSTING.md HO-7); `problem` stops the order. */
+export interface ReviewHosting {
+  domain: string;
+  plan: string;
+  cycle: string;
+  problem: string | null;
+  price: number;
+  renewalPrice: number;
+}
+
 export interface Review {
   id: string;
   status: 'pending' | 'ready';
   currency: Currency;
   lines: ReviewLine[];
+  hosting: ReviewHosting[];
   subtotal: number;
   tax: { name: string; rateBp: number; amount: number };
   total: number;
@@ -41,6 +53,8 @@ export interface OrderLine {
   renewalPrice: number;
   /** PV-109: what the domain is registered with. Anything but `public` reads as private (PV-102). */
   whoisPrivacy: 'private' | 'public';
+  /** HO-7: the plan and period of a hosting line; null for a domain. */
+  hosting: { plan: string; cycle: string } | null;
 }
 
 export interface Order {
@@ -91,6 +105,10 @@ export function readReview(data: unknown): Review | null {
         privacyByRegistry: l.privacy_by_registry === true,
       };
     }),
+    hosting: (Array.isArray(b.hosting) ? b.hosting : []).map((raw) => {
+      const h = rec(raw);
+      return { domain: str(h.domain), plan: str(h.plan), cycle: str(h.cycle), problem: typeof h.problem === 'string' ? h.problem : null, price: int(h.price) ?? 0, renewalPrice: int(h.renewal_price) ?? 0 };
+    }),
     subtotal: int(b.subtotal) ?? 0,
     tax: { name: str(tax.name), rateBp: int(tax.rate_bp) ?? 0, amount: int(tax.amount) ?? 0 },
     total: int(b.total) ?? 0,
@@ -120,6 +138,7 @@ export function readOrder(data: unknown): Order | null {
     invoiceStatus: str(o.invoice_status),
     lines: (Array.isArray(o.lines) ? o.lines : []).map((raw) => {
       const l = rec(raw);
+      const h = rec(l.hosting);
       return {
         domain: str(l.domain),
         years: int(l.years) ?? 1,
@@ -128,6 +147,7 @@ export function readOrder(data: unknown): Order | null {
         total: int(l.total) ?? 0,
         renewalPrice: int(l.renewal_price) ?? 0,
         whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
+        hosting: typeof h.plan === 'string' ? { plan: h.plan, cycle: str(h.cycle) } : null,
       } satisfies OrderLine;
     }),
     simulated: o.simulated === true,
@@ -136,12 +156,13 @@ export function readOrder(data: unknown): Order | null {
 
 const MESSAGES: Record<string, string> = {
   cart_empty: 'Your cart is empty.',
+  cart_too_large: 'An order holds 20 items at most. Remove some from your cart, then review again.',
   billing_details_required: 'Add your billing details first: they go on your invoice and decide your currency and tax.',
   billing_postcode_required: 'Add a postcode to your billing details first: domain registrars need it for every domain.',
   not_account_owner: 'Only the account owner can place orders.',
   review_not_found: 'This checkout has expired. Start again to see current prices.',
   review_pending: 'We are still checking your domains with the registry. One moment.',
-  review_blocked: 'Remove the domains that cannot be registered, then review again.',
+  review_blocked: 'Remove the items that cannot be ordered, then review again.',
   contact_consent_required: 'Please agree to sharing the contact details. If you do not see the tick box, reload the page.',
   terms_not_accepted: 'Please accept the Terms of Service.',
   billing_country_confirmation_required: 'Please confirm your billing country.',
@@ -241,6 +262,9 @@ export function newIdempotencyKey(): string {
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** What an order row shows for a line: the domain, or the hosting plan and its domain. */
+export const orderItem = (line: OrderLine): string => (line.hosting === null ? line.domain : `${hostingLabel(line.hosting.plan, line.hosting.cycle)} (${line.domain})`);
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_payment: 'Awaiting payment',

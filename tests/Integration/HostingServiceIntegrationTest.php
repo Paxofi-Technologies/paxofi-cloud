@@ -1,0 +1,251 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Integration;
+
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Billing\BillingDetails;
+use PaxofiCloud\Application\Checkout\NewOrder;
+use PaxofiCloud\Application\Checkout\NewOrderLine;
+use PaxofiCloud\Application\Contracts\HostingServiceStore;
+use PaxofiCloud\Application\Hosting\CustomerHosting;
+use PaxofiCloud\Application\Hosting\HostingCreateHandler;
+use PaxofiCloud\Application\Hosting\HostingDomainProof;
+use PaxofiCloud\Application\Hosting\HostingLineChoice;
+use PaxofiCloud\Application\Hosting\HostingOpenWorker;
+use PaxofiCloud\Application\Hosting\HostingPlanDraft;
+use PaxofiCloud\Application\Hosting\HostingService;
+use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
+use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
+use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Billing\TaxRate;
+use PaxofiCloud\Domain\Catalogue\BillingCycle;
+use PaxofiCloud\Domain\Hosting\DomainSource;
+use PaxofiCloud\Domain\Hosting\HostingServer;
+use PaxofiCloud\Domain\Hosting\ServerReading;
+use PaxofiCloud\Domain\Hosting\ServerState;
+use PaxofiCloud\Domain\Hosting\ServiceState;
+use PaxofiCloud\Domain\Money\BasisPoints;
+use PaxofiCloud\Domain\Money\Currency;
+use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Infrastructure\Catalogue\MysqlCatalogueStore;
+use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
+use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
+use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
+use PaxofiCloud\Infrastructure\Migrations\Migrator;
+use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
+use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use PDOException;
+
+/** From a paid hosting line to an open cPanel on MySQL (migration 0076; THREAT-MODEL-HOSTING.md HO-9 to HO-16, HO-31 to HO-34). */
+final class HostingServiceIntegrationTest extends IntegrationTestCase
+{
+    private const string ALICE = 'c1000000000000000000000000000001';
+    private const string ALICE_ID = 'c2000000000000000000000000000001';
+    private const string BOB = 'c1000000000000000000000000000002';
+    private const string SERVER = '55555555555555555555555555555555';
+
+    private MysqlOrderStore $orders;
+    private MysqlHostingServiceStore $services;
+    private MysqlHostingOpeningStore $openings;
+    private MysqlHostingServerStore $servers;
+    private MysqlHostingDomainStore $domains;
+    private MysqlProvisioningJobStore $jobs;
+    private SimulatedHostingAccounts $accounts;
+    private BillingDetails $details;
+    private MutableClock $clock;
+    private string $planId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        self::resetDatabase();
+        $container = AppFactory::create(self::basePath())->container();
+        $repository = Resolve::get($container, Repository::class);
+        $connection = Resolve::get($container, Connection::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+        (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
+        $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-26 12:00:00 UTC'));
+        foreach ([self::ALICE, self::BOB] as $account) {
+            self::pdo()->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', 'Test')")->execute([$account]);
+        }
+        self::pdo()->prepare("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+            VALUES (?, 'alice@example.test', ?, 'Alice', '+2348000000000', '\$argon2id\$v=19\$m=65536,t=4,p=1\$x\$y', 'active', 'v1', NOW(6), NOW(6))")
+            ->execute([self::ALICE_ID, hash('sha256', 'alice@example.test')]);
+        self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([self::ALICE, self::ALICE_ID]);
+        $this->details = BillingDetails::fromInput([
+            'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
+        ]);
+        (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $this->details, Currency::NGN, $this->clock->now());
+        $this->orders = new MysqlOrderStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
+        $this->services = new MysqlHostingServiceStore($connection, $repository, $transactions);
+        $this->openings = new MysqlHostingOpeningStore($connection, $repository);
+        $this->servers = new MysqlHostingServerStore($connection, $repository, $transactions);
+        $this->domains = new MysqlHostingDomainStore($connection, $repository);
+        $this->jobs = new MysqlProvisioningJobStore($connection, $repository, $transactions);
+        $this->accounts = new SimulatedHostingAccounts($connection, $repository, $this->clock, 'testing');
+        $draft = HostingPlanDraft::fromInput(['name' => 'Starter', 'description' => '', 'package' => 'paxofi_starter', 'cycles' => [
+            ['cycle' => 'annual', 'ngn_first_minor' => 2_000_000, 'ngn_renewal_minor' => 2_500_000, 'usd_first_minor' => 2000, 'usd_renewal_minor' => 2500, 'cost_minor' => 900, 'cost_currency' => 'USD'],
+        ]]);
+        self::assertNotNull($draft);
+        $this->planId = (new MysqlHostingPlanStore($connection, $repository, $transactions, new MysqlCatalogueStore($repository)))->create('starter', $draft, $this->clock->now());
+        $this->servers->add(new HostingServer(self::SERVER, 'Web 1', 'web1.hosting.test', ServerState::Open, 200, 80), 'staff', $this->clock->now());
+        $this->servers->recordReading(self::SERVER, new ServerReading(0, 10, ['paxofi_starter']), $this->clock->now());
+    }
+
+    /** A paid order for hosting on a domain held elsewhere, with its jobs created. */
+    private function paid(string $domain): string
+    {
+        if ($this->domains->proof(self::ALICE, $domain) === null) {
+            $this->domains->addProof(new HostingDomainProof(bin2hex(random_bytes(16)), self::ALICE, $domain, bin2hex(random_bytes(16))), $this->clock->now());
+        }
+        $orderId = bin2hex(random_bytes(16));
+        $this->orders->place(new NewOrder(
+            $orderId,
+            bin2hex(random_bytes(16)),
+            self::ALICE,
+            self::ALICE_ID,
+            Currency::NGN,
+            new TaxRate('NG', 'VAT', new BasisPoints(750)),
+            $this->details,
+            'NG',
+            false,
+            '2026-12-26',
+            'key-' . $orderId,
+            hash('sha256', $orderId),
+            $this->clock->now(),
+            $this->clock->now()->modify('+72 hours'),
+            [new NewOrderLine($domain, 2_000_000, 150_000, 2_500_000, null, 900, 'USD', null, hosting: new HostingLineChoice($this->planId, 'Starter', 'paxofi_starter', BillingCycle::Annual, DomainSource::Outside))],
+        ));
+        self::pdo()->prepare("UPDATE invoices SET status = 'paid' WHERE order_id = ?")->execute([$orderId]);
+        self::pdo()->prepare("UPDATE orders SET status = 'paid' WHERE id = ?")->execute([$orderId]);
+        $this->jobs->start($orderId, $this->clock->now());
+
+        return $orderId;
+    }
+
+    private function work(): void
+    {
+        $on = $this->createStub(SwitchReader::class);
+        $on->method('isOn')->willReturn(true);
+        $handler = new HostingCreateHandler(
+            $this->services,
+            $this->servers,
+            $this->domains,
+            new SimulatedDomainProofs('testing', $this->createStub(\PaxofiCloud\Application\Contracts\HostingDomainProofReader::class)),
+            $this->accounts,
+            new HostingWriteGuard(true, $on),
+            AuditFixtures::trail(),
+            $this->clock,
+        );
+        (new ProvisioningWorker($this->jobs, $this->clock, [$handler]))->runOnce();
+    }
+
+    /** @return array{string, ?string} the job's state and code, then the order's status */
+    private function job(string $orderId): array
+    {
+        $query = self::pdo()->prepare('SELECT j.state, j.last_code FROM provisioning_jobs j WHERE j.order_id = ?');
+        $query->execute([$orderId]);
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        self::assertIsArray($row);
+        self::assertIsString($row['state']);
+
+        return [$row['state'], is_string($row['last_code']) ? $row['last_code'] : null];
+    }
+
+    public function testAPaidLineBecomesAnAccountTheCustomerOpensOnce(): void
+    {
+        $orderId = $this->paid('simulate-verified-shop.com');
+        self::assertSame([[null, 'creating']], array_map(static fn (array $s): array => [$s['id'], $s['state']], $this->services->listFor(self::ALICE)));
+        $this->work();
+        self::assertSame(['succeeded', null], $this->job($orderId));
+
+        $list = $this->services->listFor(self::ALICE);
+        self::assertCount(1, $list);
+        self::assertSame(['simulate-verified-shop.com', 'Starter', 'annual', 'active', true, '2027-12-26'], [$list[0]['domain'], $list[0]['plan'], $list[0]['cycle'], $list[0]['state'], $list[0]['simulated'], $list[0]['paid_until']?->format('Y-m-d')]);
+        self::assertSame([], $this->services->listFor(self::BOB), 'H-01');
+        $id = $list[0]['id'];
+        self::assertIsString($id);
+        self::assertNull($this->services->find(self::BOB, $id), 'H-01');
+        self::assertSame([self::SERVER => 1], $this->services->liveCounts());
+        $server = $this->servers->find(self::SERVER);
+        self::assertNotNull($server);
+        self::assertSame(1, (new SimulatedHostingServers('testing', $this->accounts->count(...)))->read($server)->accounts);
+        self::assertSame(['Web 1'], array_column($this->services->search('simulate-ver', 10), 'server'));
+        self::assertSame([], $this->services->search('other', 10));
+        self::assertTrue($this->domains->hosted('simulate-verified-shop.com', self::BOB));
+
+        $hosting = new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock);
+        $asked = $hosting->open(self::ALICE_ID, self::ALICE, AuditFixtures::client(), ['service_id' => $id, 'app' => 'email']);
+        self::assertSame('waiting', $hosting->result(self::ALICE_ID, self::ALICE, AuditFixtures::client(), $asked)['state']);
+        $worker = new HostingOpenWorker($this->openings, $this->services, $this->servers, $this->accounts, new SodiumHostingLinks(), $this->clock);
+        self::assertSame([1, 0], [$worker->runOnce(), $worker->runOnce()]);
+        $stored = self::pdo()->query('SELECT sealed_link FROM hosting_open_requests');
+        self::assertNotFalse($stored);
+        self::assertStringNotContainsString('cpsess', (string) json_encode($stored->fetchAll()));
+        $url = $hosting->result(self::ALICE_ID, self::ALICE, AuditFixtures::client(), $asked)['url'];
+        self::assertIsString($url);
+        self::assertStringStartsWith('https://web1.hosting.test:2083/cpsess', $url);
+        self::assertStringEndsWith('&app=Email_Accounts', $url);
+        self::assertSame('failed', $hosting->result(self::ALICE_ID, self::ALICE, AuditFixtures::client(), $asked)['state'], 'H-03: read once');
+    }
+
+    /** H-06: the simulated server makes the account and loses the answer. */
+    public function testALostAnswerGivesOneAccount(): void
+    {
+        // The lost-answer name is not one the simulated proof accepts, so the order is for a domain of ours.
+        $orderId = $this->paid('simulate-lost-shop.com');
+        self::pdo()->prepare("UPDATE order_line_hosting SET domain_source = 'account' WHERE order_id = ?")->execute([$orderId]);
+        self::pdo()->prepare("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, simulated, registered_at, expires_at) VALUES (?, ?, ?, 1, 'simulate-lost-shop.com', 'domainnameapi', 1, '2026-12-26 12:00:00', '2027-12-26 12:00:00')")
+            ->execute([str_repeat('d', 32), self::ALICE, $orderId]);
+        $this->work();
+        self::assertSame(['retry_wait', 'server_unreachable'], $this->job($orderId));
+        self::assertSame('creating', $this->services->listFor(self::ALICE)[0]['state']);
+        $this->clock->advance('+2 hours');
+        $this->work();
+        self::assertSame(['succeeded', null], $this->job($orderId));
+        $count = self::pdo()->query('SELECT COUNT(*) FROM hosting_simulated_accounts');
+        self::assertNotFalse($count);
+        self::assertSame(1, (int) $count->fetchColumn());
+    }
+
+    /** HO-9: the database keeps one live service per domain; a failed job gives the name back. */
+    public function testOneLiveServicePerDomain(): void
+    {
+        $first = $this->paid('simulate-verified-one.com');
+        $second = $this->paid('simulate-verified-one.com');
+        $service = fn (string $order, string $id, string $user): HostingService => new HostingService($id, self::ALICE, $order, 1, 'simulate-verified-one.com', $this->planId, 'paxofi_starter', BillingCycle::Annual, self::SERVER, $user, ServiceState::Creating, true);
+        $now = $this->clock->now();
+        $results = [
+            $this->services->reserve($service($first, str_repeat('1', 32), 'aaaaaaaa'), $now),
+            $this->services->reserve($service($second, str_repeat('2', 32), 'bbbbbbbb'), $now),
+        ];
+        self::pdo()->prepare("UPDATE provisioning_jobs SET state = 'failed', next_attempt_at = NULL WHERE order_id = ?")->execute([$first]);
+        $results[] = $this->services->reserve($service($second, str_repeat('3', 32), 'aaaaaaaa'), $now);
+        $results[] = $this->services->reserve($service($second, str_repeat('4', 32), 'cccccccc'), $now);
+        self::assertSame([HostingServiceStore::RESERVED, HostingServiceStore::DOMAIN_TAKEN, HostingServiceStore::USER_TAKEN, HostingServiceStore::RESERVED], $results);
+        self::assertNull($this->services->forLine($first, 1));
+        self::assertSame(str_repeat('4', 32), $this->services->forLine($second, 1)?->id);
+        self::assertSame([true, false], [$this->services->activate(str_repeat('4', 32), $now->modify('+1 year'), $now), $this->services->activate(str_repeat('4', 32), $now->modify('+2 years'), $now)]);
+
+        $this->expectException(PDOException::class);
+        self::pdo()->prepare("UPDATE hosting_services SET user_name = 'testabcd' WHERE id = ?")->execute([str_repeat('4', 32)]);
+    }
+}

@@ -37,6 +37,7 @@ final class OperatingSwitchesTest extends TestCase
     private OperatingSwitches $switches;
     /** @var list<list<string>> */
     private array $alerts = [];
+    private bool $ready = true;
 
     protected function setUp(): void
     {
@@ -66,6 +67,7 @@ final class OperatingSwitchesTest extends TestCase
             },
             $trail,
             $appEnv,
+            fn (OperatingSwitch $switch): bool => $switch !== OperatingSwitch::DomainMatching || $this->ready,
         );
     }
 
@@ -105,6 +107,22 @@ final class OperatingSwitchesTest extends TestCase
         self::assertSame([['requested', 'registrar_writes', ''], ['turned_on', 'registrar_writes', '']], $this->alerts);
         self::assertContains(AuditEventType::OPERATING_SWITCH_REQUESTED, $this->audit->types());
         self::assertContains(AuditEventType::OPERATING_SWITCH_ON, $this->audit->types());
+    }
+
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-9: not without the shared emails, neither when asked nor when approved. */
+    public function testASwitchWhoseSetUpIsMissingCannotBeTurnedOn(): void
+    {
+        $this->ready = false;
+        self::assertSame(SwitchRefused::NOT_READY, $this->refusal(fn () => $this->request(['switch' => 'domain_matching'])));
+        $this->ready = true;
+        $id = $this->request(['switch' => 'domain_matching']);
+        $this->ready = false;
+        $approve = fn () => $this->switches->approve(self::BOLA, AuditFixtures::client(), ['id' => $id, 'code' => self::GOOD_CODE]);
+        self::assertSame(SwitchRefused::NOT_READY, $this->refusal($approve));
+        self::assertFalse($this->isOn('domain_matching'));
+        $this->ready = true;
+        $approve();
+        self::assertTrue($this->isOn('domain_matching'));
     }
 
     public function testTheRequesterCannotApproveTheirOwnRequest(): void

@@ -18,6 +18,8 @@ use PaxofiCloud\Http\Controllers\AccountActivityController;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
 use PaxofiCloud\Http\Controllers\BillingDetailsController;
 use PaxofiCloud\Http\Controllers\CartController;
+use PaxofiCloud\Http\Controllers\CustomerHostingController;
+use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Http\Controllers\OrdersController;
@@ -25,6 +27,7 @@ use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
 use PaxofiCloud\Http\Controllers\DomainContactsController;
 use PaxofiCloud\Http\Controllers\DomainTransferOutController;
+use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
@@ -61,6 +64,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCatalogueSettingsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
@@ -146,6 +150,15 @@ final class HttpProvider implements Provider
             $cart = static fn (): CartController => Resolve::get($c, CartController::class);
             $router->get('/api/v1/cart', static fn (HttpRequest $r): HttpResponse => $cart()->view($r));
             $router->post('/api/v1/cart/domains', static fn (HttpRequest $r): HttpResponse => $cart()->addDomain($r));
+            $router->post('/api/v1/cart/hosting', static fn (HttpRequest $r): HttpResponse => $cart()->addHosting($r));
+            $hostingOrders = static fn (): HostingOrderController => Resolve::get($c, HostingOrderController::class);
+            $router->get('/api/v1/hosting/plans', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->plans($r));
+            $router->get('/api/v1/hosting/domain-proof', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->proof($r));
+            $router->post('/api/v1/hosting/domain-proof', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->prove($r));
+            $myHosting = static fn (): CustomerHostingController => Resolve::get($c, CustomerHostingController::class);
+            $router->get('/api/v1/hosting/services', static fn (HttpRequest $r): HttpResponse => $myHosting()->services($r));
+            $router->post('/api/v1/hosting/open', static fn (HttpRequest $r): HttpResponse => $myHosting()->open($r));
+            $router->post('/api/v1/hosting/open/result', static fn (HttpRequest $r): HttpResponse => $myHosting()->result($r));
             $router->post('/api/v1/cart/remove', static fn (HttpRequest $r): HttpResponse => $cart()->remove($r));
             $billing = static fn (): BillingDetailsController => Resolve::get($c, BillingDetailsController::class);
             $router->get('/api/v1/account/billing', static fn (HttpRequest $r): HttpResponse => $billing()->view($r));
@@ -173,6 +186,9 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->quote($r));
             $router->post('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->place($r));
             $router->get('/api/v1/domains/transfers', static fn (HttpRequest $r): HttpResponse => $transfers()->list($r));
+            $existing = static fn (): ExistingDomainClaimsController => Resolve::get($c, ExistingDomainClaimsController::class);
+            $router->post('/api/v1/domains/existing', static fn (HttpRequest $r): HttpResponse => $existing()->request($r));
+            $router->post('/api/v1/domains/existing/code', static fn (HttpRequest $r): HttpResponse => $existing()->confirm($r));
             $transferOut = static fn (): DomainTransferOutController => Resolve::get($c, DomainTransferOutController::class);
             $router->get('/api/v1/domains/transfer-out', static fn (HttpRequest $r): HttpResponse => $transferOut()->view($r));
             $router->post('/api/v1/domains/lock', static fn (HttpRequest $r): HttpResponse => $transferOut()->lock($r));
@@ -272,6 +288,7 @@ final class HttpProvider implements Provider
             static fn (): AdminOperatingSwitchesController => Resolve::get($c, AdminOperatingSwitchesController::class),
             static fn (): AdminCustomerDnsController => Resolve::get($c, AdminCustomerDnsController::class),
             static fn (): AdminHostingController => Resolve::get($c, AdminHostingController::class),
+            static fn (): AdminExistingDomainsController => Resolve::get($c, AdminExistingDomainsController::class),
         );
     }
 

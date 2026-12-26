@@ -27,7 +27,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Customer DNS records and their change requests in MySQL (domain
  * management threat model DM-1, DM-2, DM-14 to DM-16). An edit is checked
- * and written under the lock of the domain's order row, as name server
+ * and written under the lock of the domain's own row, as name server
  * changes are (the runtime user cannot lock `domains`), so two edits to one
  * zone never pass the rules side by side. Every job state change is a
  * conditional update on the expected state and, for the worker, its lease.
@@ -36,8 +36,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
-    private const string LOCK_OWN_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id'
-        . ' WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o';
+    private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
 
     public function __construct(
         private Connection $connection,
@@ -86,8 +85,8 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     {
         /** @var DnsEditResult */
         return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
-            // DM-2: the account's own domain only, read after its order row is locked.
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $edit->domainId, 'account' => $edit->accountId]);
+            // DM-2: the account's own domain only, read after its row is locked.
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $edit->domainId, 'account' => $edit->accountId]);
             $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
             if ($domain === null) {
                 return new DnsEditResult(DnsEditResult::NOT_FOUND);
@@ -122,7 +121,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     {
         /** @var DnsEditResult */
         return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $edit->domainId, 'account' => $edit->accountId]);
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $edit->domainId, 'account' => $edit->accountId]);
             $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
             if ($domain === null) {
                 return new DnsEditResult(DnsEditResult::NOT_FOUND);
@@ -262,7 +261,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.attempts, d.account_id, d.order_id FROM dns_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.domain_id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM dns_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -296,7 +295,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             $at = self::utc($now);
             // One change per record set at a time, so an older run can never overwrite a newer one.
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.name, c.type, c.state, c.attempts, d.account_id, d.order_id, d.name AS zone, d.simulated
+                "SELECT c.id, c.domain_id, c.name, c.type, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name AS zone, d.simulated
                  FROM dns_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                    AND NOT EXISTS (SELECT 1 FROM dns_changes r WHERE r.domain_id = c.domain_id AND r.name = c.name AND r.type = c.type AND r.state = 'running')

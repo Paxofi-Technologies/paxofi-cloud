@@ -68,6 +68,15 @@ final class CustomerRoutes
         'GET /api/v1/cart' => 'orders.place',
         'POST /api/v1/cart/domains' => 'orders.place',
         'POST /api/v1/cart/remove' => 'orders.place',
+        // THREAT-MODEL-HOSTING.md HO-7, HO-8: choosing a plan and proving a domain are buying.
+        'GET /api/v1/hosting/plans' => 'orders.place',
+        'POST /api/v1/cart/hosting' => 'orders.place',
+        'GET /api/v1/hosting/domain-proof' => 'orders.place',
+        'POST /api/v1/hosting/domain-proof' => 'orders.place',
+        // HO-16, HO-33: every member sees the hosting; owners, admins and technical members open it.
+        'GET /api/v1/hosting/services' => 'hosting.view',
+        'POST /api/v1/hosting/open' => 'hosting.manage',
+        'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',
         'GET /api/v1/checkout/review' => 'orders.place',
         'POST /api/v1/checkout/orders' => 'orders.place',
@@ -91,6 +100,9 @@ final class CustomerRoutes
         'GET /api/v1/domains/contact' => 'domains.view',
         'POST /api/v1/domains/contact' => 'domains.manage',
         'GET /api/v1/domains/transfers' => 'domains.view',
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-10: a code to the domain owner's email.
+        'POST /api/v1/domains/existing' => 'domains.manage',
+        'POST /api/v1/domains/existing/code' => 'domains.manage',
         // Auto-renew from credit (provisioning PV-236, PV-243): turning it on authorises future payments.
         'GET /api/v1/domains/auto-renew' => 'domains.view',
         'POST /api/v1/domains/auto-renew' => 'payments.make',

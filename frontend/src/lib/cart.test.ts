@@ -23,7 +23,7 @@ describe('cart client (CD-20)', () => {
   });
 
   it('treats a signed-out visitor as an empty cart', async () => {
-    expect(await fetchCart(reply(401, { code: 'not_signed_in' }))).toEqual({ kind: 'ok', cart: { lines: [], total: { usd: 0, ngn: 0 } } });
+    expect(await fetchCart(reply(401, { code: 'not_signed_in' }))).toEqual({ kind: 'ok', cart: { lines: [], hosting: [], total: { usd: 0, ngn: 0 } } });
   });
 
   it('explains refusals in plain words', async () => {

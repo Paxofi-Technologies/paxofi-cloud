@@ -21,16 +21,14 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Name server change requests in MySQL (THREAT-MODEL-PROVISIONING.md PV-165,
  * PV-168 to PV-170). A request is checked and written under the lock of the
- * domain's order row, as privacy changes are (the runtime user cannot lock
- * `domains`). Every state change is a conditional update on the expected
+ * domain's own row, as privacy changes are. Every state change is a conditional update on the expected
  * state and, for the worker, its lease.
  */
 final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
-    private const string LOCK_OWN_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id'
-        . ' WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o';
+    private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
 
     public function __construct(
         private Connection $connection,
@@ -44,8 +42,8 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
     {
         /** @var NameServerRequestResult */
         return $this->transactions->transaction(function () use ($change, $limit, $windowSeconds): NameServerRequestResult {
-            // PV-169: one request at a time per order; the domain is read only after the lock is held.
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $change->domainId, 'account' => $change->accountId]);
+            // PV-169: one request at a time per domain; the domain is read only after the lock is held.
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $change->domainId, 'account' => $change->accountId]);
             $domain = $locked === [] ? null : $this->domains->find($change->accountId, $change->domainId);
             if ($domain === null) {
                 return new NameServerRequestResult(NameServerRequestResult::NOT_FOUND);
@@ -105,7 +103,7 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.attempts, d.account_id, d.order_id FROM domain_nameserver_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM domain_nameserver_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -137,7 +135,7 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedNameServerChange {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.nameservers, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated
+                "SELECT c.id, c.domain_id, c.nameservers, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated
                  FROM domain_nameserver_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                  ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",

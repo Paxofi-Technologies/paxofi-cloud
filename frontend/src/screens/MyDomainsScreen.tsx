@@ -23,6 +23,7 @@ import {
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { ContactDialog } from './ContactDialog';
+import { ExistingDomainDialog } from './ExistingDomainDialog';
 import { NameServersDialog } from './NameServersDialog';
 import { contactChangeOpen } from '../lib/domainContacts';
 import { DnsDialog } from './DnsDialog';
@@ -123,6 +124,7 @@ export function MyDomainsScreen({
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [existingOpen, setExistingOpen] = useState(false);
   const [transfers, setTransfers] = useState<TransferItem[] | null>(null);
 
   useEffect(() => {
@@ -149,7 +151,7 @@ export function MyDomainsScreen({
     setError(null);
     setNotice(null);
     setConsent(false);
-    setAsking({ domain, to: domain.privacy === 'private' ? 'public' : 'private' });
+    setAsking({ domain, to: domain.privacyKnown && domain.privacy === 'private' ? 'public' : 'private' });
   }
 
   async function confirm() {
@@ -252,11 +254,18 @@ export function MyDomainsScreen({
           <h1>My domains</h1>
           <p className="pc-muted">Your registered domains, their name servers, and whether your contact details are hidden from the public WHOIS directory.</p>
         </div>
-        {canRenew && (
-          <div>
-            <Button variant="secondary" onClick={() => setTransferOpen(true)}>
-              Transfer a domain to us
-            </Button>
+        {(canManage || canRenew) && (
+          <div className="pc-row">
+            {canManage && (
+              <Button variant="secondary" onClick={() => setExistingOpen(true)}>
+                Add my existing domain
+              </Button>
+            )}
+            {canRenew && (
+              <Button variant="secondary" onClick={() => setTransferOpen(true)}>
+                Transfer a domain to us
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -492,7 +501,7 @@ export function MyDomainsScreen({
                       )}
                     </td>
                     <td role="cell" data-label="WHOIS privacy">
-                      <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
+                      {d.privacyKnown ? <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge> : <Badge tone="neutral">Not known</Badge>}
                       {changeOpen(d) && d.change && <p className="pc-muted">Changing to {label(d.change.privacy)}…</p>}
                       {changeFailed(d) && <p className="pc-muted">We could not change this; our team has been told.</p>}
                       {d.unchangeableReason && <p className="pc-muted">{UNCHANGEABLE_TEXT[d.unchangeableReason]}</p>}
@@ -501,7 +510,7 @@ export function MyDomainsScreen({
                     <td role="cell">
                       {canManage && d.changeable && !changesClosed(d) && d.suspended === null && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
-                          {d.privacy === 'private' ? 'Make public' : 'Make private'}
+                          {d.privacyKnown && d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>
                       )}
                     </td>
@@ -673,6 +682,16 @@ export function MyDomainsScreen({
           </div>
         )}
       </Modal>
+      <ExistingDomainDialog
+        open={existingOpen}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={() => setExistingOpen(false)}
+        onConfirmed={(name) => {
+          setExistingOpen(false);
+          setNotice(`Thank you. We are adding ${name} to your account. It appears here within a few minutes; refresh the page to see it. We will email you too.`);
+        }}
+      />
       <TransferInDialog
         open={transferOpen}
         csrfToken={csrfToken}

@@ -56,6 +56,17 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     expect(within(row).getByRole('button', { name: 'Make public' })).toBeDisabled();
   });
 
+  it('says when the present privacy is not known, and offers to make it private', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain({ privacy_known: false })], page: 1, more: false }) });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
+    const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Not known')).toBeInTheDocument();
+    expect(within(row).queryByText('Private')).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Make private' }));
+    expect(await screen.findByText('Make example.com private?')).toBeInTheDocument();
+  });
+
   it('makes a public domain private without asking for consent', async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];

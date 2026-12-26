@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react';
+import { Alert, Badge, Button, Card } from '../components';
+import type { Tone } from '../components/Badge';
+import { fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+
+export interface MyHostingScreenProps {
+  csrfToken: string;
+  fetchImpl?: typeof fetch | undefined;
+  /** Whether the role may open cPanel; the server refuses otherwise. */
+  canManage: boolean;
+  /** Undefined when the role may not order. */
+  onOrder?: (() => void) | undefined;
+  pollMs?: number;
+}
+
+const STATES: Record<MyHosting['state'], { tone: Tone; label: string; note: string | null }> = {
+  creating: { tone: 'info', label: 'Being set up', note: 'We are setting up your hosting. A new domain is registered first, so this can take a few minutes. Refresh the page to check.' },
+  active: { tone: 'success', label: 'Active', note: null },
+  suspended: { tone: 'warning', label: 'Suspended', note: 'This hosting is suspended, so it cannot be opened.' },
+  terminated: { tone: 'neutral', label: 'Ended', note: 'This hosting has ended.' },
+};
+const APPS: Record<HostingApp, string> = { cpanel: 'cPanel', email: 'your mailboxes' };
+
+const day = (iso: string): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(iso));
+
+/**
+ * The account's hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). cPanel
+ * opens in a new tab through a link that works once, for a minute.
+ */
+export function MyHostingScreen({ csrfToken, fetchImpl, canManage, onOrder, pollMs }: MyHostingScreenProps) {
+  const [services, setServices] = useState<MyHosting[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<{ id: string; app: HostingApp } | null>(null);
+  const [answer, setAnswer] = useState<{ id: string; tone: 'info' | 'danger'; text: string; link?: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchMyHosting(fetchImpl).then((r) => {
+      if (!active) return;
+      if (r.kind === 'error') setLoadError(r.message);
+      else setServices(r.services);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchImpl]);
+
+  async function open(service: MyHosting, app: HostingApp) {
+    const id = service.id;
+    if (id === null) return;
+    setAnswer(null);
+    setOpening({ id, app });
+    // Browsers only allow a new tab during the click itself, so it is opened now and sent on when the link arrives.
+    const tab = service.simulated ? null : window.open('', '_blank');
+    if (tab) tab.opener = null;
+    const r = await openHosting(id, app, csrfToken, fetchImpl, pollMs);
+    setOpening(null);
+    if (r.kind === 'error') {
+      tab?.close();
+      setAnswer({ id, tone: 'danger', text: r.message });
+    } else if (service.simulated) {
+      setAnswer({ id, tone: 'info', text: `This is a test site, so there is no real server to show. For customers, ${APPS[app]} opens here in a new tab.` });
+    } else if (tab) {
+      tab.location.replace(r.url);
+    } else {
+      setAnswer({ id, tone: 'info', text: 'Your browser blocked the new tab. The link works once, for one minute.', link: r.url });
+    }
+  }
+
+  if (loadError !== null) return <Alert tone="danger">{loadError}</Alert>;
+  if (services === null) {
+    return (
+      <p className="pc-loading" role="status">
+        Loading…
+      </p>
+    );
+  }
+
+  return (
+    <div className="pc-stack">
+      <div className="pc-page-header">
+        <div>
+          <h1>My hosting</h1>
+          <p className="pc-muted">Your web hosting, one card for each domain.</p>
+        </div>
+        {onOrder && services.length > 0 && (
+          <Button variant="secondary" onClick={onOrder}>
+            Order hosting
+          </Button>
+        )}
+      </div>
+      {services.length === 0 && (
+        <Card title="No hosting yet">
+          <p>Hosting you order appears here, usually a few minutes after you pay.</p>
+          {onOrder && (
+            <div className="pc-row">
+              <Button onClick={onOrder}>See hosting plans</Button>
+            </div>
+          )}
+        </Card>
+      )}
+      {services.map((s) => {
+        const state = STATES[s.state];
+        const busy = (app: HostingApp) => opening !== null && opening.id === s.id && opening.app === app;
+        return (
+          <Card key={s.id ?? s.domain} title={s.domain}>
+            <div className="pc-row">
+              <Badge tone={state.tone}>{state.label}</Badge>
+              {s.simulated && <Badge tone="neutral">Test</Badge>}
+            </div>
+            {state.note !== null && <p className="pc-small pc-muted">{state.note}</p>}
+            <dl className="pc-facts">
+              <div>
+                <dt>Plan</dt>
+                <dd>{hostingLabel(s.plan, s.cycle)}</dd>
+              </div>
+              {s.paidUntil !== null && (
+                <div>
+                  <dt>Paid until</dt>
+                  <dd>{day(s.paidUntil)}</dd>
+                </div>
+              )}
+            </dl>
+            {s.state === 'active' && canManage && (
+              <div className="pc-row">
+                <Button onClick={() => void open(s, 'cpanel')} loading={busy('cpanel')} disabled={opening !== null} aria-label={`Open cPanel for ${s.domain}`}>
+                  Open cPanel
+                </Button>
+                <Button variant="secondary" onClick={() => void open(s, 'email')} loading={busy('email')} disabled={opening !== null} aria-label={`Mailboxes for ${s.domain}`}>
+                  Mailboxes
+                </Button>
+              </div>
+            )}
+            {answer !== null && answer.id === s.id && (
+              <Alert tone={answer.tone}>
+                {answer.text}{' '}
+                {answer.link !== undefined && (
+                  <a href={answer.link} target="_blank" rel="noopener noreferrer" onClick={() => setAnswer(null)}>
+                    Open it now
+                  </a>
+                )}
+              </Alert>
+            )}
+          </Card>
+        );
+      })}
+    </div>
+  );
+}

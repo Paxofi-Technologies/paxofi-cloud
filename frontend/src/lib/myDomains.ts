@@ -22,6 +22,8 @@ export interface OwnedDomain {
   name: string;
   expiresAt: string;
   privacy: Privacy;
+  /** False while the setting was made outside PaxofiCloud, so we cannot say which it is. */
+  privacyKnown: boolean;
   change: PrivacyChange | null;
   changeable: boolean;
   unchangeableReason: UnchangeableReason | null;
@@ -118,6 +120,7 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     name: r.name,
     expiresAt: r.expires_at,
     privacy,
+    privacyKnown: r.privacy_known !== false,
     change,
     changeable: r.changeable === true && reason === null,
     unchangeableReason: reason,

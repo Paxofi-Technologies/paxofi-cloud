@@ -6,11 +6,40 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaimWorker;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainLinker;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainMatcher;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
+use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
+use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainMatchStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
+use PaxofiCloud\Application\Contracts\HostingAccounts;
+use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
+use PaxofiCloud\Application\Hosting\CircuitBreakingHostingAccounts;
+use PaxofiCloud\Application\Hosting\HostingCreateHandler;
+use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
+use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
+use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
+use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
@@ -51,6 +80,12 @@ use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
+use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiDomainList;
+use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRenewalSetting;
+use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapDomainList;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedDomainList;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRenewalSetting;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRenewalSetting;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
 use PaxofiCloud\Integration\Security\TurnstileVerification;
 use PaxofiCloud\Integration\Fx\ExchangeRateApiSource;
@@ -175,6 +210,7 @@ use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipAvailability;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipDomainList;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRegistrar;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
@@ -787,7 +823,7 @@ final readonly class CliProvider implements Provider
                 return new ProvisioningWorker(
                     self::provisioningJobs($c),
                     new SystemClock(),
-                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : [])],
+                    [$handler, ...($renewHandler instanceof DomainRenewHandler ? [$renewHandler] : []), ...($transferHandler instanceof DomainTransferInHandler ? [$transferHandler] : []), ...self::hostingHandlers($c, $appEnv)],
                     alerts: $alerts,
                     logger: Resolve::get($c, Logger::class),
                     privacy: new DomainPrivacyWorker(
@@ -932,9 +968,103 @@ final readonly class CliProvider implements Provider
             ), $appEnv === 'production' ? null : static fn (): HostingServerReadings => new HostingServerReadings(
                 // THREAT-MODEL-HOSTING.md HO-6: only the simulated server exists; the WHM adapter comes with build part 5.
                 new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
-                new SimulatedHostingServers($appEnv),
+                new SimulatedHostingServers($appEnv, self::simulatedHosting($c, $appEnv)->count(...)),
                 new SystemClock(),
-            )));
+            ), static fn (): HostingDomainProofWorker => new HostingDomainProofWorker(
+                new MysqlHostingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                self::domainProofs($appEnv),
+                new SystemClock(),
+            ), $appEnv === 'production' ? null : static fn (): HostingOpenWorker => new HostingOpenWorker(
+                new MysqlHostingOpeningStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlHostingServiceStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                self::hostingAccounts($c, $appEnv),
+                new SodiumHostingLinks(),
+                new SystemClock(),
+            ), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
+                $audit = Resolve::get($c, AuditTrail::class);
+                // ED-22: all five registrars can read one domain, as the daily sync does (PV-302).
+                $registrars = [];
+                $registrationHandler($registrars);
+                $readers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainReader));
+                if ($appEnv === 'production') {
+                    $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
+                    // ED-1: writes are off whatever the switches say; these clients only ever list and read.
+                    $guard = new RegistrarWriteGuard(false, $audit);
+                    $listers = [
+                        new DomainNameApiDomainList($domainNameApi($credentials, $guard)),
+                        new NamecheapDomainList(new NamecheapClient(
+                            $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint(NamecheapEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap]]),
+                            $credentials,
+                            ProviderConnection::Namecheap->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            NamecheapEnvironment::Live,
+                            $guard,
+                        )),
+                        new SpaceshipDomainList(new SpaceshipClient(
+                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                            $credentials,
+                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $guard,
+                        )),
+                    ];
+                    // ED-25: turning a registrar's own renewal off is a change, so the setting and the switch decide, as for every other change.
+                    $writes = RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv);
+                    $switches = Resolve::get($c, SwitchReader::class);
+                    $writer = new RegistrarWriteGuard($writes, $audit, $switches);
+                    $settings = [
+                        new DomainNameApiRenewalSetting($domainNameApi($credentials, $writer)),
+                        new SpaceshipRenewalSetting(new SpaceshipClient(
+                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                            $credentials,
+                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $writer,
+                        )),
+                    ];
+                    $writesOn = static fn (): bool => $writes && $switches->isOn(OperatingSwitch::RegistrarWrites);
+                } else {
+                    $settings = [new SimulatedRenewalSetting(DomainNameApiClient::PROVIDER, $appEnv), new SimulatedRenewalSetting(SpaceshipClient::PROVIDER, $appEnv)];
+                    $writesOn = static fn (): bool => false;
+                    $listers = [
+                        new SimulatedDomainList(DomainNameApiClient::PROVIDER, new SystemClock(), $appEnv),
+                        new SimulatedDomainList(NamecheapClient::PROVIDER, new SystemClock(), $appEnv),
+                        new SimulatedDomainList(SpaceshipClient::PROVIDER, new SystemClock(), $appEnv),
+                    ];
+                }
+
+                $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class));
+                $db = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+                $clock = new SystemClock();
+                $outbox = Resolve::get($c, EmailOutbox::class);
+                $logger = Resolve::get($c, Logger::class);
+                $shared = new MysqlSharedEmailStore($db[0], $db[1]);
+                $reads = new ExistingDomainReads($readers, $listers, $circuit, $appEnv, $logger);
+                // ED-3: derived from the worker's own key ring; a new active key makes every owner be read again.
+                $ring = KeyRing::fromProcessEnvironment();
+                $hash = new OwnerEmailHash($ring->activeKeyId, $ring->activeKey());
+
+                return new ExistingDomainSync(
+                    new MysqlExistingDomainStore(...$db),
+                    $listers,
+                    $circuit,
+                    $audit,
+                    $clock,
+                    static function (int $milliseconds): void {
+                        usleep($milliseconds * 1000);
+                    },
+                    $appEnv,
+                    $logger,
+                    [
+                        // A customer is at the screen, then staff, then nobody.
+                        new ExistingDomainClaimWorker(new MysqlDomainClaimStore(...$db), $shared, $reads, $hash, new Argon2idPasswordHasher(), $outbox, $audit, $clock),
+                        new ExistingDomainLinker(new MysqlDomainAssignmentStore(...$db), $reads, $outbox, $audit, $clock),
+                        new ExistingDomainMatcher(new MysqlDomainMatchStore(...$db), $shared, $reads, $hash, Resolve::get($c, SwitchReader::class), $outbox, $audit, $clock),
+                        new RenewalGuard(new MysqlRenewalGuardStore($db[0], $db[1]), $settings, $circuit, $writesOn, static function (array $renewal) use ($c): void {
+                            self::provisioningAlerts($c)->renewedWithoutPayment($renewal['id'], $renewal['name'], $renewal['registrar'], $renewal['expires_before'], $renewal['expires_at']);
+                        }, $audit, $clock, $appEnv),
+                    ],
+                    $hash,
+                );
+            }));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1195,5 +1325,49 @@ final readonly class CliProvider implements Provider
     private static function provisioningJobs(Container $c): MysqlProvisioningJobStore
     {
         return new MysqlProvisioningJobStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+    }
+
+    /**
+     * Creating hosting accounts (THREAT-MODEL-HOSTING.md HO-11). Production has no server adapter until build
+     * part 5, so there the job kind has no handler and is never claimed (PV-10).
+     *
+     * @return list<HostingCreateHandler>
+     */
+    private static function hostingHandlers(Container $c, string $appEnv): array
+    {
+        if ($appEnv === 'production') {
+            return [];
+        }
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+
+        return [new HostingCreateHandler(
+            new MysqlHostingServiceStore($connection, $repository, $transactions),
+            new MysqlHostingServerStore($connection, $repository, $transactions),
+            new MysqlHostingDomainStore($connection, $repository),
+            self::domainProofs($appEnv),
+            self::hostingAccounts($c, $appEnv),
+            new HostingWriteGuard(HostingWriteGuard::ceiling((string) getenv('HOSTING_WRITES'), $appEnv), Resolve::get($c, SwitchReader::class)),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+        )];
+    }
+
+    private static function domainProofs(string $appEnv): HostingDomainProofReader
+    {
+        return $appEnv === 'production' ? new PublicDnsProofReader() : new SimulatedDomainProofs($appEnv, new PublicDnsProofReader());
+    }
+
+    private static function simulatedHosting(Container $c, string $appEnv): SimulatedHostingAccounts
+    {
+        return new SimulatedHostingAccounts(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SystemClock(), $appEnv);
+    }
+
+    /** HO-11: one breaker per server. Its email names registrars, so it is not sent; the Hosting servers page and the job show the fault. */
+    private static function hostingAccounts(Container $c, string $appEnv): HostingAccounts
+    {
+        return new CircuitBreakingHostingAccounts(
+            self::simulatedHosting($c, $appEnv),
+            new RegistrarCircuit(Resolve::get($c, RedisClient::class), Resolve::get($c, AuditTrail::class), Resolve::get($c, Logger::class)),
+        );
     }
 }

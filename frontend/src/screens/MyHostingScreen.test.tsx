@@ -1,0 +1,94 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MyHostingScreen } from './MyHostingScreen';
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const URL_ = 'https://web1.hosting.test:2083/cpsess1234567890/login/?session=abc';
+const service = (over: Record<string, unknown> = {}) => ({ id: 's'.repeat(32), domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paid_until: '2027-12-26T12:00:00+00:00', simulated: false, ...over });
+
+function setup(services: unknown[], results: unknown[] = [], props: { canManage?: boolean; onOrder?: () => void } = {}, asked: Response = json(202, { request: 'r'.repeat(32), key: 'the-key' })) {
+  const calls: { path: string; body: unknown }[] = [];
+  const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+    if (init?.method === 'POST') calls.push({ path, body: JSON.parse(String(init.body)) });
+    if (path === '/api/v1/hosting/services') return Promise.resolve(json(200, { services }));
+    if (path === '/api/v1/hosting/open') return Promise.resolve(asked);
+    return Promise.resolve(json(200, results.shift() ?? { state: 'failed', url: null, code: 'expired' }));
+  }) as unknown as typeof fetch;
+  render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={props.canManage ?? true} onOrder={props.onOrder} pollMs={1} />);
+  return calls;
+}
+
+const tab = () => ({ opener: {} as unknown, close: vi.fn(), location: { replace: vi.fn() } });
+
+describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opens cPanel in a new tab once the link arrives', async () => {
+    const win = tab();
+    const open = vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    const calls = setup([service()], [{ state: 'waiting', url: null }, { state: 'ready', url: URL_ }]);
+
+    expect(await screen.findByText('Starter hosting, 1 year')).toBeInTheDocument();
+    expect(screen.getByText('26 December 2027')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open cPanel for shop-test.com' }));
+    await waitFor(() => expect(win.location.replace).toHaveBeenCalledWith(URL_));
+    expect(win.opener).toBeNull();
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    expect(calls[0]).toEqual({ path: '/api/v1/hosting/open', body: { service_id: 's'.repeat(32), app: 'cpanel' } });
+    expect(calls[2]).toEqual({ path: '/api/v1/hosting/open/result', body: { request: 'r'.repeat(32), key: 'the-key' } });
+    expect(document.body).not.toHaveTextContent('cpsess');
+  });
+
+  it('offers the link when the browser blocks the new tab, and opens mailboxes the same way', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const calls = setup([service()], [{ state: 'ready', url: URL_ }]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Mailboxes for shop-test.com' }));
+    const link = await screen.findByRole('link', { name: 'Open it now' });
+    expect(link).toHaveAttribute('href', URL_);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(calls[0]?.body).toEqual({ service_id: 's'.repeat(32), app: 'email' });
+  });
+
+  it('closes the empty tab and explains when the server does not answer or the link is not https', async () => {
+    const win = tab();
+    vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    setup([service()], [{ state: 'failed', url: null, code: 'server_unavailable' }, { state: 'ready', url: 'javascript:alert(1)' }]);
+    const button = await screen.findByRole('button', { name: 'Open cPanel for shop-test.com' });
+    await userEvent.click(button);
+    expect(await screen.findByText(/hosting server did not answer/)).toBeInTheDocument();
+    expect(win.close).toHaveBeenCalledOnce();
+    await userEvent.click(button);
+    await waitFor(() => expect(win.close).toHaveBeenCalledTimes(2));
+    expect(win.location.replace).not.toHaveBeenCalled();
+  });
+
+  it('says why a refused request was refused', async () => {
+    const win = tab();
+    vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    setup([service()], [], {}, json(409, { code: 'service_not_active' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open cPanel for shop-test.com' }));
+    expect(await screen.findByText(/not active now/)).toBeInTheDocument();
+  });
+
+  it('opens no tab on a test site', async () => {
+    const open = vi.spyOn(window, 'open');
+    setup([service({ simulated: true })], [{ state: 'ready', url: URL_ }]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open cPanel for shop-test.com' }));
+    expect(await screen.findByText(/no real server to show/)).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('shows hosting being set up without buttons, and hides them from roles that may not open it', async () => {
+    setup([service({ id: null, state: 'creating', paid_until: null }), service({ domain: 'two-test.com' })], [], { canManage: false });
+    expect(await screen.findByText('Being set up')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('points an empty page to the plans', async () => {
+    const onOrder = vi.fn();
+    setup([], [], { onOrder });
+    await userEvent.click(await screen.findByRole('button', { name: 'See hosting plans' }));
+    expect(onOrder).toHaveBeenCalledOnce();
+  });
+});

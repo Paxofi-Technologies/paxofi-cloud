@@ -35,6 +35,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
@@ -120,6 +121,19 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/hosting-plans' => 'catalogue.view',
         'POST /admin-api/v1/hosting-plans' => 'catalogue.manage',
         'POST /admin-api/v1/hosting-plans/state' => 'catalogue.manage',
+        'GET /admin-api/v1/existing-domains' => 'customer.view',
+        'POST /admin-api/v1/existing-domains/sync' => 'provisioning.job.manage',
+        'POST /admin-api/v1/existing-domains/hide' => 'provisioning.job.manage',
+        'POST /admin-api/v1/existing-domains/check' => 'provisioning.job.manage',
+        'POST /admin-api/v1/existing-domains/customers' => 'domains.link',
+        'POST /admin-api/v1/existing-domains/assign' => 'domains.link',
+        'POST /admin-api/v1/existing-domains/unassign' => 'domains.link',
+        'POST /admin-api/v1/existing-domains/decide' => 'domains.link',
+        'POST /admin-api/v1/existing-domains/renewal-off' => 'domains.link',
+        'POST /admin-api/v1/existing-domains/renewal-closed' => 'provisioning.job.manage',
+        'POST /admin-api/v1/existing-domains/renewal-checked' => 'provisioning.job.manage',
+        'POST /admin-api/v1/existing-domains/shared-email' => 'domains.link',
+        'GET /admin-api/v1/hosting-services' => 'customer.view',
         'GET /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
         'POST /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
         'POST /admin-api/v1/hosting-servers/state' => 'provider_credentials.manage',
@@ -365,6 +379,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminOperatingSwitchesController => throw new ReachedController(),
             static fn (): AdminCustomerDnsController => throw new ReachedController(),
             static fn (): AdminHostingController => throw new ReachedController(),
+            static fn (): AdminExistingDomainsController => throw new ReachedController(),
         );
     }
 }
