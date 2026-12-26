@@ -46,6 +46,7 @@ enum StaffRole: string
                 Permission::CustomerViewAs,
                 Permission::TicketReply,
                 Permission::ProvisioningJobManage,
+                Permission::DomainsLink,
                 Permission::ServiceSuspendOperations,
                 Permission::OperationsSwitchesView,
                 Permission::ReportsView,

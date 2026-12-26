@@ -266,6 +266,19 @@ final class DomainRenewalTest extends TestCase
         self::assertSame('2026-12-20T08:00:00+00:00', $quote['expires_at'], 'a later registrar day changes nothing');
     }
 
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-14, E-08: a domain we already held is renewed only on a date its registrar has just confirmed. */
+    public function testAnExistingDomainIsRenewedOnlyOnAConfirmedDate(): void
+    {
+        $this->domains->existing[self::DOMAIN] = true;
+        $quote = fn (): mixed => $this->renewal()->quote(self::ALICE, self::DOMAIN)['reason'] ?? null;
+        $reasons = [$quote()];
+        $this->domains->registryExpiry[self::DOMAIN] = new \DateTimeImmutable('2028-03-01T00:00:00Z');
+        $reasons[] = $quote();
+        $this->domains->registryExpiry[self::DOMAIN] = new \DateTimeImmutable('2027-03-01T00:00:00Z');
+        $reasons[] = $quote();
+        self::assertSame(['contact_support', 'contact_support', null], $reasons);
+    }
+
     /** PV-306: a domain gone at the registrar is neither renewed nor offered auto-renew until staff look. */
     public function testADomainGoneAtTheRegistrarIsRefusedWithContactSupport(): void
     {

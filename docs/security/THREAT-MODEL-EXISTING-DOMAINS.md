@@ -1,6 +1,6 @@
 # Threat model: domains customers already hold with us
 
-Written before any code, 26 December 2026. Status: **approved by the CEO on 26 December 2026** (in chat), including the second staff member who approves each assignment (ED-11). Part 1 is built (section 10).
+Written before any code, 26 December 2026. Status: **approved by the CEO on 26 December 2026** (in chat), including the second staff member who approves each assignment (ED-11). Parts 1 and 2 are built (section 10).
 
 ## 1. Scope
 
@@ -56,7 +56,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | ID | Decision |
 |---|---|
 | ED-13 | **An ordinary domain.** It appears in My domains with its real expiry date, and with the same functions as any other domain at that registrar. Nothing at the registrar changes when it is linked: name servers, DNS, lock, privacy and contacts stay as they are. |
-| ED-14 | **Renewal** is at PaxofiCloud's current price, with an invoice shown before payment. Automatic renewal starts **off**, and the registrar's own automatic renewal is not touched, so a customer billed elsewhere is not charged twice. The expiry is read from the registrar again before a renewal is sold. |
+| ED-14 | **Renewal** is at PaxofiCloud's current price, with an invoice shown before payment. Automatic renewal starts **off**, and the registrar's own automatic renewal is not touched, so linking a domain never spends money by itself. No other system bills these customers: they used to pay by bank transfer and Paxofi bought or renewed by hand in the registrar account. **Once a domain is linked, its customer orders, pays and renews in PaxofiCloud only** (CEO, 26 December 2026), and staff no longer renew it by hand. The expiry is read from the registrar again before a renewal is sold. |
 | ED-15 | **DNS.** Our DNS pages show records only when the domain uses our name servers. Otherwise the page says where its DNS is, and changes nothing. |
 | ED-16 | **Storage.** The `domains` table requires an order today. An existing domain has none, so the order becomes optional and a `source` column says `order` or `existing`; a check allows a missing order only for `existing`. Many stores lock a domain through its order. They change to lock the domain's own row, and every one of them gets a test with an existing domain. A unique key allows a name at a registrar one live holder. |
 
@@ -69,6 +69,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | ED-19 | **Permissions.** The page needs `customer.view`. Pull and hide need `provisioning.job.manage`; propose and approve need a new `domains.link`, given to Super Admin and Provisioning Operator. |
 | ED-20 | **Switch.** "Automatic linking of existing domains" on the Switches page starts off and takes two people to turn on. With it off, pulls, codes and staff links still work, so the first list can be checked by hand. |
 | ED-21 | **Audit.** Every pull, match, code sent, claim, proposal, approval, unlink and hide is recorded with ids and fixed codes, never an email address. |
+| ED-22 | **Any registrar, by name.** For a domain missing from a list, or a registrar without one, staff pick any of the five registrars and enter the name. The worker reads that one domain with the call the daily sync already uses. If it is in our account it joins the list, and can then be assigned like any other. |
 
 ## 5. Threats and tests
 
@@ -100,12 +101,14 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 
 | What | How |
 |---|---|
-| How these customers pay for renewals today, and whether that system also renews by itself | **CEO** |
+| How these customers pay for renewals today, and whether that system also renews by itself | **Answered by the CEO, 26 December 2026:** by bank transfer, with Paxofi buying and renewing by hand. From now on they do everything in PaxofiCloud (ED-14) |
+| Whether automatic renewal is on inside the registrar accounts | **CEO** or staff, before launch. If it is on, Paxofi pays for renewals that no customer has paid for |
 | Which emails belong to Paxofi or are shared | **CEO**, before the switch is turned on |
 | Which domains are Paxofi's own | Staff, on the page after the first pull |
-| Privacy notice covers showing registrar-held domains and emailing their owners | Counsel, before part 3 is live |
+| Privacy notice covers showing registrar-held domains and emailing their owners | **Confirmed by counsel**, as told by the CEO on 26 December 2026 |
 | Namecheap list and contact calls, page sizes and call limits | Read calls on the real account; its documentation could not be read automatically |
-| Dynadot and Spaceship list calls, and that our keys may use them | Their documentation and a read call, before they are added |
+| Spaceship list and contact calls | Built from its published documentation; a read on the real account is still needed. The key needs the scopes `domains:read` and `contacts:read` |
+| Dynadot list call | Not confirmed; its domains are added by name (ED-22) |
 | DomainNameAPI page size and call limit | One read of the live list in production |
 
 ## 8. Residual risks
@@ -124,6 +127,8 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | 26 Dec 2026 | CEO: sync every registrar, and let staff assign any domain found to its rightful customer without a matching email (ED-6, ED-11, ED-17). |
 | 26 Dec 2026 | Approved by the CEO in chat: "Approve domains design, start building part 1". |
 | 26 Dec 2026 | Part 1 built (section 10). |
+| 26 Dec 2026 | CEO: start part 2, for every registrar and not only DomainNameAPI and Namecheap (ED-22); counsel confirms the privacy notice covers it; these customers paid by bank transfer, and from now on order, pay and renew in their PaxofiCloud portal (ED-14). |
+| 26 Dec 2026 | Part 2 built (section 10). |
 
 ## 10. As built
 
@@ -135,7 +140,19 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 - ED-3: only the masked email is stored. The keyed hash comes with part 3, which needs it and its key. The registrar's own reference is not stored: neither list has one that a later call needs.
 - ED-4: a list is refused as `list_incomplete` when the number of domains read differs from the registrar's total, or the total changes between pages. An entry whose name cannot be read is counted and shown to staff.
 - ED-5: `ExistingDomainSync` refuses to start with a real list outside production, or a simulated one in it.
-- ED-6: DomainNameAPI and Namecheap are built. Dynadot, Spaceship and go54 show as "Not connected yet".
+- ED-6: DomainNameAPI and Namecheap are built. Spaceship followed in part 2.
 - ED-17: domains a PaxofiCloud customer already holds are counted but not listed. *Assigned* comes with part 2.
 - ED-18: Sync now works for all registrars or one. Syncing one domain comes with part 2, where the domain is read again before it is assigned.
 - DomainNameAPI's list was tried on its test system on 26 December 2026. Only list status `0` (Active) has a known meaning; any other number shows as "Not active". Namecheap's calls have not been tried on a real account (section 7): a reply of another shape is an error, never an empty list.
+
+### Part 2: assigning and unlinking (migration 0078)
+
+- **All five registrars.** `ExistingDomainLinker` uses the single-domain read every registrar already has, so adding by name and assigning work the same for each. DomainNameAPI, Namecheap and Spaceship also give a list and the owner's email. Dynadot and go54 give neither here: their domains are added by name, the page warns staff to check the proof with extra care, and no email can go to the old owner (ED-12 is met for the account owner only).
+- **ED-11.** `domain_assignments` keeps one row per proposal. The second person is required by the table itself, not only by the code. An approved link waits for the provider worker, which reads the domain at its registrar again. It fails if the domain is gone, has expired, or its masked owner email is no longer the one staff saw. No answer is tried six times, ten minutes apart. A failed link shows on the page for a week and can be proposed again.
+- **E-05, ED-21.** The proof is stored once and shown only to staff with `domains.link`; it is never in the audit, logs or emails.
+- **ED-12.** Both emails are queued in the transaction that creates the domain. For 7 days unlocking, transfer codes and contact changes answer `recently_linked`. On a test site the old owner is never emailed.
+- **ED-13.** The present WHOIS privacy is not known, so My domains says "Not known" until the customer sets it here. The automatic lock and the 15-day email reminder for new registrations skip these domains.
+- **ED-14.** A renewal is offered only while the registrar's own expiry date, read in the last 72 hours, agrees with ours within 4 days. Otherwise the customer is asked to contact support.
+- **ED-15.** DNS changes answer `dns_elsewhere` until the domain uses our name servers.
+- **ED-16.** The one live holder is `registrar_domains.linked_domain_id`, set under the lock of that row; a name that any customer here holds, at any registrar, is refused. Every store now locks the domain's own row. A test runs each kind of change on a domain without an order, and as another customer. Alerts to staff name the domain where they used to name the order.
+- **ED-18.** Unlinking is refused while a renewal order, a change or a transfer out is open, or while the domain is on abuse hold. It marks the domain as having left, as a transfer out does, so pages, reminders and renewals stop. Syncing one domain is limited to 60 an hour for each staff member, not by the 10-minute rule, which protects the full lists.

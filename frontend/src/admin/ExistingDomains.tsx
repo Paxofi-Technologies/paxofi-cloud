@@ -2,10 +2,10 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { Alert, Badge, Button, Card, TextField } from '../components';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
-import { fetchExistingDomains, hideExistingDomain, syncExistingDomains, type ExistingDomain, type ExistingDomains, type RegistrarSync, type StaffSession } from './adminApi';
+import { registrarName } from './registrarNames';
+import { AddDomain, AssignDialog, ProposalsCard, UnassignDialog } from './ExistingDomainAssignments';
+import { checkExistingDomain, fetchExistingDomains, hideExistingDomain, syncExistingDomains, type ExistingDomain, type ExistingDomains, type RegistrarSync, type StaffSession } from './adminApi';
 
-const REGISTRARS: Record<string, string> = { domainnameapi: 'DomainNameAPI', namecheap: 'Namecheap', dynadot: 'Dynadot', spaceship: 'Spaceship', go54: 'go54' };
-const registrarName = (id: string): string => REGISTRARS[id] ?? id;
 
 const PROBLEMS: Record<string, string> = {
   credential_missing: 'No API key is saved for this registrar. Add it under API providers.',
@@ -15,7 +15,7 @@ const PROBLEMS: Record<string, string> = {
   list_incomplete: 'The registrar sent only part of the list, so nothing was changed. We try again within the hour.',
 };
 
-const STATES = { waiting: 'Waiting for an owner', hidden: 'Hidden', gone: 'No longer at the registrar' } as const;
+const STATES = { waiting: 'Waiting for an owner', assigned: 'Assigned to a customer', hidden: 'Hidden', gone: 'No longer at the registrar' } as const;
 type State = keyof typeof STATES;
 
 /** How often the page looks again while a sync it asked for is running. */
@@ -24,14 +24,15 @@ const REFRESH_MS = 10_000;
 const dateText = (iso: string): string => new Date(iso).toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
 
 function failure(result: ApiResult): string {
-  if (result.kind === 'throttled') return `That was synced a moment ago. Try again ${describeWait(result.retryAfterSeconds)}.`;
+  if (result.kind === 'throttled') return `That was asked for a moment ago. Try again ${describeWait(result.retryAfterSeconds)}.`;
   if (result.kind === 'rejected' && result.code === 'permission_denied') return 'Your role cannot do this.';
+  if (result.kind === 'rejected' && result.code === 'already_here') return 'A customer has this domain here already.';
   if (result.kind === 'rejected' && result.code === 'not_found') return 'Someone else already changed this domain. The list is now up to date.';
   return 'That did not work. Try again.';
 }
 
 function SyncState({ sync }: { sync: RegistrarSync }) {
-  if (!sync.supported) return <Badge tone="neutral">Not connected yet</Badge>;
+  if (!sync.supported) return <Badge tone="neutral">Add by name</Badge>;
   if (sync.waiting) return <Badge tone="info">Syncing…</Badge>;
   if (sync.lastCode !== null) return <Badge tone="danger">Did not work</Badge>;
   return sync.completedAt === null ? <Badge tone="neutral">Not synced yet</Badge> : <Badge tone="success">Up to date</Badge>;
@@ -40,6 +41,15 @@ function SyncState({ sync }: { sync: RegistrarSync }) {
 function Owner({ domain }: { domain: ExistingDomain }) {
   if (domain.ownerHint !== null) return <>{domain.ownerHint}</>;
   return <span className="pc-muted">{domain.ownerRead ? 'None at the registrar' : 'Not read yet'}</span>;
+}
+
+function Customer({ domain }: { domain: ExistingDomain }) {
+  return (
+    <>
+      {domain.customerName ?? <span className="pc-muted">Unknown</span>}
+      {domain.customerEmail !== null && <div className="pc-small pc-muted">{domain.customerEmail}</div>}
+    </>
+  );
 }
 
 /**
@@ -55,6 +65,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
   const [version, setVersion] = useState(0);
   const [data, setData] = useState<ExistingDomains | 'loading' | 'failed'>('loading');
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<{ kind: 'assign' | 'unassign'; domain: ExistingDomain } | null>(null);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
   useEffect(() => {
@@ -68,7 +79,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
   }, [filter, version, fetchImpl]);
 
   useEffect(() => {
-    if (typeof data !== 'object' || !data.registrars.some((r) => r.waiting)) return undefined;
+    if (typeof data !== 'object' || !(data.registrars.some((r) => r.waiting) || data.checks.some((c) => c.result === null) || data.proposals.some((p) => p.state === 'approved'))) return undefined;
     const timer = setTimeout(() => setVersion((v) => v + 1), REFRESH_MS);
     return () => clearTimeout(timer);
   }, [data]);
@@ -91,6 +102,15 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
   const hide = (domain: ExistingDomain, hidden: boolean) =>
     run(() => hideExistingDomain(session.csrfToken, domain.id, hidden, fetchImpl), hidden ? `${domain.name} is hidden.` : `${domain.name} is back in the list.`);
 
+  const check = (registrar: string, name: string) =>
+    run(() => checkExistingDomain(session.csrfToken, registrar, name, fetchImpl), `We are looking for ${name} at ${registrarName(registrar)}. The answer shows here, usually within a minute.`);
+
+  const saved = (text: string) => {
+    setAsking(null);
+    setMessage({ tone: 'success', text });
+    setVersion((v) => v + 1);
+  };
+
   if (data === 'loading' || data === 'failed') {
     return (
       <>
@@ -101,7 +121,9 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
   }
 
   const filtered = filter.search !== '' || filter.registrar !== '';
-  const nothing = filtered ? 'No domain matches your search.' : { waiting: 'No domains are waiting for an owner.', hidden: 'No hidden domains.', gone: 'No domains have left our registrar accounts.' }[filter.state];
+  const nothing = filtered ? 'No domain matches your search.' : { waiting: 'No domains are waiting for an owner.', assigned: 'No domains have been assigned by staff.', hidden: 'No hidden domains.', gone: 'No domains have left our registrar accounts.' }[filter.state];
+
+  const assigned = filter.state === 'assigned';
 
   return (
     <>
@@ -114,6 +136,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
       </Heading>
       {data.simulated && <Alert tone="info">This is a test site, so the domains below are made up. The real registrar lists are read only on the live site.</Alert>}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {data.canLink && data.proposals.length > 0 && <ProposalsCard proposals={data.proposals} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={saved} />}
       <Card title="Registrars">
         <p className="pc-muted">Each registrar is synced once a day by itself. Syncing only reads; it never changes anything at the registrar.</p>
         <div className="pc-table-scroll pc-table-scroll--stack">
@@ -139,6 +162,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
                   <td role="cell" data-label="State">
                     <SyncState sync={r} />
                     {r.supported && r.lastCode !== null && <p className="pc-small">{PROBLEMS[r.lastCode] ?? 'The last sync did not work.'}</p>}
+                    {!r.supported && <p className="pc-small">This registrar gives us no list. Add its domains one at a time below.</p>}
                     {r.unreadable > 0 && <p className="pc-small">{r.unreadable} could not be read and {r.unreadable === 1 ? 'is' : 'are'} not in the list below.</p>}
                   </td>
                   <td role="cell" data-label="Domains found">
@@ -162,6 +186,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
           </table>
         </div>
       </Card>
+      {data.canManage && <AddDomain registrars={data.registrars.map((r) => r.registrar)} checks={data.checks} busy={busy} onAdd={(registrar, name) => void check(registrar, name)} />}
       <Card title="Domains">
         <dl className="pc-facts">
           <div>
@@ -175,6 +200,10 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
           <div>
             <dt>Already with a customer here</dt>
             <dd>{data.counts.alreadyHere}</dd>
+          </div>
+          <div>
+            <dt>Assigned by staff</dt>
+            <dd>{data.counts.assigned}</dd>
           </div>
           <div>
             <dt>Hidden</dt>
@@ -207,13 +236,11 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
             </label>
             <select id={registrarId} className="pc-input" value={filter.registrar} onChange={(e) => setFilter({ ...filter, registrar: e.target.value })}>
               <option value="">All registrars</option>
-              {data.registrars
-                .filter((r) => r.supported)
-                .map((r) => (
-                  <option key={r.registrar} value={r.registrar}>
-                    {registrarName(r.registrar)}
-                  </option>
-                ))}
+              {data.registrars.map((r) => (
+                <option key={r.registrar} value={r.registrar}>
+                  {registrarName(r.registrar)}
+                </option>
+              ))}
             </select>
           </div>
           <Button type="submit" variant="secondary">
@@ -227,12 +254,12 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
             <table className="pc-table" role="table" aria-label="Domains">
               <thead role="rowgroup">
                 <tr role="row">
-                  {['Domain', 'Registrar', 'Expires', 'Owner email'].map((h) => (
+                  {['Domain', 'Registrar', 'Expires', assigned ? 'Customer' : 'Owner email'].map((h) => (
                     <th key={h} role="columnheader" scope="col">
                       {h}
                     </th>
                   ))}
-                  {data.canManage && (
+                  {(data.canManage || data.canLink) && (
                     <th role="columnheader" scope="col">
                       <span className="pc-visually-hidden">Actions</span>
                     </th>
@@ -249,22 +276,39 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
                     <td role="cell" data-label="Expires">
                       {d.expiresAt === null ? 'Not given' : dateText(d.expiresAt)} {!d.active && <Badge tone="warning">Not active</Badge>}
                     </td>
-                    <td role="cell" data-label="Owner email">
-                      <Owner domain={d} />
+                    <td role="cell" data-label={assigned ? 'Customer' : 'Owner email'}>
+                      {assigned ? <Customer domain={d} /> : <Owner domain={d} />}
                     </td>
-                    {data.canManage && (
+                    {(data.canManage || data.canLink) && (
                       <td role="cell">
-                        {filter.state !== 'gone' && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => void hide(d, filter.state === 'waiting')}
-                            aria-label={`${filter.state === 'waiting' ? 'Hide' : 'Show'} ${d.name}`}
-                          >
-                            {filter.state === 'waiting' ? 'Hide' : 'Show again'}
-                          </Button>
-                        )}
+                        <div className="pc-row">
+                          {data.canLink && filter.state === 'waiting' && d.active && (
+                            <Button size="sm" onClick={() => setAsking({ kind: 'assign', domain: d })} aria-label={`Assign ${d.name}`}>
+                              Assign
+                            </Button>
+                          )}
+                          {data.canLink && assigned && (
+                            <Button variant="secondary" size="sm" onClick={() => setAsking({ kind: 'unassign', domain: d })} aria-label={`Take out ${d.name}`}>
+                              Take out
+                            </Button>
+                          )}
+                          {data.canManage && !assigned && (
+                            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void check(d.registrar, d.name)} aria-label={`Sync ${d.name} now`}>
+                              Sync now
+                            </Button>
+                          )}
+                          {data.canManage && (filter.state === 'waiting' || filter.state === 'hidden') && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => void hide(d, filter.state === 'waiting')}
+                              aria-label={`${filter.state === 'waiting' ? 'Hide' : 'Show'} ${d.name}`}
+                            >
+                              {filter.state === 'waiting' ? 'Hide' : 'Show again'}
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -276,6 +320,8 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
         {data.domains.length >= data.limit && <p className="pc-small pc-muted">Only the first {data.limit} are shown. Search to find others.</p>}
         {data.canManage && filter.state === 'waiting' && <p className="pc-small pc-muted">Hide the domains that belong to Paxofi itself, so they are never given to a customer.</p>}
       </Card>
+      {asking?.kind === 'assign' && <AssignDialog domain={asking.domain} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onClose={() => setAsking(null)} onSaved={saved} />}
+      {asking?.kind === 'unassign' && <UnassignDialog domain={asking.domain} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onClose={() => setAsking(null)} onSaved={saved} />}
     </>
   );
 }
@@ -285,7 +331,7 @@ function Heading({ children }: { children?: ReactNode }) {
     <div className="pc-page-header">
       <div>
         <h1>Existing domains</h1>
-        <p className="pc-muted">Domains in our registrar accounts that are not yet with a PaxofiCloud customer.</p>
+        <p className="pc-muted">Domains already in our registrar accounts. Assign each one to its customer, who then renews and manages it in PaxofiCloud.</p>
       </div>
       {children}
     </div>

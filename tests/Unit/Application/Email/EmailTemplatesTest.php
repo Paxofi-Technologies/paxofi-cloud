@@ -948,6 +948,30 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-12, ED-18: both sides hear of a link, and the customer of its end. */
+    public function testDomainLinkedTellsEachSideWhatChanged(): void
+    {
+        $templates = new EmailTemplates('https://app.paxoficloud.test');
+        $to = new EmailAddress('owner@example.ng');
+        $base = ['name' => 'Ada Obi', 'domain' => 'example.com', 'held_until' => '2027-01-05T09:00:00Z'];
+        $account = $templates->render($to, EmailTemplates::DOMAIN_LINKED, ['to' => 'account'] + $base, 'k1');
+        self::assertSame('example.com is now in your PaxofiCloud account', $account->subject);
+        self::assertStringContainsString('renew it and pay for it there', $account->textBody);
+        self::assertStringContainsString('5 Jan 2027', $account->textBody);
+        $registrant = $templates->render($to, EmailTemplates::DOMAIN_LINKED, ['to' => 'registrant', 'name' => ''] + $base, 'k2');
+        self::assertStringContainsString('Hi there', $registrant->textBody);
+        self::assertStringContainsString('If this was not you', $registrant->textBody);
+        $removed = $templates->render($to, EmailTemplates::DOMAIN_LINKED, ['name' => 'Ada Obi', 'domain' => 'example.com', 'to' => 'removed'], 'k3');
+        self::assertSame('example.com was removed from your PaxofiCloud account', $removed->subject);
+        foreach ([['to' => 'someone'] + $base, ['to' => 'account', 'domain' => 'evil.com/login'] + $base] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::DOMAIN_LINKED, $bad, 'kb' . $i);
+                self::fail('rendered a link email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
+
     /** PV-330: names the registrar and the deadline, says there is no link of ours, and refuses anything unreadable. */
     public function testVerificationReminderNamesTheRegistrarAndTheDeadline(): void
     {

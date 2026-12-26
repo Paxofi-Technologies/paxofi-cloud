@@ -140,6 +140,15 @@ final class AuditEventType
     public const string EXISTING_DOMAINS_SYNCED = 'existing_domains.synced';
     public const string EXISTING_DOMAIN_HIDDEN = 'existing_domains.hidden';
     public const string EXISTING_DOMAIN_SHOWN = 'existing_domains.shown';
+    public const string EXISTING_DOMAIN_CHECK_REQUESTED = 'existing_domains.check_requested';
+    public const string EXISTING_DOMAIN_CUSTOMER_SEARCHED = 'existing_domains.customer_searched';
+    public const string EXISTING_DOMAIN_PROPOSED = 'existing_domains.proposed';
+    public const string EXISTING_DOMAIN_APPROVED = 'existing_domains.approved';
+    public const string EXISTING_DOMAIN_DECLINED = 'existing_domains.declined';
+    public const string EXISTING_DOMAIN_LINKED = 'existing_domains.linked';
+    public const string EXISTING_DOMAIN_LINK_FAILED = 'existing_domains.link_failed';
+    public const string EXISTING_DOMAIN_UNLINKED = 'existing_domains.unlinked';
+    public const string EXISTING_DOMAIN_CHANGE_REFUSED = 'existing_domains.change_refused';
     public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
     public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';
     public const string DOMAIN_REGISTRY_EXPIRY_DIFFERS = 'domain.registry_expiry_differs';

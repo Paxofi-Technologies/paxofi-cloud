@@ -24,6 +24,8 @@ enum SpaceshipOperation: string
     case PrivacyPreference = 'privacy_preference';
     case DomainRenew = 'domain_renew';
     case DomainNameservers = 'domain_nameservers';
+    case DomainsList = 'domains_list';
+    case ContactInfo = 'contact_info';
 
     /** @return array{string, string, RegistrarAction} */
     public function spec(): array
@@ -43,6 +45,9 @@ enum SpaceshipOperation: string
             self::DomainRenew => ['POST', '/domains/{domain}/renew', RegistrarAction::Renew],
             // THREAT-MODEL-PROVISIONING.md PV-206: a write, so the guard checks it first.
             self::DomainNameservers => ['PUT', '/domains/{domain}/nameservers', RegistrarAction::NameServers],
+            // THREAT-MODEL-EXISTING-DOMAINS.md ED-1, ED-6: reads.
+            self::DomainsList => ['GET', '/domains', RegistrarAction::DomainDetails],
+            self::ContactInfo => ['GET', '/contacts/{contact}', RegistrarAction::DomainDetails],
         };
     }
 

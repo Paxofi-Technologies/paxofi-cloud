@@ -1065,13 +1065,52 @@ export interface ExistingDomain {
   expiresAt: string | null;
   ownerHint: string | null;
   ownerRead: boolean;
+  /** Set for a domain staff assigned. */
+  customerName: string | null;
+  customerEmail: string | null;
+}
+
+/** A domain staff want to give to a customer, or take out again (ED-11, ED-18). */
+export interface DomainProposal {
+  id: string;
+  kind: 'link' | 'unlink';
+  state: string;
+  domain: string;
+  registrar: string;
+  expiresAt: string | null;
+  ownerHint: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  proof: string;
+  proposedByName: string | null;
+  proposedAt: string;
+  mine: boolean;
+  code: string | null;
+}
+
+/** One domain read by name (ED-22); no result while it waits. */
+export interface DomainCheck {
+  registrar: string;
+  name: string;
+  result: string | null;
+}
+
+export interface DomainCustomer {
+  accountId: string;
+  accountName: string;
+  ownerName: string;
+  ownerEmail: string;
+  ready: boolean;
 }
 
 export interface ExistingDomains {
   simulated: boolean;
   canManage: boolean;
+  canLink: boolean;
+  proposals: DomainProposal[];
+  checks: DomainCheck[];
   registrars: RegistrarSync[];
-  counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number };
+  counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number; assigned: number };
   domains: ExistingDomain[];
   limit: number;
 }
@@ -1110,15 +1149,42 @@ export async function fetchExistingDomains(
       expiresAt: nullableString(d.expires_at),
       ownerHint: nullableString(d.owner_hint),
       ownerRead: d.owner_read === true,
+      customerName: nullableString(d.customer_name),
+      customerEmail: nullableString(d.customer_email),
     });
   }
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(obj) : []);
   return {
     kind: 'ok',
     data: {
       simulated: body.simulated === true,
       canManage: body.can_manage === true,
+      canLink: body.can_link === true,
+      proposals: list(body.proposals).flatMap((p) =>
+        p && typeof p.id === 'string' && (p.kind === 'link' || p.kind === 'unlink') && typeof p.state === 'string' && typeof p.domain === 'string' && typeof p.registrar === 'string' && typeof p.proof === 'string' && typeof p.proposed_at === 'string'
+          ? [
+              {
+                id: p.id,
+                kind: p.kind,
+                state: p.state,
+                domain: p.domain,
+                registrar: p.registrar,
+                expiresAt: nullableString(p.expires_at),
+                ownerHint: nullableString(p.owner_hint),
+                customerName: nullableString(p.customer_name),
+                customerEmail: nullableString(p.customer_email),
+                proof: p.proof,
+                proposedByName: nullableString(p.proposed_by_name),
+                proposedAt: p.proposed_at,
+                mine: p.mine === true,
+                code: nullableString(p.code),
+              },
+            ]
+          : [],
+      ),
+      checks: list(body.checks).flatMap((c) => (c && typeof c.registrar === 'string' && typeof c.name === 'string' ? [{ registrar: c.registrar, name: c.name, result: nullableString(c.result) }] : [])),
       registrars,
-      counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0 },
+      counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0, assigned: minor(counts.assigned) ?? 0 },
       domains,
       limit: minor(body.limit) ?? 200,
     },
@@ -1131,6 +1197,30 @@ export const syncExistingDomains = (csrfToken: string, registrar: string | null,
 
 export const hideExistingDomain = (csrfToken: string, id: string, hidden: boolean, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/existing-domains/hide`, { id, hidden }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** ED-22: the worker reads this one domain at that registrar. */
+export const checkExistingDomain = (csrfToken: string, registrar: string, name: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/check`, { registrar, name }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export async function findDomainCustomers(csrfToken: string, search: string, fetchImpl: typeof fetch = fetch): Promise<DomainCustomer[] | null> {
+  const result = await postJson(`${ADMIN_API}/existing-domains/customers`, { search }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  const customers = result.kind === 'ok' ? obj(result.data)?.customers : null;
+  if (!Array.isArray(customers)) return null;
+  return customers.map(obj).flatMap((c) =>
+    c && typeof c.account_id === 'string' && typeof c.account_name === 'string' && typeof c.owner_name === 'string' && typeof c.owner_email === 'string'
+      ? [{ accountId: c.account_id, accountName: c.account_name, ownerName: c.owner_name, ownerEmail: c.owner_email, ready: c.ready === true }]
+      : [],
+  );
+}
+
+export const assignExistingDomain = (csrfToken: string, body: { domain_id: string; account_id: string; proof: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/assign`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const unassignExistingDomain = (csrfToken: string, body: { domain_id: string; proof: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/unassign`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const decideExistingDomain = (csrfToken: string, body: { id: string; approve: boolean; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/decide`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One hosting account (THREAT-MODEL-HOSTING.md HO-34). */
 export interface HostingAccount {
@@ -2681,8 +2771,9 @@ export interface CustomerDns {
     name: string;
     simulated: boolean;
     expiresAt: string;
-    orderId: string;
-    orderNumber: string;
+    /** Null when staff assigned it: it was never ordered here. */
+  orderId: string | null;
+    orderNumber: string | null;
     ownerName: string | null;
     ownerEmail: string | null;
     /** Null when they were set at registration and never changed here. */
@@ -2723,7 +2814,7 @@ export async function fetchCustomerDns(name: string, fetchImpl: typeof fetch = f
   const body = obj(result?.data);
   const d = obj(body?.domain);
   if (result === null || result.status !== 200 || !body || !d || !Array.isArray(body.records) || !Array.isArray(body.changes)) return { kind: 'failed' };
-  if (typeof d.name !== 'string' || typeof d.expires_at !== 'string' || typeof d.order_id !== 'string' || typeof d.order_number !== 'string') return { kind: 'failed' };
+  if (typeof d.name !== 'string' || typeof d.expires_at !== 'string') return { kind: 'failed' };
   const uses = d.uses_our_nameservers;
   return {
     kind: 'loaded',
@@ -2732,8 +2823,8 @@ export async function fetchCustomerDns(name: string, fetchImpl: typeof fetch = f
         name: d.name,
         simulated: d.simulated === true,
         expiresAt: d.expires_at,
-        orderId: d.order_id,
-        orderNumber: d.order_number,
+        orderId: nullableString(d.order_id),
+        orderNumber: nullableString(d.order_number),
         ownerName: nullableString(d.owner_name),
         ownerEmail: nullableString(d.owner_email),
         nameServers: Array.isArray(d.nameservers) ? strings(d.nameservers) : null,

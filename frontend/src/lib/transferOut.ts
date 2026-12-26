@@ -84,6 +84,7 @@ export const TRANSFER_OUT_ERRORS: Readonly<Record<string, string>> = {
   domain_not_found: 'We could not find that domain in your account.',
   contact_support: 'We need to check this domain with its registrar before it can be unlocked or moved. Contact support and we will sort it out.',
   domain_suspended: 'This domain is suspended after an abuse report, so it cannot be unlocked or moved. You can still lock it. Contact support and quote the domain name.',
+  recently_linked: 'This domain was added to your account in the last 7 days. To keep it safe, unlocking and transfer codes are paused until then.',
   mfa_unavailable: 'We cannot check your verification code right now. Please try again later.',
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. For safety, unlocking and transfer codes are paused until then.',
   recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. For safety, unlocking and transfer codes are paused until then.',

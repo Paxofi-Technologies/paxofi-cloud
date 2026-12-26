@@ -29,6 +29,8 @@ final class StaffRoleMatrixTest extends TestCase
         'Issue credit note / refund ≤ threshold' => ['—', 'W', '—', '—', '—', 'W', '—', 'W'],
         'Approve refund > threshold' => ['—', 'A', '—', '—', '—', '—', '—', 'A'],
         'Retry/skip/cancel provisioning job' => ['—', '—', 'W', '—', '—', '—', '—', 'W'],
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-19 (CEO approval 26 Dec 2026).
+        'Assign existing domains to customers' => ['—', '—', 'W', '—', '—', '—', '—', 'W'],
         'Suspend / unsuspend service' => ['—', 'W (billing)', 'W', 'W (abuse)', '—', '—', '—', 'W'],
         'Terminate service' => ['—', '—', '—', 'W', '—', '—', '—', 'W'],
         'Manage catalogue & prices' => ['—', '—', '—', '—', 'W', 'R', '—', 'W'],
@@ -114,6 +116,7 @@ final class StaffRoleMatrixTest extends TestCase
             'Approve refund > threshold' => [Permission::RefundApprove],
             'Retry/skip/cancel provisioning job' => [Permission::ProvisioningJobManage],
             // A plain "W" is Provisioning's operational suspension; Super Admin holds all three.
+            'Assign existing domains to customers' => [Permission::DomainsLink],
             'Suspend / unsuspend service' => match (true) {
                 $cell === 'W (billing)' => [Permission::ServiceSuspendBilling],
                 $cell === 'W (abuse)' => [Permission::ServiceSuspendAbuse],

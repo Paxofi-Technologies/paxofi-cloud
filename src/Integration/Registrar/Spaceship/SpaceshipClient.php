@@ -41,6 +41,8 @@ final readonly class SpaceshipClient implements DomainPriceFeed
     public const int MAX_RESPONSE_BYTES = 262_144;
     /** SP-8: the most Spaceship returns per page. */
     public const int PAGE_SIZE = 25;
+    /** The form of a contact ID that may go in a path. */
+    public const string CONTACT_ID = '/^[A-Za-z0-9]{1,64}$/D';
     public const int MAX_PAGES = 80;
     public const int MAX_ITEMS = 2000;
     /** SP-8: at least this long between pages (the limit is 25 pricing calls in 5 seconds). */
@@ -142,21 +144,26 @@ final readonly class SpaceshipClient implements DomainPriceFeed
      * The raw response goes back for the registrar to classify.
      *
      * @param array<string, mixed>|null $json
+     * @param array<string, string> $query
+     * @param string|null $contact Spaceship's own contact ID, for ContactInfo only
      * @throws RegistrarWritesDisabled when the operation is a write and writes are off (DR-4)
      * @throws RegistrarUnavailable credential_missing, credential_invalid or transport
      */
-    public function call(SpaceshipOperation $operation, ?string $domain = null, ?array $json = null): ProviderResponse
+    public function call(SpaceshipOperation $operation, ?string $domain = null, ?array $json = null, array $query = [], ?string $contact = null): ProviderResponse
     {
         [$method, $template, $action] = $operation->spec();
         if ($operation === SpaceshipOperation::TldPricing || $operation->needsDomain() !== ($domain !== null)) {
             throw new \LogicException('This Spaceship operation does not go through call() this way.');
+        }
+        if (($operation === SpaceshipOperation::ContactInfo) !== ($contact !== null) || ($contact !== null && preg_match(self::CONTACT_ID, $contact) !== 1)) {
+            throw new \LogicException('Only a contact read takes a contact ID.');
         }
         $this->guard->check($action, self::PROVIDER);
         $credential = $this->credential();
         try {
             return $this->transport->send(
                 self::BASE_URL,
-                new ProviderRequest($method, str_replace('{domain}', (string) $domain, $template), [], $json, $credential->keyHeader()),
+                new ProviderRequest($method, str_replace(['{domain}', '{contact}'], [(string) $domain, (string) $contact], $template), $query, $json, $credential->keyHeader()),
                 $credential->secret($this->credentialId),
             );
         } catch (TransportFailure) {

@@ -14,6 +14,8 @@ final readonly class ContactChangeRequestResult
     public const string UNCHANGED = 'contacts_unchanged';
     public const string TOO_MANY = 'too_many_requests';
     public const string SUSPENDED = 'domain_suspended';
+    /** ED-12: staff linked the domain to this account less than 7 days ago. */
+    public const string RECENTLY_LINKED = 'recently_linked';
 
     public function __construct(
         public string $result,

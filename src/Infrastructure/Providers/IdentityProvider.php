@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\Existing\DomainAssignments;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
@@ -13,6 +14,7 @@ use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
@@ -909,14 +911,37 @@ final class IdentityProvider implements Provider
         });
 
         // Existing domains (THREAT-MODEL-EXISTING-DOMAINS.md ED-17): reads our rows and leaves requests for the worker.
-        $container->singleton(AdminExistingDomainsController::class, static fn (Container $c): AdminExistingDomainsController => new AdminExistingDomainsController(new ExistingDomainsAdmin(
-            Resolve::get($c, StaffAuthorizer::class),
-            new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
-            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-            Resolve::get($c, AuditTrail::class),
-            new SystemClock(),
-            Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
-        )));
+        $container->singleton(AdminExistingDomainsController::class, static function (Container $c): AdminExistingDomainsController {
+            $authorizer = Resolve::get($c, StaffAuthorizer::class);
+            $assignments = new MysqlDomainAssignmentStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+            $audit = Resolve::get($c, AuditTrail::class);
+
+            return new AdminExistingDomainsController(
+                new ExistingDomainsAdmin(
+                    $authorizer,
+                    new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    $assignments,
+                    $limiter,
+                    $audit,
+                    new SystemClock(),
+                    Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
+                ),
+                new DomainAssignments(
+                    $authorizer,
+                    $assignments,
+                    $limiter,
+                    static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                        $secondFactor = self::staffSecondFactor($c);
+
+                        return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+                    },
+                    Resolve::get($c, EmailOutbox::class),
+                    $audit,
+                    new SystemClock(),
+                ),
+            );
+        });
 
         // Payment processing fee (payments PY-20, PT-28): catalogue.manage and a fresh code to change; audited.
         $container->singleton(AdminPaymentFeesController::class, static function (Container $c): AdminPaymentFeesController {

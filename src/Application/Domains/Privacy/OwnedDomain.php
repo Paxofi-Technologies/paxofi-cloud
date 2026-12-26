@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Domains\Privacy;
 
 use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
+use PaxofiCloud\Application\Domains\Existing\StaffLink;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
@@ -19,10 +20,14 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  */
 final readonly class OwnedDomain
 {
+    public const string EXISTING = 'existing';
+    private const int EXPIRY_TOLERANCE_DAYS = 4;
+
     public function __construct(
         public string $id,
         public string $accountId,
-        public string $orderId,
+        /** ED-16: null for a domain that was already in our registrar account. */
+        public ?string $orderId,
         public string $name,
         public string $registrar,
         public bool $simulated,
@@ -58,7 +63,36 @@ final readonly class OwnedDomain
         public ?ContactChangeView $contactChange = null,
         /** PV-331: the registrant's email verification, where it is known or still matters. */
         public ?RegistrantVerificationView $verification = null,
+        /** ED-16: it was already in our registrar account and never ordered here. */
+        public bool $existing = false,
+        /** ED-12: when staff linked it to this account; null when they did not. */
+        public ?\DateTimeImmutable $staffLinkedAt = null,
+        /** False while `privacy` is only our default: it was set outside PaxofiCloud (ED-13). */
+        public bool $privacyKnown = true,
     ) {
+    }
+
+    /** What a staff alert about this domain names: its order, or the domain itself (ED-16). */
+    public function alertSubject(): string
+    {
+        return $this->orderId ?? $this->id;
+    }
+
+    /** ED-12: unlocking, transfer codes and contact changes wait. */
+    public function heldAfterLink(\DateTimeImmutable $now): bool
+    {
+        return StaffLink::holds($this->staffLinkedAt, $now);
+    }
+
+    /**
+     * ED-14: whether the registrar agreed with our expiry in the last 72 hours.
+     * A domain we already held may have been renewed by hand there, so a
+     * renewal is sold only then; one ordered here does not need it.
+     */
+    public function expiryConfirmed(): bool
+    {
+        return !$this->existing || ($this->registryExpiry !== null
+            && abs($this->registryExpiry->getTimestamp() - $this->expiresAt->getTimestamp()) <= self::EXPIRY_TOLERANCE_DAYS * 86400);
     }
 
     /**
@@ -96,7 +130,7 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -122,6 +156,7 @@ final readonly class OwnedDomain
             ],
             'renewal_order' => $this->openRenewal?->toArray(),
             'privacy' => $this->privacy->value,
+            'privacy_known' => $this->privacyKnown,
             'change' => $this->latest === null ? null : [
                 'privacy' => $this->latest->privacy->value,
                 'state' => $this->latest->state->value,

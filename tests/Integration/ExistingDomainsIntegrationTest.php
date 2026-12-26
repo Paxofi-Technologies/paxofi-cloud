@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -61,7 +62,7 @@ final class ExistingDomainsIntegrationTest extends IntegrationTestCase
         $directory->add(self::ADMIN, 'active', StaffRole::SuperAdmin);
         $directory->add(self::SUPPORT, 'active', StaffRole::Support);
         $trail = AuditFixtures::trail($this->audit);
-        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new ScriptedRateLimiter(), $trail, $this->clock, true);
+        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new MysqlDomainAssignmentStore($connection, $repository, Resolve::get($container, TransactionManager::class)), new ScriptedRateLimiter(), $trail, $this->clock, true);
     }
 
     /** @param array<string, int> $open */
@@ -190,7 +191,7 @@ final class ExistingDomainsIntegrationTest extends IntegrationTestCase
         $this->admin->sync(self::ADMIN, $client, ['registrar' => 'namecheap']);
         $this->admin->sync(self::ADMIN, $client, ['registrar' => null]);
         self::assertNotNull($this->store->sync('domainnameapi')->requestedAt);
-        self::assertSame([AuditEventType::EXISTING_DOMAINS_SYNC_REQUESTED, AuditEventType::EXISTING_DOMAINS_SYNC_REQUESTED], $this->audit->types(), 'the second asks only for the one not asked yet');
+        self::assertSame(array_fill(0, 3, AuditEventType::EXISTING_DOMAINS_SYNC_REQUESTED), $this->audit->types(), 'the second asks only for the two not asked yet');
 
         $reasons = [];
         foreach ([['registrar' => null], ['registrar' => 'dynadot'], ['registrar' => 'evil'], []] as $input) {

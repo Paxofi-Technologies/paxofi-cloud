@@ -22,20 +22,23 @@ use PaxofiCloud\Domain\Staff\Permission;
  */
 final readonly class ExistingDomainsAdmin
 {
-    /** Registrar => whether its list is built (ED-6). */
+    /** Every registrar can have a domain added by name (ED-22); true when its whole list is read too (ED-6). */
     public const array REGISTRARS = [
         ProviderConnection::DomainNameApi->value => true,
         ProviderConnection::Namecheap->value => true,
         ProviderConnection::Dynadot->value => false,
-        ProviderConnection::Spaceship->value => false,
+        ProviderConnection::Spaceship->value => true,
         ProviderConnection::Go54->value => false,
     ];
     public const int SYNC_EVERY_SECONDS = 600;
     public const int LIMIT = 200;
+    /** How long a link that failed, and the answer about one domain, stay on the page. */
+    private const string RECENT = '-7 days';
 
     public function __construct(
         private StaffAuthorizer $authorizer,
         private ExistingDomainStore $store,
+        private DomainAssignmentStore $assignments,
         private RateLimiter $limiter,
         private AuditTrail $audit,
         private Clock $clock,
@@ -51,7 +54,7 @@ final readonly class ExistingDomainsAdmin
     public function overview(string $staffId, ClientContext $client, array $query): array
     {
         $principal = $this->authorizer->authorize($staffId, Permission::CustomerView, $client);
-        $state = in_array($query['state'] ?? null, ['hidden', 'gone'], true) ? $query['state'] : 'waiting';
+        $state = in_array($query['state'] ?? null, ['hidden', 'gone', 'assigned'], true) ? $query['state'] : 'waiting';
         $registrar = is_string($query['registrar'] ?? null) && isset(self::REGISTRARS[$query['registrar']]) ? $query['registrar'] : null;
         $search = is_string($query['search'] ?? null) ? substr((string) preg_replace('/[^a-z0-9.-]/', '', strtolower($query['search'])), 0, 253) : '';
         $registrars = [];
@@ -69,14 +72,28 @@ final readonly class ExistingDomainsAdmin
             ];
         }
 
+        $canLink = $principal->can(Permission::DomainsLink);
+        $canManage = $principal->can(Permission::ProvisioningJobManage);
+        $recent = $this->clock->now()->modify(self::RECENT);
+        $domains = $state === 'assigned' ? $this->assignments->assigned($registrar, $search, self::LIMIT) : $this->store->search($state, $registrar, $search, self::LIMIT);
+
         return [
             'simulated' => $this->simulated,
-            'can_manage' => $principal->can(Permission::ProvisioningJobManage),
+            'can_manage' => $canManage,
+            'can_link' => $canLink,
+            // The proof and who is behind a proposal are for those who decide them.
+            'proposals' => $canLink ? array_map(static fn (array $p): array => [
+                'expires_at' => $p['expires_at']?->format(\DATE_ATOM),
+                'proposed_at' => $p['proposed_at']->format(\DATE_ATOM),
+                'mine' => $p['proposed_by'] === $staffId,
+            ] + array_diff_key($p, ['proposed_by' => true]), $this->assignments->open($recent, self::LIMIT)) : [],
+            'checks' => $canManage ? array_map(static fn (array $c): array => ['requested_at' => $c['requested_at']->format(\DATE_ATOM)] + $c, $this->assignments->checks($recent, 20)) : [],
             'registrars' => $registrars,
-            'counts' => $this->store->counts(),
+            'counts' => $this->store->counts() + ['assigned' => $this->assignments->countAssigned()],
             'domains' => array_map(
-                static fn (array $d): array => ['expires_at' => $d['expires_at']?->format(\DATE_ATOM)] + $d,
-                $this->store->search($state, $registrar, $search, self::LIMIT),
+                static fn (array $d): array => ['expires_at' => $d['expires_at']?->format(\DATE_ATOM)]
+                    + (isset($d['linked_at']) ? ['linked_at' => $d['linked_at']->format(\DATE_ATOM)] : []) + $d,
+                $domains,
             ),
             'limit' => self::LIMIT,
         ];

@@ -54,6 +54,16 @@ function api(get: { status: number; body: unknown }, post: { status: number; bod
 const asFetch = (f: ReturnType<typeof api>) => f as unknown as typeof fetch;
 
 describe('CustomerDnsPage (PV-359 to PV-365)', () => {
+  it('shows a domain staff assigned, which has no order', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = api({ status: 200, body: page({}, { order_id: null, order_number: null, unavailable_reason: 'dns_elsewhere' }) });
+    render(<CustomerDnsPage session={SUPPORT} fetchImpl={asFetch(fetchImpl)} onOpenOrder={vi.fn()} />);
+    await user.type(screen.getByLabelText('Domain name'), 'adastores.example');
+    await user.click(screen.getByRole('button', { name: 'Find' }));
+    expect(await screen.findByText('None, assigned by staff')).toBeInTheDocument();
+    expect(screen.getByText(/its DNS is kept elsewhere/)).toBeInTheDocument();
+  });
+
   it('finds one domain by name and shows its customer, records and changes, with no way to edit them', async () => {
     const user = userEvent.setup();
     const fetchImpl = api({ status: 200, body: page() });

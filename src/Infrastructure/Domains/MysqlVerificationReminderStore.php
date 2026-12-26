@@ -28,9 +28,13 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
-    /** When the registrar's 15 days started for the domain in `d`. */
-    public const string START = "GREATEST(d.registered_at, COALESCE((SELECT MAX(cc.state_changed_at) FROM domain_contact_changes cc
-        WHERE cc.domain_id = d.id AND cc.state = 'succeeded' AND cc.email_changed = 1), d.registered_at))";
+    /**
+     * When the registrar's 15 days started for the domain in `d`. A domain we
+     * already held (ED-13) was registered before we knew it, so only a contact
+     * change made here starts them.
+     */
+    public const string START = "GREATEST(CASE d.source WHEN 'existing' THEN TIMESTAMP('2000-01-01') ELSE d.registered_at END, COALESCE((SELECT MAX(cc.state_changed_at) FROM domain_contact_changes cc
+        WHERE cc.domain_id = d.id AND cc.state = 'succeeded' AND cc.email_changed = 1), TIMESTAMP('2000-01-01')))";
 
     /**
      * PV-331: the daily sync read the registrant's verification as confirmed

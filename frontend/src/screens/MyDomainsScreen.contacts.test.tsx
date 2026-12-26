@@ -167,6 +167,12 @@ describe('MyDomainsScreen owner contact (THREAT-MODEL-PROVISIONING.md §4.38, PV
     dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Contact support to change this.')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Change contact' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    reply = page({ changeable: false, unchangeable_reason: 'recently_linked' });
+    await user.click(within(row).getByRole('button', { name: 'Owner contact for example.com' }));
+    dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/added to your account in the last 7 days/)).toBeInTheDocument();
   });
 
   it('never shows registrar text or a hostile value as markup', async () => {

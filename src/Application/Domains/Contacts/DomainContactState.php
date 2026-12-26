@@ -21,6 +21,8 @@ final readonly class DomainContactState
         public bool $fromInvoice,
         public ?ContactChangeView $change,
         public bool $onHold,
+        /** ED-12: when staff linked the domain to this account. */
+        public ?\DateTimeImmutable $staffLinkedAt = null,
     ) {
     }
 }

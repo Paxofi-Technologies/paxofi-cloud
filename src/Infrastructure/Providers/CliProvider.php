@@ -6,8 +6,10 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainLinker;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Application\Contracts\HostingAccounts;
@@ -194,6 +196,7 @@ use PaxofiCloud\Integration\Registrar\Dynadot\DynadotRegistrar;
 use PaxofiCloud\Integration\Registrar\Dynadot\DynadotSignature;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipAvailability;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipDomainList;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRegistrar;
 use PaxofiCloud\Application\Registrar\RegistrarApiCheck;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Client;
@@ -964,8 +967,12 @@ final readonly class CliProvider implements Provider
                 self::hostingAccounts($c, $appEnv),
                 new SodiumHostingLinks(),
                 new SystemClock(),
-            ), static function () use ($c, $appEnv, $calls, $domainNameApi): ExistingDomainSync {
+            ), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
                 $audit = Resolve::get($c, AuditTrail::class);
+                // ED-22: all five registrars can read one domain, as the daily sync does (PV-302).
+                $registrars = [];
+                $registrationHandler($registrars);
+                $readers = array_values(array_filter(is_array($registrars) ? $registrars : [], static fn (mixed $r): bool => $r instanceof DomainReader));
                 if ($appEnv === 'production') {
                     $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
                     // ED-1: writes are off whatever the switches say; these clients only ever list and read.
@@ -979,18 +986,27 @@ final readonly class CliProvider implements Provider
                             NamecheapEnvironment::Live,
                             $guard,
                         )),
+                        new SpaceshipDomainList(new SpaceshipClient(
+                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                            $credentials,
+                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $guard,
+                        )),
                     ];
                 } else {
                     $listers = [
                         new SimulatedDomainList(DomainNameApiClient::PROVIDER, new SystemClock(), $appEnv),
                         new SimulatedDomainList(NamecheapClient::PROVIDER, new SystemClock(), $appEnv),
+                        new SimulatedDomainList(SpaceshipClient::PROVIDER, new SystemClock(), $appEnv),
                     ];
                 }
+
+                $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class));
 
                 return new ExistingDomainSync(
                     new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                     $listers,
-                    new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class)),
+                    $circuit,
                     $audit,
                     new SystemClock(),
                     static function (int $milliseconds): void {
@@ -998,6 +1014,17 @@ final readonly class CliProvider implements Provider
                     },
                     $appEnv,
                     Resolve::get($c, Logger::class),
+                    new ExistingDomainLinker(
+                        new MysqlDomainAssignmentStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        $readers,
+                        $listers,
+                        $circuit,
+                        Resolve::get($c, EmailOutbox::class),
+                        $audit,
+                        new SystemClock(),
+                        $appEnv,
+                        Resolve::get($c, Logger::class),
+                    ),
                 );
             }));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments

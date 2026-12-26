@@ -10,7 +10,7 @@ interface StaffDnsStore
     /** PV-360: the newest domain of exactly this name that has not been transferred away; its id. */
     public function domainNamed(string $name): ?string;
 
-    /** @return array{order_number: string, owner_name: ?string, owner_email: ?string} */
+    /** @return array{order_number: ?string, owner_name: ?string, owner_email: ?string} */
     public function holder(string $domainId): array;
 
     /**

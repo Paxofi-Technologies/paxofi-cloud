@@ -54,7 +54,8 @@ final readonly class RuntimeGrants
         // Provisioning (PV-12): jobs change state columns only; the timeline is append-only.
         'provisioning_jobs' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, uncertain, loss_approved, next_attempt_at, lease_token, lease_expires_at, last_code, provider_ref, state_changed_at)'],
         'provisioning_job_events' => ['SELECT', 'INSERT'],
-        'domains' => ['SELECT', 'INSERT'],
+        // `source` is here so a domain's row can be locked (ED-16); a check ties it to the order, so it can never change.
+        'domains' => ['SELECT', 'INSERT', 'UPDATE (source)'],
         // Registrar failover (PV-318): each move of a paid registration to another registrar, written once, never edited.
         'registration_failovers' => ['SELECT', 'INSERT'],
         // Daily domain sync (PV-304): one row per domain, replaced by each read; never deleted, and the domain it names never changes.
@@ -115,7 +116,10 @@ final readonly class RuntimeGrants
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
         // Domains found at the registrars (THREAT-MODEL-EXISTING-DOMAINS.md ED-3): never deleted; which domain a row is never changes.
-        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by)'],
+        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id)'],
+        // ED-11: what was proposed, for whom, by whom and why never changes.
+        'domain_assignments' => ['SELECT', 'INSERT', 'UPDATE (domain_id, state, decided_by, decided_at, attempts, next_attempt_at, last_code, finished_at)'],
+        'registrar_domain_checks' => ['SELECT', 'INSERT', 'UPDATE (requested_by, requested_at, checked_at, result)'],
         'registrar_domain_syncs' => ['SELECT', 'INSERT', 'UPDATE'],
         // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
         'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],

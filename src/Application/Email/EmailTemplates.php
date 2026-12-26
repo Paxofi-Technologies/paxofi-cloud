@@ -87,6 +87,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_VERIFICATION_REMINDER = 'domain-verification-reminder';
     /** PV-339: a domain was put on abuse hold, or the hold was lifted. */
     public const string DOMAIN_ABUSE_HOLD = 'domain-abuse-hold';
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-12, ED-18: staff linked a domain to an account, or took it out. */
+    public const string DOMAIN_LINKED = 'domain-linked';
     /** PV-339: the hold categories in plain words; never the reporter or the evidence. */
     public const array ABUSE_CATEGORIES = [
         'phishing' => 'phishing',
@@ -185,6 +187,16 @@ final readonly class EmailTemplates
         'recovery_codes_regenerated' => 'New admin recovery codes were created; the old ones no longer work',
     ];
 
+    /** Order alerts that can also be about a domain without an order (ED-16). */
+    private const array DOMAIN_ALERTS = [
+        'privacy_change' => 'A WHOIS privacy change',
+        'nameserver_change' => 'A name server change',
+        'restore_request' => 'A request to restore the expired domain',
+        'lock_request' => 'A domain lock or transfer code request',
+        'contact_change' => 'A change of the owner contact details',
+        'dns_change' => 'A DNS record change',
+    ];
+
     private const string DISPLAY_TIMEZONE = 'Africa/Lagos';
 
     private string $appUrl;
@@ -201,7 +213,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -236,6 +248,7 @@ final readonly class EmailTemplates
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_LINKED => $this->domainLinked($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_ABUSE_HOLD => $this->domainAbuseHold($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_VERIFICATION_REMINDER => $this->domainVerificationReminder($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
@@ -456,7 +469,8 @@ final readonly class EmailTemplates
         }
         $order = $parameters['order'] ?? '';
         $code = $parameters['code'] ?? '';
-        if (preg_match('/^PXO-[0-9]{4}-[0-9]{6,}$/', $order) !== 1 || preg_match('/^[a-z][a-z_]{0,31}$/', $code) !== 1) {
+        $isDomain = DomainNames::isValid($order);
+        if ((preg_match('/^PXO-[0-9]{4}-[0-9]{6,}$/', $order) !== 1 && !$isDomain) || preg_match('/^[a-z][a-z_]{0,31}$/', $code) !== 1) {
             throw new \InvalidArgumentException('Order alerts take an order number and a fixed code.');
         }
         $uncertain = ($parameters['uncertain'] ?? '0') === '1';
@@ -483,6 +497,9 @@ final readonly class EmailTemplates
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). In the staff console, open the order, then DNS records beside the domain, to see why and send it again.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
+        if ($isDomain) {
+            return $this->existingDomainNeedsStaff($to, $name, $order, $code, $parameters, $key);
+        }
         if ($uncertain) {
             $what .= ' It may already have been bought: check the registrar account before acting.';
         }
@@ -506,6 +523,38 @@ final readonly class EmailTemplates
             'Open Orders',
             $link,
             'You get this alert at most once a day for each order.',
+        ), self::ORDER_NEEDS_STAFF, $key);
+    }
+
+    /**
+     * ED-16: the same alert for a domain that was never ordered here.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function existingDomainNeedsStaff(EmailAddress $to, string $name, string $domain, string $code, array $parameters, string $key): EmailMessage
+    {
+        $kind = self::DOMAIN_ALERTS[$parameters['alert'] ?? ''] ?? throw new \InvalidArgumentException('This alert needs an order.');
+        $what = sprintf('%s for %s needs staff (code %s). It has no order here: it was already in our registrar account. Check it at the registrar.', $kind, $domain, $code);
+        $time = self::time($parameters['time'] ?? '');
+        $link = $this->adminUrl . '/existing-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            Open Existing domains and search for {$domain} ({$time}):
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $domain . ' needs staff', $text, $this->html(
+            'A domain needs staff',
+            sprintf('Hi %s,', self::e($name)),
+            sprintf('%s (%s)', self::e($what), self::e($time)),
+            'Open Existing domains',
+            $link,
+            'You get this alert at most once a day for each domain.',
         ), self::ORDER_NEEDS_STAFF, $key);
     }
 
@@ -2008,6 +2057,63 @@ final readonly class EmailTemplates
             $footer,
             ['Domain' => $domain],
         ), self::DOMAIN_ABUSE_HOLD, $key);
+    }
+
+    /**
+     * ED-12, ED-18: a domain we already held was put in an account, or taken
+     * out of it. The registrar's owner is never told whose account it is.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainLinked(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        if (!DomainNames::isValid($domain)) {
+            throw new \InvalidArgumentException('Unreadable domain link email.');
+        }
+        $until = ($parameters['to'] ?? '') === 'removed' ? '' : self::time($parameters['held_until'] ?? '');
+        [$subject, $lead, $footer] = match ($parameters['to'] ?? '') {
+            'account' => [
+                "{$domain} is now in your {$this->productName} account",
+                "Our team has added {$domain}, which you already have with Paxofi, to your account. From now on you see when it expires, renew it and pay for it there, under My domains. Nothing about the domain itself has changed: your website and email keep working as before. Automatic renewal is off until you turn it on. To keep the domain safe, it cannot be unlocked, transferred away or given new contact details until {$until}.",
+                'If this domain is not yours, or you did not ask for this, contact our support team straight away and quote the domain name.',
+            ],
+            'registrant' => [
+                "{$domain} was added to a {$this->productName} account",
+                "You are getting this because your email address is the owner contact of {$domain}, a domain registered through Paxofi. Our team checked who it belongs to and added it to a {$this->productName} account, where it can be renewed and managed. Nothing about the domain itself has changed.",
+                "If you did this or know who did, there is nothing to do. If this was not you, contact our support team before {$until} and quote the domain name: until then the domain cannot be unlocked, transferred away or given new contact details.",
+            ],
+            'removed' => [
+                "{$domain} was removed from your {$this->productName} account",
+                "Our team has taken {$domain} out of your account. Nothing about the domain itself has changed: your website and email keep working as before.",
+                'If you think this is a mistake, contact our support team and quote the domain name.',
+            ],
+            default => throw new \InvalidArgumentException('Unreadable domain link email.'),
+        };
+        $link = $this->appUrl . '/my-domains';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$footer}
+
+            {$this->productName}:
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to ' . $this->productName,
+            $link,
+            $footer,
+            ['Domain' => $domain],
+        ), self::DOMAIN_LINKED, $key);
     }
 
     private static function ip(string $value): string

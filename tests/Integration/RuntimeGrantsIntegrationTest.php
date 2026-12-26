@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Integration;
 
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Application\Domains\Abuse\AbuseHoldResult;
 use PaxofiCloud\Infrastructure\Database\GrantsRefused;
 use PaxofiCloud\Application\Provisioning\Registration\RegisteredDomain;
@@ -266,6 +267,44 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertDenied($app, 'DELETE FROM domain_registry_reads');
         self::assertDenied($app, "UPDATE domain_registry_reads SET domain_id = REPEAT('b', 32)");
         self::assertDenied($app, "UPDATE domains SET expires_at = '2030-01-01'");
+    }
+
+    public function testTheRuntimeUserAssignsAnExistingDomainAndTakesItOutButNeverRewritesIt(): void
+    {
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-11, ED-18, ED-22: the store's own statements, as the runtime user.
+        [$connection, $repository] = self::owner();
+        (new RuntimeGrants($connection, $repository))->apply(self::USER);
+        self::pdo()->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
+        self::pdo()->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+            VALUES (REPEAT('e', 32), 'g@example.test', REPEAT('9', 64), 'G', '+2348000000000', '\$argon2id\$x', 'active', 'v1', NOW(6), NOW(6))");
+        self::pdo()->exec("INSERT INTO account_members (account_id, identity_id, role) VALUES (REPEAT('d', 32), REPEAT('e', 32), 'owner')");
+
+        $app = self::runtime();
+        $runtime = new PdoConnection($app);
+        $store = new MysqlDomainAssignmentStore($runtime, new PdoRepository($app), new TransactionManager($runtime));
+        $now = new \DateTimeImmutable('2026-12-26 09:00:00 UTC');
+        $expiry = $now->modify('+200 days');
+        [$one, $two, $account] = [str_repeat('1', 32), str_repeat('2', 32), str_repeat('d', 32)];
+        self::assertTrue($store->requestCheck('go54', 'old.com.ng', $one, $now));
+        $store->saveCheck('go54', 'old.com.ng', 'found', $expiry, $now);
+        $entry = self::scalar($app, 'SELECT id FROM registrar_domains');
+        self::assertIsString($entry);
+        $emails = static function (): void {
+        };
+        $proposal = $store->propose('link', $entry, $account, 'Proof seen by staff', $one, $now);
+        self::assertSame('done', $store->decide((string) $proposal->proposalId, true, $two, $now, $emails)->result);
+        $due = $store->dueLink(['go54'], $now);
+        self::assertNotNull($due);
+        $store->linkNotDone($due, 'registrar_error', $now, $now);
+        self::assertSame('done', $store->link($due, $expiry, true, $now, $emails)->result);
+        self::assertDenied($app, "UPDATE domains SET account_id = REPEAT('x', 32)");
+        self::assertDenied($app, "UPDATE domain_assignments SET proof = 'other'");
+        self::assertDenied($app, "UPDATE domain_assignments SET proposed_by = REPEAT('x', 32)");
+        self::assertDenied($app, 'DELETE FROM domain_assignments');
+
+        $out = $store->propose('unlink', $entry, null, 'Wrong customer', $two, $now);
+        self::assertSame('done', $store->decide((string) $out->proposalId, true, $one, $now, $emails)->result);
+        self::assertSame(0, $store->countAssigned());
     }
 
     public function testTheRuntimeUserPlacesAndLiftsAnAbuseHoldButNeverRewritesOrRemovesIt(): void

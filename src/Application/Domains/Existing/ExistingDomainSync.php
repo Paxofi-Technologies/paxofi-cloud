@@ -43,6 +43,7 @@ final class ExistingDomainSync
         private readonly \Closure $sleep,
         string $appEnv,
         private readonly ?Logger $logger = null,
+        private readonly ?ExistingDomainLinker $linker = null,
     ) {
         $byProvider = [];
         foreach ($listers as $lister) {
@@ -55,9 +56,13 @@ final class ExistingDomainSync
         $this->listers = $byProvider;
     }
 
-    /** @return int lists and owners read */
+    /** @return int lists, owners and single domains read */
     public function runOnce(): int
     {
+        // Staff are waiting for these, so they go before the daily reads.
+        if ($this->linker !== null && $this->linker->runOnce() > 0) {
+            return 1;
+        }
         $now = $this->clock->now();
         $open = array_filter(
             $this->listers,

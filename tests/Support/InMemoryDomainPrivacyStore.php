@@ -35,6 +35,8 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
     public array $restoreRequests = [];
     /** @var array<string, \DateTimeImmutable> PV-305: domain id => a registrar expiry read in the last 72 hours */
     public array $registryExpiry = [];
+    /** @var array<string, true> THREAT-MODEL-EXISTING-DOMAINS.md ED-16: domains without an order */
+    public array $existing = [];
     /** @var array<string, true> PV-306: domains the daily sync found gone at their registrar */
     public array $gone = [];
     /** @var array<string, AbuseHoldView> PV-336: domains on abuse hold */
@@ -204,6 +206,7 @@ final class InMemoryDomainPrivacyStore implements DomainPrivacyStore
             $this->registryExpiry[$id] ?? null,
             isset($this->gone[$id]),
             $this->held[$id] ?? null,
+            existing: isset($this->existing[$id]),
         );
     }
 

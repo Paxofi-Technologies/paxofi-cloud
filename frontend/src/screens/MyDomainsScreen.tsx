@@ -149,7 +149,7 @@ export function MyDomainsScreen({
     setError(null);
     setNotice(null);
     setConsent(false);
-    setAsking({ domain, to: domain.privacy === 'private' ? 'public' : 'private' });
+    setAsking({ domain, to: domain.privacyKnown && domain.privacy === 'private' ? 'public' : 'private' });
   }
 
   async function confirm() {
@@ -492,7 +492,7 @@ export function MyDomainsScreen({
                       )}
                     </td>
                     <td role="cell" data-label="WHOIS privacy">
-                      <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
+                      {d.privacyKnown ? <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge> : <Badge tone="neutral">Not known</Badge>}
                       {changeOpen(d) && d.change && <p className="pc-muted">Changing to {label(d.change.privacy)}…</p>}
                       {changeFailed(d) && <p className="pc-muted">We could not change this; our team has been told.</p>}
                       {d.unchangeableReason && <p className="pc-muted">{UNCHANGEABLE_TEXT[d.unchangeableReason]}</p>}
@@ -501,7 +501,7 @@ export function MyDomainsScreen({
                     <td role="cell">
                       {canManage && d.changeable && !changesClosed(d) && d.suspended === null && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
-                          {d.privacy === 'private' ? 'Make public' : 'Make private'}
+                          {d.privacyKnown && d.privacy === 'private' ? 'Make public' : 'Make private'}
                         </Button>
                       )}
                     </td>
