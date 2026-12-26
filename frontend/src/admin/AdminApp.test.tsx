@@ -1509,6 +1509,37 @@ describe('Staff sessions (identity threat model §6.25)', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ staff_id: 'c'.repeat(32), code: '123456' });
   });
 
+  it('resets the sign-in of a member who is not an admin, with a fresh code (§6.36)', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: security },
+      'GET /admin-api/v1/staff': {
+        status: 200,
+        body: {
+          staff: [
+            { id: manager.staff.id, full_name: 'Ada Lovelace', email: 'ada@example.ng', status: 'active', roles: ['security_admin'], sign_in_resettable: false },
+            { id: 'c'.repeat(32), full_name: 'Bob Smith', email: 'bob@example.ng', status: 'active', roles: ['support'], sign_in_resettable: true },
+            { id: 'e'.repeat(32), full_name: 'Eve Admin', email: 'eve@example.ng', status: 'active', roles: ['super_admin'], sign_in_resettable: false },
+          ],
+          pending_grants: [],
+        },
+      },
+      'POST /admin-api/v1/staff/sign-in/reset': { status: 200, body: { status: 'reset' } },
+    });
+    render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Reset sign-in for Bob Smith' }));
+    expect(screen.queryByRole('button', { name: 'Reset sign-in for Eve Admin' })).toBeNull();
+    const form = screen.getByRole('form', { name: "Reset Bob Smith's sign-in" });
+    expect(within(form).getByText(/We send a link to bob@example\.ng/)).toBeInTheDocument();
+    await user.type(within(form).getByLabelText('Authenticator code'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Reset sign-in' }));
+
+    expect(await screen.findByText(/Bob Smith's sign-in was reset/)).toBeInTheDocument();
+    const [init] = calls(fetchImpl, 'POST /admin-api/v1/staff/sign-in/reset');
+    expect(JSON.parse(String(init?.body))).toEqual({ staff_id: 'c'.repeat(32), code: '123456' });
+  });
+
   it('resends an invitation only for invited members, naming the stored address (§6.26)', async () => {
     const user = userEvent.setup();
     const fetchImpl = adminApi({

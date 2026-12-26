@@ -46,6 +46,8 @@ export interface StaffMember {
   email: string;
   status: string;
   roles: string[];
+  /** §6.36: false for admins and for oneself. */
+  signInResettable: boolean;
 }
 
 export interface PendingGrant {
@@ -141,7 +143,7 @@ export async function fetchStaff(fetchImpl: typeof fetch = fetch): Promise<Staff
   for (const entry of body.staff) {
     const m = obj(entry);
     if (m && typeof m.id === 'string' && typeof m.full_name === 'string' && typeof m.email === 'string' && typeof m.status === 'string') {
-      staff.push({ id: m.id, fullName: m.full_name, email: m.email, status: m.status, roles: strings(m.roles) });
+      staff.push({ id: m.id, fullName: m.full_name, email: m.email, status: m.status, roles: strings(m.roles), signInResettable: m.sign_in_resettable === true });
     }
   }
   const pendingGrants: PendingGrant[] = [];
@@ -837,6 +839,10 @@ export const revokeStaffSession = (csrfToken: string, session: string, code: str
 
 export const revokeOtherStaffSessions = (csrfToken: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/account/sessions/revoke-others`, { code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** §6.36: the member sets up their sign-in again from a link in their own email. */
+export const resetStaffSignIn = (csrfToken: string, staffId: string, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/staff/sign-in/reset`, { staff_id: staffId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** T-58: a staff manager signs another member out on every device. */
 export const endStaffMemberSessions = (csrfToken: string, staffId: string, code: string, fetchImpl: typeof fetch = fetch) =>

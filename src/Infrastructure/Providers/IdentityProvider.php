@@ -196,6 +196,8 @@ use Paxofi\Core\Application;
 use Paxofi\Core\Contracts\Configuration;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInReset;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInResetByAdmin;
 use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
@@ -702,6 +704,27 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, TransactionManager::class),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ),
+            new StaffSignInResetByAdmin(
+                new StaffSignInReset(
+                    Resolve::get($c, StaffPasskeyStore::class),
+                    Resolve::get($c, StaffCredentialStore::class),
+                    Resolve::get($c, StaffSessions::class),
+                    Resolve::get($c, TransactionManager::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    new SystemClock(),
+                    Resolve::get($c, AuditTrail::class),
+                ),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, StaffDirectory::class),
+                static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                    $secondFactor = self::staffSecondFactor($c);
+
+                    return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+                },
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new StaffManagerAlerts(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), Resolve::get($c, Logger::class)),
                 Resolve::get($c, AuditTrail::class),
             ),
         ));

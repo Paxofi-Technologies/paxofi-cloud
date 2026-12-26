@@ -4,22 +4,39 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
-use Paxofi\Core\Contracts\Repository;
+use PDO;
 use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\StaffCredentialStore;
+use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Contracts\StaffPasskeyStore;
+use PaxofiCloud\Application\Staff\Session\StaffSessions;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInReset;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInResetByAdmin;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInResetRefused;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
+use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Application\Staff\StaffRoleChangeRefused;
 use PaxofiCloud\Application\Staff\StaffRoles;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Domain\Staff\StaffRole;
+use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Email\OutboxSealer;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
-use Paxofi\Core\Contracts\Connection;
+use PaxofiCloud\Infrastructure\Time\SystemClock;
 use PaxofiCloud\Tests\Support\AuditFixtures;
-use PDO;
+use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Logger;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
 
 /**
  * Staff roles on MySQL 8.4 (migration 0007; SRS ACC-005, SEC-017; threat
@@ -75,6 +92,46 @@ final class StaffRolesIntegrationTest extends IntegrationTestCase
             [AuditEventType::STAFF_ROLE_GRANTED, AuditEventType::STAFF_ROLE_REQUESTED, AuditEventType::STAFF_PERMISSION_DENIED, AuditEventType::STAFF_ROLE_APPROVED, AuditEventType::STAFF_ROLE_REVOKED, AuditEventType::STAFF_PERMISSION_DENIED],
             $events->fetchAll(PDO::FETCH_COLUMN),
         );
+    }
+
+    /** §6.36: the Staff page's reset, through its own wiring up to the fresh code; then its effect on MySQL. */
+    public function testAnAdminResetsAMemberButNeverAnotherAdmin(): void
+    {
+        $this->roles->grant(self::ADMIN, self::OTHER, StaffRole::Support, AuditFixtures::client());
+        $this->roles->grant(self::ADMIN, self::ADMIN2, StaffRole::SecurityAdmin, AuditFixtures::client());
+        $this->pdo->exec("UPDATE staff_members SET password_hash = '\$argon2id\$x'");
+        putenv('EMAIL_OUTBOX_PUBLIC_KEY=' . OutboxSealer::generateKeyPair()['public']);
+        try {
+            $c = AppFactory::create(self::basePath())->container();
+            self::assertInstanceOf(AdminStaffController::class, Resolve::get($c, AdminStaffController::class));
+            $directory = Resolve::get($c, StaffDirectory::class);
+            $trail = Resolve::get($c, AuditTrail::class);
+            $outbox = Resolve::get($c, EmailOutbox::class);
+            $reset = new StaffSignInResetByAdmin(
+                new StaffSignInReset(Resolve::get($c, StaffPasskeyStore::class), Resolve::get($c, StaffCredentialStore::class), Resolve::get($c, StaffSessions::class), Resolve::get($c, TransactionManager::class), $outbox, new SystemClock(), $trail),
+                Resolve::get($c, StaffAuthorizer::class),
+                $directory,
+                static fn (string $staffId, string $code, ClientContext $client): bool => $code === '246810',
+                new ScriptedRateLimiter(),
+                new StaffManagerAlerts($directory, $outbox, Resolve::get($c, Logger::class)),
+                $trail,
+            );
+            try {
+                $reset->reset(self::ADMIN, self::ADMIN2, '246810', AuditFixtures::client());
+                self::fail('an admin was reset');
+            } catch (StaffSignInResetRefused $e) {
+                self::assertSame('admin_member', $e->reason);
+            }
+            $reset->reset(self::ADMIN, self::OTHER, '246810', AuditFixtures::client());
+        } finally {
+            putenv('EMAIL_OUTBOX_PUBLIC_KEY');
+        }
+
+        self::assertSame('invited', $this->scalar('SELECT status FROM staff_members WHERE id = ? AND password_hash IS NULL', [self::OTHER]));
+        self::assertSame('2', $this->scalar("SELECT COUNT(*) FROM staff_members WHERE status = 'active' AND password_hash IS NOT NULL", []));
+        self::assertSame('1', $this->scalar('SELECT COUNT(*) FROM staff_invitations WHERE staff_id = ?', [self::OTHER]));
+        self::assertSame('1', $this->scalar("SELECT COUNT(*) FROM staff_role_assignments WHERE staff_id = ? AND role = 'support' AND status = 'active'", [self::OTHER]));
+        self::assertSame('2', $this->scalar("SELECT COUNT(*) FROM email_outbox WHERE template = 'staff-sign-in-reset-notice'", []), 'both admins hear');
     }
 
     public function testTheLastStaffManagerRevocationIsRolledBack(): void
