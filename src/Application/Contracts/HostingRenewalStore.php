@@ -31,8 +31,8 @@ interface HostingRenewalStore
 
     public function forLine(string $orderId, int $lineNo): ?HostingRenewal;
 
-    /** Gives the service its next term, once. False when the service no longer ends where the renewal starts. */
-    public function book(HostingRenewal $renewal, \DateTimeImmutable $now): bool;
+    /** Gives the service its next term, once, with the time it was suspended for this invoice; closes that reason. Its end, or null when the service no longer ends where the renewal starts. */
+    public function book(HostingRenewal $renewal, \DateTimeImmutable $now): ?\DateTimeImmutable;
 
     /**
      * HO-57: takes back every term that was refunded in full before it started.

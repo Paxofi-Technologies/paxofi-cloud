@@ -88,6 +88,27 @@ final class ScriptedHostingAccounts implements HostingAccounts
         $this->accounts[$userName] = $changed;
     }
 
+    public function suspend(HostingServer $server, string $userName, string $reason): void
+    {
+        $this->setReason('suspend', $userName, $reason);
+    }
+
+    public function unsuspend(HostingServer $server, string $userName): void
+    {
+        $this->setReason('unsuspend', $userName, null);
+    }
+
+    private function setReason(string $call, string $userName, ?string $reason): void
+    {
+        $account = $this->accounts[$userName] ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
+        $changed = new FoundHostingAccount($account->domain, $account->package, $reason);
+        if ($this->changesAnyway) {
+            $this->accounts[$userName] = $changed;
+        }
+        $this->calling($call . ':' . $userName);
+        $this->accounts[$userName] = $changed;
+    }
+
     public function startCertificateCheck(HostingServer $server, string $userName): void
     {
         $this->calling('certificate:' . $userName);

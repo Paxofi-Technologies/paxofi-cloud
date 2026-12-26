@@ -46,6 +46,7 @@ use PaxofiCloud\Application\Hosting\HostingCheckout;
 use PaxofiCloud\Application\Hosting\HostingDomains;
 use PaxofiCloud\Application\Hosting\HostingOffers;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
+use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
 use PaxofiCloud\Http\Controllers\CartController;
 use PaxofiCloud\Http\Controllers\CustomerHostingController;
 use PaxofiCloud\Http\Controllers\HostingOrderController;
@@ -57,6 +58,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSuspensionStore;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Billing\BillingDetailsService;
@@ -216,21 +218,25 @@ final class CommerceProvider implements Provider
             $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
             [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
 
+            [$changes, $renewals, $billing] = [new MysqlHostingPlanChangeStore($connection, $repository, $transactions), new MysqlHostingRenewalStore($connection, $repository, $transactions), new MysqlBillingStore($connection, $repository)];
+            $invoices = new MysqlInvoiceExpiryStore($connection, $repository, $transactions, Resolve::get($c, MysqlLedger::class));
+            [$lock, $limiter, $audit, $clock] = [new MysqlNamedLock($repository), new RedisRateLimiter(Resolve::get($c, RedisClient::class)), Resolve::get($c, AuditTrail::class), new SystemClock()];
+
             return new HostingPlanChangeController(new HostingPlanChanges(
-                new MysqlHostingPlanChangeStore($connection, $repository, $transactions),
+                $changes,
                 Resolve::get($c, HostingOffers::class),
                 new MysqlHostingServerStore($connection, $repository, $transactions),
-                new MysqlBillingStore($connection, $repository),
+                $billing,
                 new MysqlTaxRateStore($connection, $repository),
                 Resolve::get($c, MysqlOrderStore::class),
-                new MysqlHostingRenewalStore($connection, $repository, $transactions),
-                new MysqlInvoiceExpiryStore($connection, $repository, $transactions, Resolve::get($c, MysqlLedger::class)),
-                new MysqlNamedLock($repository),
-                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                Resolve::get($c, AuditTrail::class),
-                new SystemClock(),
+                $renewals,
+                $invoices,
+                $lock,
+                $limiter,
+                $audit,
+                $clock,
                 is_string($terms) ? $terms : '',
-            ), Resolve::get($c, Sessions::class));
+            ), new HostingRenewalChoice($changes, $renewals, new MysqlHostingSuspensionStore($connection, $repository, $transactions), $invoices, $billing, $lock, $limiter, $audit, $clock), Resolve::get($c, Sessions::class));
         });
         // My hosting (HO-16): the web tier asks and hands over a sealed link; only the worker calls a server.
         $container->singleton(CustomerHostingController::class, static fn (Container $c): CustomerHostingController => new CustomerHostingController(

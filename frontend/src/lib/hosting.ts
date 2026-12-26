@@ -165,6 +165,12 @@ export interface MyHosting {
   renewal: { invoiceNumber: string; total: number; price: number; lastPrice: number; currency: Currency; paying: boolean } | null;
   /** The paid period is over and the renewal is not paid. */
   overdue: boolean;
+  /** False when the customer turned renewal off (HO-56). */
+  renews: boolean;
+  /** Renewal can be turned off and on until the paid period ends. */
+  canChooseRenewal: boolean;
+  /** Why it is suspended: not paid, or something only support can settle. */
+  stoppedFor: 'unpaid' | 'other' | null;
 }
 
 function parseRenewal(v: unknown): MyHosting['renewal'] {
@@ -199,12 +205,31 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         change: typeof rec(s.change).plan === 'string' ? { plan: String(rec(s.change).plan), state: String(rec(s.change).state) } : null,
         renewal: parseRenewal(s.renewal),
         overdue: s.overdue === true,
+        renews: s.renews !== false,
+        canChooseRenewal: s.can_choose_renewal === true,
+        stoppedFor: s.stopped_for === 'unpaid' || s.stopped_for === 'other' ? s.stopped_for : null,
       });
     }
     return { kind: 'ok', services };
   } catch {
     return { kind: 'error', message: OFFLINE };
   }
+}
+
+const RENEWAL_PROBLEMS: Record<string, string> = {
+  service_not_found: 'This hosting is no longer in your account. Refresh the page.',
+  not_permitted: 'Your role in this account cannot change this. Ask an owner or admin.',
+  renewal_payment_pending: 'A payment for the renewal is being processed, so renewal cannot be turned off now. Try again when it has finished.',
+  plan_change_busy: 'This hosting is being updated. Please try again in a minute.',
+  period_over: 'The paid period is already over. Refresh the page.',
+};
+
+/** HO-56: whether the hosting renews when the paid period ends. */
+export async function chooseHostingRenewal(serviceId: string, renew: boolean, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok' } | { kind: 'error'; message: string }> {
+  const result = await postJson('/api/v1/hosting/renewal', { service_id: serviceId, renew }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  if (result.kind === 'ok') return { kind: 'ok' };
+  const { message } = refusal(result, 'This could not be changed. Please try again.');
+  return { kind: 'error', message: (result.kind === 'rejected' ? RENEWAL_PROBLEMS[result.code] : undefined) ?? message };
 }
 
 const OPEN_PROBLEMS: Record<string, string> = {

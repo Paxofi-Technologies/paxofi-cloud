@@ -62,11 +62,11 @@ final readonly class SimulatedHostingAccounts implements HostingAccounts
     {
         self::answers($server);
         $row = $this->repository->fetchAll(
-            'SELECT domain, package FROM hosting_simulated_accounts WHERE server_id = :server AND user_name = :user',
+            'SELECT domain, package, suspend_reason FROM hosting_simulated_accounts WHERE server_id = :server AND user_name = :user',
             ['server' => $server->id, 'user' => $userName],
         )[0] ?? null;
 
-        return $row === null ? null : new FoundHostingAccount(Row::string($row, 'domain'), Row::string($row, 'package'));
+        return $row === null ? null : new FoundHostingAccount(Row::string($row, 'domain'), Row::string($row, 'package'), is_string($row['suspend_reason'] ?? null) ? $row['suspend_reason'] : null);
     }
 
     public function create(HostingServer $server, NewHostingAccount $account): void
@@ -122,6 +122,16 @@ final readonly class SimulatedHostingAccounts implements HostingAccounts
         }
     }
 
+    public function suspend(HostingServer $server, string $userName, string $reason): void
+    {
+        $this->setReason($server, $userName, $reason);
+    }
+
+    public function unsuspend(HostingServer $server, string $userName): void
+    {
+        $this->setReason($server, $userName, null);
+    }
+
     public function startCertificateCheck(HostingServer $server, string $userName): void
     {
         self::answers($server);
@@ -134,6 +144,18 @@ final readonly class SimulatedHostingAccounts implements HostingAccounts
         }
 
         return sprintf('https://%s:2083/cpsess%d/login/?session=%s%%3a%s%s', $server->hostName, random_int(1_000_000_000, 9_999_999_999), $userName, bin2hex(random_bytes(16)), $app->whmApp() === null ? '' : '&app=' . $app->whmApp());
+    }
+
+    private function setReason(HostingServer $server, string $userName, ?string $reason): void
+    {
+        $account = $this->find($server, $userName) ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
+        $this->connection->execute(
+            'UPDATE hosting_simulated_accounts SET suspend_reason = :reason WHERE server_id = :server AND user_name = :user',
+            ['reason' => $reason, 'server' => $server->id, 'user' => $userName],
+        );
+        if (str_starts_with($account->domain, self::LOST)) {
+            throw new HostingServerUnreadable(HostingServerUnreadable::UNREACHABLE);
+        }
     }
 
     private static function answers(HostingServer $server): void

@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
+use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
 use PaxofiCloud\Application\Hosting\PlanChangeRefused;
 use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Http\Authenticated;
@@ -21,10 +22,12 @@ use PaxofiCloud\Http\RequestId;
  *   GET  /api/v1/hosting/change?service_id=            plans, prices and the change under way
  *   POST /api/v1/hosting/change {service_id, plan}     checks whether the plan fits
  *   POST /api/v1/hosting/change/confirm {service_id, change, pay, credit, accept_terms}
+ * and choosing whether it renews (HO-56):
+ *   POST /api/v1/hosting/renewal {service_id, renew}
  */
 final readonly class HostingPlanChangeController
 {
-    public function __construct(private HostingPlanChanges $changes, private Sessions $sessions)
+    public function __construct(private HostingPlanChanges $changes, private HostingRenewalChoice $renewal, private Sessions $sessions)
     {
     }
 
@@ -62,6 +65,19 @@ final readonly class HostingPlanChangeController
         }
         try {
             return self::json(200, $this->changes->confirm($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
+        } catch (PlanChangeRefused $e) {
+            return self::refused($request, $e);
+        }
+    }
+
+    public function renewal(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        try {
+            return self::json(200, $this->renewal->choose($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
         } catch (PlanChangeRefused $e) {
             return self::refused($request, $e);
         }

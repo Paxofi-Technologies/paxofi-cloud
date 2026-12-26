@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card } from '../components';
+import { Alert, Badge, Button, Card, Modal } from '../components';
 import type { Tone } from '../components/Badge';
-import { fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+import { chooseHostingRenewal, fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
 import { formatMoney, money } from '../lib/money';
 import { HostingPlanDialog } from './HostingPlanDialog';
 import { HostingSiteFacts } from './HostingSiteFacts';
@@ -23,8 +23,8 @@ export interface MyHostingScreenProps {
 const STATES: Record<MyHosting['state'], { tone: Tone; label: string; note: string | null }> = {
   creating: { tone: 'info', label: 'Being set up', note: 'We are setting up your hosting. A new domain is registered first, so this can take a few minutes. Refresh the page to check.' },
   active: { tone: 'success', label: 'Active', note: null },
-  suspended: { tone: 'warning', label: 'Suspended', note: 'This hosting is suspended, so it cannot be opened.' },
-  terminated: { tone: 'neutral', label: 'Ended', note: 'This hosting has ended.' },
+  suspended: { tone: 'warning', label: 'Suspended', note: null },
+  terminated: { tone: 'neutral', label: 'Ended', note: 'This hosting has ended and there is nothing to pay. The files are kept for a short time. If you want it back, contact support as soon as you can.' },
 };
 const APPS: Record<HostingApp, string> = { cpanel: 'cPanel', email: 'your mailboxes' };
 
@@ -42,6 +42,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
 
   const [changing, setChanging] = useState<MyHosting | null>(null);
   const [version, setVersion] = useState(0);
+  const [renewing, setRenewing] = useState<MyHosting | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +119,13 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
               <Badge tone={state.tone}>{state.label}</Badge>
               {s.simulated && <Badge tone="neutral">Test</Badge>}
             </div>
+            {s.state === 'suspended' && (
+              <p className="pc-small pc-muted">
+                {s.stoppedFor === 'unpaid'
+                  ? 'The website and mailboxes do not work because the renewal is not paid. Nothing has been deleted. Once it is paid, the hosting comes back by itself, usually within a few minutes.'
+                  : 'This hosting is suspended, so it cannot be opened. Contact support to find out more.'}
+              </p>
+            )}
             {state.note !== null && <p className="pc-small pc-muted">{state.note}</p>}
             <dl className="pc-facts">
               <div>
@@ -130,11 +138,22 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                   <dd>{day(s.paidUntil)}</dd>
                 </div>
               )}
+              {s.canChooseRenewal && (
+                <div>
+                  <dt>Renewal</dt>
+                  <dd>{s.renews ? 'On. We send an invoice before the period ends' : 'Off'}</dd>
+                </div>
+              )}
             </dl>
             {s.change !== null && (
               <p className="pc-small" role="status">
                 {s.change.state === 'ordered' ? `Waiting for payment to change to ${s.change.plan}.` : s.change.state === 'applying' ? `Being changed to ${s.change.plan}.` : `Now on ${s.change.plan}. Your credit is being worked out.`}
               </p>
+            )}
+            {!s.renews && s.canChooseRenewal && s.paidUntil !== null && (
+              <Alert tone="warning">
+                This hosting ends on {day(s.paidUntil)} and nothing more is charged. The website and mailboxes stop working then, so save a copy of anything you need. To keep it, turn renewal on before that day.
+              </Alert>
             )}
             {s.renewal !== null && (
               <Alert
@@ -149,7 +168,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
               >
                 {s.renewal.paying
                   ? `Your payment for renewal invoice ${s.renewal.invoiceNumber} is being processed.`
-                  : `${s.overdue ? 'The paid period is over.' : 'Time to renew.'} Pay invoice ${s.renewal.invoiceNumber}, ${formatMoney(money(s.renewal.total, s.renewal.currency))} with tax, to keep this hosting running.`}
+                  : `${s.overdue ? 'The paid period is over.' : 'Time to renew.'} Pay invoice ${s.renewal.invoiceNumber}, ${formatMoney(money(s.renewal.total, s.renewal.currency))} with tax, to ${s.state === 'suspended' ? 'bring this hosting back' : 'keep this hosting running'}.`}
                 {s.renewal.price !== s.renewal.lastPrice && ` The price is ${formatMoney(money(s.renewal.price, s.renewal.currency))} before tax; the last period was ${formatMoney(money(s.renewal.lastPrice, s.renewal.currency))}.`}
               </Alert>
             )}
@@ -164,6 +183,11 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                 {onOrder && (
                   <Button variant="secondary" onClick={() => setChanging(s)} aria-label={`Change plan for ${s.domain}`}>
                     Change plan
+                  </Button>
+                )}
+                {onOrder && s.canChooseRenewal && (
+                  <Button variant="secondary" onClick={() => setRenewing(s)} aria-haspopup="dialog" aria-label={`${s.renews ? 'Turn off' : 'Turn on'} renewal for ${s.domain}`}>
+                    {s.renews ? 'Turn off renewal' : 'Turn on renewal'}
                   </Button>
                 )}
               </div>
@@ -182,6 +206,15 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
           </Card>
         );
       })}
+      <RenewalDialog
+        service={renewing}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={(changed) => {
+          setRenewing(null);
+          if (changed) setVersion((v) => v + 1);
+        }}
+      />
       <HostingPlanDialog
         service={changing}
         csrfToken={csrfToken}
@@ -194,5 +227,59 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
         {...(pollMs === undefined ? {} : { pollMs })}
       />
     </div>
+  );
+}
+
+/** HO-56: says what turning renewal off or on does before it is done. */
+function RenewalDialog({ service, csrfToken, fetchImpl, onClose }: { service: MyHosting | null; csrfToken: string; fetchImpl?: typeof fetch | undefined; onClose: (changed: boolean) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shownFor, setShownFor] = useState(service);
+  if (shownFor !== service) {
+    setShownFor(service);
+    setError(null);
+  }
+  const off = service?.renews === true;
+  const end = service?.paidUntil == null ? '' : day(service.paidUntil);
+
+  async function save() {
+    if (service?.id == null) return;
+    setSaving(true);
+    setError(null);
+    const r = await chooseHostingRenewal(service.id, !service.renews, csrfToken, fetchImpl);
+    setSaving(false);
+    if (r.kind === 'ok') onClose(true);
+    else setError(r.message);
+  }
+
+  return (
+    <Modal
+      open={service !== null}
+      title={`${off ? 'Turn off' : 'Turn on'} renewal`}
+      description={service?.domain}
+      onClose={() => onClose(false)}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => onClose(false)}>
+            Cancel
+          </Button>
+          <Button variant={off ? 'danger' : 'primary'} onClick={() => void save()} loading={saving}>
+            {off ? 'Turn off renewal' : 'Turn on renewal'}
+          </Button>
+        </>
+      }
+    >
+      {off ? (
+        <ul>
+          <li>The hosting keeps working until {end}.</li>
+          <li>On that day it ends: the website and mailboxes stop working.</li>
+          <li>An unpaid renewal invoice is cancelled and nothing more is charged.</li>
+          <li>You can turn renewal on again until then.</li>
+        </ul>
+      ) : (
+        <p>We send you a renewal invoice before {end}. Nothing is charged until you pay it.</p>
+      )}
+      {error !== null && <Alert tone="danger">{error}</Alert>}
+    </Modal>
   );
 }

@@ -93,6 +93,7 @@ final class AdminRoutes
         $switchesView = AdminAccess::permission(Permission::OperationsSwitchesView);
         $switchesManage = AdminAccess::permission(Permission::OperationsSwitchesManage);
         $abuse = AdminAccess::permission(Permission::ServiceSuspendAbuse);
+        $suspendBilling = AdminAccess::permission(Permission::ServiceSuspendBilling);
 
         return [
             // Each step proves itself: a password, the sign-in ticket cookie, a passkey assertion, or an invitation token (§6.20).
@@ -184,6 +185,8 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/existing-domains/renewal-checked', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->renewalChecked($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/existing-domains/shared-email', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->sharedEmail($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
+            // HO-51: needs a fresh code.
+            new AdminRoute('POST', '/admin-api/v1/hosting-suspensions/release', $suspendBilling, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->releaseSuspensions($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers/state', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->moveServer($r, $c)),

@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
 use PaxofiCloud\Application\Hosting\HostingRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
@@ -73,6 +74,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingPlanChangeWorker)|null $hostingPlanChanges changes of hosting plan (THREAT-MODEL-HOSTING.md HO-41), one step a loop
      * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      * @param (\Closure(): HostingRenewalRun)|null $hostingRenewals renewal invoices and reminders (THREAT-MODEL-HOSTING.md HO-44, HO-49), every 15 minutes
+     * @param (\Closure(): HostingSuspensionRun)|null $hostingSuspensions stopping unpaid hosting, bringing it back and ending it (THREAT-MODEL-HOSTING.md HO-50 to HO-56), every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -96,6 +98,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingPlanChanges = null,
         private ?\Closure $existingDomains = null,
         private ?\Closure $hostingRenewals = null,
+        private ?\Closure $hostingSuspensions = null,
     ) {
     }
 
@@ -252,6 +255,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // Each invoice and reminder is made once (HO-44, HO-49), so the next pass can start again.
                     $this->console->error('Hosting renewals failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingSuspensions !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers when it last looked for services that are due.
+                    $suspensions ??= ($this->hostingSuspensions)();
+                    $handled += $suspensions->runOnce();
+                } catch (\Throwable $e) {
+                    // A service stays marked until its server was seen to match (HO-64), so the next loop goes on.
+                    $this->console->error('Hosting suspensions failed: ' . $e::class);
                 }
             }
             if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {

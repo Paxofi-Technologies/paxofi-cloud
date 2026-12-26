@@ -881,6 +881,55 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** Hosting HO-50, HO-52, HO-55, HO-56: one link to our own site, and nothing unreadable is sent. */
+    public function testHostingState(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $to = new EmailAddress('ada@example.ng');
+        $params = ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'plan' => 'Cloud Start', 'invoice' => 'PXC-2027-000042', 'total_minor' => '2687500', 'currency' => 'NGN', 'paid_until' => '2027-12-01T23:30:00Z'];
+        $subjects = [];
+        foreach (['suspended' => '/billing', 'back' => '/my-hosting', 'ending' => '/my-hosting', 'ended' => '/my-hosting', 'ended_off' => '/my-hosting'] as $stage => $path) {
+            $mail = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => $stage] + $params, 'k-' . $stage);
+            $subjects[$stage] = $mail->subject;
+            self::assertSame(1, preg_match_all('/https?:\/\//', $mail->textBody), 'one link only');
+            self::assertStringContainsString('https://cloud.paxofi.com' . $path, $mail->textBody);
+        }
+        self::assertSame([
+            'suspended' => 'Your hosting for example.com.ng is suspended',
+            'back' => 'Your hosting for example.com.ng is back on',
+            'ending' => 'Your hosting for example.com.ng ends on 2 Dec 2027',
+            'ended' => 'Your hosting for example.com.ng has ended',
+            'ended_off' => 'Your hosting for example.com.ng has ended',
+        ], $subjects);
+        $suspended = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'suspended'] + $params, 'k')->textBody;
+        self::assertStringContainsString('PXC-2027-000042 (NGN 26,875.00, tax included)', $suspended);
+        self::assertStringContainsString('before 1 Jan 2028, the hosting ends', $suspended);
+        foreach ([['stage' => 'deleted'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['invoice' => 'pay-here'], ['paid_until' => 'soon']] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::HOSTING_STATE, $bad + ['stage' => 'suspended'] + $params, 'kb' . $i);
+                self::fail('rendered a hosting email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
+
+    /** Hosting HO-51, HO-64: staff get counts and codes, never a customer. */
+    public function testHostingAlertsToStaff(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.example');
+        $to = new EmailAddress('staff@example.ng');
+        $held = $templates->render($to, EmailTemplates::HOSTING_SUSPENSIONS_HELD, ['name' => 'Bola', 'wanted' => '11', 'running' => '20', 'time' => '2027-12-04T12:00:00Z'], 'k');
+        self::assertStringContainsString('11 of 20 running hosting services', $held->textBody);
+        self::assertStringContainsString('https://admin.example/hosting-accounts', $held->textBody);
+        $texts = [];
+        foreach (['suspended_by_hand', 'account_differs', 'server_refused', 'server_unreachable'] as $code) {
+            $texts[] = $templates->render($to, EmailTemplates::ORDER_NEEDS_STAFF, ['name' => 'Bola', 'alert' => 'hosting_state', 'order' => 'PXO-2027-000042', 'kind' => '', 'code' => $code, 'uncertain' => '0', 'time' => '2027-12-04T12:00:00Z'], 'k')->textBody;
+        }
+        self::assertCount(4, array_unique($texts));
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render($to, EmailTemplates::HOSTING_SUSPENSIONS_HELD, ['name' => 'Bola', 'wanted' => 'all', 'running' => '20', 'time' => '2027-12-04T12:00:00Z'], 'k');
+    }
+
     /** Provisioning PV-223, PV-T115: fixed My domains link, no token or price, name and stage checked. */
     public function testDomainExpiryReminder(): void
     {

@@ -135,6 +135,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/existing-domains/renewal-checked' => 'provisioning.job.manage',
         'POST /admin-api/v1/existing-domains/shared-email' => 'domains.link',
         'GET /admin-api/v1/hosting-services' => 'customer.view',
+        'POST /admin-api/v1/hosting-suspensions/release' => 'service.suspend.billing',
         'GET /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
         'POST /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
         'POST /admin-api/v1/hosting-servers/state' => 'provider_credentials.manage',

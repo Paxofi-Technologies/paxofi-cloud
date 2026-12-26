@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MyHostingScreen } from './MyHostingScreen';
@@ -59,6 +59,42 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     expect(screen.queryByRole('button', { name: /renewal of (paying|odd)-test/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Pay the renewal of late-test.com in Billing' }));
     expect(onBilling).toHaveBeenCalledOnce();
+  });
+
+  it('says why hosting is suspended and how it comes back (HO-52, HO-53)', async () => {
+    setup([service({ state: 'suspended', stopped_for: 'unpaid' }), service({ id: 't'.repeat(32), domain: 'other-test.com', state: 'suspended', stopped_for: 'other' }), service({ id: 'u'.repeat(32), domain: 'over-test.com', state: 'terminated' })]);
+    expect(await screen.findByText(/comes back by itself, usually within a few minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/Contact support to find out more/)).toBeInTheDocument();
+    expect(screen.getByText(/has ended and there is nothing to pay/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /renewal|Open cPanel/ })).toBeNull();
+  });
+
+  it('turns renewal off after saying what happens, and shows when the hosting ends (HO-56)', async () => {
+    let renews = true;
+    let refuse = true;
+    const bodies: unknown[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/hosting/renewal') {
+        bodies.push(JSON.parse(String(init?.body)));
+        if (refuse) {
+          refuse = false;
+          return Promise.resolve(json(409, { code: 'renewal_payment_pending' }));
+        }
+        renews = !renews;
+        return Promise.resolve(json(200, { renews }));
+      }
+      return Promise.resolve(json(200, { services: [service({ renews, can_choose_renewal: true })] }));
+    }) as unknown as typeof fetch;
+    render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage canPoint onOrder={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off renewal for shop-test.com' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('The hosting keeps working until 26 December 2027.')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn off renewal' }));
+    expect(await dialog.findByText(/payment for the renewal is being processed/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn off renewal' }));
+    expect(await screen.findByText(/This hosting ends on 26 December 2027/)).toBeInTheDocument();
+    expect(bodies[1]).toEqual({ service_id: 's'.repeat(32), renew: false });
+    expect(screen.getByRole('button', { name: 'Turn on renewal for shop-test.com' })).toBeInTheDocument();
   });
 
   it('offers the link when the browser blocks the new tab, and opens mailboxes the same way', async () => {

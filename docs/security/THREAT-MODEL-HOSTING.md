@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | CRT-004, HST-001, HST-002, HST-003, HST-006, HST-007, HST-008, SSL-001, SSL-002 (Sprint 6); HST-004, HST-005 (Sprint 8) and HST-009 (Sprint 9) are designed here where they shape the data |
 | Standard | OWASP ASVS 5.0 — Level 2; **Level 3** for the WHM token |
-| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Parts 1 to 4 and 6 are built. §4.6 (part 7) was approved by the CEO in chat on 26 Dec 2026; its first step (invoice, reminders, paying) is built. |
+| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Parts 1 to 4 and 6 are built. §4.6 (part 7) was approved by the CEO in chat on 26 Dec 2026; its first two steps (invoice, reminders, paying; suspending, back on, ending, not renewing) are built. |
 
 Facts about WHM come from cPanel's own reference (api.docs.cpanel.net, API version 11.140, read
 26 Dec 2026). What the reference does not say is listed in §7 and must be tried on a real server.
@@ -123,7 +123,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-24 | **Separate project and network.** WHM servers run customers' code. They have their own provider project, no route to PaxofiCloud's servers, and none of our keys. |
 | HO-25 | **A written server checklist** before a server becomes `open`: automatic updates; two-step sign-in for WHM; WHM reachable only from our address and staff; account isolation (each customer in a separate environment); no shell by default; hourly mail limits per account; customers cannot add common or other people's domains; malware scan; daily backups off the server with a proven restore. It becomes a PDF setup guide. |
 
-### 4.6 Renewals, reminders and suspension (part 7, approved; first step built)
+### 4.6 Renewals, reminders and suspension (part 7, approved; first two steps built)
 
 The dates, for a service paid until day 0:
 
@@ -163,10 +163,20 @@ The dates, for a service paid until day 0:
 | HO-62 | **After paying early**, the plan can be changed again once the paid term has started. Until then it is refused with that reason. |
 | HO-63 | **No invoice possible** (no renewal price, no billing details, no active owner): staff get one alert a day for the order, and nothing is charged or stopped. A plan that is no longer sold still renews at its renewal price. |
 
-Suspension, ending, not renewing, staff stops, extra days and renewal from
-credit are not built. Until they are, a service that is not paid stays on.
-Reminders already name the suspension and end dates, so the run stays off in
-production until the second step is live.
+**As built, second step (HO-50 to HO-53, HO-55, HO-56)**
+
+| No. | Decision |
+|---|---|
+| HO-64 | **Reasons first, server second.** A reason is opened or closed in our records, and the service is marked until its server was seen to match. The worker takes marked services on every loop, those to bring back first. It looks, acts, looks again, and only then records the state. A crash, a lost answer or a payment booked while the server was being told leaves the mark, so the next loop looks again. A server that does not answer is asked after 1, 2, 4, 8 and then every 15 minutes; staff get an alert (at most one a day for each order) after 5 tries, or at once when the server refuses or does not have the account we expect. |
+| HO-65 | **Checked twice.** What HO-50 asks is checked when the reason is opened and again just before the server is told. When it no longer holds, for example because a payment has started, the reason is withdrawn. A reminder that had nobody to go to does not count as a reminder. |
+| HO-66 | **Suspended by hand.** The reasons we give the server start with `Overdue invoice` or `Not renewed`. An account suspended there with any other reason is never brought back by us; staff are alerted (H-29). |
+| HO-67 | **The brake counts the whole day** in Lagos, so a fault cannot switch customers off a few at a time. The list is fixed when the brake trips, and nobody outside it is suspended that day. Staff with `service.suspend.billing` release it on Hosting accounts, that day or the next. Each service is checked again before it is suspended, and a released list is used for 3 days. |
+| HO-68 | **Days given back** (HO-47) run from when the server was seen to have the account suspended until the payment is booked, to the second. They are not given while another reason is open. |
+| HO-69 | **Who can be ended.** Only a service that is suspended for billing on its server, with nothing left that could still be paid. One that was never suspended (switched off, held by the brake, nobody to remind) is not ended; Hosting accounts shows it as "Period over, still running". An ended service still counts on its server and keeps its domain. |
+
+Staff stops, extra days and renewal from credit are not built (7c). The renewal
+and suspension runs stay off in production until the real server connection
+exists (part 5).
 
 Built in three steps: **7a** renewal invoice, reminders, price rules, paying and the new term; **7b** suspension,
 the brake, back on, ending and not renewing; **7c** staff suspension, more time, and renewing from credit.
@@ -201,13 +211,13 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | H-24 | D | A smaller plan is applied to an account that does not fit, so mail and uploads stop | HO-41 | `PlanChangeRulesTest`: each limit; `HostingPlanChangeIntegrationTest`: refused with the reason |
 | H-25 | T, R | A lost answer or a crash changes the plan without payment, or pays twice | HO-42, HO-43 | `HostingPackageSwitchTest`: lost answer, refusal, other package; `HostingPlanChangeIntegrationTest`: nothing before payment, no credit before the change, same refund ID once |
 | H-26 | E | A plan change is used to move large sums to credit without a second person | HO-42 | `HostingPlanChangeIntegrationTest`: waits for approval |
-| H-27 | D | A fault, a wrong clock or a payment outage suspends customers who paid, or all of them | HO-50, HO-51 | Planned: paid a moment before, payment under way, no reminder sent, 11 of 20 services due |
+| H-27 | D | A fault, a wrong clock or a payment outage suspends customers who paid, or all of them | HO-50, HO-51 | `HostingSuspensionIntegrationTest`: paid a moment before, payment under way or started later, no reminder or a fresh one, at night, paid while the server is told, 11 of 21 services due and the release |
 | H-28 | T, R | Two runs or two workers make two invoices, two reminders or two terms | HO-44, HO-47, HO-49 | `HostingRenewalIntegrationTest`: the run and the job twice, a run stopped after the order was placed |
-| H-29 | E | Paying an invoice brings back a site stopped for abuse | HO-53 | Planned: both reasons open, paid, abuse lifted later |
+| H-29 | E | Paying an invoice brings back a site stopped for abuse | HO-53 | `HostingSuspensionIntegrationTest`: both reasons open, paid, abuse lifted later; `HostingSuspenderTest`: suspended by hand |
 | H-30 | T | A customer gains days or money by paying late, paying early or changing plan around a renewal | HO-47, HO-48 | `HostingRenewalIntegrationTest`: paid on days -7, 0 and +24, a plan change before payment and in a renewed term; `RenewalReminderTest`: a year from the 31st |
 | H-31 | E | One member of staff stops a customer's site, or keeps a friend's running for free | HO-54 | Planned: permission, code, reason, once per term, audit |
 | H-32 | S | A false reminder email makes a customer pay someone else | HO-49 | `EmailTemplatesTest::testHostingRenewal`: one link, our own Billing page, and refused parameters |
-| H-33 | D | An account is deleted by mistake, with the customer's only copy | HO-55 | Planned: no code path or token right deletes an account |
+| H-33 | D | An account is deleted by mistake, with the customer's only copy | HO-55 | `HostingSuspenderTest`: no call to a server deletes anything; `HostingSuspensionIntegrationTest`: an ended account is still on the server and its domain taken. The token right is checked in part 5 |
 
 ## 6. Build order
 
@@ -249,6 +259,7 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | HO-R8 | Usage can grow between the check and the change | Minutes for a smaller plan; the server's own limits still apply and nothing is deleted |
 | HO-R9 | Each late customer gets up to 3 days of hosting before being stopped, and one who never pays keeps it | Part of the 3 days' grace the CEO set; the cost per account is small, and the same domain cannot order again while it is suspended |
 | HO-R10 | An ended account uses disk until part 8 exists | None can be due for deletion until about 6 weeks after the first sale |
+| HO-R11 | A service that could not be suspended for 30 days (HO-69) runs on without an invoice | Shown to staff on Hosting accounts; the tool to stop it is 7c |
 
 ## 9. Review log
 
@@ -264,3 +275,4 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 26 Dec 2026 | Part 7 (§4.6) approved by the CEO in chat. No code yet. |
 | 26 Dec 2026 | Part 7, first step built: HO-59 to HO-63, H-28, H-30, H-32. |
 | 26 Dec 2026 | The CEO changed the suspension date from day +7 to day +3. The last reminder before it moves from +3 to +2, and the notice required before suspending from 3 days to 2. The end stays at day +30. |
+| 26 Dec 2026 | Part 7, second step built: HO-64 to HO-69, H-27, H-29, H-33, HO-R11. |

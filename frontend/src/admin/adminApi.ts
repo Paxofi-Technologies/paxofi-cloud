@@ -1305,13 +1305,39 @@ export interface HostingAccount {
   renewalInvoice: string | null;
   /** A renewal refunded in full, before or after its period started (HO-57). */
   renewalRefunded: 'before_start' | 'after_start' | null;
+  /** False when the customer turned renewal off (HO-56). */
+  renews: boolean;
+  /** Why it is off: billing, abuse, staff (HO-53). */
+  stopReasons: string[];
+  /** The server does not match yet, and why the last try failed (HO-64). */
+  serverWaits: boolean;
+  serverCode: string | null;
+  /** Not paid in time, and still running. */
+  lateAndRunning: boolean;
   userName: string;
   simulated: boolean;
   createdAt: string;
   paidUntil: string | null;
 }
 
-export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; accounts: HostingAccount[]; limit: number } | { kind: 'failed' }> {
+/** HO-51: a day on which too many services were due to be suspended, so none was. */
+export interface HostingHold {
+  day: string;
+  wanted: number;
+  running: number;
+  services: { domain: string; paidUntil: string }[];
+}
+
+function parseHold(raw: unknown): HostingHold | null {
+  const h = obj(raw);
+  if (!h || typeof h.day !== 'string' || typeof h.wanted !== 'number' || typeof h.running !== 'number' || !Array.isArray(h.services)) return null;
+  return { day: h.day, wanted: h.wanted, running: h.running, services: h.services.map((x) => ({ domain: String(obj(x)?.domain), paidUntil: String(obj(x)?.paid_until) })) };
+}
+
+export const releaseHostingSuspensions = (csrfToken: string, body: { day: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-suspensions/release`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; accounts: HostingAccount[]; limit: number; hold: HostingHold | null } | { kind: 'failed' }> {
   const result = await getJson(`${ADMIN_API}/hosting-services?${new URLSearchParams({ domain }).toString()}`, fetchImpl);
   const body = obj(result?.data);
   if (result === null || result.status !== 200 || !body || !Array.isArray(body.services)) return { kind: 'failed' };
@@ -1330,6 +1356,11 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       creditStuck: s.credit_stuck === true,
       renewalInvoice: typeof s.renewal_invoice === 'string' ? s.renewal_invoice : null,
       renewalRefunded: s.renewal_refunded === 'before_start' || s.renewal_refunded === 'after_start' ? s.renewal_refunded : null,
+      renews: s.renews !== false,
+      stopReasons: Array.isArray(s.stop_reasons) ? s.stop_reasons.map(String) : [],
+      serverWaits: s.server_waits === true,
+      serverCode: nullableString(s.server_code),
+      lateAndRunning: s.late_and_running === true,
       server: String(s.server),
       userName: String(s.user_name),
       simulated: s.simulated === true,
@@ -1337,7 +1368,7 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       paidUntil: nullableString(s.paid_until),
     });
   }
-  return { kind: 'ok', accounts, limit: minor(body.limit) ?? 100 };
+  return { kind: 'ok', accounts, limit: minor(body.limit) ?? 100, hold: parseHold(body.hold) };
 }
 
 export const saveHostingServer = (

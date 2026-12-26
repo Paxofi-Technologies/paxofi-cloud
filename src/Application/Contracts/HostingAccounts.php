@@ -44,6 +44,12 @@ interface HostingAccounts
     /** WHM `changepackage`. As with create(), find() decides whether it worked (HO-43). */
     public function changePackage(HostingServer $server, string $userName, string $package): void;
 
+    /** WHM `suspendacct`: the site and mailboxes stop, nothing is deleted. As with create(), find() decides whether it worked (HO-50). */
+    public function suspend(HostingServer $server, string $userName, string $reason): void;
+
+    /** WHM `unsuspendacct` (HO-52). As with create(), find() decides whether it worked. */
+    public function unsuspend(HostingServer $server, string $userName): void;
+
     /** WHM `start_autossl_check_for_one_user` (HO-20): asks the server to get a certificate for the account's names. */
     public function startCertificateCheck(HostingServer $server, string $userName): void;
 

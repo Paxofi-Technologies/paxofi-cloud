@@ -70,6 +70,24 @@ final readonly class CircuitBreakingHostingAccounts implements HostingAccounts
         });
     }
 
+    public function suspend(HostingServer $server, string $userName, string $reason): void
+    {
+        $this->call($server, function () use ($server, $userName, $reason): null {
+            $this->accounts->suspend($server, $userName, $reason);
+
+            return null;
+        });
+    }
+
+    public function unsuspend(HostingServer $server, string $userName): void
+    {
+        $this->call($server, function () use ($server, $userName): null {
+            $this->accounts->unsuspend($server, $userName);
+
+            return null;
+        });
+    }
+
     public function startCertificateCheck(HostingServer $server, string $userName): void
     {
         $this->call($server, function () use ($server, $userName): null {

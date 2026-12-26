@@ -105,7 +105,7 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
     public function liveCounts(): array
     {
         $counts = [];
-        foreach ($this->repository->fetchAll("SELECT server_id, COUNT(*) AS n FROM hosting_services WHERE state IN ('creating', 'active', 'suspended') GROUP BY server_id") as $row) {
+        foreach ($this->repository->fetchAll("SELECT server_id, COUNT(*) AS n FROM hosting_services WHERE state IN ('creating', 'active', 'suspended', 'terminated') GROUP BY server_id") as $row) {
             $counts[Row::string($row, 'server_id')] = Row::int($row, 'n');
         }
 
@@ -128,6 +128,12 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'paid_until' => self::time($row, 'paid_until'),
             'simulated' => ($row['simulated'] ?? null) !== null && Row::int($row, 'simulated') === 1,
             'change' => is_string($row['change_plan'] ?? null) ? ['plan' => $row['change_plan'], 'state' => Row::string($row, 'change_state')] : null,
+            'renews' => ($row['renew'] ?? null) === null || Row::int($row, 'renew') === 1,
+            'stopped_for' => match (true) {
+                ($row['state'] ?? null) !== ServiceState::Suspended->value => null,
+                Row::int($row, 'stopped_other') === 0 => 'unpaid',
+                default => 'other',
+            },
             'renewal' => is_string($row['renewal_invoice'] ?? null) ? [
                 'invoice_number' => $row['renewal_invoice'],
                 'total' => Row::int($row, 'renewal_total'),
@@ -138,7 +144,8 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             ] : null,
         ], $this->repository->fetchAll(
             // Everything paid for that did not fail: a customer sees "being set up" from the moment they pay.
-            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, c.plan_name AS change_plan, c.state AS change_state,
+            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, s.renew, c.plan_name AS change_plan, c.state AS change_state,
+                EXISTS (SELECT 1 FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason <> 'billing') AS stopped_other,
                 s.term_price_minor, r.price_minor AS renewal_price, ri.number AS renewal_invoice, ri.total_minor AS renewal_total, ri.currency AS renewal_currency,
                 EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = ri.id AND a.state IN ('initiated', 'pending', 'unknown')) AS renewal_paying
              FROM orders o
@@ -181,8 +188,14 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
                 Row::int($row, 'refunded_later') === 1 => 'after_start',
                 default => null,
             },
+            'renews' => Row::int($row, 'renew') === 1,
+            'stop_reasons' => is_string($row['stop_reasons'] ?? null) ? explode(',', $row['stop_reasons']) : [],
+            // HO-64: the server does not match yet, and why the last try failed.
+            'server_waits' => Row::int($row, 'server_waits') === 1,
+            'server_code' => is_string($row['sync_code'] ?? null) ? $row['sync_code'] : null,
         ], $this->repository->fetchAll(
-            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until,
+            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until, s.renew, s.sync_at IS NOT NULL AS server_waits, s.sync_code,
+                (SELECT GROUP_CONCAT(x.reason ORDER BY x.reason) FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL) AS stop_reasons,
                 c.plan_name AS change_plan, c.state AS change_state, c.code AS change_code,
                 EXISTS (SELECT 1 FROM hosting_plan_change_credits k JOIN hosting_plan_changes p ON p.id = k.change_id WHERE p.service_id = s.id AND k.result = \'needs_staff\') AS credit_stuck,
                 (SELECT ri.number FROM hosting_renewals r JOIN invoices ri ON ri.order_id = r.order_id AND ri.status = \'unpaid\' WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = \'invoiced\') AS renewal_invoice,

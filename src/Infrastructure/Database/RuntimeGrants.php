@@ -134,11 +134,17 @@ final readonly class RuntimeGrants
         'order_line_hosting' => ['SELECT', 'INSERT'],
         'hosting_domain_proofs' => ['SELECT', 'INSERT', 'UPDATE (check_requested_at, checked_at, last_code, verified_at)'],
         // HO-3, HO-31: where an account lives, its user name and what was sold never change after it is written; services are never deleted.
-        'hosting_services' => ['SELECT', 'INSERT', 'UPDATE (state, activated_at, paid_until, state_changed_at, plan_id, plan_name, package, term_started_at, term_price_minor, currency)'],
+        'hosting_services' => ['SELECT', 'INSERT', 'UPDATE (state, activated_at, paid_until, state_changed_at, plan_id, plan_name, package, term_started_at, term_price_minor, currency, renew, sync_at, sync_tries, sync_code)'],
         // Changes of plan (HO-40 to HO-43): what was asked and what it gives back are never edited, only how far it is.
         // Renewals (HO-44 to HO-49, HO-57): the service and term are written once; reminders are never edited.
         'hosting_renewals' => ['SELECT', 'INSERT', 'UPDATE (state, order_id, line_no, price_minor, booked_at, term_end, prior_started_at, prior_price_minor)'],
         'hosting_renewal_reminders' => ['SELECT', 'INSERT'],
+        // HO-53: a reason is closed, never removed.
+        'hosting_suspensions' => ['SELECT', 'INSERT', 'UPDATE (suspended_at, closed_at, close_code)'],
+        'hosting_ending_notices' => ['SELECT', 'INSERT'],
+        // HO-51: the list of a day never changes; it is only released.
+        'hosting_suspension_holds' => ['SELECT', 'INSERT', 'UPDATE (released_at, released_by)'],
+        'hosting_suspension_hold_services' => ['SELECT', 'INSERT'],
         'hosting_plan_changes' => ['SELECT', 'INSERT', 'UPDATE (state, code, order_id, line_no, term_price_minor, next_at, tries, finished_at)'],
         'hosting_plan_change_credits' => ['SELECT', 'INSERT', 'UPDATE (result, refund_id)'],
         // HO-36: one row per service, overwritten by each reading.
@@ -146,7 +152,7 @@ final readonly class RuntimeGrants
         // HO-16: a request goes when it is read or after a few minutes.
         'hosting_open_requests' => ['SELECT', 'INSERT', 'UPDATE (answered_at, code, sealed_link)', 'DELETE'],
         // HO-6: test sites only; empty in production.
-        'hosting_simulated_accounts' => ['SELECT', 'INSERT', 'UPDATE (package)'],
+        'hosting_simulated_accounts' => ['SELECT', 'INSERT', 'UPDATE (package, suspend_reason)'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.

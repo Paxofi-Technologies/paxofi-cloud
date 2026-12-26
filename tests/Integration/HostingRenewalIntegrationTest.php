@@ -110,7 +110,7 @@ final class HostingRenewalIntegrationTest extends HostingIntegrationTestCase
         self::assertNull($this->services->listFor(self::ALICE)[0]['renewal']);
         $paid = $this->renewals->forLine($order, 1);
         self::assertNotNull($paid);
-        self::assertFalse($this->renewals->book($paid, $this->clock->now()), 'the same renewal gives one term');
+        self::assertNull($this->renewals->book($paid, $this->clock->now()), 'the same renewal gives one term');
         // HO-48: until the next term starts, the plan stays.
         self::assertSame('renewal_paid', $this->changes->options(self::ALICE, $id)['problem']);
         $this->days(5);

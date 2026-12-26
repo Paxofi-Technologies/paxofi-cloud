@@ -310,6 +310,14 @@ final class AuditEventType
     /** HO-47, HO-57: ids and a date only. */
     public const string HOSTING_RENEWED = 'hosting.renewed';
     public const string HOSTING_RENEWAL_TAKEN_BACK = 'hosting.renewal_taken_back';
+    /** HO-50 to HO-52: only after the server was seen to have done it. */
+    public const string HOSTING_SUSPENDED = 'hosting.suspended';
+    public const string HOSTING_UNSUSPENDED = 'hosting.unsuspended';
+    public const string HOSTING_ENDED = 'hosting.ended';
+    public const string HOSTING_RENEWAL_CHOSEN = 'hosting.renewal_chosen';
+    /** HO-51: the brake, and staff letting that day's list go on. */
+    public const string HOSTING_SUSPENSIONS_HELD = 'hosting.suspensions_held';
+    public const string HOSTING_SUSPENSIONS_RELEASED = 'hosting.suspensions_released';
     public const string HOSTING_OPENED = 'hosting.opened';
     public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 

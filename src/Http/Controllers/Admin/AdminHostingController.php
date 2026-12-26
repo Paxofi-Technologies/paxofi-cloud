@@ -52,6 +52,11 @@ final readonly class AdminHostingController
         return self::read($request, $context, fn (string $staffId, ClientContext $client): array => $this->services->overview($staffId, $client, is_string($domain) ? $domain : ''));
     }
 
+    public function releaseSuspensions(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->services->release(...));
+    }
+
     public function saveServer(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::change($request, $context, $this->servers->save(...));

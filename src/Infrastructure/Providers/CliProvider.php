@@ -35,6 +35,8 @@ use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
 use PaxofiCloud\Application\Hosting\HostingRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingRenewHandler;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Application\Hosting\HostingSuspender;
+use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
@@ -44,6 +46,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSuspensionStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedSiteProbe;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
@@ -1086,7 +1089,7 @@ final readonly class CliProvider implements Provider
                     ],
                     $hash,
                 );
-            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c)));
+            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c), hostingSuspensions: $appEnv === 'production' ? null : static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1397,6 +1400,24 @@ final readonly class CliProvider implements Provider
             new SystemClock(),
             is_string($terms) ? $terms : '',
             self::provisioningAlerts($c)->hostingNotRenewed(...),
+            Resolve::get($c, Logger::class),
+        );
+    }
+
+    /** HO-50 to HO-56: stops, brings back and ends hosting. It has no way to delete an account. */
+    private static function hostingSuspensions(Container $c, string $appEnv): HostingSuspensionRun
+    {
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+        $alerts = self::provisioningAlerts($c);
+
+        return new HostingSuspensionRun(
+            new MysqlHostingSuspensionStore($connection, $repository, $transactions),
+            new HostingSuspender(new MysqlHostingServerStore($connection, $repository, $transactions), self::hostingAccounts($c, $appEnv), self::hostingGuard($c, $appEnv)),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            $alerts->hostingStateNeedsStaff(...),
+            $alerts->hostingSuspensionsHeld(...),
             Resolve::get($c, Logger::class),
         );
     }

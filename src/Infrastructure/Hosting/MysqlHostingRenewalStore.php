@@ -52,7 +52,7 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
                     JOIN identities bi ON bi.id = b.placed_by AND bi.status = 'active' WHERE b.id = s.order_id LIMIT 1),
                     (SELECT m.identity_id " . self::OWNER . ')) AS identity_id
              FROM hosting_services s LEFT JOIN hosting_renewals mk ON mk.live_service = s.id AND mk.term_start = s.paid_until AND mk.state = \'making\'
-             WHERE ' . HostingTermRow::LIVE . ' AND s.paid_until <= :from AND s.paid_until > :until AND (:any = 1 OR s.id = :service)
+             WHERE ' . HostingTermRow::LIVE . ' AND s.renew = 1 AND s.paid_until <= :from AND s.paid_until > :until AND (:any = 1 OR s.id = :service)
                AND NOT EXISTS (SELECT 1 FROM hosting_renewals r JOIN orders o ON o.id = r.order_id
                     WHERE r.live_service = s.id AND r.term_start = s.paid_until AND (r.state <> \'invoiced\' OR o.status NOT IN ' . self::DEAD . '))
                AND NOT EXISTS (SELECT 1 FROM hosting_plan_changes c LEFT JOIN orders co ON co.id = c.order_id
@@ -114,28 +114,44 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
         return self::map($this->repository->fetchAll(self::RENEWAL . ' WHERE r.order_id = :order AND r.line_no = :line', ['order' => $orderId, 'line' => $lineNo])[0] ?? null);
     }
 
-    public function book(HostingRenewal $renewal, \DateTimeImmutable $now): bool
+    public function book(HostingRenewal $renewal, \DateTimeImmutable $now): ?\DateTimeImmutable
     {
-        return $this->transactions->transaction(function () use ($renewal, $now): bool {
-            $end = self::utc($renewal->termEnd());
+        /** @var \DateTimeImmutable|null */
+        return $this->transactions->transaction(function () use ($renewal, $now): ?\DateTimeImmutable {
             // The service row is locked first; its present term is kept for HO-57.
             $service = $this->repository->fetchAll(
                 'SELECT s.term_started_at, s.term_price_minor FROM hosting_services s WHERE s.id = :id AND ' . HostingTermRow::LIVE . ' AND s.paid_until = :start FOR UPDATE',
                 ['id' => $renewal->serviceId, 'start' => self::utc($renewal->termStart)],
             )[0] ?? null;
+            $stop = $this->repository->fetchAll(
+                "SELECT x.id, x.suspended_at, (SELECT COUNT(*) FROM hosting_suspensions y WHERE y.service_id = x.service_id AND y.closed_at IS NULL AND y.reason <> 'billing') AS others
+                 FROM hosting_suspensions x WHERE x.service_id = :id AND x.reason = 'billing' AND x.closed_at IS NULL FOR UPDATE",
+                ['id' => $renewal->serviceId],
+            )[0] ?? null;
+            $end = $renewal->termEnd();
+            if ($stop !== null && is_string($stop['suspended_at'] ?? null) && Row::int($stop, 'others') === 0) {
+                // HO-47: the time it was suspended for this invoice is given back.
+                $end = $end->modify('+' . max(0, $now->getTimestamp() - HostingTermRow::time($stop, 'suspended_at')->getTimestamp()) . ' seconds');
+            }
             if ($service === null || $this->connection->execute(
                 "UPDATE hosting_renewals SET state = 'paid', booked_at = :at, term_end = :end, prior_started_at = :started, prior_price_minor = :price WHERE id = :id AND state = 'invoiced'",
-                ['at' => self::utc($now), 'end' => $end, 'started' => Row::string($service, 'term_started_at'), 'price' => Row::int($service, 'term_price_minor'), 'id' => $renewal->id],
+                ['at' => self::utc($now), 'end' => self::utc($end), 'started' => Row::string($service, 'term_started_at'), 'price' => Row::int($service, 'term_price_minor'), 'id' => $renewal->id],
             ) !== 1) {
-                return false;
+                return null;
             }
-
-            return $this->connection->execute(
+            $this->connection->execute(
                 'UPDATE hosting_services s JOIN hosting_renewals r ON r.service_id = s.id
                  SET s.paid_until = r.term_end, s.term_started_at = r.term_start, s.term_price_minor = r.price_minor WHERE r.id = :id',
                 ['id' => $renewal->id],
             ) === 1 ?: throw new \RuntimeException('A renewal did not find its service.');
-        }) === true;
+            if ($stop !== null) {
+                // HO-52: the worker brings it back when no other reason is open.
+                $this->connection->execute("UPDATE hosting_suspensions SET closed_at = :at, close_code = 'paid' WHERE id = :id", ['at' => self::utc($now), 'id' => Row::string($stop, 'id')]);
+                $this->connection->execute('UPDATE hosting_services SET sync_at = :at, sync_tries = 0, sync_code = NULL WHERE id = :id', ['at' => self::utc($now), 'id' => $renewal->serviceId]);
+            }
+
+            return $end;
+        });
     }
 
     public function takeBackRefunded(): array
