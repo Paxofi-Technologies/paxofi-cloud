@@ -9,9 +9,9 @@
     <path d="M128 230l-34 54 4 22 44-26zM232 230l34 54-4 22-44-26z" fill="#FF6A13"/>
     <path d="M180 40c-44 40-60 120-52 260h104c8-140-8-220-52-260z" fill="url(#b)"/>
     <path d="M180 40c-18 16-31 38-40 64h80c-9-26-22-48-40-64z" fill="#FF6A13"/>
-    <circle cx="180" cy="160" r="30" fill="#0B1B4D" stroke="#FF6A13" stroke-width="10"/>
+    <circle cx="180" cy="160" r="30" fill="#0B1F3A" stroke="#FF6A13" stroke-width="10"/>
     <circle cx="170" cy="150" r="9" fill="#5B8CFF" opacity=".8"/>
-    <rect x="160" y="290" width="40" height="18" rx="4" fill="#0B1B4D"/>
+    <rect x="160" y="290" width="40" height="18" rx="4" fill="#0B1F3A"/>
     <path d="M180 214v76" stroke="#C7D2E6" stroke-width="4" stroke-linecap="round"/>
   </g>
   <circle cx="40" cy="60" r="4" fill="#fff"/><circle cx="320" cy="40" r="3" fill="#fff"/><circle cx="330" cy="300" r="5" fill="#FFD23F"/>

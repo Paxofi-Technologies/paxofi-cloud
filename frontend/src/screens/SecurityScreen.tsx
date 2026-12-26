@@ -1,4 +1,4 @@
-import { MailIcon } from '../components/icons';
+import { MailIcon, ShieldIcon } from '../components/icons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, RecentActivity, SignedInDevices, TextField } from '../components';
 import { QrCode } from '../components/QrCode';
@@ -75,7 +75,11 @@ export function SecurityScreen({ csrfToken, fetchImpl, onStatusChange }: Securit
       {status !== 'loading' && status !== null && status.totpEnabled && (
         <PendingMfaReset csrfToken={csrfToken} fetchImpl={fetchImpl} refreshKey={activityKey} onCancelled={() => setActivityKey((key) => key + 1)} />
       )}
-      <Card>
+      <Card
+        title="Two-step verification"
+        icon={<ShieldIcon />}
+        actions={status !== 'loading' && status !== null && <Badge tone={status.totpEnabled ? 'success' : 'warning'}>{status.totpEnabled ? 'On' : 'Off'}</Badge>}
+      >
         {status === 'loading' && <p role="status">Loading…</p>}
         {status === null && <Alert tone="danger">We could not load your security settings. Please reload the page.</Alert>}
         {status !== 'loading' && status !== null && (
@@ -135,10 +139,6 @@ function Overview({ status, onEnable, onNewCodes, onDisable }: { status: MfaStat
   if (!status.totpEnabled) {
     return (
       <div className="pc-stack">
-        <div className="pc-row-between">
-          <h2>Two-step verification</h2>
-          <Badge tone="warning">Off</Badge>
-        </div>
         <p>
           With two-step verification on, signing in needs your password <strong>and</strong> a 6-digit code from an authenticator app such as Google
           Authenticator, Microsoft Authenticator or 1Password. A stolen password alone is then not enough.
@@ -152,10 +152,6 @@ function Overview({ status, onEnable, onNewCodes, onDisable }: { status: MfaStat
 
   return (
     <div className="pc-stack">
-      <div className="pc-row-between">
-        <h2>Two-step verification</h2>
-        <Badge tone="success">On</Badge>
-      </div>
       <p>Signing in asks for a code from your authenticator app.</p>
       {status.recoveryCodesLeft <= 3 ? (
         <Alert tone="warning">
@@ -227,7 +223,7 @@ function PasswordStep({
 
   return (
     <form className="pc-stack" onSubmit={submit} noValidate>
-      <h2>{purpose === 'enable' ? 'Confirm it is you' : 'Get new recovery codes'}</h2>
+      <h3 className="pc-card__title">{purpose === 'enable' ? 'Confirm it is you' : 'Get new recovery codes'}</h3>
       <p className="pc-muted">
         {purpose === 'enable' ? 'Enter your password to start setting up two-step verification.' : 'Enter your password. Your old recovery codes will stop working.'}
       </p>
@@ -290,7 +286,7 @@ function ScanStep({
 
   return (
     <form className="pc-stack" onSubmit={submit} noValidate>
-      <h2>Scan this code with your authenticator app</h2>
+      <h3 className="pc-card__title">Scan this code with your authenticator app</h3>
       <div className="pc-mfa-setup">
         <QrCode value={uri} label="QR code for your authenticator app" />
         <div className="pc-stack">
@@ -361,7 +357,7 @@ function DisableStep({ csrfToken, fetchImpl, onCancel, onDisabled }: { csrfToken
 
   return (
     <form className="pc-stack" onSubmit={submit} noValidate>
-      <h2>Turn off two-step verification</h2>
+      <h3 className="pc-card__title">Turn off two-step verification</h3>
       <Alert tone="warning">Your account will be protected by your password only.</Alert>
       {problem && <Alert tone="danger">{problem}</Alert>}
       <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} required />
