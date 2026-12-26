@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MfaResetsPage } from './MfaResets';
 import type { StaffSession } from './adminApi';
@@ -89,7 +89,8 @@ describe('MfaResetsPage (IAM-013, §6.35, T-81)', () => {
     expect(url).toBe('/admin-api/v1/customer-mfa-resets');
     expect(body).toEqual({ email: 'ada@example.ng', checks: ['sign_in_inbox', 'phone_call'], reference: 'TKT-1042', code: '123456' });
     expect(headers.get('X-CSRF-Token')).toBe('csrf-token');
-    expect(vi.mocked(fetchImpl).mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(2);
+    // The reload starts just after the message appears, so wait for it.
+    await waitFor(() => expect(vi.mocked(fetchImpl).mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(2));
   });
 
   it('explains a refused schedule', async () => {

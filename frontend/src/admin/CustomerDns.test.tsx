@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CustomerDnsPage } from './CustomerDns';
@@ -102,7 +102,7 @@ describe('CustomerDnsPage (PV-359 to PV-365)', () => {
     expect(posts[0]?.[0]).toBe('/admin-api/v1/customer-dns/resend');
     expect(JSON.parse(String(posts[0]?.[1]?.body))).toEqual({ change_id: STUCK.id, code: '123456' });
     expect(new Headers(posts[0]?.[1]?.headers).get('X-CSRF-Token')).toBe('csrf-token');
-    expect(fetchImpl.mock.calls.filter(([, init]) => init?.method !== 'POST')).toHaveLength(2);
+    await waitFor(() => expect(fetchImpl.mock.calls.filter(([, init]) => init?.method !== 'POST')).toHaveLength(2));
   });
 
   it('explains why a change was not sent again', async () => {

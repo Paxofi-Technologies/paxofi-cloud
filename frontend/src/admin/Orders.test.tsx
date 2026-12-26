@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './Orders';
@@ -507,7 +507,7 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/sends it to the gateway within a few minutes/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toMatchObject({ payment_reference: 'PXC-01JEXAMP00000000000000000Z', amount_minor: 500_000, destination: 'gateway' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
   });
 
@@ -546,7 +546,7 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/A gateway check for PXC-01JEXAMP00000000000000000Z is queued/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ payment_reference: 'PXC-01JEXAMP00000000000000000Z' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
 
     it('explains a refusal and a throttle', async () => {
@@ -659,7 +659,7 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/Sent for approval. Another staff member with refund approval must approve it/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ gateway: 'paystack', gateway_refund_id: '18734562', reason: 'duplicate_payment', note: null, code: '123456' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
 
     it('explains a refusal, and shows a recorded refund with its credit note and no warning', async () => {
@@ -736,7 +736,7 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/Order PXO-2026-000002 is cancelled and its invoice too/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ order_id: ORDER_ID, reason: 'duplicate_order', code: '123456' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
 
     it('explains a payment in progress', async () => {
@@ -834,7 +834,7 @@ describe('OrdersPage (PY-21)', () => {
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(String(post?.[0])).toBe('/admin-api/v1/orders/release');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ order_id: ORDER_ID, reason: 'payment_confirmed', code: '123456' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
 
     it('explains a refund that blocks the release', async () => {
@@ -1235,7 +1235,7 @@ describe('OrdersPage (PY-21)', () => {
       expect(await screen.findByText(/The job for paxofi-test.com.ng is queued/)).toBeInTheDocument();
       const post = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ job_id: JOB_ID, action: 'approve_price', confirm_not_registered: false, code: '123456' });
-      expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2);
+      await waitFor(() => expect(fetchImpl.mock.calls.filter(([p]) => String(p).startsWith('/admin-api/v1/orders/detail'))).toHaveLength(2));
     });
 
     it('asks for the registrar check before giving up an uncertain job', async () => {
