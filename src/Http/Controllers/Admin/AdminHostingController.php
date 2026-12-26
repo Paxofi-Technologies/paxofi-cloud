@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Hosting\HostingChangeRefused;
 use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
 use PaxofiCloud\Application\Hosting\HostingServersAdmin;
+use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Http\Admin\AdminContext;
 use PaxofiCloud\Http\JsonBody;
@@ -17,10 +18,10 @@ use PaxofiCloud\Http\ProblemDetails;
 use PaxofiCloud\Http\RequestClient;
 use PaxofiCloud\Http\RequestId;
 
-/** The Hosting plans and Hosting servers pages (THREAT-MODEL-HOSTING.md HO-1 to HO-4). */
+/** The Hosting plans, Hosting servers and Hosting accounts pages (THREAT-MODEL-HOSTING.md HO-1 to HO-4, HO-34). */
 final readonly class AdminHostingController
 {
-    public function __construct(private HostingPlansAdmin $plans, private HostingServersAdmin $servers)
+    public function __construct(private HostingPlansAdmin $plans, private HostingServersAdmin $servers, private HostingServicesAdmin $services)
     {
     }
 
@@ -42,6 +43,13 @@ final readonly class AdminHostingController
     public function servers(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::read($request, $context, $this->servers->overview(...));
+    }
+
+    public function services(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $domain = $request->query()['domain'] ?? '';
+
+        return self::read($request, $context, fn (string $staffId, ClientContext $client): array => $this->services->overview($staffId, $client, is_string($domain) ? $domain : ''));
     }
 
     public function saveServer(HttpRequest $request, AdminContext $context): HttpResponse

@@ -42,6 +42,22 @@ describe('CartButton (CD-20)', () => {
     expect(onChange).toHaveBeenCalled();
   });
 
+  it('lists hosting plans with their domain and what stops them (HO-7)', async () => {
+    const user = userEvent.setup();
+    const hosting = [
+      { id: 'a'.repeat(16), plan_name: 'Starter', cycle: 'annual', domain: 'paxofi-test.ng', problem: null, price: { usd: 2000, ngn: 2_000_000 } },
+      { id: 'b'.repeat(16), plan_name: null, cycle: 'annual', domain: 'old-test.com', problem: 'plan_not_for_sale', price: null },
+      { id: 'bad', domain: 'x' },
+    ];
+    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { lines: [LINE], hosting, total: { usd: 3157, ngn: 3_735_000 } }))) as unknown as typeof fetch;
+    render(<CartButton csrfToken="csrf-1" fetchImpl={fetchImpl} onCheckout={vi.fn()} onFindDomains={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Cart, 3 items' }));
+    expect(screen.getByText('Starter hosting, 1 year')).toBeInTheDocument();
+    expect(screen.getByText('₦20,000.00')).toBeInTheDocument();
+    expect(screen.getByText(/This plan is no longer sold/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove hosting for paxofi-test.ng' })).toBeInTheDocument();
+  });
+
   it('closes on Escape', async () => {
     const user = userEvent.setup();
     const fetchImpl = vi.fn(() => Promise.resolve(json(200, { lines: [], total: { usd: 0, ngn: 0 } }))) as unknown as typeof fetch;

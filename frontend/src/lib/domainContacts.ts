@@ -29,7 +29,7 @@ export interface ContactPage {
   change: ContactChange | null;
   changeable: boolean;
   /** contact_support (no confirmed call, or a .ng name) or domain_suspended. */
-  unchangeableReason: 'contact_support' | 'domain_suspended' | null;
+  unchangeableReason: 'contact_support' | 'domain_suspended' | 'recently_linked' | null;
   /** PV-322: the member is the account owner or an admin. */
   mayChange: boolean;
   countries: { code: string; name: string }[];
@@ -97,7 +97,7 @@ export function parseContactPage(value: unknown): ContactPage | null {
   const body = obj(value);
   const p = obj(body?.contact);
   if (!p || typeof p.domain_id !== 'string' || typeof p.name !== 'string') return null;
-  const reason = p.unchangeable_reason === 'contact_support' || p.unchangeable_reason === 'domain_suspended' ? p.unchangeable_reason : null;
+  const reason = p.unchangeable_reason === 'contact_support' || p.unchangeable_reason === 'domain_suspended' || p.unchangeable_reason === 'recently_linked' ? p.unchangeable_reason : null;
   const countries = Array.isArray(body?.countries)
     ? body.countries.flatMap((c) => {
         const r = obj(c);
@@ -179,6 +179,7 @@ export const CONTACT_ERRORS: Readonly<Record<string, string>> = {
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. To keep your domain safe, you can change this after that.',
   recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. To keep your domain safe, you can change this after that.',
   contact_support: 'Contact support to change the owner contact of this domain.',
+  recently_linked: 'This domain was added to your account in the last 7 days. To keep it safe, the owner contact can be changed after that.',
   contacts_change_unavailable: 'Contact support to change the owner contact of this domain.',
   contacts_change_pending: 'A change for this domain is already waiting. Please wait for it to finish.',
   contacts_unchanged: 'These are already the contact details for this domain.',

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App, returnPath } from './App';
 
-const OWNER_PERMISSIONS = ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details'];
+const OWNER_PERMISSIONS = ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details', 'hosting.view', 'hosting.manage'];
 const SESSION = { identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' }, csrf_token: 'csrf-123', role: 'owner', permissions: OWNER_PERMISSIONS };
 
 function json(status: number, body: unknown) {

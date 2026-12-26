@@ -249,6 +249,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
       'request_expired',
       'request_not_found',
       'switch_unavailable',
+      'switch_not_ready',
       'permission_denied',
     ]) {
       expect(switchRefusal({ kind: 'rejected', code })).not.toBe('Something went wrong. Please try again.');

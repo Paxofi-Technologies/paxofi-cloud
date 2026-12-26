@@ -16,13 +16,14 @@ use PaxofiCloud\Application\Domains\Contacts\DomainContactState;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactStore;
 use PaxofiCloud\Application\Domains\Contacts\NewContactChange;
 use PaxofiCloud\Application\Domains\Contacts\ReclaimedContactChange;
+use PaxofiCloud\Application\Domains\Existing\StaffLink;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
  * Registrant contact changes in MySQL (THREAT-MODEL-PROVISIONING.md PV-322
  * to PV-327). A request is checked and written under the lock of the
- * domain's order row, as name server changes are. The job row carries no
+ * domain's own row, as name server changes are. The job row carries no
  * contact: the contact is written once to `domain_registrant_contacts`
  * with the job's id, in the same transaction (PV-327). Every state change
  * is a conditional update on the expected state and, for the worker, its lease.
@@ -31,8 +32,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
-    private const string LOCK_OWN_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id'
-        . ' WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o';
+    private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
 
     private const string CONTACT_COLUMNS = 'full_name, company, email, phone, address_line1, address_line2, city, region, postcode, country';
 
@@ -42,6 +42,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
      * invoice contact of its registration with the owner's current address (PV-17).
      */
     private const string STATE = "SELECT d.id, d.name, d.registrar, d.simulated, h.id AS hold_id,
+            (SELECT MAX(da.finished_at) FROM domain_assignments da WHERE da.domain_id = d.id AND da.kind = 'link' AND da.state = 'done') AS staff_linked_at,
             c.id AS change_id, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
             rc.full_name, rc.company, rc.email, rc.phone, rc.address_line1, rc.address_line2, rc.city, rc.region, rc.postcode, rc.country,
             i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region, i.bill_to_postcode,
@@ -82,16 +83,19 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
             self::time(Row::string($row, 'change_at')),
         ) : null;
         $changed = is_string($row['full_name'] ?? null);
+        $contact = $changed ? self::changed($row) : self::invoice($row);
+        $linkedAt = self::nullable($row, 'staff_linked_at');
 
         return new DomainContactState(
             Row::string($row, 'id'),
             Row::string($row, 'name'),
             Row::string($row, 'registrar'),
             Row::int($row, 'simulated') === 1,
-            $changed ? self::changed($row) : self::invoice($row),
-            !$changed,
+            $contact,
+            !$changed && $contact !== null,
             $change,
             is_string($row['hold_id'] ?? null),
+            $linkedAt === null ? null : self::time($linkedAt),
         );
     }
 
@@ -99,8 +103,8 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
     {
         /** @var ContactChangeRequestResult */
         return $this->transactions->transaction(function () use ($change, $limit, $windowSeconds): ContactChangeRequestResult {
-            // One request at a time per order; the domain is read only after the lock is held.
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $change->domainId, 'account' => $change->accountId]);
+            // One request at a time per domain; the domain is read only after the lock is held.
+            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $change->domainId, 'account' => $change->accountId]);
             $state = $locked === [] ? null : $this->state($change->accountId, $change->domainId);
             if ($state === null) {
                 return new ContactChangeRequestResult(ContactChangeRequestResult::NOT_FOUND);
@@ -108,6 +112,9 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
             // PV-336: nothing changes while the domain is on abuse hold.
             if ($state->onHold) {
                 return new ContactChangeRequestResult(ContactChangeRequestResult::SUSPENDED);
+            }
+            if (StaffLink::holds($state->staffLinkedAt, $change->now)) {
+                return new ContactChangeRequestResult(ContactChangeRequestResult::RECENTLY_LINKED);
             }
             // PV-328, PV-329: a confirmed call for this registrar, and not a .ng name.
             if (DomainContacts::isNg($state->name) || !in_array(DomainContacts::key($state->registrar, $state->simulated), $change->available, true)) {
@@ -181,7 +188,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.attempts, d.account_id, d.order_id FROM domain_contact_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM domain_contact_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -213,7 +220,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedContactChange {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
+                "SELECT c.id, c.domain_id, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated,
                     rc.full_name, rc.company, rc.email, rc.phone, rc.address_line1, rc.address_line2, rc.city, rc.region, rc.postcode, rc.country
                  FROM domain_contact_changes c JOIN domains d ON d.id = c.domain_id JOIN domain_registrant_contacts rc ON rc.change_id = c.id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now

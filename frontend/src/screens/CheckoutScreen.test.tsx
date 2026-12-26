@@ -62,7 +62,7 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     await user.click(place);
 
     expect(await screen.findByText('Order PXO-2026-000001')).toBeInTheDocument();
-    expect(screen.getByText(/nothing is charged and no domain is registered until you pay/)).toBeInTheDocument();
+    expect(screen.getByText(/nothing is charged, and no domain is registered or hosting set up, until you pay/)).toBeInTheDocument();
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/^[a-f0-9]{32}$/);
     expect(bodies[0]).toEqual({ review_id: ID, accept_terms: true, contact_consent: true });
@@ -79,6 +79,51 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(await screen.findByText('Premium names are not sold yet. Remove it to continue.')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Place order/ })).toBeNull();
+  });
+
+  it('orders hosting alone without asking to share contact details (HO-7, PV-383)', async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    const hosting = { domain: 'mine-test.com', plan: 'Starter', cycle: 'annual', source: 'account', problem: null, price: 2_000_000, tax: 150_000, renewal_price: 2_500_000 };
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/checkout/orders') {
+        body = JSON.parse(String(init?.body));
+        return Promise.resolve(json(201, { order_id: 'b'.repeat(32), order_number: 'PXO-2026-000002', invoice_number: 'PXC-2026-000002' }));
+      }
+      return Promise.resolve(json(201, review('ready', [], { hosting: [hosting] })));
+    }) as unknown as typeof fetch;
+    render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
+
+    expect(await screen.findByText('Starter hosting, 1 year')).toBeInTheDocument();
+    expectLabelledCells(screen.getByRole('table', { name: 'Web hosting' }));
+    expect(screen.getByText('₦25,000.00')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/contact details are shared/)).toBeNull();
+    await user.click(screen.getByLabelText(/Terms of Service/));
+    await user.click(screen.getByRole('button', { name: /Place order/ }));
+    expect(await screen.findByText('Order PXO-2026-000002')).toBeInTheDocument();
+    expect(body).toEqual({ review_id: ID, accept_terms: true, contact_consent: false });
+  });
+
+  it('says why a hosting plan stops the order and removes only that plan', async () => {
+    const user = userEvent.setup();
+    let removed: unknown;
+    const hosting = { domain: 'paxofi-test.com', plan: 'Starter', cycle: 'annual', source: 'outside', problem: 'domain_unproven', price: 2_000_000, tax: 0, renewal_price: 2_500_000 };
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/cart') {
+        return Promise.resolve(json(200, { lines: [{ id: '1'.repeat(16), domain: 'paxofi-test.com', available: true, register: { usd: 1, ngn: 1 } }], hosting: [{ id: '2'.repeat(16), plan_name: 'Starter', cycle: 'annual', domain: 'paxofi-test.com', problem: null, price: null }], total: { usd: 1, ngn: 1 } }));
+      }
+      if (path === '/api/v1/cart/remove') {
+        removed = JSON.parse(String(init?.body));
+        return Promise.resolve(json(200, {}));
+      }
+      return Promise.resolve(json(201, review('ready', [LINE], { hosting: [hosting], blocked: true })));
+    }) as unknown as typeof fetch;
+    render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
+
+    expect(await screen.findByText(/We need to see the TXT record again/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Place order/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove hosting for paxofi-test.com' }));
+    await vi.waitFor(() => expect(removed).toEqual({ id: '2'.repeat(16) }));
   });
 
   it('says when a name cannot be registered for now, and takes no order', async () => {

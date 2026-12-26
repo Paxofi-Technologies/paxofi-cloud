@@ -24,11 +24,11 @@ enum CustomerRole: string
             self::Admin => [
                 CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView,
                 CustomerPermission::PaymentsMake, CustomerPermission::OrdersPlace, CustomerPermission::OrdersCancel,
-                CustomerPermission::DomainsManage,
+                CustomerPermission::DomainsManage, CustomerPermission::HostingView, CustomerPermission::HostingManage,
             ],
-            self::Billing => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::PaymentsMake],
-            self::Technical => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::DomainsManage],
-            self::ReadOnly => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView],
+            self::Billing => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::PaymentsMake, CustomerPermission::HostingView],
+            self::Technical => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::DomainsManage, CustomerPermission::HostingView, CustomerPermission::HostingManage],
+            self::ReadOnly => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::HostingView],
         };
     }
 

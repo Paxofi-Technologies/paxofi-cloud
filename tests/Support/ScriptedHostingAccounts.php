@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Tests\Support;
+
+use PaxofiCloud\Application\Contracts\HostingAccounts;
+use PaxofiCloud\Application\Contracts\HostingServerUnreadable;
+use PaxofiCloud\Application\Hosting\FoundHostingAccount;
+use PaxofiCloud\Application\Hosting\NewHostingAccount;
+use PaxofiCloud\Domain\Hosting\HostingApp;
+use PaxofiCloud\Domain\Hosting\HostingServer;
+
+/** A hosting server that keeps accounts in memory and fails when told to. */
+final class ScriptedHostingAccounts implements HostingAccounts
+{
+    /** @var array<string, FoundHostingAccount> by user name */
+    public array $accounts = [];
+    /** @var list<string> */
+    public array $calls = [];
+    /** @var list<NewHostingAccount> */
+    public array $created = [];
+    /** @var array<string, list<HostingServerUnreadable|null>> call => what each next one does */
+    public array $faults = [];
+    /** True: the account is made before create() fails (a lost answer). */
+    public bool $createsAnyway = false;
+    public string $link = 'https://web1.hosting.test:2083/cpsess1234567890/login/?session=abc';
+    public int $takenNames = 0;
+
+    public function simulated(): bool
+    {
+        return true;
+    }
+
+    public function userNameIsFree(HostingServer $server, string $userName): bool
+    {
+        $this->calling('name');
+
+        return $this->takenNames-- <= 0;
+    }
+
+    public function find(HostingServer $server, string $userName): ?FoundHostingAccount
+    {
+        $this->calling('find');
+
+        return $this->accounts[$userName] ?? null;
+    }
+
+    public function create(HostingServer $server, NewHostingAccount $account): void
+    {
+        $this->created[] = $account;
+        if ($this->createsAnyway) {
+            $this->accounts[$account->userName] = new FoundHostingAccount($account->domain, $account->package);
+        }
+        $this->calling('create');
+        $this->accounts[$account->userName] = new FoundHostingAccount($account->domain, $account->package);
+    }
+
+    public function openLink(HostingServer $server, string $userName, HostingApp $app): string
+    {
+        $this->calling('open:' . $userName . ':' . $app->value);
+
+        return $this->link;
+    }
+
+    private function calling(string $call): void
+    {
+        $this->calls[] = $call;
+        $key = explode(':', $call)[0];
+        $fault = isset($this->faults[$key]) ? array_shift($this->faults[$key]) : null;
+        if ($fault !== null) {
+            throw $fault;
+        }
+    }
+}

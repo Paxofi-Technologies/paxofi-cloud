@@ -54,7 +54,8 @@ final readonly class RuntimeGrants
         // Provisioning (PV-12): jobs change state columns only; the timeline is append-only.
         'provisioning_jobs' => ['SELECT', 'INSERT', 'UPDATE (state, attempts, uncertain, loss_approved, next_attempt_at, lease_token, lease_expires_at, last_code, provider_ref, state_changed_at)'],
         'provisioning_job_events' => ['SELECT', 'INSERT'],
-        'domains' => ['SELECT', 'INSERT'],
+        // `source` is here so a domain's row can be locked (ED-16); a check ties it to the order, so it can never change.
+        'domains' => ['SELECT', 'INSERT', 'UPDATE (source)'],
         // Registrar failover (PV-318): each move of a paid registration to another registrar, written once, never edited.
         'registration_failovers' => ['SELECT', 'INSERT'],
         // Daily domain sync (PV-304): one row per domain, replaced by each read; never deleted, and the domain it names never changes.
@@ -114,9 +115,30 @@ final readonly class RuntimeGrants
         'catalogue_plans' => self::CRUD,
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
+        // Domains found at the registrars (THREAT-MODEL-EXISTING-DOMAINS.md ED-3): never deleted; which domain a row is never changes.
+        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id, owner_hash, owner_key, match_due_at, renews_itself, renewal_off_by, renewal_off_after, renewal_off_code)'],
+        'registrar_renewals_seen' => ['SELECT', 'INSERT', 'UPDATE (id, state, closed_at, closed_by)'],
+        'existing_domain_email_checks' => ['SELECT', 'INSERT', 'UPDATE'],
+        // ED-9: an entry is added or removed, never edited.
+        'domain_shared_emails' => ['SELECT', 'INSERT', 'DELETE'],
+        // ED-10: whose claim it is and for which name never changes; forgotten after 30 days.
+        'domain_claims' => ['SELECT', 'INSERT', 'DELETE', 'UPDATE (state, registrar_domain_id, owner_hash, code_hash, sent_at, tries, attempts, next_attempt_at, last_code, finished_at)'],
+        // ED-11: what was proposed, for whom, by whom and why never changes.
+        'domain_assignments' => ['SELECT', 'INSERT', 'UPDATE (domain_id, state, decided_by, decided_at, attempts, next_attempt_at, last_code, finished_at)'],
+        'registrar_domain_checks' => ['SELECT', 'INSERT', 'UPDATE (requested_by, requested_at, checked_at, result)'],
+        'registrar_domain_syncs' => ['SELECT', 'INSERT', 'UPDATE'],
         // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
         'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
         'hosting_server_packages' => ['SELECT', 'INSERT', 'DELETE'],
+        // HO-7: what was sold is never edited. HO-8: a proof's value and domain never change.
+        'order_line_hosting' => ['SELECT', 'INSERT'],
+        'hosting_domain_proofs' => ['SELECT', 'INSERT', 'UPDATE (check_requested_at, checked_at, last_code, verified_at)'],
+        // HO-3, HO-31: where an account lives, its user name and what was sold never change after it is written; services are never deleted.
+        'hosting_services' => ['SELECT', 'INSERT', 'UPDATE (state, activated_at, paid_until, state_changed_at)'],
+        // HO-16: a request goes when it is read or after a few minutes.
+        'hosting_open_requests' => ['SELECT', 'INSERT', 'UPDATE (answered_at, code, sealed_link)', 'DELETE'],
+        // HO-6: test sites only; empty in production.
+        'hosting_simulated_accounts' => ['SELECT', 'INSERT'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.

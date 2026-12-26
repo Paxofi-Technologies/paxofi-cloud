@@ -18,4 +18,7 @@ enum CustomerPermission: string
     case OrdersCancel = 'orders.cancel';
     case DomainsManage = 'domains.manage';
     case BillingDetails = 'account.billing_details';
+    // THREAT-MODEL-HOSTING.md HO-33: see the account's hosting; open cPanel and mailboxes.
+    case HostingView = 'hosting.view';
+    case HostingManage = 'hosting.manage';
 }

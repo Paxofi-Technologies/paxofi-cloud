@@ -9,6 +9,8 @@ final class CheckoutRefused extends \RuntimeException
 {
     public const string TOO_MANY = 'too_many_requests';
     public const string CART_EMPTY = 'cart_empty';
+    /** Domains and hosting plans together are more than one order holds. */
+    public const string CART_TOO_LARGE = 'cart_too_large';
     public const string BILLING_REQUIRED = 'billing_details_required';
     /** CD-30: saved details from before the postcode was required. */
     public const string POSTCODE_REQUIRED = 'billing_postcode_required';

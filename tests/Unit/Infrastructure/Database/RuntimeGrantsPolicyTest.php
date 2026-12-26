@@ -73,8 +73,8 @@ final class RuntimeGrantsPolicyTest extends TestCase
 
     public function testRegisteredDomainsAreInsertOnly(): void
     {
-        // PV-23: a recorded domain is never changed or removed by the application.
-        self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['domains']);
+        // PV-23: a recorded domain is never changed or removed by the application; `source` only allows its row to be locked (ED-16).
+        self::assertSame(['SELECT', 'INSERT', 'UPDATE (source)'], RuntimeGrants::POLICY['domains']);
         self::assertSame(['SELECT', 'INSERT'], RuntimeGrants::POLICY['order_compensations'], 'PV-38: written once');
     }
 }

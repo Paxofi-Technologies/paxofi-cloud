@@ -4,13 +4,21 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\Existing\DomainAssignments;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
+use PaxofiCloud\Application\Domains\Existing\RenewalGuardAdmin;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
@@ -140,11 +148,13 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Application\Contracts\CatalogueStore;
 use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
 use PaxofiCloud\Application\Hosting\HostingServersAdmin;
+use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
 use PaxofiCloud\Application\Hosting\HostingStepUp;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Application\Billing\TaxRatesAdmin;
 use PaxofiCloud\Application\Payments\PaymentFeesAdmin;
 use PaxofiCloud\Application\Billing\Documents\SellerDetailsAdmin;
@@ -381,6 +391,9 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 // OS-4: the deploy ceilings reach the provider worker only, so the web tier never claims to know them.
                 $appEnv,
+                // ED-9: automatic linking needs the shared emails first.
+                static fn (OperatingSwitch $switch): bool => $switch !== OperatingSwitch::DomainMatching
+                    || (new MysqlSharedEmailStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)))->all() !== [],
             );
         });
         $container->singleton(AdminOperatingSwitchesController::class, static fn (Container $c): AdminOperatingSwitchesController => new AdminOperatingSwitchesController(
@@ -922,6 +935,48 @@ final class IdentityProvider implements Provider
             return new AdminHostingController(
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
                 new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production'),
+                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions)),
+            );
+        });
+
+        // Existing domains (THREAT-MODEL-EXISTING-DOMAINS.md ED-17): reads our rows and leaves requests for the worker.
+        $container->singleton(AdminExistingDomainsController::class, static function (Container $c): AdminExistingDomainsController {
+            $authorizer = Resolve::get($c, StaffAuthorizer::class);
+            $assignments = new MysqlDomainAssignmentStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+            $audit = Resolve::get($c, AuditTrail::class);
+            $shared = new MysqlSharedEmailStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+
+            $renewals = new MysqlRenewalGuardStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+            $verifyCode = static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                $secondFactor = self::staffSecondFactor($c);
+
+                return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+            };
+
+            return new AdminExistingDomainsController(
+                new ExistingDomainsAdmin(
+                    $authorizer,
+                    new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    $assignments,
+                    $limiter,
+                    $audit,
+                    new SystemClock(),
+                    Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
+                    $shared,
+                    $renewals,
+                ),
+                new DomainAssignments(
+                    $authorizer,
+                    $assignments,
+                    $limiter,
+                    $verifyCode,
+                    Resolve::get($c, EmailOutbox::class),
+                    $audit,
+                    new SystemClock(),
+                    $shared,
+                ),
+                new RenewalGuardAdmin($authorizer, $renewals, $limiter, $verifyCode, $audit, new SystemClock()),
             );
         });
 

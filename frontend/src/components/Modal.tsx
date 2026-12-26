@@ -57,6 +57,11 @@ export function Modal({ open, title, description, onClose, children, footer, siz
     };
   }, [mounted, open]);
 
+  // A step that replaces the button just pressed drops focus to the page, where Escape and Tab no longer reach the dialog.
+  useEffect(() => {
+    if (mounted && open && document.activeElement === document.body) panel.current?.focus();
+  }, [children, mounted, open]);
+
   if (!mounted) return null;
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -70,7 +75,7 @@ export function Modal({ open, title, description, onClose, children, footer, siz
     if (items.length === 0) return;
     const first = items[0];
     const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
       event.preventDefault();
       last?.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

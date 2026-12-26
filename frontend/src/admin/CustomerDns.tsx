@@ -33,6 +33,7 @@ const CODES: Record<string, string> = {
 const UNAVAILABLE: Record<string, string> = {
   dns_not_live: 'DNS hosting is not live for this domain yet, so there is nothing on our DNS servers to change.',
   domain_expired: 'This domain has expired. The customer must renew it before its DNS can change.',
+  dns_elsewhere: 'This domain was with us before PaxofiCloud and does not use our name servers, so its DNS is kept elsewhere.',
 };
 
 const RESEND_ERRORS: Record<string, string> = {
@@ -209,10 +210,12 @@ function DnsView({
                   {domain.ownerEmail !== null && <div className="pc-small pc-muted">{domain.ownerEmail}</div>}
                 </td>
                 <td>
-                  {onOpenOrder === undefined ? (
+                  {domain.orderId === null ? (
+                    <span className="pc-muted">None, assigned by staff</span>
+                  ) : onOpenOrder === undefined ? (
                     domain.orderNumber
                   ) : (
-                    <button type="button" className="pc-link-button" onClick={() => onOpenOrder(domain.orderId)}>
+                    <button type="button" className="pc-link-button" onClick={() => domain.orderId !== null && onOpenOrder(domain.orderId)}>
                       {domain.orderNumber}
                     </button>
                   )}

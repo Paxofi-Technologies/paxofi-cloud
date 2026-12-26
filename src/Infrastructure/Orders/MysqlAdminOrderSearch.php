@@ -130,16 +130,19 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
             'tax_minor' => Row::int($l, 'tax_minor'),
             'total_minor' => Row::int($l, 'total_minor'),
             // PV-318: where the line is bought now, and where it was priced when a failover moved it.
-            'registrar' => Row::string($l, 'registrar'),
-            'priced_registrar' => Row::string($l, 'registrar') === Row::string($l, 'priced_registrar') ? null : Row::string($l, 'priced_registrar'),
+            'registrar' => self::nullableString($l, 'registrar') ?? '',
+            'priced_registrar' => self::nullableString($l, 'registrar') === self::nullableString($l, 'priced_registrar') ? null : self::nullableString($l, 'priced_registrar'),
+            // THREAT-MODEL-HOSTING.md HO-7: the plan and period of a hosting line, which has no registrar.
+            'hosting' => ($plan = self::nullableString($l, 'plan_name')) === null ? null : ['plan' => $plan, 'cycle' => Row::string($l, 'cycle'), 'domain_source' => Row::string($l, 'domain_source')],
             // PV-109: the choice as it will be registered, and whether staff switched it to private (PV-108).
             'whois_privacy' => WhoisPrivacy::ofStored(Row::int($l, 'staff_private') === 1 ? 'private' : (is_string($l['whois_privacy'] ?? null) ? $l['whois_privacy'] : null))->value,
             'whois_staff_private' => Row::int($l, 'staff_private') === 1,
         ], $this->repository->fetchAll(
             'SELECT l.domain, l.kind, l.years, l.price_minor, l.tax_minor, l.total_minor, ' . MysqlRegistrationStore::CURRENT_REGISTRAR . ' AS registrar,
                     l.registrar AS priced_registrar, l.whois_privacy,
-                    (p.order_id IS NOT NULL) AS staff_private
+                    (p.order_id IS NOT NULL) AS staff_private, h.plan_name, h.cycle, h.domain_source
              FROM order_lines l LEFT JOIN order_line_privacy_changes p ON p.order_id = l.order_id AND p.line_no = l.line_no
+             LEFT JOIN order_line_hosting h ON h.order_id = l.order_id AND h.line_no = l.line_no
              WHERE l.order_id = :id ORDER BY l.line_no',
             ['id' => $orderId],
         ));

@@ -309,6 +309,8 @@ final readonly class DomainRenewal
         return match (true) {
             // PV-306: the registrar no longer holds it; staff look first, so neither the customer nor auto-renew pays.
             $domain->goneAtRegistrar => DomainRenewalRefused::CONTACT_SUPPORT,
+            // ED-14, E-08: it may have been renewed by hand at the registrar; nothing is sold on a date nobody confirmed.
+            !$domain->expiryConfirmed() => DomainRenewalRefused::CONTACT_SUPPORT,
             !$offerOnly && $domain->openRenewal !== null => DomainRenewalRefused::PENDING,
             // PV-227: renewal ends with grace; redemption is a staff restore (PV-232).
             $state === RenewalWindow::REDEMPTION, $state === RenewalWindow::EXPIRED => DomainRenewalRefused::WINDOW_CLOSED,

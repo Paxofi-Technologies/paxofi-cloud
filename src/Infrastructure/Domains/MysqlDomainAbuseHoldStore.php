@@ -14,7 +14,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
  * Abuse holds in MySQL (THREAT-MODEL-PROVISIONING.md PV-336 to PV-340).
- * Every action runs under the lock of the domain's order row, the same lock
+ * Every action runs under the lock of the domain's own row, the same lock
  * customer lock, name-server and privacy requests take, so no new request can
  * slip in between a hold and the stopping of the waiting ones.
  */
@@ -23,7 +23,7 @@ final readonly class MysqlDomainAbuseHoldStore implements DomainAbuseHoldStore
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
     /** The code a waiting change stops with when its domain is put on hold. */
     public const string STOPPED_CODE = 'abuse_hold';
-    private const string LOCK_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id WHERE d.id = :id FOR UPDATE OF o';
+    private const string LOCK_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id FOR UPDATE';
     private const string DOMAIN = "SELECT d.id, d.account_id, d.name, idn.email, idn.full_name FROM domains d
         LEFT JOIN identities idn ON idn.id = (
             SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
@@ -127,7 +127,7 @@ final readonly class MysqlDomainAbuseHoldStore implements DomainAbuseHoldStore
     /** @return array<string, mixed>|null */
     private function lockDomain(string $domainId): ?array
     {
-        if ($this->repository->fetchAll(self::LOCK_ORDER, ['id' => $domainId]) === []) {
+        if ($this->repository->fetchAll(self::LOCK_DOMAIN, ['id' => $domainId]) === []) {
             return null;
         }
 

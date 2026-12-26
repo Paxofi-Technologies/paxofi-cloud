@@ -28,6 +28,7 @@ enum RegistrarAction: string
     case Privacy = 'privacy';
     case DnsZone = 'dns_zone';
     case Forwarding = 'forwarding';
+    case RenewalSetting = 'renewal_setting';
 
     public function isWrite(): bool
     {

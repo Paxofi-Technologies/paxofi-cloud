@@ -23,6 +23,8 @@ final readonly class DnsEditPlan
     /** Real domains wait for our own DNS servers (ADR-003); until then only simulated domains have zones. */
     public const string NOT_LIVE = 'dns_not_live';
     public const string EXPIRED = 'domain_expired';
+    /** ED-15: a domain we already held uses other name servers, so our zone would answer for nobody. */
+    public const string ELSEWHERE = 'dns_elsewhere';
 
     /** @param list<array{0: string, 1: RecordType}> $sets the record sets that change, by name and type */
     private function __construct(
@@ -41,6 +43,9 @@ final readonly class DnsEditPlan
         }
         if ($now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
             return self::EXPIRED;
+        }
+        if ($domain->existing && !OurNameServers::anyIn($domain->nameServers ?? [])) {
+            return self::ELSEWHERE;
         }
 
         return null;

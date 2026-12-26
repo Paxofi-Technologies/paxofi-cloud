@@ -22,21 +22,23 @@ use PaxofiCloud\Application\Domains\CheckoutNameCheck;
 use PaxofiCloud\Application\Domains\DomainSearchRefused;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
+use PaxofiCloud\Application\Hosting\HostingCheckout;
 use PaxofiCloud\Domain\Billing\TaxRate;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Identity\CustomerPermission;
 
 /**
- * Checkout for domain registrations (THREAT-MODEL-COMMERCE.md CD-23, CD-24;
+ * Checkout for domain registrations and the hosting plans that go with them (THREAT-MODEL-COMMERCE.md CD-23, CD-24;
  * SRS CRT-003, CRT-005, CMP-010, BR-10). A review is built from the server
  * cart and the account's billing details only, checked with the registrar by
  * the provider worker, and kept for 30 minutes bound to the account. Placing
  * re-quotes every line and writes the order and invoice in one transaction.
  * Premium names are not sold at MVP (CRT-003), so they block the order.
  *
+ * @phpstan-import-type HostingReviewLine from HostingCheckout
  * @phpstan-type ReviewLine array{price: int, renew: int, tax: int, registrar: string, cost_minor: int, cost_currency: string, fx: string, privacy: bool, registry: bool}
- * @phpstan-type Review array{account: string, expires: int, currency: string, tax: array{country: string, name: string, bp: int}, billing_country: string, visitor_country: ?string, confirm_country: bool, terms: string, jobs: list<string>, checked: array<string, array{status: string, premium: bool}>|null, lines: list<array{domain: string, line: ReviewLine|null}>}
+ * @phpstan-type Review array{account: string, expires: int, currency: string, tax: array{country: string, name: string, bp: int}, billing_country: string, visitor_country: ?string, confirm_country: bool, terms: string, jobs: list<string>, checked: array<string, array{status: string, premium: bool}>|null, lines: list<array{domain: string, line: ReviewLine|null}>, hosting: list<HostingReviewLine>}
  */
 final readonly class Checkout
 {
@@ -58,6 +60,8 @@ final readonly class Checkout
         private AuditTrail $audit,
         private Clock $clock,
         private string $termsVersion,
+        /** THREAT-MODEL-HOSTING.md HO-7: hosting plans in the same cart; null where hosting is not wired. */
+        private ?HostingCheckout $hosting = null,
     ) {
     }
 
@@ -73,11 +77,15 @@ final readonly class Checkout
         $billing = $this->billing->find($accountId) ?? throw new CheckoutRefused(CheckoutRefused::BILLING_REQUIRED);
         self::requirePostcode($billing->details->postcode);
         $domains = $this->cart->domains($accountId);
-        if ($domains === []) {
-            throw new CheckoutRefused(CheckoutRefused::CART_EMPTY);
-        }
         $now = $this->clock->now();
         $tax = $this->taxes->inForce($billing->details->country, $now);
+        $hosting = $this->hosting?->review($accountId, $billing->currency, $tax, $domains) ?? [];
+        if ($domains === [] && $hosting === []) {
+            throw new CheckoutRefused(CheckoutRefused::CART_EMPTY);
+        }
+        if (count($domains) + count($hosting) > DomainCart::MAX_LINES) {
+            throw new CheckoutRefused(CheckoutRefused::CART_TOO_LARGE);
+        }
         $lines = [];
         $sellable = [];
         foreach ($domains as $domain) {
@@ -106,6 +114,7 @@ final readonly class Checkout
             'jobs' => $jobs,
             'checked' => null,
             'lines' => $lines,
+            'hosting' => $hosting,
         ], self::REVIEW_TTL_SECONDS);
 
         return $id;
@@ -114,7 +123,7 @@ final readonly class Checkout
     /**
      * The review as the customer sees it; costs, registrars and rate sets stay on the server (CD-5).
      *
-     * @return array{id: string, status: string, expires_at: string, currency: string, lines: list<array<string, mixed>>, subtotal: int, tax: array{name: string, rate_bp: int, amount: int}, total: int, blocked: bool, confirm_billing_country: bool, billing_country: string, terms_version: string, auto_renew: bool}
+     * @return array{id: string, status: string, expires_at: string, currency: string, lines: list<array<string, mixed>>, hosting: list<array<string, mixed>>, subtotal: int, tax: array{name: string, rate_bp: int, amount: int}, total: int, blocked: bool, confirm_billing_country: bool, billing_country: string, terms_version: string, auto_renew: bool}
      * @throws CheckoutRefused
      */
     public function review(string $accountId, string $id): array
@@ -159,8 +168,8 @@ final readonly class Checkout
         if (!$acceptTerms) {
             throw new CheckoutRefused(CheckoutRefused::TERMS_REQUIRED);
         }
-        // PV-383: every line is a domain, so contact details leave us for the registrar and registry.
-        if (!$contactConsent) {
+        // PV-383: with a domain in the order, contact details leave us for the registrar and registry. Hosting alone sends none.
+        if (!$contactConsent && $review['lines'] !== []) {
             throw new CheckoutRefused(CheckoutRefused::CONTACT_CONSENT_REQUIRED);
         }
         if ($review['confirm_country'] && !$confirmCountry) {
@@ -199,6 +208,14 @@ final readonly class Checkout
             $lines[] = new NewOrderLine($row['domain'], $fresh['price'], $fresh['tax'], $fresh['renew'], $fresh['registrar'], $fresh['cost_minor'], $fresh['cost_currency'], $fresh['fx'], $privacy, $privacy === WhoisPrivacy::Public ? $now : null);
         }
 
+        // HO-7, HO-8: the plan, its price and the domain are checked again; nothing the browser sent is used.
+        $hosting = $this->hosting?->orderLines($accountId, $review['hosting'], $billing->currency, $tax, array_map(static fn (NewOrderLine $l): string => $l->domain, $lines)) ?? [];
+        if ($this->hosting === null ? $review['hosting'] !== [] : count($hosting) !== count($review['hosting'])) {
+            throw new CheckoutRefused(CheckoutRefused::PRICE_CHANGED);
+        }
+        $domainNames = array_map(static fn (NewOrderLine $l): string => $l->domain, $lines);
+        $lines = [...$lines, ...$hosting];
+
         $order = new NewOrder(
             bin2hex(random_bytes(16)),
             bin2hex(random_bytes(16)),
@@ -224,7 +241,8 @@ final readonly class Checkout
 
             return $this->replay($accountId, $previous, $requestHash);
         }
-        $this->cart->removeDomains($accountId, array_map(static fn (NewOrderLine $l): string => $l->domain, $lines));
+        $this->cart->removeDomains($accountId, $domainNames);
+        $this->hosting?->ordered($accountId, array_map(static fn (NewOrderLine $l): string => $l->domain, $hosting));
         $this->redis->delete(self::reviewKey($reviewId));
         $this->audit->record(AuditEventType::ORDER_PLACED, AuditEvent::SUCCESS, $client, $identityId, $accountId, [
             'order' => $order->orderId,
@@ -235,7 +253,7 @@ final readonly class Checkout
             // PV-103, PV-T69: the consent to publish, when any line is public.
             'whois_public' => count($public),
             'whois_consent_at' => $public === [] ? 0 : $now->getTimestamp(),
-            'contact_consent' => true,
+            'contact_consent' => $domainNames !== [],
         ]);
 
         return ['order_id' => $order->orderId, 'order_number' => $numbers['order_number'], 'invoice_number' => $numbers['invoice_number'], 'replayed' => false];
@@ -390,6 +408,11 @@ final readonly class Checkout
             }
             $lines[] = ['domain' => $row['domain'], 'line' => $line];
         }
+        // A review saved before hosting was sold has none.
+        $hosting = HostingCheckout::parse($data['hosting'] ?? []);
+        if ($hosting === null) {
+            return null;
+        }
 
         return [
             'account' => $data['account'],
@@ -403,6 +426,7 @@ final readonly class Checkout
             'jobs' => $jobs,
             'checked' => $checked,
             'lines' => $lines,
+            'hosting' => $hosting,
         ];
     }
 
@@ -436,7 +460,7 @@ final readonly class Checkout
 
     /**
      * @param Review $review
-     * @return array{id: string, status: string, expires_at: string, currency: string, lines: list<array<string, mixed>>, subtotal: int, tax: array{name: string, rate_bp: int, amount: int}, total: int, blocked: bool, confirm_billing_country: bool, billing_country: string, terms_version: string, auto_renew: bool}
+     * @return array{id: string, status: string, expires_at: string, currency: string, lines: list<array<string, mixed>>, hosting: list<array<string, mixed>>, subtotal: int, tax: array{name: string, rate_bp: int, amount: int}, total: int, blocked: bool, confirm_billing_country: bool, billing_country: string, terms_version: string, auto_renew: bool}
      */
     private function present(string $id, array $review): array
     {
@@ -478,12 +502,32 @@ final readonly class Checkout
             ];
         }
 
+        $hosting = [];
+        foreach ($review['hosting'] as $row) {
+            $blocked = $blocked || $row['problem'] !== null;
+            if ($row['problem'] === null) {
+                $subtotal += $row['price'];
+                $taxTotal += $row['tax'];
+            }
+            $hosting[] = [
+                'domain' => $row['domain'],
+                'plan' => $row['plan_name'],
+                'cycle' => $row['cycle'],
+                'source' => $row['source'],
+                'problem' => $row['problem'],
+                'price' => $row['price'],
+                'tax' => $row['tax'],
+                'renewal_price' => $row['renew'],
+            ];
+        }
+
         return [
             'id' => $id,
             'status' => $checked === null ? 'pending' : 'ready',
             'expires_at' => (new \DateTimeImmutable('@' . $review['expires']))->format(\DATE_ATOM),
             'currency' => $currency->value,
             'lines' => $lines,
+            'hosting' => $hosting,
             'subtotal' => $subtotal,
             'tax' => ['name' => $review['tax']['name'], 'rate_bp' => $review['tax']['bp'], 'amount' => $taxTotal],
             'total' => $subtotal + $taxTotal,

@@ -13,7 +13,6 @@ use PaxofiCloud\Domain\Hosting\ServerReading;
  * The staging hosting server (THREAT-MODEL-HOSTING.md HO-6): answers without
  * calling anything. A host name starting with simulate-down never answers and
  * one starting with simulate-full is nearly full, so both can be tried.
- * Accounts are added with the account creation call (build part 3).
  */
 final readonly class SimulatedHostingServers implements HostingServerReader
 {
@@ -21,7 +20,8 @@ final readonly class SimulatedHostingServers implements HostingServerReader
     public const string FULL = 'simulate-full';
     public const array PACKAGES = ['paxofi_starter', 'paxofi_business', 'paxofi_pro'];
 
-    public function __construct(string $appEnv)
+    /** @param (\Closure(HostingServer): int)|null $accounts how many simulated accounts are on the server */
+    public function __construct(string $appEnv, private ?\Closure $accounts = null)
     {
         if ($appEnv === 'production') {
             throw new \LogicException('The simulated hosting server is never used in production.');
@@ -34,6 +34,6 @@ final readonly class SimulatedHostingServers implements HostingServerReader
             throw new HostingServerUnreadable(HostingServerUnreadable::UNREACHABLE);
         }
 
-        return new ServerReading(0, str_starts_with($server->hostName, self::FULL) ? 97 : 12, self::PACKAGES);
+        return new ServerReading($this->accounts === null ? 0 : ($this->accounts)($server), str_starts_with($server->hostName, self::FULL) ? 97 : 12, self::PACKAGES);
     }
 }

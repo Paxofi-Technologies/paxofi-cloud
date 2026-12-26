@@ -8,14 +8,25 @@ export interface CartLine {
   register: { usd: number; ngn: number | null } | null;
 }
 
+/** A hosting plan in the cart (THREAT-MODEL-HOSTING.md HO-7); `problem` is why it cannot be ordered now. */
+export interface CartHosting {
+  id: string;
+  planName: string | null;
+  cycle: string;
+  domain: string;
+  problem: string | null;
+  price: { usd: number; ngn: number } | null;
+}
+
 export interface Cart {
   lines: CartLine[];
+  hosting: CartHosting[];
   total: { usd: number; ngn: number | null };
 }
 
 export type CartResult = { kind: 'ok'; cart: Cart } | { kind: 'error'; message: string };
 
-const EMPTY: Cart = { lines: [], total: { usd: 0, ngn: 0 } };
+const EMPTY: Cart = { lines: [], hosting: [], total: { usd: 0, ngn: 0 } };
 const isMinor = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** Keeps only well-formed lines; values are rendered as text. */
@@ -29,8 +40,22 @@ export function readCart(data: unknown): Cart {
     const register = r && isMinor(r.usd) ? { usd: r.usd, ngn: isMinor(r.ngn) ? r.ngn : null } : null;
     lines.push({ id: l.id, domain: l.domain, available: l.available === true && register !== null, register });
   }
+  const hosting: CartHosting[] = [];
+  for (const raw of Array.isArray(body.hosting) ? body.hosting : []) {
+    const h = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null;
+    if (!h || typeof h.id !== 'string' || !/^[0-9a-f]{16}$/.test(h.id) || typeof h.domain !== 'string' || typeof h.cycle !== 'string') continue;
+    const p = typeof h.price === 'object' && h.price !== null ? (h.price as Record<string, unknown>) : {};
+    hosting.push({
+      id: h.id,
+      planName: typeof h.plan_name === 'string' ? h.plan_name : null,
+      cycle: h.cycle,
+      domain: h.domain,
+      problem: typeof h.problem === 'string' ? h.problem : null,
+      price: isMinor(p.usd) && isMinor(p.ngn) ? { usd: p.usd, ngn: p.ngn } : null,
+    });
+  }
   const t = typeof body.total === 'object' && body.total !== null ? (body.total as Record<string, unknown>) : {};
-  return { lines, total: { usd: isMinor(t.usd) ? t.usd : 0, ngn: isMinor(t.ngn) ? t.ngn : null } };
+  return { lines, hosting, total: { usd: isMinor(t.usd) ? t.usd : 0, ngn: isMinor(t.ngn) ? t.ngn : null } };
 }
 
 export async function fetchCart(fetchImpl: typeof fetch = fetch): Promise<CartResult> {

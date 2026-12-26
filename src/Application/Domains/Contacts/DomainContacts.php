@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\RecentEmailChanges;
 use PaxofiCloud\Application\Contracts\RecentRecoveries;
+use PaxofiCloud\Application\Domains\Existing\StaffLink;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\Registrant;
@@ -163,6 +164,9 @@ final readonly class DomainContacts
         }
         if (self::isNg($state->name) || !in_array(self::key($state->registrar, $state->simulated), $this->available, true)) {
             return DomainContactsRefused::CONTACT_SUPPORT;
+        }
+        if (StaffLink::holds($state->staffLinkedAt, $this->clock->now())) {
+            return DomainContactsRefused::RECENTLY_LINKED;
         }
 
         return null;

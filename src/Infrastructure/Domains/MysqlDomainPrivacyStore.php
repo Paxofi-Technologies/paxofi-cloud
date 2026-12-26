@@ -27,9 +27,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /**
  * Registered domains and their WHOIS privacy changes in MySQL
  * (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122). A request is checked and
- * written under the lock of the domain's order row: the runtime user may
- * not lock `domains` itself (it has no UPDATE there), and the order row is
- * the first lock everywhere else (PV-11). Every state change is a
+ * written under the lock of the domain's own row, which works for a domain
+ * without an order too (ED-16). Every state change is a
  * conditional update on the expected state and, for the worker, its lease.
  */
 final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
@@ -44,7 +43,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
      * PV-108 (2), whether the extension offers privacy, the newest change and
      * the newest succeeded change.
      */
-    private const string SELECT = "SELECT d.id, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
+    private const string SELECT = "SELECT d.id, d.account_id, d.order_id, d.name, d.registrar, d.simulated, d.source,
+            (SELECT MAX(da.finished_at) FROM domain_assignments da WHERE da.domain_id = d.id AND da.kind = 'link' AND da.state = 'done') AS staff_linked_at,
             COALESCE((SELECT MAX(r.expires_at) FROM domain_renewals r WHERE r.domain_id = d.id), d.expires_at) AS expires_at,
             COALESCE(es.grace_days, 30) AS grace_days,
             COALESCE(es.redemption_days, 30) AS redemption_days, rr.requested_at AS restore_requested_at,
@@ -61,6 +61,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             cc.id AS cc_id, cc.state AS cc_state, cc.last_code AS cc_code, cc.requested_at AS cc_at,
             CASE WHEN d.name LIKE '%.ng' THEN NULL
                 WHEN " . MysqlVerificationReminderStore::CONFIRMED . " THEN 'confirmed'
+                WHEN " . MysqlVerificationReminderStore::START . " = TIMESTAMP('2000-01-01') THEN NULL
                 WHEN UTC_TIMESTAMP(6) < " . self::CONFIRM_BY . " THEN 'waiting'
                 WHEN g.verified = 0 AND g.verification_read_at >= " . MysqlVerificationReminderStore::START . " THEN 'not_confirmed'
             END AS verification, " . self::CONFIRM_BY . " AS verification_by
@@ -69,7 +70,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         LEFT JOIN domain_abuse_holds h ON h.open_domain_id = d.id
         LEFT JOIN domain_contact_changes cc ON cc.id = (
             SELECT cc2.id FROM domain_contact_changes cc2 WHERE cc2.domain_id = d.id ORDER BY cc2.requested_at DESC, cc2.id DESC LIMIT 1)
-        JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
+        LEFT JOIN order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
         LEFT JOIN order_line_privacy_changes p ON p.order_id = d.order_id AND p.line_no = d.line_no
         LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)
         LEFT JOIN domain_privacy_changes c ON c.id = (
@@ -120,19 +121,18 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         return $this->domains(self::SELECT . ' WHERE d.order_id = :order ORDER BY d.line_no', ['order' => $orderId]);
     }
 
-    private const string LOCK_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id WHERE d.id = :id FOR UPDATE OF o';
+    private const string LOCK_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id FOR UPDATE';
 
-    private const string LOCK_OWN_ORDER = 'SELECT o.id FROM orders o JOIN domains d ON d.order_id = o.id'
-        . ' WHERE d.id = :id AND d.account_id = :account FOR UPDATE OF o';
+    private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
 
     public function add(NewPrivacyChange $change, int $customerLimit, int $windowSeconds): PrivacyRequestResult
     {
         /** @var PrivacyRequestResult */
         return $this->transactions->transaction(function () use ($change, $customerLimit, $windowSeconds): PrivacyRequestResult {
-            // PV-117: one request at a time per order; the domain is read only after the lock is held.
+            // PV-117: one request at a time per domain; the domain is read only after the lock is held.
             $locked = $change->accountId === null
-                ? $this->repository->fetchAll(self::LOCK_ORDER, ['id' => $change->domainId])
-                : $this->repository->fetchAll(self::LOCK_OWN_ORDER, ['id' => $change->domainId, 'account' => $change->accountId]);
+                ? $this->repository->fetchAll(self::LOCK_DOMAIN, ['id' => $change->domainId])
+                : $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $change->domainId, 'account' => $change->accountId]);
             $domain = $locked === [] ? null : $this->domain($change->accountId, $change->domainId);
             if ($domain === null) {
                 return new PrivacyRequestResult(PrivacyRequestResult::NOT_FOUND);
@@ -148,7 +148,8 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             if ($domain->changeOpen()) {
                 return $result(PrivacyRequestResult::PENDING);
             }
-            if ($domain->privacy === $change->privacy) {
+            // ED-13: how a domain we already held is shown is not known until it is changed here once.
+            if ($domain->privacyKnown && $domain->privacy === $change->privacy) {
                 return $result(PrivacyRequestResult::UNCHANGED);
             }
             $at = self::utc($change->now);
@@ -198,7 +199,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.attempts, d.account_id, d.order_id FROM domain_privacy_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM domain_privacy_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -230,7 +231,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedPrivacyChange {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.privacy, c.state, c.attempts, d.account_id, d.order_id, d.name, d.registrar, d.simulated,
+                "SELECT c.id, c.domain_id, c.privacy, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated,
                     (SELECT idn.email FROM account_members m JOIN identities idn ON idn.id = m.identity_id
                      WHERE m.account_id = d.account_id AND m.role = 'owner' ORDER BY m.created_at, idn.id LIMIT 1) AS owner_email
                  FROM domain_privacy_changes c JOIN domains d ON d.id = c.domain_id
@@ -330,6 +331,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         $tld = $dot === false ? $name : substr($name, $dot + 1);
         $registrar = Row::string($row, 'registrar');
         $succeeded = self::optional($row, 'succeeded_privacy');
+        $existing = Row::string($row, 'source') === OwnedDomain::EXISTING;
         // PV-122: the registry first, then the newest succeeded change, then what registration sent.
         $privacy = match (true) {
             WhoisPrivacy::byRegistry($tld) => WhoisPrivacy::Private,
@@ -352,7 +354,7 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
         return new OwnedDomain(
             Row::string($row, 'id'),
             Row::string($row, 'account_id'),
-            Row::string($row, 'order_id'),
+            self::optional($row, 'order_id'),
             $name,
             $registrar,
             Row::int($row, 'simulated') === 1,
@@ -387,6 +389,9 @@ final readonly class MysqlDomainPrivacyStore implements DomainPrivacyStore
                 self::time(Row::string($row, 'cc_at')),
             ),
             RegistrantVerificationView::of(self::optional($row, 'verification'), self::time(Row::string($row, 'verification_by'))),
+            $existing,
+            ($linkedAt = self::optional($row, 'staff_linked_at')) === null ? null : self::time($linkedAt),
+            !$existing || WhoisPrivacy::byRegistry($tld) || $succeeded !== null,
         );
     }
 

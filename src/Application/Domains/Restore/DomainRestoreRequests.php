@@ -67,7 +67,7 @@ final readonly class DomainRestoreRequests
             // PV-233: the domain id only.
             $this->audit->record(AuditEventType::DOMAIN_RESTORE_REQUESTED, AuditEvent::SUCCESS, $client, $identityId, $accountId, ['domain' => $domain->id]);
             // PV-231: best effort; the row stays even if the alert is lost.
-            $this->alerts->restoreRequested($domain->orderId);
+            $this->alerts->restoreRequested($domain->alertSubject());
         }
         $fresh = $this->domains->find($accountId, $domainId) ?? throw new DomainRestoreRefused(DomainRestoreRefused::NOT_FOUND);
 

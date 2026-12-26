@@ -19,7 +19,8 @@ final readonly class MysqlProvisioningAlertStore implements ProvisioningAlertSto
 
     public function orderNumber(string $orderId): ?string
     {
-        $rows = $this->repository->fetchAll('SELECT number FROM orders WHERE id = :id', ['id' => $orderId]);
+        // ED-16: a domain without an order stands for itself, by name.
+        $rows = $this->repository->fetchAll('SELECT number FROM orders WHERE id = :id UNION ALL SELECT name FROM domains WHERE id = :domain AND order_id IS NULL', ['id' => $orderId, 'domain' => $orderId]);
 
         return $rows === [] ? null : Row::string($rows[0], 'number');
     }
