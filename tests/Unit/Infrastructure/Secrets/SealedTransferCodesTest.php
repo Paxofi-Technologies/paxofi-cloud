@@ -26,7 +26,7 @@ final class SealedTransferCodesTest extends TestCase
         self::assertNull($web->open($sealed, 'alice-shop.com'), 'the web tier holds no key that opens it');
         self::assertSame(self::CODE, $worker->open($sealed, 'alice-shop.com'));
         self::assertNull($worker->open($sealed, 'bob-shop.com'), 'PV-T129: bound to its domain');
-        self::assertNull($worker->open('A' . substr($sealed, 1), 'alice-shop.com'), 'tampered');
+        self::assertNull($worker->open(($sealed[0] === 'A' ? 'B' : 'A') . substr($sealed, 1), 'alice-shop.com'), 'tampered');
     }
 
     public function testACodeSealedToAnotherKeyIsRefused(): void
