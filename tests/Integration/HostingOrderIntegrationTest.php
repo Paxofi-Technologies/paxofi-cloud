@@ -112,7 +112,7 @@ final class HostingOrderIntegrationTest extends IntegrationTestCase
         $id = $this->place('shop-test.com');
         $order = $this->orders->find(self::ALICE, $id);
         self::assertNotNull($order);
-        self::assertSame([null, ['plan' => 'Starter', 'cycle' => 'annual']], array_column($order['lines'], 'hosting'));
+        self::assertSame([null, ['plan' => 'Starter', 'cycle' => 'annual', 'change' => false]], array_column($order['lines'], 'hosting'));
         self::assertSame([1, 0], array_column($order['lines'], 'years'));
         self::assertSame(3_923_750, $order['total']);
         self::assertSame('Web hosting: Starter for shop-test.com (1 year)', $this->orders->invoiceForOrder(self::ALICE, $id)['lines'][1]['description'] ?? null);
