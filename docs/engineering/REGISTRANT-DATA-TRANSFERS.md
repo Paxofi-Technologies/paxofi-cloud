@@ -17,7 +17,7 @@ Transfers in and owner contact changes stay switched off in production until all
 | **Basis for sending it outside Nigeria** | Data-processing terms with each registrar that bind it to safeguards (NDPA 2023, Part VIII on cross-border transfers). Where those terms do not cover a transfer, the transfer is necessary to perform the contract with the customer, one of the bases Part VIII allows. Counsel to confirm the exact sections. |
 | **Minimising** | Only the fields above; nothing goes to a registrar that does not hold the domain. Free WHOIS privacy is offered wherever the registrar supports it (PV-111), so the details are kept out of public lookups. |
 | **Retention** | The registrar and the registry keep the contact as long as the domain is registered and for the period their own rules (and ICANN's) require. We keep our copy as long as the account is open (Privacy Policy section 7). |
-| **Telling the customer** | Privacy Policy section 5 (version 2026-12-22), and a short notice on checkout, on transfer in and on the owner contact form (PV-357). |
+| **Telling the customer** | Privacy Policy section 5 (version 2026-12-26), and a short notice with a tick box the customer must tick (PV-383) on checkout, on transfer in and on the owner contact form (PV-357). |
 
 ## Registrars
 
@@ -26,7 +26,7 @@ ConnectReseller was dropped on 20 Dec 2026 and receives nothing.
 
 | Registrar | Country (to confirm) | Data-processing terms | Where they are | Confirmed by | Date |
 |---|---|---|---|---|---|
-| domainnameapi | Turkey | To confirm | Reseller agreement / data-processing addendum | | |
+| domainnameapi | Turkey and the United Kingdom | To confirm: its GDPR Policy says resellers must accept its "Reseller Data Processing Agreement", not found on its public pages | GDPR Policy (names APINAME LTD, UK) and Reseller Agreement (names Atakonline Domain Hosting Internet and Information Technologies LTD), both read 26 Dec 2026; ask which company our contract is with | | |
 | namecheap | United States | To confirm | Registration agreement and privacy policy, or a reseller data-processing addendum | | |
 | dynadot | United States | To confirm | Reseller agreement / data-processing addendum | | |
 | spaceship | United States | To confirm | Reseller agreement / data-processing addendum | | |
@@ -38,5 +38,6 @@ When a registrar's terms are confirmed, replace "To confirm" with the document's
 
 - [ ] Counsel confirms the countries, the lawful basis and the Part VIII basis above.
 - [x] Counsel approves Privacy Policy version 2026-12-22; the CEO records it on the pull request and sets `LEGAL_TEXT_APPROVED` back to true. (CEO confirmed counsel's approval in chat, 23 Dec 2026; PR #305.)
+- [ ] Counsel approves Privacy Policy version 2026-12-26 (the agreement tick, ICANN and data escrow, United Kingdom; PV-384) and confirms the tick's wording; the CEO records it and `LEGAL_TEXT_APPROVED` goes back to true.
 - [ ] Data-processing terms recorded for every registrar above.
 - [ ] Only then: the transfer-in and "Owner contact changes" switches may be turned on in production.

@@ -82,7 +82,7 @@ final class DomainContactsTest extends TestCase
      */
     private static function input(array $contact = [], string $domain = self::DOMAIN): array
     {
-        return ['domain_id' => $domain, 'contact' => $contact + DomainContactTest::valid()];
+        return ['domain_id' => $domain, 'contact' => $contact + DomainContactTest::valid(), 'contact_consent' => true];
     }
 
     /** @param array<array-key, mixed> $input */
@@ -117,7 +117,7 @@ final class DomainContactsTest extends TestCase
 
         $event = $this->audit->events[0];
         self::assertSame(AuditEventType::DOMAIN_CONTACT_CHANGE_REQUESTED, $event->type);
-        self::assertSame(['actor', 'domain', 'change', 'email_changed'], array_keys($event->details), 'PV-327: never the contact');
+        self::assertSame(['actor', 'domain', 'change', 'email_changed', 'contact_consent'], array_keys($event->details), 'PV-327: never the contact');
         self::assertStringNotContainsString('new@example.ng', json_encode($this->audit->events, JSON_THROW_ON_ERROR));
         self::assertSame([EmailTemplates::SECURITY_CHANGE], array_column($this->outbox->queued, 'template'));
         self::assertSame('domain_contact_changed', $this->outbox->queued[0]['parameters']['change'] ?? null);
@@ -163,6 +163,9 @@ final class DomainContactsTest extends TestCase
         self::assertStringNotContainsString('secret-typo', json_encode([$e->errors, $this->audit->events], JSON_THROW_ON_ERROR));
         self::assertSame(DomainContactsRefused::MALFORMED, $this->refusal(['domain_id' => self::DOMAIN])->reason);
         self::assertSame(DomainContactsRefused::MALFORMED, $this->refusal(self::input() + ['extra' => 1])->reason);
+        self::assertSame(DomainContactsRefused::MALFORMED, $this->refusal(['contact_consent' => 'yes'] + self::input())->reason);
+        self::assertSame(DomainContactsRefused::CONTACT_CONSENT_REQUIRED, $this->refusal(array_diff_key(self::input(), ['contact_consent' => true]))->reason, 'PV-383: left out is not agreed');
+        self::assertSame([], $this->store->changes);
     }
 
     public function testOtherAccountsNgNamesAndUnconfirmedRegistrarsAreRefused(): void

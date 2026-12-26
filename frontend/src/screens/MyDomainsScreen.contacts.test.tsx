@@ -91,11 +91,14 @@ describe('MyDomainsScreen owner contact (THREAT-MODEL-PROVISIONING.md §4.38, PV
     await user.type(within(dialog).getByLabelText(/^Email address/), 'new@example.org');
     await user.type(within(dialog).getByLabelText(/^Password/), 'secret pass');
     await user.type(within(dialog).getByLabelText(/^Verification code/), '123456');
+    expect(within(dialog).getByRole('button', { name: 'Change contact' })).toBeDisabled();
+    await user.click(within(dialog).getByLabelText(/contact details are shared with the registrar/));
     await user.click(within(dialog).getByRole('button', { name: 'Change contact' }));
 
     expect(posted).toEqual([
       {
         body: {
+          contact_consent: true,
           domain_id: COM,
           contact: {
             full_name: 'Ada Obi',
@@ -133,6 +136,7 @@ describe('MyDomainsScreen owner contact (THREAT-MODEL-PROVISIONING.md §4.38, PV
     await user.clear(within(dialog).getByLabelText(/^City/));
     await user.type(within(dialog).getByLabelText(/^City/), 'Ikeja');
     await user.type(within(dialog).getByLabelText(/^Password/), 'pw');
+    await user.click(within(dialog).getByLabelText(/contact details are shared with the registrar/));
     await user.click(within(dialog).getByRole('button', { name: 'Change contact' }));
     expect(await within(dialog).findByText('Enter an email address like name@example.com.')).toBeInTheDocument();
 

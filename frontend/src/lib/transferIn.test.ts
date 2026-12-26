@@ -79,10 +79,10 @@ describe('transfer in (THREAT-MODEL-PROVISIONING.md PV-258 to PV-270)', () => {
           : json(409, { code: 'transfer_pending' }),
       );
     }) as unknown as typeof fetch;
-    const order = { domain: 'moving.com', authCode: 'Ab1!x9yz', privacy: 'private' as const, publicConsent: false, acceptTerms: true };
+    const order = { domain: 'moving.com', authCode: 'Ab1!x9yz', privacy: 'private' as const, publicConsent: false, acceptTerms: true, contactConsent: true };
 
     expect(await placeTransfer(order, 'k'.repeat(32), 'csrf-1', fetchImpl)).toEqual({ kind: 'ok', orderId: 'c'.repeat(32), orderNumber: 'PXO-2026-000020', invoiceNumber: 'PXC-2026-000020' });
-    expect(calls[0]?.body).toEqual({ domain: 'moving.com', auth_code: 'Ab1!x9yz', privacy: 'private', public_consent: false, accept_terms: true });
+    expect(calls[0]?.body).toEqual({ domain: 'moving.com', auth_code: 'Ab1!x9yz', privacy: 'private', public_consent: false, accept_terms: true, contact_consent: true });
     expect(calls[0]?.headers['Idempotency-Key']).toBe('k'.repeat(32));
     expect(calls[0]?.headers['X-CSRF-Token']).toBe('csrf-1');
 

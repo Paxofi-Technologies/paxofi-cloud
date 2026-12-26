@@ -126,6 +126,7 @@ final readonly class DomainTransferIn
         bool $acceptTerms,
         string $idempotencyKey,
         ClientContext $client,
+        bool $contactConsent = false,
     ): array {
         if (preg_match(self::KEY, $idempotencyKey) !== 1) {
             throw new DomainTransferInRefused(DomainTransferInRefused::KEY_INVALID);
@@ -145,6 +146,10 @@ final readonly class DomainTransferIn
         }
         if (!$acceptTerms) {
             throw new DomainTransferInRefused(DomainTransferInRefused::TERMS_REQUIRED);
+        }
+        // PV-383: the contact goes to the new registrar and the registry.
+        if (!$contactConsent) {
+            throw new DomainTransferInRefused(DomainTransferInRefused::CONTACT_CONSENT_REQUIRED);
         }
         if ($privacy === WhoisPrivacy::Public && !$publicConsent) {
             throw new DomainTransferInRefused(DomainTransferInRefused::CONSENT_REQUIRED);
@@ -249,6 +254,7 @@ final readonly class DomainTransferIn
             'currency' => strtolower($billing->currency->value),
             'flagged' => true,
             'kind' => 'domain_transfer_in',
+            'contact_consent' => true,
         ]);
 
         return ['order_id' => $order->orderId, 'order_number' => $numbers['order_number'], 'invoice_number' => $numbers['invoice_number'], 'replayed' => false];

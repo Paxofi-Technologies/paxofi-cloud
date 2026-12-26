@@ -9,6 +9,8 @@ final class DomainContactsRefused extends \RuntimeException
 {
     public const string MALFORMED = 'malformed_request';
     public const string INVALID = 'validation_failed';
+    /** PV-383: no agreement to the new details going to the registrar and registry. */
+    public const string CONTACT_CONSENT_REQUIRED = 'contact_consent_required';
     /** PV-322: viewers, billing and technical members cannot. */
     public const string NOT_ALLOWED = 'owner_or_admin_only';
     /** PV-323, T-70: the account owner's sign-in email changed in the last 48 hours. */

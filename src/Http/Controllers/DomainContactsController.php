@@ -24,7 +24,7 @@ use PaxofiCloud\Http\RequestId;
 /**
  * A domain's registrant contact (THREAT-MODEL-PROVISIONING.md §4.38):
  *   GET  /api/v1/domains/contact?domain_id=        the contact we last sent and the newest change (PV-327)
- *   POST /api/v1/domains/contact {domain_id, contact} change it, after a step-up (PV-322 to PV-325)
+ *   POST /api/v1/domains/contact {domain_id, contact, contact_consent} change it, after a step-up (PV-322 to PV-325)
  * A refusal carries a fixed code and, for a bad field, its plain message; never a value.
  */
 final readonly class DomainContactsController

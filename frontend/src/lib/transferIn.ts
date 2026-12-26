@@ -65,6 +65,7 @@ export const TRANSFER_ERRORS: Readonly<Record<string, string>> = {
   transfer_unavailable: 'We cannot take a transfer of this domain online yet. Contact support and we will help.',
   already_with_us: 'This domain is already in your account.',
   transfer_pending: 'A transfer of this domain is already waiting. Pay its invoice in Billing, or wait for it to finish.',
+  contact_consent_required: 'Please agree to sharing the contact details. If you do not see the tick box, reload the page.',
   terms_not_accepted: 'Please accept the Terms of Service.',
   whois_consent_required: 'Tick the statement to agree to publish your contact details, or keep them private.',
   whois_privacy_unavailable: 'Privacy is not available for this extension, so the domain can only be transferred with public contact details.',
@@ -170,13 +171,15 @@ export interface TransferOrder {
   privacy: Privacy;
   publicConsent: boolean;
   acceptTerms: boolean;
+  /** PV-383 */
+  contactConsent: boolean;
 }
 
 /** PV-258: one key per dialog, so a second click replays the same order. The code is sent once and not kept. */
 export async function placeTransfer(order: TransferOrder, idempotencyKey: string, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<TransferResult> {
   const result = await postJson(
     '/api/v1/domains/transfer-in',
-    { domain: order.domain, auth_code: order.authCode, privacy: order.privacy, public_consent: order.publicConsent, accept_terms: order.acceptTerms },
+    { domain: order.domain, auth_code: order.authCode, privacy: order.privacy, public_consent: order.publicConsent, accept_terms: order.acceptTerms, contact_consent: order.contactConsent },
     fetchImpl,
     { 'X-CSRF-Token': csrfToken, 'Idempotency-Key': idempotencyKey },
   );

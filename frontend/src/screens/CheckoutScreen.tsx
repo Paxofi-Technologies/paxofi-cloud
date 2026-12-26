@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, RegistrantDataNotice } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, RegistrantDataConsent } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatRate } from '../lib/billing';
 import { fetchCart, removeFromCart } from '../lib/cart';
@@ -38,6 +38,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [terms, setTerms] = useState(false);
+  const [contactConsent, setContactConsent] = useState(false);
   const [confirmCountry, setConfirmCountry] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState<{ orderNumber: string; invoiceNumber: string } | null>(null);
@@ -103,7 +104,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
   async function submit() {
     if (!review) return;
     setPlacing(true);
-    const result = await placeOrder(review.id, terms, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl, {
+    const result = await placeOrder(review.id, terms, contactConsent, review.confirmBillingCountry ? confirmCountry : null, key.current, csrfToken, fetchImpl, {
       publicDomains,
       consent: publishConsent,
     });
@@ -267,7 +268,6 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
           <p className="pc-small pc-muted">
             WHOIS privacy is free. With it, the public WHOIS shows the registrar&apos;s privacy service instead of your name, address, email and phone.
           </p>
-          <RegistrantDataNotice />
 
           {review.status === 'ready' && !review.blocked && (
             <div className="pc-stack">
@@ -285,13 +285,14 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                   onChange={(e) => setPublishConsent(e.target.checked)}
                 />
               )}
+              <RegistrantDataConsent checked={contactConsent} onChange={setContactConsent} />
               <Checkbox
                 label={`I agree to the PaxofiCloud Terms of Service (version ${review.termsVersion}).`}
                 checked={terms}
                 onChange={(e) => setTerms(e.target.checked)}
               />
               <div className="pc-row">
-                <Button onClick={() => void submit()} disabled={placing || !terms || (review.confirmBillingCountry && !confirmCountry) || (publicDomains.length > 0 && !publishConsent)}
+                <Button onClick={() => void submit()} disabled={placing || !terms || !contactConsent || (review.confirmBillingCountry && !confirmCountry) || (publicDomains.length > 0 && !publishConsent)}
                 >
                   {placing ? 'Placing order…' : `Place order · ${money(review.total)}`}
                 </Button>
