@@ -6,11 +6,18 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaimWorker;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainLinker;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainMatcher;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
+use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainMatchStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
@@ -26,6 +33,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
+use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
 use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
@@ -1002,29 +1010,34 @@ final readonly class CliProvider implements Provider
                 }
 
                 $circuit = new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class));
+                $db = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+                $clock = new SystemClock();
+                $outbox = Resolve::get($c, EmailOutbox::class);
+                $logger = Resolve::get($c, Logger::class);
+                $shared = new MysqlSharedEmailStore($db[0], $db[1]);
+                $reads = new ExistingDomainReads($readers, $listers, $circuit, $appEnv, $logger);
+                // ED-3: derived from the worker's own key ring; a new active key makes every owner be read again.
+                $ring = KeyRing::fromProcessEnvironment();
+                $hash = new OwnerEmailHash($ring->activeKeyId, $ring->activeKey());
 
                 return new ExistingDomainSync(
-                    new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    new MysqlExistingDomainStore(...$db),
                     $listers,
                     $circuit,
                     $audit,
-                    new SystemClock(),
+                    $clock,
                     static function (int $milliseconds): void {
                         usleep($milliseconds * 1000);
                     },
                     $appEnv,
-                    Resolve::get($c, Logger::class),
-                    new ExistingDomainLinker(
-                        new MysqlDomainAssignmentStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
-                        $readers,
-                        $listers,
-                        $circuit,
-                        Resolve::get($c, EmailOutbox::class),
-                        $audit,
-                        new SystemClock(),
-                        $appEnv,
-                        Resolve::get($c, Logger::class),
-                    ),
+                    $logger,
+                    [
+                        // A customer is at the screen, then staff, then nobody.
+                        new ExistingDomainClaimWorker(new MysqlDomainClaimStore(...$db), $shared, $reads, $hash, new Argon2idPasswordHasher(), $outbox, $audit, $clock),
+                        new ExistingDomainLinker(new MysqlDomainAssignmentStore(...$db), $reads, $outbox, $audit, $clock),
+                        new ExistingDomainMatcher(new MysqlDomainMatchStore(...$db), $shared, $reads, $hash, Resolve::get($c, SwitchReader::class), $outbox, $audit, $clock),
+                    ],
+                    $hash,
                 );
             }));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments

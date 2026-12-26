@@ -24,6 +24,9 @@ final class ExistingDomainRefused extends \RuntimeException
     /** ED-18: an order or a change for the domain is open, or it is on abuse hold. */
     public const string BUSY = 'domain_busy';
 
+    /** ED-9: the address is on the shared list already. */
+    public const string ALREADY_SHARED = 'already_shared';
+
     /** @param self::* $reason */
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

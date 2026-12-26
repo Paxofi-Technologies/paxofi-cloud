@@ -148,6 +148,15 @@ final class AuditEventType
     public const string EXISTING_DOMAIN_LINKED = 'existing_domains.linked';
     public const string EXISTING_DOMAIN_LINK_FAILED = 'existing_domains.link_failed';
     public const string EXISTING_DOMAIN_UNLINKED = 'existing_domains.unlinked';
+    /** ED-8: linked by the owner's confirmed email. */
+    public const string EXISTING_DOMAIN_MATCHED = 'existing_domains.matched';
+    public const string EXISTING_DOMAIN_CLAIM_REQUESTED = 'existing_domains.claim_requested';
+    public const string EXISTING_DOMAIN_CLAIM_CODE_SENT = 'existing_domains.claim_code_sent';
+    public const string EXISTING_DOMAIN_CLAIM_CONFIRMED = 'existing_domains.claim_confirmed';
+    public const string EXISTING_DOMAIN_CLAIM_REFUSED = 'existing_domains.claim_refused';
+    /** ED-10: linked after the code. */
+    public const string EXISTING_DOMAIN_CLAIMED = 'existing_domains.claimed';
+    public const string EXISTING_DOMAIN_SHARED_EMAILS_CHANGED = 'existing_domains.shared_emails_changed';
     public const string EXISTING_DOMAIN_CHANGE_REFUSED = 'existing_domains.change_refused';
     public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
     public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';

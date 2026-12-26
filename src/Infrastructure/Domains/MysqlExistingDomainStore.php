@@ -122,12 +122,24 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
         return array_slice($due, 0, max(1, $limit));
     }
 
-    public function saveOwner(string $id, ?string $hint, \DateTimeImmutable $at, \DateTimeImmutable $dueAgain): void
+    public function saveOwner(string $id, ?string $hint, ?string $hash, ?string $keyId, ?string $lookup, \DateTimeImmutable $at, \DateTimeImmutable $dueAgain): void
     {
         $this->connection->execute(
-            'UPDATE registrar_domains SET owner_hint = :hint, owner_read_at = :at, owner_due_at = :due WHERE id = :id',
-            ['hint' => $hint, 'at' => self::utc($at), 'due' => self::utc($dueAgain), 'id' => $id],
+            "UPDATE registrar_domains SET owner_hint = :hint, owner_hash = :hash, owner_key = :key, owner_read_at = :at, owner_due_at = :due,
+                match_due_at = CASE WHEN EXISTS (SELECT 1 FROM identities i WHERE i.email_lookup = :lookup AND i.status = 'active' AND i.verified_at IS NOT NULL) THEN :match_due END
+             WHERE id = :id",
+            ['hint' => $hint, 'hash' => $hash, 'key' => $keyId, 'at' => self::utc($at), 'due' => self::utc($dueAgain), 'lookup' => $lookup, 'match_due' => self::utc($at), 'id' => $id],
         );
+    }
+
+    public function ownersWithoutKey(array $registrars, string $keyId, \DateTimeImmutable $now): void
+    {
+        foreach ($registrars as $registrar) {
+            $this->connection->execute(
+                'UPDATE registrar_domains SET owner_due_at = :now WHERE registrar = :registrar AND owner_read_at IS NOT NULL AND (owner_key IS NULL OR owner_key <> :key)',
+                ['now' => self::utc($now), 'registrar' => $registrar, 'key' => $keyId],
+            );
+        }
     }
 
     public function ownerFailed(string $id, \DateTimeImmutable $dueAgain): void
@@ -137,9 +149,9 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
 
     public function counts(): array
     {
-        $counts = ['waiting' => 0, 'hidden' => 0, 'gone' => 0, 'with_email' => 0, 'already_here' => 0];
+        $counts = ['waiting' => 0, 'hidden' => 0, 'gone' => 0, 'with_email' => 0, 'already_here' => 0, 'matched' => 0];
         $rows = $this->repository->fetchAll(
-            'SELECT ' . self::STATE . ' AS state, ' . self::HERE . ' AS here, COUNT(*) AS n, COUNT(r.owner_hint) AS emails FROM registrar_domains r GROUP BY state, here',
+            'SELECT ' . self::STATE . ' AS state, ' . self::HERE . ' AS here, COUNT(*) AS n, COUNT(r.owner_hint) AS emails, COUNT(r.match_due_at) AS matched FROM registrar_domains r GROUP BY state, here',
         );
         foreach ($rows as $row) {
             $state = Row::string($row, 'state');
@@ -148,6 +160,7 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
             } elseif ($state === 'waiting') {
                 $counts['waiting'] = Row::int($row, 'n');
                 $counts['with_email'] = Row::int($row, 'emails');
+                $counts['matched'] = Row::int($row, 'matched');
             } elseif ($state === 'hidden' || $state === 'gone') {
                 $counts[$state] = Row::int($row, 'n');
             }
@@ -166,8 +179,9 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
             'expires_at' => self::time($row, 'expires_at'),
             'owner_hint' => is_string($row['owner_hint'] ?? null) ? $row['owner_hint'] : null,
             'owner_read' => ($row['owner_read_at'] ?? null) !== null,
+            'matched' => ($row['match_due_at'] ?? null) !== null,
         ], $this->repository->fetchAll(
-            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at FROM registrar_domains r
+            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at, r.match_due_at FROM registrar_domains r
              WHERE ' . self::STATE . ' = :state AND (:any = 1 OR r.registrar = :registrar) AND r.name LIKE :text AND NOT ' . self::HERE . '
              ORDER BY r.name, r.registrar LIMIT ' . max(1, min(500, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.

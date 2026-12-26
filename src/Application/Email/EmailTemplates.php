@@ -89,6 +89,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_ABUSE_HOLD = 'domain-abuse-hold';
     /** THREAT-MODEL-EXISTING-DOMAINS.md ED-12, ED-18: staff linked a domain to an account, or took it out. */
     public const string DOMAIN_LINKED = 'domain-linked';
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-10: to the owner's email at the registrar. */
+    public const string DOMAIN_CLAIM_CODE = 'domain-claim-code';
     /** PV-339: the hold categories in plain words; never the reporter or the evidence. */
     public const array ABUSE_CATEGORIES = [
         'phishing' => 'phishing',
@@ -213,7 +215,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -249,6 +251,7 @@ final readonly class EmailTemplates
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_LINKED => $this->domainLinked($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_CLAIM_CODE => $this->domainClaimCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_ABUSE_HOLD => $this->domainAbuseHold($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_VERIFICATION_REMINDER => $this->domainVerificationReminder($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
@@ -2071,7 +2074,8 @@ final readonly class EmailTemplates
         if (!DomainNames::isValid($domain)) {
             throw new \InvalidArgumentException('Unreadable domain link email.');
         }
-        $until = ($parameters['to'] ?? '') === 'removed' ? '' : self::time($parameters['held_until'] ?? '');
+        // ED-12: only a link by staff is held.
+        $until = in_array($parameters['to'] ?? '', ['account', 'registrant'], true) ? self::time($parameters['held_until'] ?? '') : '';
         [$subject, $lead, $footer] = match ($parameters['to'] ?? '') {
             'account' => [
                 "{$domain} is now in your {$this->productName} account",
@@ -2082,6 +2086,21 @@ final readonly class EmailTemplates
                 "{$domain} was added to a {$this->productName} account",
                 "You are getting this because your email address is the owner contact of {$domain}, a domain registered through Paxofi. Our team checked who it belongs to and added it to a {$this->productName} account, where it can be renewed and managed. Nothing about the domain itself has changed.",
                 "If you did this or know who did, there is nothing to do. If this was not you, contact our support team before {$until} and quote the domain name: until then the domain cannot be unlocked, transferred away or given new contact details.",
+            ],
+            'matched' => [
+                "{$domain} is now in your {$this->productName} account",
+                "You already have {$domain} with Paxofi, and its owner email is the one you confirmed, so we have added it to your account. From now on you see when it expires, renew it and pay for it there, under My domains. Nothing about the domain itself has changed: your website and email keep working as before. Automatic renewal is off until you turn it on.",
+                'If this domain is not yours, contact our support team and quote the domain name.',
+            ],
+            'claimed' => [
+                "{$domain} is now in your {$this->productName} account",
+                "You entered the code we sent to the owner of {$domain}, so we have added it to your account. From now on you see when it expires, renew it and pay for it there, under My domains. Nothing about the domain itself has changed: your website and email keep working as before. Automatic renewal is off until you turn it on.",
+                'If you did not ask for this, contact our support team straight away and quote the domain name.',
+            ],
+            'claimed_registrant' => [
+                "{$domain} was added to a {$this->productName} account",
+                "You are getting this because your email address is the owner contact of {$domain}, a domain registered through Paxofi. Someone entered the code we sent to this address, so we added the domain to their {$this->productName} account, where it can be renewed and managed. Nothing about the domain itself has changed.",
+                'If you gave them the code, there is nothing to do. If this was not you, contact our support team straight away and quote the domain name.',
             ],
             'removed' => [
                 "{$domain} was removed from your {$this->productName} account",
@@ -2114,6 +2133,35 @@ final readonly class EmailTemplates
             $footer,
             ['Domain' => $domain],
         ), self::DOMAIN_LINKED, $key);
+    }
+
+    /**
+     * ED-10: the code goes to the owner's address, never to the customer who asked, and does not say who that is.
+     *
+     * @param array<string, string> $parameters domain, code
+     */
+    private function domainClaimCode(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $code = $parameters['code'] ?? '';
+        if (!DomainNames::isValid($domain) || preg_match('/^\d{6}$/D', $code) !== 1) {
+            throw new \InvalidArgumentException('Unreadable domain claim email.');
+        }
+        $subject = "Your code to add {$domain} to {$this->productName}";
+        $lead = "Someone asked to add {$domain}, which is registered through Paxofi, to their {$this->productName} account. You are getting this because your email address is the owner contact of that domain. If it was you, type this code on the page where you asked:";
+        $warning = 'The code works for 15 minutes. Whoever types it can manage the domain, so never give it to anyone you do not trust with it; our team never asks for it. If this was not you, ignore this email and nothing happens.';
+        $text = "Hi {$name},\n\n{$lead}\n\n{$code}\n\n{$warning}\n\n{$this->productName}\n";
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            '',
+            '',
+            $warning,
+            ['Domain' => $domain],
+            $code,
+        ), self::DOMAIN_CLAIM_CODE, $key);
     }
 
     private static function ip(string $value): string

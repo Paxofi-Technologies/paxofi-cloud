@@ -18,6 +18,7 @@ const REFUSED: Record<string, string> = {
   customer_not_ready: 'This customer has not confirmed their email yet, so they cannot be given a domain.',
   domain_unavailable: 'This domain cannot be used now: it is hidden, not active, or no longer where it was. Refresh the page.',
   domain_busy: 'Something is still open for this domain: an unpaid or running renewal, a change on its way to the registrar, or an abuse hold. Finish that first.',
+  already_shared: 'This email is on the list already.',
   not_found: 'Someone else already decided this. Refresh the page.',
   invalid: 'Some values are not accepted. Check them and try again.',
 };
@@ -51,7 +52,7 @@ function refusal(result: ApiResult): string {
   return (result.kind === 'rejected' ? REFUSED[result.code] : undefined) ?? 'That did not work. Try again.';
 }
 
-interface Common {
+export interface Common {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
   onSaved: (text: string) => void;
@@ -104,7 +105,7 @@ export function AddDomain({ registrars, checks, busy, onAdd }: { registrars: str
   );
 }
 
-function CodeForm({ label, danger = false, ready, send, onClose, children }: { label: string; danger?: boolean; ready: () => string | null; send: (code: string) => Promise<ApiResult>; onClose: () => void; children?: ReactNode }) {
+export function CodeForm({ label, danger = false, ready, send, onClose, children }: { label: string; danger?: boolean; ready: () => string | null; send: (code: string) => Promise<ApiResult>; onClose: () => void; children?: ReactNode }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

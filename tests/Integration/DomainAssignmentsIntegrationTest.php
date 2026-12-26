@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -106,8 +108,8 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
         $directory->add(self::SUPPORT, 'active', StaffRole::Support);
         $trail = AuditFixtures::trail($this->audit);
         $authorizer = new StaffAuthorizer($directory, $trail);
-        $this->assignments = new DomainAssignments($authorizer, $this->store, new ScriptedRateLimiter(), static fn (string $staffId, string $code): bool => $code === self::CODE, $this->outbox, $trail, $this->clock);
-        $this->admin = new ExistingDomainsAdmin($authorizer, $this->entries, $this->store, new ScriptedRateLimiter(), $trail, $this->clock, true);
+        $this->assignments = new DomainAssignments($authorizer, $this->store, new ScriptedRateLimiter(), static fn (string $staffId, string $code): bool => $code === self::CODE, $this->outbox, $trail, $this->clock, new MysqlSharedEmailStore($this->connection, $this->repository));
+        $this->admin = new ExistingDomainsAdmin($authorizer, $this->entries, $this->store, new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($this->connection, $this->repository));
 
         $pdo = self::pdo();
         foreach ([[self::ADA, self::ADA_ID, 'ada@example.ng', 'Ada Obi', true], [self::BOB, 'd0000000000000000000000000000002', 'bob@example.ng', 'Bob 100% Ltd', false]] as [$account, $identity, $email, $name, $verified]) {
@@ -120,7 +122,7 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
 
     private function linker(ScriptedDomainReader|SimulatedRegistrar $reader, ?ScriptedDomainLister $lister = null, string $appEnv = 'testing', ?RecordingCircuit $circuit = null): ExistingDomainLinker
     {
-        return new ExistingDomainLinker($this->store, [$reader], $lister === null ? [] : [$lister], $circuit ?? new RecordingCircuit(), $this->outbox, AuditFixtures::trail($this->audit), $this->clock, $appEnv);
+        return new ExistingDomainLinker($this->store, new ExistingDomainReads([$reader], $lister === null ? [] : [$lister], $circuit ?? new RecordingCircuit(), $appEnv), $this->outbox, AuditFixtures::trail($this->audit), $this->clock);
     }
 
     /** Puts a domain in the list the way staff do, by its name. */
@@ -465,5 +467,30 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
         $this->decide($this->propose($entry));
         self::assertSame(1, $this->linker(new ScriptedDomainReader('dynadot'))->runOnce());
         self::assertCount(1, $this->domains->forAccount(self::ADA, 10, 0));
+    }
+
+    /** ED-9, ED-21. */
+    public function testStaffKeepTheListOfSharedEmailsWithAFreshCode(): void
+    {
+        $client = AuditFixtures::client();
+        $change = fn (string $address, bool $shared, string $staff = self::ONE, string $code = self::CODE): string => self::refusal(
+            fn () => $this->assignments->sharedEmail($staff, $client, ['address' => $address, 'shared' => $shared, 'code' => $code]),
+        );
+        self::assertSame(['denied', 'step_up_failed', 'invalid', 'invalid', 'invalid', 'accepted', 'accepted', 'already_shared', 'not_found'], [
+            $change('info@paxofi.example', true, self::SUPPORT),
+            $change('info@paxofi.example', true, self::ONE, '000000'),
+            $change('paxofi.example', true),
+            $change('@', true),
+            $change('two@a.com b@c.com', true),
+            $change(' Info@Paxofi.example ', true),
+            $change('@paxofi.example', true),
+            $change('info@paxofi.example', true),
+            $change('other@paxofi.example', false),
+        ]);
+        self::assertSame(['@paxofi.example', 'info@paxofi.example'], $this->admin->overview(self::ONE, $client, [])['shared_emails']);
+        self::assertSame([], $this->admin->overview(self::SUPPORT, $client, [])['shared_emails']);
+        self::assertSame('accepted', $change('info@paxofi.example', false));
+        self::assertSame(['@paxofi.example'], $this->admin->overview(self::ONE, $client, [])['shared_emails']);
+        self::assertStringNotContainsString('paxofi.example', json_encode(array_map(static fn ($e): array => $e->details, $this->audit->events), JSON_THROW_ON_ERROR));
     }
 }

@@ -23,6 +23,7 @@ import {
 } from '../lib/myDomains';
 import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { ContactDialog } from './ContactDialog';
+import { ExistingDomainDialog } from './ExistingDomainDialog';
 import { NameServersDialog } from './NameServersDialog';
 import { contactChangeOpen } from '../lib/domainContacts';
 import { DnsDialog } from './DnsDialog';
@@ -123,6 +124,7 @@ export function MyDomainsScreen({
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [existingOpen, setExistingOpen] = useState(false);
   const [transfers, setTransfers] = useState<TransferItem[] | null>(null);
 
   useEffect(() => {
@@ -252,11 +254,18 @@ export function MyDomainsScreen({
           <h1>My domains</h1>
           <p className="pc-muted">Your registered domains, their name servers, and whether your contact details are hidden from the public WHOIS directory.</p>
         </div>
-        {canRenew && (
-          <div>
-            <Button variant="secondary" onClick={() => setTransferOpen(true)}>
-              Transfer a domain to us
-            </Button>
+        {(canManage || canRenew) && (
+          <div className="pc-row">
+            {canManage && (
+              <Button variant="secondary" onClick={() => setExistingOpen(true)}>
+                Add my existing domain
+              </Button>
+            )}
+            {canRenew && (
+              <Button variant="secondary" onClick={() => setTransferOpen(true)}>
+                Transfer a domain to us
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -673,6 +682,16 @@ export function MyDomainsScreen({
           </div>
         )}
       </Modal>
+      <ExistingDomainDialog
+        open={existingOpen}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={() => setExistingOpen(false)}
+        onConfirmed={(name) => {
+          setExistingOpen(false);
+          setNotice(`Thank you. We are adding ${name} to your account. It appears here within a few minutes; refresh the page to see it. We will email you too.`);
+        }}
+      />
       <TransferInDialog
         open={transferOpen}
         csrfToken={csrfToken}

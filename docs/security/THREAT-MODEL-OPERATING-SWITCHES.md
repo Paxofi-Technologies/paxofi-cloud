@@ -67,6 +67,7 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-18 | **Unreadable is Paused.** If the settings cannot be read, every registrar is Paused: nothing new is sold and paid orders wait (OS-5). A registrar with no row is Off. The same 30-second cache applies (OS-9). An unknown stored value cannot exist (database ENUM), and would be read as Paused. |
 | OS-19 | **Starting settings** (CEO decision, 24 Dec 2026), set by the migration: DomainNameAPI On; go54 On for Nigerian extensions and On for all others; Namecheap, Dynadot and Spaceship Backup only. |
 | OS-20 | **Hosting changes** (26 Dec 2026). The switch `hosting_writes` allows creating web hosting accounts, for all servers together, off at first and turned on by two people (OS-7). Its ceiling in production is `HOSTING_WRITES` (THREAT-MODEL-HOSTING.md HO-32). Unlike OS-12, test sites obey it, because their server is simulated and the switch can be tried there. |
+| OS-21 | **Automatic linking of existing domains** (26 Dec 2026). The switch `domain_matching` lets a domain already in our registrar accounts go to the customer whose confirmed email is its owner email (THREAT-MODEL-EXISTING-DOMAINS.md ED-8, ED-20). It starts off and takes two people to turn on. It can be neither asked for nor approved while the list of Paxofi and shared emails is empty (`switch_not_ready`). |
 
 ## 5. Threats (STRIDE)
 
@@ -102,3 +103,4 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | 20 Dec 2026 | CEO approved: two people to turn on, renewals carried over as on, a second Security Admin in production before launch week (OS-R1). Built: held-back jobs are deferred rather than sent to staff (OS-5); step-up attempts are counted only when a code is checked (5 per 15 minutes), other actions 20 an hour per person; customer offers follow the switches (OS-5). |
 | 24 Dec 2026 | Before code: new domain orders per registrar with On, Backup only, Off and Paused (OS-14 to OS-19, OS-T9 to OS-T12, OS-R3, OS-R4). CEO approved in chat, and asked for Paused and for go54 to stay able to win other extensions. Amends DX-3, DX-16 and PV-315. |
 | 26 Dec 2026 | Hosting changes added (OS-20), with part 3 of shared hosting. |
+| 26 Dec 2026 | Automatic linking of existing domains added (OS-21), with part 3 of existing domains. |

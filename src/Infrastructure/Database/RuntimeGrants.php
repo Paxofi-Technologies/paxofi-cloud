@@ -116,7 +116,12 @@ final readonly class RuntimeGrants
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
         // Domains found at the registrars (THREAT-MODEL-EXISTING-DOMAINS.md ED-3): never deleted; which domain a row is never changes.
-        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id)'],
+        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id, owner_hash, owner_key, match_due_at)'],
+        'existing_domain_email_checks' => ['SELECT', 'INSERT', 'UPDATE'],
+        // ED-9: an entry is added or removed, never edited.
+        'domain_shared_emails' => ['SELECT', 'INSERT', 'DELETE'],
+        // ED-10: whose claim it is and for which name never changes; forgotten after 30 days.
+        'domain_claims' => ['SELECT', 'INSERT', 'DELETE', 'UPDATE (state, registrar_domain_id, owner_hash, code_hash, sent_at, tries, attempts, next_attempt_at, last_code, finished_at)'],
         // ED-11: what was proposed, for whom, by whom and why never changes.
         'domain_assignments' => ['SELECT', 'INSERT', 'UPDATE (domain_id, state, decided_by, decided_at, attempts, next_attempt_at, last_code, finished_at)'],
         'registrar_domain_checks' => ['SELECT', 'INSERT', 'UPDATE (requested_by, requested_at, checked_at, result)'],

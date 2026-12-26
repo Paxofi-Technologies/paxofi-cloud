@@ -177,6 +177,7 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/existing-domains/assign', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->assign($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/existing-domains/unassign', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->unassign($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/existing-domains/decide', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->decide($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/existing-domains/shared-email', $domainsLink, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->sharedEmail($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),

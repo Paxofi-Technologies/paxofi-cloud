@@ -27,6 +27,7 @@ use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
 use PaxofiCloud\Http\Controllers\DomainContactsController;
 use PaxofiCloud\Http\Controllers\DomainTransferOutController;
+use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
@@ -185,6 +186,9 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->quote($r));
             $router->post('/api/v1/domains/transfer-in', static fn (HttpRequest $r): HttpResponse => $transfers()->place($r));
             $router->get('/api/v1/domains/transfers', static fn (HttpRequest $r): HttpResponse => $transfers()->list($r));
+            $existing = static fn (): ExistingDomainClaimsController => Resolve::get($c, ExistingDomainClaimsController::class);
+            $router->post('/api/v1/domains/existing', static fn (HttpRequest $r): HttpResponse => $existing()->request($r));
+            $router->post('/api/v1/domains/existing/code', static fn (HttpRequest $r): HttpResponse => $existing()->confirm($r));
             $transferOut = static fn (): DomainTransferOutController => Resolve::get($c, DomainTransferOutController::class);
             $router->get('/api/v1/domains/transfer-out', static fn (HttpRequest $r): HttpResponse => $transferOut()->view($r));
             $router->post('/api/v1/domains/lock', static fn (HttpRequest $r): HttpResponse => $transferOut()->lock($r));

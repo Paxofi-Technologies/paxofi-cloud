@@ -47,7 +47,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | ED-7 | **Never by name.** A name is not proof: anyone can sign up with it. Staff see no "same name" suggestion either. |
 | ED-8 | **Automatic match.** A domain is linked when its owner email at the registrar equals the **confirmed** email of the **owner** of exactly one account. It is checked when an email is confirmed and after each pull. The owner email is read again from the registrar just before linking; if it changed or cannot be read, nothing is linked. |
 | ED-9 | **Shared addresses never match.** Staff keep a list of emails that prove nothing (Paxofi's own, a web designer's). The list must be filled in before automatic matching can be turned on. Besides that, an email on more than 10 domains waits for staff. |
-| ED-10 | **A code to the old email.** A customer whose email differs can enter a domain under "I already have a domain with Paxofi". If we hold it and its owner email is usable, a six-digit code goes to that email: 15 minutes, five tries. The page gives the same answer whether or not we hold the domain. Limits: 5 requests an hour per account, 3 codes a day per domain. |
+| ED-10 | **A code to the old email.** A customer whose email differs can press "Add my existing domain" and enter it. If we hold it and its owner email is usable, a six-digit code goes to that email: 15 minutes, five tries. The page gives the same answer whether or not we hold the domain. Limits: 5 requests an hour per account, 3 codes a day per domain. |
 | ED-11 | **Staff assign a domain to a customer.** This does not depend on the emails matching: it is for an active domain whose owner signed up with another address. One staff member finds the customer by email, name or account, sees both sides together (domain, registrar, expiry, masked owner email; customer name and confirmed email) and writes what proof was seen. A second approves. Each uses a fresh sign-in code. This follows the two-person rule in STAFF-DOMAIN-CONTROL-POLICY.md. Works for any domain that is waiting; a linked one must be unlinked first, and a hidden one shown first. |
 | ED-12 | **Both sides are told.** Each link emails the account owner and the registrar's owner email, with "this was not me" instructions. After a staff link, unlocking, the transfer code and contact changes are held for 7 days. |
 
@@ -94,6 +94,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | 1 | Sync from the registrars (ED-6), the staff page with Sync now and Hide |
 | 2 | Domains without an order; assign to a customer and unlink |
 | 3 | Automatic match, code to the old email, My domains, emails, switch |
+| 4 | Renewal guard (section 11), once its design is approved |
 
 Part 1 alone shows how many domains have a usable owner email, before anything is given to anyone.
 
@@ -102,8 +103,8 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | What | How |
 |---|---|
 | How these customers pay for renewals today, and whether that system also renews by itself | **Answered by the CEO, 26 December 2026:** by bank transfer, with Paxofi buying and renewing by hand. From now on they do everything in PaxofiCloud (ED-14) |
-| Whether automatic renewal is on inside the registrar accounts | **CEO** or staff, before launch. If it is on, Paxofi pays for renewals that no customer has paid for |
-| Which emails belong to Paxofi or are shared | **CEO**, before the switch is turned on |
+| Whether automatic renewal is on inside the registrar accounts | The CEO believes it is off (26 December 2026); not yet checked at the registrars. Section 11 proposes a guard that does not depend on it |
+| Which emails belong to Paxofi or are shared | The CEO confirmed on 26 December 2026 that some domains were bought with Paxofi's email and some with the customer's own. The exact addresses are entered on the staff page before the switch is turned on |
 | Which domains are Paxofi's own | Staff, on the page after the first pull |
 | Privacy notice covers showing registrar-held domains and emailing their owners | **Confirmed by counsel**, as told by the CEO on 26 December 2026 |
 | Namecheap list and contact calls, page sizes and call limits | Read calls on the real account; its documentation could not be read automatically |
@@ -129,6 +130,8 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | 26 Dec 2026 | Part 1 built (section 10). |
 | 26 Dec 2026 | CEO: start part 2, for every registrar and not only DomainNameAPI and Namecheap (ED-22); counsel confirms the privacy notice covers it; these customers paid by bank transfer, and from now on order, pay and renew in their PaxofiCloud portal (ED-14). |
 | 26 Dec 2026 | Part 2 built (section 10). |
+| 26 Dec 2026 | CEO: start part 3. Some domains were bought with Paxofi's own email, others with the customer's details. Automatic renewal is believed to be off; design a guard so that Paxofi never pays for a renewal the customer has not paid for. |
+| 26 Dec 2026 | Part 3 built (section 10). Renewal guard proposed (section 11), **not approved yet and not built**. |
 
 ## 10. As built
 
@@ -156,3 +159,43 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 - **ED-15.** DNS changes answer `dns_elsewhere` until the domain uses our name servers.
 - **ED-16.** The one live holder is `registrar_domains.linked_domain_id`, set under the lock of that row; a name that any customer here holds, at any registrar, is refused. Every store now locks the domain's own row. A test runs each kind of change on a domain without an order, and as another customer. Alerts to staff name the domain where they used to name the order.
 - **ED-18.** Unlinking is refused while a renewal order, a change or a transfer out is open, or while the domain is on abuse hold. It marks the domain as having left, as a transfer out does, so pages, reminders and renewals stop. Syncing one domain is limited to 60 an hour for each staff member, not by the 10-minute rule, which protects the full lists.
+
+### Part 3: matching, the code and the switch (migration 0079)
+
+- **ED-3.** The keyed hash uses a key derived from the provider worker's own active key, so there is no new secret. Each row records which key made it. After a key change every owner is read again before anything is linked.
+- **ED-8.** Once a minute the worker compares newly confirmed owner emails with the stored hashes; after a pull it compares the new hashes with the customers. Just before linking it reads the domain and its owner again. It links only to the one account whose owner has that confirmed email, and never while owners of that registrar are still unread, for a day at most.
+- **Staff come first.** A domain that is hidden, waits for a second person, or was taken out of an account by staff is never matched or claimed.
+- **ED-9.** `domain_shared_emails` holds single addresses and whole companies (`@example.com`). Changing it needs `domains.link` and a fresh sign-in code. The switch cannot be asked for or approved while the list is empty, and the matcher itself stops if the list becomes empty later. Domains bought with Paxofi's own email therefore always wait for staff.
+- **ED-10.** The request is stored and answered before anything is looked up, and the worker does the rest, so status, wording and time do not depend on whether we hold the domain. The code is stored as an Argon2id hash. Besides the five tries for each code, an account has 25 tries an hour. The owner email is read again after the code; if it changed, nothing is linked. Claims are deleted after 30 days. Codes work with the switch off.
+- **ED-12.** After a match or a code there is no 7-day hold: the person has shown control of the owner's mailbox, which staff links do not show. The old owner is emailed after a code too.
+- **ED-20.** With the switch off, staff see "Matches a customer" on the domains it would link.
+- Dynadot and go54 give no owner email here, so their domains are assigned by staff only.
+- On a test site the owners are made up, so the code goes to the customer who asked.
+
+## 11. Renewal guard: proposed, not approved, not built
+
+**Goal.** Paxofi never pays a registrar for a renewal that the customer has not paid for.
+
+**What is true already.** PaxofiCloud asks a registrar to renew only for a paid order, and automatic renewal here first charges the customer. The gap is the registrar's own automatic renewal: it takes money from Paxofi's reseller balance without asking us.
+
+| ID | Decision |
+|---|---|
+| ED-23 | **One rule.** PaxofiCloud alone starts renewals, and only after payment. The registrar's own automatic renewal should be off for every domain in our accounts. |
+| ED-24 | **Look every day.** Where a registrar tells us its setting (DomainNameAPI and Spaceship do), the daily sync reads it. The staff page shows "Renews at the registrar" on each such domain and a count at the top. A setting that cannot be read shows as "Not known", never as off. |
+| ED-25 | **Turn it off, for customers' domains.** For a domain that is in a customer's account here, the worker turns the registrar's setting off and reads it again to confirm. These customers get our expiry reminders, so the domain does not lapse in silence. It changes registrar settings, so it runs only while *Registrar changes* is on. New registrations and transfers are checked the same way. |
+| ED-26 | **Never by itself for a domain without a customer.** Nobody would be reminded and the domain could be lost. Staff see it, and choose: assign it, or press "Turn off at registrar" (`domains.link`, fresh code). |
+| ED-27 | **Notice an unpaid renewal.** When a registrar's expiry date moves forward by a period of a year or more and no paid renewal here explains it, staff get an alert and the domain is listed under "Renewed without payment". The customer is not charged for it by itself; staff decide. |
+| ED-28 | **Registrars we cannot ask.** For Namecheap, Dynadot and go54, staff check the setting on the registrar's own site and record it on the page with the date; it is asked for again after 90 days. A PDF guide shows where to click. ED-27 still covers those whose expiry we can read. |
+| ED-29 | **Lapsing is the customer's choice, with warning.** An unpaid domain expires as usual. Reminders go out as they do for every PaxofiCloud domain; the guard never shortens them. |
+| ED-30 | **Audit.** Each reading that changes, each switch-off and each unpaid renewal is recorded with ids and fixed codes. |
+
+| ID | Type | Threat | Control | Test |
+|---|---|---|---|---|
+| E-12 | D | The guard makes a domain lapse that nobody was watching | ED-26, ED-29 | A domain without a customer is never changed by the worker |
+| E-13 | T | The setting is turned on again at the registrar | ED-24, ED-25 | The next daily reading turns it off again and records it |
+| E-14 | R | A paid renewal is reported as unpaid | ED-27 | A paid renewal still running, or finished late, raises no alert |
+| E-15 | T | A wrong value turns automatic renewal on | ED-25 | Only the confirmed "off" value is ever sent; the setting is read again afterwards |
+
+**To confirm before building ED-25:** DomainNameAPI's documentation gives the setting two numbers without saying which one is automatic. This is found on its test system, or from its support, before any change is sent. Spaceship's key would also need `domains:write`.
+
+**Residual risk ED-R4:** between two daily readings a registrar can still renew one domain. ED-27 reports it the next day.

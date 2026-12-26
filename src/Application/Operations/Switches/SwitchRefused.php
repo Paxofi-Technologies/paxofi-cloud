@@ -18,6 +18,8 @@ final class SwitchRefused extends \RuntimeException
     public const string NOT_FOUND = 'request_not_found';
     public const string EXPIRED = 'request_expired';
     public const string SELF_APPROVAL = 'second_person_required';
+    /** Something it depends on is not set up yet, e.g. the shared emails for automatic linking (ED-9). */
+    public const string NOT_READY = 'switch_not_ready';
     public const string NOT_REQUESTER = 'not_requester';
 
     /** @param array<string, string> $errors */

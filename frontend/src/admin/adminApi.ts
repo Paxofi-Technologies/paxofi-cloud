@@ -1065,6 +1065,8 @@ export interface ExistingDomain {
   expiresAt: string | null;
   ownerHint: string | null;
   ownerRead: boolean;
+  /** ED-8: a customer's confirmed email looks like the owner's. */
+  matched: boolean;
   /** Set for a domain staff assigned. */
   customerName: string | null;
   customerEmail: string | null;
@@ -1109,8 +1111,10 @@ export interface ExistingDomains {
   canLink: boolean;
   proposals: DomainProposal[];
   checks: DomainCheck[];
+  /** ED-9; only for staff who may link. */
+  sharedEmails: string[];
   registrars: RegistrarSync[];
-  counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number; assigned: number };
+  counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number; assigned: number; matched: number };
   domains: ExistingDomain[];
   limit: number;
 }
@@ -1149,6 +1153,7 @@ export async function fetchExistingDomains(
       expiresAt: nullableString(d.expires_at),
       ownerHint: nullableString(d.owner_hint),
       ownerRead: d.owner_read === true,
+      matched: d.matched === true,
       customerName: nullableString(d.customer_name),
       customerEmail: nullableString(d.customer_email),
     });
@@ -1183,8 +1188,9 @@ export async function fetchExistingDomains(
           : [],
       ),
       checks: list(body.checks).flatMap((c) => (c && typeof c.registrar === 'string' && typeof c.name === 'string' ? [{ registrar: c.registrar, name: c.name, result: nullableString(c.result) }] : [])),
+      sharedEmails: Array.isArray(body.shared_emails) ? body.shared_emails.filter((e): e is string => typeof e === 'string') : [],
       registrars,
-      counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0, assigned: minor(counts.assigned) ?? 0 },
+      counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0, assigned: minor(counts.assigned) ?? 0, matched: minor(counts.matched) ?? 0 },
       domains,
       limit: minor(body.limit) ?? 200,
     },
@@ -1218,6 +1224,9 @@ export const assignExistingDomain = (csrfToken: string, body: { domain_id: strin
 
 export const unassignExistingDomain = (csrfToken: string, body: { domain_id: string; proof: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/existing-domains/unassign`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const changeSharedEmail = (csrfToken: string, body: { address: string; shared: boolean; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/shared-email`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const decideExistingDomain = (csrfToken: string, body: { id: string; approve: boolean; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/existing-domains/decide`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });

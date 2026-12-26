@@ -32,18 +32,30 @@ interface ExistingDomainStore
      */
     public function ownersDue(array $registrars, \DateTimeImmutable $now, int $limit): array;
 
-    public function saveOwner(string $id, ?string $hint, \DateTimeImmutable $at, \DateTimeImmutable $dueAgain): void;
+    /**
+     * @param string|null $hash the keyed hash that is kept (ED-3)
+     * @param string|null $keyId the key it was made with, also when there is no usable email
+     * @param string|null $lookup finds a customer with this confirmed email now, and is not kept
+     */
+    public function saveOwner(string $id, ?string $hint, ?string $hash, ?string $keyId, ?string $lookup, \DateTimeImmutable $at, \DateTimeImmutable $dueAgain): void;
+
+    /**
+     * Makes the owners due that were not read with this key.
+     *
+     * @param list<string> $registrars
+     */
+    public function ownersWithoutKey(array $registrars, string $keyId, \DateTimeImmutable $now): void;
 
     public function ownerFailed(string $id, \DateTimeImmutable $dueAgain): void;
 
-    /** @return array{waiting: int, hidden: int, gone: int, with_email: int, already_here: int} */
+    /** @return array{waiting: int, hidden: int, gone: int, with_email: int, already_here: int, matched: int} */
     public function counts(): array;
 
     /**
      * By name; without the domains PaxofiCloud already manages.
      *
      * @param 'waiting'|'hidden'|'gone' $state
-     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool}>
+     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool, matched: bool}>
      */
     public function search(string $state, ?string $registrar, string $text, int $limit): array;
 

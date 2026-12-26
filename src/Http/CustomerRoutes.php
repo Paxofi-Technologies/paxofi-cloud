@@ -100,6 +100,9 @@ final class CustomerRoutes
         'GET /api/v1/domains/contact' => 'domains.view',
         'POST /api/v1/domains/contact' => 'domains.manage',
         'GET /api/v1/domains/transfers' => 'domains.view',
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-10: a code to the domain owner's email.
+        'POST /api/v1/domains/existing' => 'domains.manage',
+        'POST /api/v1/domains/existing/code' => 'domains.manage',
         // Auto-renew from credit (provisioning PV-236, PV-243): turning it on authorises future payments.
         'GET /api/v1/domains/auto-renew' => 'domains.view',
         'POST /api/v1/domains/auto-renew' => 'payments.make',

@@ -43,6 +43,7 @@ final readonly class ExistingDomainsAdmin
         private AuditTrail $audit,
         private Clock $clock,
         private bool $simulated,
+        private SharedEmailStore $shared,
     ) {
     }
 
@@ -88,6 +89,7 @@ final readonly class ExistingDomainsAdmin
                 'mine' => $p['proposed_by'] === $staffId,
             ] + array_diff_key($p, ['proposed_by' => true]), $this->assignments->open($recent, self::LIMIT)) : [],
             'checks' => $canManage ? array_map(static fn (array $c): array => ['requested_at' => $c['requested_at']->format(\DATE_ATOM)] + $c, $this->assignments->checks($recent, 20)) : [],
+            'shared_emails' => $canLink ? array_column($this->shared->all(), 'address') : [],
             'registrars' => $registrars,
             'counts' => $this->store->counts() + ['assigned' => $this->assignments->countAssigned()],
             'domains' => array_map(

@@ -948,6 +948,24 @@ final class EmailTemplatesTest extends TestCase
         }
     }
 
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-8, ED-10. */
+    public function testDomainsThatCameByAMatchOrACodeSayHowAndTheCodeEmailWarns(): void
+    {
+        $templates = new EmailTemplates('https://app.paxoficloud.test');
+        $to = new EmailAddress('owner@example.ng');
+        $linked = static fn (string $kind): string => $templates->render($to, EmailTemplates::DOMAIN_LINKED, ['name' => 'Ada Obi', 'domain' => 'example.com', 'to' => $kind], 'k')->textBody;
+        self::assertStringContainsString('its owner email is the one you confirmed', $linked('matched'));
+        self::assertStringContainsString('You entered the code', $linked('claimed'));
+        self::assertStringContainsString('Someone entered the code we sent to this address', $linked('claimed_registrant'));
+        $code = $templates->render($to, EmailTemplates::DOMAIN_CLAIM_CODE, ['name' => '', 'domain' => 'example.com', 'code' => '012345'], 'k');
+        self::assertStringNotContainsString('012345', $code->subject);
+        foreach (['012345', '15 minutes', 'our team never asks for it', 'ignore this email'] as $text) {
+            self::assertStringContainsString($text, $code->textBody);
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render($to, EmailTemplates::DOMAIN_CLAIM_CODE, ['name' => '', 'domain' => 'example.com', 'code' => '12345'], 'k');
+    }
+
     /** THREAT-MODEL-EXISTING-DOMAINS.md ED-12, ED-18: both sides hear of a link, and the customer of its end. */
     public function testDomainLinkedTellsEachSideWhatChanged(): void
     {

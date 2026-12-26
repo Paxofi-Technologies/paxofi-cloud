@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { Alert, Badge, Button, Card, TextField } from '../components';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
+import { SharedEmailsCard } from './SharedEmails';
 import { registrarName } from './registrarNames';
 import { AddDomain, AssignDialog, ProposalsCard, UnassignDialog } from './ExistingDomainAssignments';
 import { checkExistingDomain, fetchExistingDomains, hideExistingDomain, syncExistingDomains, type ExistingDomain, type ExistingDomains, type RegistrarSync, type StaffSession } from './adminApi';
@@ -39,7 +40,12 @@ function SyncState({ sync }: { sync: RegistrarSync }) {
 }
 
 function Owner({ domain }: { domain: ExistingDomain }) {
-  if (domain.ownerHint !== null) return <>{domain.ownerHint}</>;
+  if (domain.ownerHint !== null)
+    return (
+      <>
+        {domain.ownerHint} {domain.matched && <Badge tone="info">Matches a customer</Badge>}
+      </>
+    );
   return <span className="pc-muted">{domain.ownerRead ? 'None at the registrar' : 'Not read yet'}</span>;
 }
 
@@ -121,7 +127,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
   }
 
   const filtered = filter.search !== '' || filter.registrar !== '';
-  const nothing = filtered ? 'No domain matches your search.' : { waiting: 'No domains are waiting for an owner.', assigned: 'No domains have been assigned by staff.', hidden: 'No hidden domains.', gone: 'No domains have left our registrar accounts.' }[filter.state];
+  const nothing = filtered ? 'No domain matches your search.' : { waiting: 'No domains are waiting for an owner.', assigned: 'No domains have been given to a customer yet.', hidden: 'No hidden domains.', gone: 'No domains have left our registrar accounts.' }[filter.state];
 
   const assigned = filter.state === 'assigned';
 
@@ -187,6 +193,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
         </div>
       </Card>
       {data.canManage && <AddDomain registrars={data.registrars.map((r) => r.registrar)} checks={data.checks} busy={busy} onAdd={(registrar, name) => void check(registrar, name)} />}
+      {data.canLink && <SharedEmailsCard emails={data.sharedEmails} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={saved} />}
       <Card title="Domains">
         <dl className="pc-facts">
           <div>
@@ -198,11 +205,15 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
             <dd>{data.counts.withEmail}</dd>
           </div>
           <div>
+            <dt>Matching a customer&apos;s email</dt>
+            <dd>{data.counts.matched}</dd>
+          </div>
+          <div>
             <dt>Already with a customer here</dt>
             <dd>{data.counts.alreadyHere}</dd>
           </div>
           <div>
-            <dt>Assigned by staff</dt>
+            <dt>Given to a customer</dt>
             <dd>{data.counts.assigned}</dd>
           </div>
           <div>

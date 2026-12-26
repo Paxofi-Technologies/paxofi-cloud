@@ -79,6 +79,9 @@ abstract class IntegrationTestCase extends TestCase
         if ($renewsKey !== false && (int) $renewsKey->fetchColumn() > 0) {
             $pdo->exec('ALTER TABLE order_lines DROP FOREIGN KEY fk_order_lines_renews');
         }
+        $pdo->exec('DROP TABLE IF EXISTS domain_claims');
+        $pdo->exec('DROP TABLE IF EXISTS domain_shared_emails');
+        $pdo->exec('DROP TABLE IF EXISTS existing_domain_email_checks');
         $pdo->exec('DROP TABLE IF EXISTS domain_assignments');
         $pdo->exec('DROP TABLE IF EXISTS registrar_domain_checks');
         $pdo->exec('DROP TABLE IF EXISTS registrar_domains');

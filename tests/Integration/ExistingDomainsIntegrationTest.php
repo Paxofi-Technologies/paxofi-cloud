@@ -18,6 +18,7 @@ use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -62,7 +63,7 @@ final class ExistingDomainsIntegrationTest extends IntegrationTestCase
         $directory->add(self::ADMIN, 'active', StaffRole::SuperAdmin);
         $directory->add(self::SUPPORT, 'active', StaffRole::Support);
         $trail = AuditFixtures::trail($this->audit);
-        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new MysqlDomainAssignmentStore($connection, $repository, Resolve::get($container, TransactionManager::class)), new ScriptedRateLimiter(), $trail, $this->clock, true);
+        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new MysqlDomainAssignmentStore($connection, $repository, Resolve::get($container, TransactionManager::class)), new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($connection, $repository));
     }
 
     /** @param array<string, int> $open */
@@ -98,7 +99,7 @@ final class ExistingDomainsIntegrationTest extends IntegrationTestCase
         self::assertSame(['shop-1.com', 's•••@g•••.com', true], [$found[0]['name'], $found[0]['owner_hint'], $found[0]['owner_read']]);
         $cheap = $this->store->search('waiting', 'namecheap', '', 10);
         self::assertSame([null, true], [$cheap[0]['owner_hint'], $cheap[0]['owner_read']]);
-        self::assertSame(['waiting' => 7, 'hidden' => 0, 'gone' => 0, 'with_email' => 6, 'already_here' => 0], $this->store->counts());
+        self::assertSame(['waiting' => 7, 'hidden' => 0, 'gone' => 0, 'with_email' => 6, 'already_here' => 0, 'matched' => 0], $this->store->counts());
 
         // E-09: no address in the rows or the audit.
         $rows = self::pdo()->query('SELECT * FROM registrar_domains');

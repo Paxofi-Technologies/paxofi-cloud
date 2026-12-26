@@ -21,20 +21,16 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  */
 final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
 {
-    /** Any customer here has the name and it has not left, at whichever registrar: a name exists once. */
-    private const string HERE = 'EXISTS (SELECT 1 FROM domains d WHERE d.name = r.name
-        AND NOT EXISTS (SELECT 1 FROM domain_transfers_out x WHERE x.domain_id = d.id AND x.left_at IS NOT NULL))';
     /** The entry's own linked domain, still with its customer. */
     private const string LINKED = 'JOIN domains ld ON ld.id = r.linked_domain_id
         AND NOT EXISTS (SELECT 1 FROM domain_transfers_out lx WHERE lx.domain_id = ld.id AND lx.left_at IS NOT NULL)';
-    /** The account's first active owner with a confirmed email. */
-    private const string OWNER = "SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
-        WHERE m.account_id = a.id AND m.role = 'owner' AND i2.status = 'active' AND i2.verified_at IS NOT NULL
-        ORDER BY m.created_at, m.identity_id LIMIT 1";
     private const string OPEN_JOB = "state IN ('queued', 'running', 'retry_wait')";
+
+    private ExistingDomainRows $rows;
 
     public function __construct(private Connection $connection, private Repository $repository, private TransactionManager $transactions)
     {
+        $this->rows = new ExistingDomainRows($connection, $repository);
     }
 
     public function customers(string $text, int $limit): array
@@ -68,7 +64,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
     public function propose(string $kind, string $entryId, ?string $accountId, string $proof, string $staffId, \DateTimeImmutable $now): AssignmentResult
     {
         return $this->transactions->transaction(function () use ($kind, $entryId, $accountId, $proof, $staffId, $now): AssignmentResult {
-            $entry = $this->lockEntry($entryId);
+            $entry = $this->rows->lock($entryId);
             if ($entry === null) {
                 return new AssignmentResult(ExistingDomainRefused::NOT_FOUND);
             }
@@ -90,7 +86,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
                 if ($refusal !== null) {
                     return new AssignmentResult($refusal);
                 }
-                if ($accountId === null || $this->owner($accountId) === null) {
+                if ($accountId === null || $this->rows->owner($accountId) === null) {
                     return new AssignmentResult(ExistingDomainRefused::CUSTOMER_NOT_READY);
                 }
             }
@@ -109,7 +105,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
     {
         return $this->transactions->transaction(function () use ($proposalId, $approve, $staffId, $now, $emails): AssignmentResult {
             $found = $this->repository->fetchAll('SELECT registrar_domain_id FROM domain_assignments WHERE id = :id', ['id' => $proposalId])[0] ?? null;
-            $entry = $found === null ? null : $this->lockEntry(Row::string($found, 'registrar_domain_id'));
+            $entry = $found === null ? null : $this->rows->lock(Row::string($found, 'registrar_domain_id'));
             $proposal = $this->repository->fetchAll(
                 "SELECT id, kind, account_id, domain_id, proposed_by FROM domain_assignments WHERE id = :id AND state = 'proposed' FOR UPDATE",
                 ['id' => $proposalId],
@@ -131,7 +127,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
 
                 return $about;
             }
-            $owner = $this->owner($accountId);
+            $owner = $this->rows->owner($accountId);
             if ($kind === self::LINK) {
                 $refusal = $owner === null ? ExistingDomainRefused::CUSTOMER_NOT_READY : self::notLinkable($entry);
                 if ($refusal !== null) {
@@ -188,7 +184,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
              FROM domain_assignments p
              JOIN registrar_domains r ON r.id = p.registrar_domain_id
              JOIN accounts a ON a.id = p.account_id
-             LEFT JOIN identities i ON i.id = (" . self::OWNER . ")
+             LEFT JOIN identities i ON i.id = (" . ExistingDomainRows::OWNER . ")
              LEFT JOIN staff_members s ON s.id = p.proposed_by
              WHERE p.state IN ('proposed', 'approved') OR (p.state = 'failed' AND p.finished_at > :since)
              ORDER BY p.state = 'failed', p.proposed_at, p.id LIMIT " . max(1, min(200, $limit)),
@@ -215,7 +211,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
                     (SELECT MAX(p.finished_at) FROM domain_assignments p WHERE p.domain_id = ld.id AND p.kind = \'link\' AND p.state = \'done\') AS linked_at
              FROM registrar_domains r ' . self::LINKED . '
              JOIN accounts a ON a.id = ld.account_id
-             LEFT JOIN identities i ON i.id = (' . self::OWNER . ')
+             LEFT JOIN identities i ON i.id = (' . ExistingDomainRows::OWNER . ')
              WHERE (:any = 1 OR r.registrar = :registrar) AND r.name LIKE :text
              ORDER BY r.name, r.registrar LIMIT ' . max(1, min(500, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.
@@ -230,7 +226,7 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
 
     public function requestCheck(string $registrar, string $name, string $staffId, \DateTimeImmutable $now): bool
     {
-        if ($this->repository->fetchAll('SELECT 1 AS here FROM (SELECT :name AS name) r WHERE ' . self::HERE, ['name' => $name]) !== []) {
+        if ($this->repository->fetchAll('SELECT 1 AS here FROM (SELECT :name AS name) r WHERE ' . ExistingDomainRows::HERE, ['name' => $name]) !== []) {
             return false;
         }
         $this->connection->execute(
@@ -335,11 +331,11 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
     {
         return $this->transactions->transaction(function () use ($link, $expiry, $simulated, $now, $emails): AssignmentResult {
             $found = $this->repository->fetchAll('SELECT registrar_domain_id FROM domain_assignments WHERE id = :id', ['id' => $link->id])[0] ?? null;
-            $entry = $found === null ? null : $this->lockEntry(Row::string($found, 'registrar_domain_id'));
+            $entry = $found === null ? null : $this->rows->lock(Row::string($found, 'registrar_domain_id'));
             if ($entry === null || $this->repository->fetchAll("SELECT id FROM domain_assignments WHERE id = :id AND state = 'approved' FOR UPDATE", ['id' => $link->id]) === []) {
                 return new AssignmentResult(ExistingDomainRefused::NOT_FOUND);
             }
-            $owner = $this->owner($link->accountId);
+            $owner = $this->rows->owner($link->accountId);
             if ($owner === null) {
                 return new AssignmentResult(ExistingDomainRefused::CUSTOMER_NOT_READY);
             }
@@ -347,47 +343,14 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
             if ($refusal !== null) {
                 return new AssignmentResult($refusal);
             }
-            $id = bin2hex(random_bytes(16));
+            $id = $this->rows->give($entry, $link->accountId, $expiry, $simulated, $now);
             $at = self::utc($now);
-            $registered = self::time($entry, 'registered_at');
-            $this->connection->execute(
-                "INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, provider_ref, simulated, source, registered_at, expires_at)
-                 VALUES (:id, :account, NULL, NULL, :name, :registrar, NULL, :simulated, 'existing', :registered, :expires)",
-                [
-                    'id' => $id, 'account' => $link->accountId, 'name' => $link->name, 'registrar' => $link->registrar, 'simulated' => $simulated ? 1 : 0,
-                    // Not every registrar gives the date; then it is the day it came here.
-                    'registered' => $registered === null || $registered > $now ? $at : self::utc($registered),
-                    'expires' => self::utc($expiry),
-                ],
-            );
-            // ED-14: the registrar has just confirmed the date, so the domain can be renewed from now.
-            $this->connection->execute(
-                'INSERT INTO domain_registry_reads (domain_id, read_at, code, registry_expiry) VALUES (:id, :at, :code, :expiry)',
-                ['id' => $id, 'at' => $at, 'code' => DomainReading::FOUND, 'expiry' => $expiry->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d')],
-            );
-            $this->connection->execute(
-                'UPDATE registrar_domains SET linked_domain_id = :domain, expires_at = :expires, active = 1 WHERE id = :id',
-                ['domain' => $id, 'expires' => self::utc($expiry), 'id' => Row::string($entry, 'id')],
-            );
             self::moved($this->connection->execute("UPDATE domain_assignments SET state = 'done', domain_id = :domain, attempts = attempts + 1, last_code = NULL, finished_at = :at WHERE id = :id AND state = 'approved'", ['id' => $link->id, 'domain' => $id, 'at' => $at]));
             $result = new AssignmentResult(AssignmentResult::DONE, $link->id, self::LINK, $link->accountId, $id, $link->name, $owner['email'], $owner['name']);
             $emails($result);
 
             return $result;
         });
-    }
-
-    /** @return array<string, mixed>|null */
-    private function lockEntry(string $id): ?array
-    {
-        if ($this->repository->fetchAll('SELECT r.id FROM registrar_domains r WHERE r.id = :id FOR UPDATE', ['id' => $id]) === []) {
-            return null;
-        }
-
-        return $this->repository->fetchAll(
-            'SELECT r.id, r.name, r.registrar, r.active, r.registered_at, r.gone_at, r.hidden_at, ' . self::HERE . ' AS here FROM registrar_domains r WHERE r.id = :id',
-            ['id' => $id],
-        )[0] ?? null;
     }
 
     /**
@@ -430,17 +393,6 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
         }
 
         return false;
-    }
-
-    /** @return array{email: string, name: string}|null */
-    private function owner(string $accountId): ?array
-    {
-        $row = $this->repository->fetchAll(
-            'SELECT i.email, i.full_name FROM accounts a JOIN identities i ON i.id = (' . self::OWNER . ') WHERE a.id = :id',
-            ['id' => $accountId],
-        )[0] ?? null;
-
-        return $row === null ? null : ['email' => Row::string($row, 'email'), 'name' => Row::string($row, 'full_name')];
     }
 
     /** Always one row: it was read under the entry's lock, or belongs to the one worker. */

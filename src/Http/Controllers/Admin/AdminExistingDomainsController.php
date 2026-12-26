@@ -75,6 +75,11 @@ final readonly class AdminExistingDomainsController
         return self::change($request, $context, $this->assignments->decide(...));
     }
 
+    public function sharedEmail(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->assignments->sharedEmail(...));
+    }
+
     /** @param \Closure(string, ClientContext, array<array-key, mixed>): void $change */
     private static function change(HttpRequest $request, AdminContext $context, \Closure $change): HttpResponse
     {

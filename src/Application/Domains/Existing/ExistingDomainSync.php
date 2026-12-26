@@ -29,10 +29,12 @@ final class ExistingDomainSync
     private readonly array $listers;
     /** @var array<string, \DateTimeImmutable> registrar => not asked again before */
     private array $paused = [];
+    private bool $rehashed = false;
 
     /**
      * @param list<RegistrarDomainLister> $listers
      * @param \Closure(int): void $sleep milliseconds
+     * @param list<ExistingDomainWork> $first what people wait for, in order, before the daily reads
      */
     public function __construct(
         private readonly ExistingDomainStore $store,
@@ -43,7 +45,8 @@ final class ExistingDomainSync
         private readonly \Closure $sleep,
         string $appEnv,
         private readonly ?Logger $logger = null,
-        private readonly ?ExistingDomainLinker $linker = null,
+        private readonly array $first = [],
+        private readonly ?OwnerEmailHash $hash = null,
     ) {
         $byProvider = [];
         foreach ($listers as $lister) {
@@ -60,10 +63,17 @@ final class ExistingDomainSync
     public function runOnce(): int
     {
         // Staff are waiting for these, so they go before the daily reads.
-        if ($this->linker !== null && $this->linker->runOnce() > 0) {
-            return 1;
+        foreach ($this->first as $work) {
+            if ($work->runOnce() > 0) {
+                return 1;
+            }
         }
         $now = $this->clock->now();
+        if ($this->hash !== null && !$this->rehashed) {
+            // Owners read before there was a hash, or with an older key: read again now, not within the week.
+            $this->store->ownersWithoutKey(array_keys($this->listers), $this->hash->keyId, $now);
+            $this->rehashed = true;
+        }
         $open = array_filter(
             $this->listers,
             fn (string $registrar): bool => $this->circuit->wait($registrar) === 0,
@@ -111,8 +121,18 @@ final class ExistingDomainSync
             }
             $read++;
             try {
-                $hint = OwnerHint::of($this->listers[$domain['registrar']]->ownerEmail($domain['name']));
-                $this->store->saveOwner($domain['id'], $hint, $now, $now->modify('+7 days'));
+                $email = $this->listers[$domain['registrar']]->ownerEmail($domain['name']);
+                $hint = OwnerHint::of($email);
+                $usable = $hint === null || $email === null ? null : strtolower($email);
+                $this->store->saveOwner(
+                    $domain['id'],
+                    $hint,
+                    $usable === null ? null : $this->hash?->of($usable),
+                    $this->hash?->keyId,
+                    $usable === null ? null : hash('sha256', $usable),
+                    $now,
+                    $now->modify('+7 days'),
+                );
             } catch (RegistrarListFailed $e) {
                 if ($e->stopsRegistrar()) {
                     // Not this domain's fault: it stays due and the registrar rests.

@@ -200,4 +200,30 @@ describe('ExistingDomainsPage (THREAT-MODEL-EXISTING-DOMAINS.md ED-17)', () => {
     render(<ExistingDomainsPage session={session} fetchImpl={vi.fn(() => json(500, {})) as unknown as typeof fetch} />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
   });
+
+  it('keeps the emails that prove nothing, with a fresh code (ED-9)', async () => {
+    let emails: string[] = [];
+    const { posts } = show(
+      () => overview({ can_link: true, shared_emails: emails, domains: [domain('a', 'shop-one.com', { matched: true })] }),
+      () => {
+        emails = ['@paxofi.example'];
+        return json(200, { status: 'saved' });
+      },
+    );
+    expect(await screen.findByText(/automatic linking cannot be turned on/)).toBeInTheDocument();
+    expect(screen.getByText('Matches a customer')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add an email' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.type(dialog.getByLabelText(/^Email/), 'paxofi');
+    await userEvent.type(dialog.getByLabelText(/Authenticator code/), '123456');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add' }));
+    expect(await dialog.findByText(/like @example.com\.$/)).toBeInTheDocument();
+    expect(posts()).toEqual([]);
+    await userEvent.clear(dialog.getByLabelText(/^Email/));
+    await userEvent.type(dialog.getByLabelText(/^Email/), ' @Paxofi.example');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Every email ending in @paxofi.example')).toBeInTheDocument();
+    expect(posts()).toEqual([['/admin-api/v1/existing-domains/shared-email', { address: '@paxofi.example', shared: true, code: '123456' }]]);
+    expect(screen.getByRole('button', { name: 'Remove @paxofi.example' })).toBeInTheDocument();
+  });
 });

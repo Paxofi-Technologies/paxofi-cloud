@@ -37,6 +37,7 @@ final readonly class OperatingSwitches
     /**
      * @param \Closure(string, string, ClientContext): bool $verifyStaffCode
      * @param \Closure(string, OperatingSwitch, string, string): void $alert action, switch, scope, new setting ('' for an on/off switch)
+     * @param (\Closure(OperatingSwitch): bool)|null $ready false when something the switch depends on is not set up
      */
     public function __construct(
         private SwitchStore $store,
@@ -48,6 +49,7 @@ final readonly class OperatingSwitches
         private \Closure $alert,
         private AuditTrail $audit,
         private string $appEnv,
+        private ?\Closure $ready = null,
     ) {
     }
 
@@ -131,6 +133,9 @@ final readonly class OperatingSwitches
     public function requestOn(string $staffId, ClientContext $client, array $input): array
     {
         [$switch, $scope, $reason] = $this->begin($staffId, $client, $input, ['code', 'reason', 'scope', 'switch'], false);
+        if (!$this->isReady($switch)) {
+            throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::NOT_READY));
+        }
         $now = $this->clock->now();
         $expires = $now->modify('+' . self::REQUEST_HOURS . ' hours');
         $id = bin2hex(random_bytes(16));
@@ -243,6 +248,9 @@ final readonly class OperatingSwitches
             }
             if (!$switch->allows($change['scope'], $this->appEnv)) {
                 return [SwitchRefused::UNAVAILABLE, null, '', null, null];
+            }
+            if (!$this->isReady($switch)) {
+                return [SwitchRefused::NOT_READY, null, '', null, null];
             }
             if ($switch->hasLevels()) {
                 $level = OrderLevel::tryFrom($change['level'] ?? '');
@@ -412,6 +420,11 @@ final readonly class OperatingSwitches
         if (!is_string($code) || !($this->verifyStaffCode)($staffId, $code, $client)) {
             throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::STEP_UP));
         }
+    }
+
+    private function isReady(OperatingSwitch $switch): bool
+    {
+        return $this->ready === null || ($this->ready)($switch);
     }
 
     private function expire(string $id, OperatingSwitch $switch, string $scope, \DateTimeImmutable $now, ClientContext $client): void

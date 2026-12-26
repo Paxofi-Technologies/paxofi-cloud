@@ -7,9 +7,13 @@ namespace PaxofiCloud\Infrastructure\Providers;
 use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaims;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
+use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
+use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
 use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainRestoreRequestStore;
@@ -413,6 +417,14 @@ final class CommerceProvider implements Provider
                 new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-10: leaves the claim for the provider worker, which alone knows what we hold.
+        $container->singleton(ExistingDomainClaimsController::class, static fn (Container $c): ExistingDomainClaimsController => new ExistingDomainClaimsController(new ExistingDomainClaims(
+            new MysqlDomainClaimStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new Argon2idPasswordHasher(),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+        ), Resolve::get($c, Sessions::class)));
         $container->singleton(DomainTransferOutController::class, static function (Container $c): DomainTransferOutController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
             $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));

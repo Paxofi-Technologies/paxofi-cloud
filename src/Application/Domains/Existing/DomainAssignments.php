@@ -43,6 +43,7 @@ final readonly class DomainAssignments
         private EmailOutbox $outbox,
         private AuditTrail $audit,
         private Clock $clock,
+        private SharedEmailStore $shared,
     ) {
     }
 
@@ -134,6 +135,31 @@ final readonly class DomainAssignments
         if ($approve && $result->kind === DomainAssignmentStore::UNLINK) {
             $this->audit->record(AuditEventType::EXISTING_DOMAIN_UNLINKED, AuditEvent::SUCCESS, $client, accountId: $result->accountId, details: ['proposal' => $id, 'domain' => (string) $result->domainId]);
         }
+    }
+
+    /**
+     * ED-9: adds or removes an address that proves nothing.
+     *
+     * @param array<array-key, mixed> $input address, shared, code
+     * @throws ExistingDomainRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function sharedEmail(string $staffId, ClientContext $client, array $input): void
+    {
+        $this->authorizer->authorize($staffId, Permission::DomainsLink, $client);
+        $keys = array_keys($input);
+        sort($keys);
+        $address = is_string($input['address'] ?? null) ? SharedEmails::entry($input['address']) : null;
+        $shared = $input['shared'] ?? null;
+        if ($keys !== ['address', 'code', 'shared'] || $address === null || !is_bool($shared)) {
+            throw new ExistingDomainRefused(ExistingDomainRefused::INVALID);
+        }
+        // ED-21: which kind of entry, never the address.
+        $details = ['actor' => $staffId, 'change' => $shared ? 'added' : 'removed', 'entry' => $address[0] === '@' ? 'domain' : 'address'];
+        $this->stepUp($staffId, $input['code'], $client, $details);
+        if (!($shared ? $this->shared->add($address, $staffId, $this->clock->now()) : $this->shared->remove($address))) {
+            throw new ExistingDomainRefused($shared ? ExistingDomainRefused::ALREADY_SHARED : ExistingDomainRefused::NOT_FOUND);
+        }
+        $this->audit->record(AuditEventType::EXISTING_DOMAIN_SHARED_EMAILS_CHANGED, AuditEvent::SUCCESS, $client, details: $details);
     }
 
     /**

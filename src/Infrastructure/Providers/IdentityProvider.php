@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
@@ -386,6 +387,9 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 // OS-4: the deploy ceilings reach the provider worker only, so the web tier never claims to know them.
                 $appEnv,
+                // ED-9: automatic linking needs the shared emails first.
+                static fn (OperatingSwitch $switch): bool => $switch !== OperatingSwitch::DomainMatching
+                    || (new MysqlSharedEmailStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)))->all() !== [],
             );
         });
         $container->singleton(AdminOperatingSwitchesController::class, static fn (Container $c): AdminOperatingSwitchesController => new AdminOperatingSwitchesController(
@@ -916,6 +920,7 @@ final class IdentityProvider implements Provider
             $assignments = new MysqlDomainAssignmentStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
             $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
             $audit = Resolve::get($c, AuditTrail::class);
+            $shared = new MysqlSharedEmailStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
 
             return new AdminExistingDomainsController(
                 new ExistingDomainsAdmin(
@@ -926,6 +931,7 @@ final class IdentityProvider implements Provider
                     $audit,
                     new SystemClock(),
                     Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
+                    $shared,
                 ),
                 new DomainAssignments(
                     $authorizer,
@@ -939,6 +945,7 @@ final class IdentityProvider implements Provider
                     Resolve::get($c, EmailOutbox::class),
                     $audit,
                     new SystemClock(),
+                    $shared,
                 ),
             );
         });
