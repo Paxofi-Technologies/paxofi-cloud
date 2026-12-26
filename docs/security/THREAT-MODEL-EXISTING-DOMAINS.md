@@ -4,11 +4,11 @@ Written before any code, 26 December 2026. Status: **waiting for CEO approval**.
 
 ## 1. Scope
 
-Paxofi already manages domains for customers in its reseller accounts at DomainNameAPI and Namecheap. They were registered outside PaxofiCloud, so their owners cannot see them there. This design:
+Paxofi already manages domains for customers in its registrar reseller accounts, most of them at DomainNameAPI and Namecheap. They were registered outside PaxofiCloud, so their owners cannot see them there. This design:
 
 - reads the domains in those reseller accounts into a staff list;
 - shows a domain in My domains once its owner is proven;
-- gives staff a page to pull, check, link, unlink and hide domains.
+- gives staff a page to sync every registrar, and to assign any domain found there to its rightful customer, whatever email the customer signed up with.
 
 Out of scope: domains held in someone else's registrar account (that is a transfer in), moving a domain between registrars, importing old invoices, and inviting owners by email.
 
@@ -34,11 +34,11 @@ The web tier and the staff console never call a registrar. They leave a request 
 | ID | Decision |
 |---|---|
 | ED-1 | **Reads only.** Pulling uses only list and detail calls: DomainNameAPI `GET /api/v1/domains` and `GET /api/v1/domains/info`; Namecheap `domains.getList`, `domains.getInfo` and `domains.getContacts`. They are declared as reads behind the existing write guard, so a pull can never change or renew a domain. |
-| ED-2 | **When.** Once a day, and when staff press "Pull now". Requests are spread out and use the registrar's existing breaker. Owner details need one call per domain, so they are read for new domains, on "Pull now", and otherwise weekly. |
+| ED-2 | **When.** Once a day, and when staff press "Sync now". Requests are spread out and use the registrar's existing breaker. Owner details need one call per domain, so they are read for new domains, on "Sync now", and otherwise weekly. |
 | ED-3 | **What is stored.** Name, registrar, its reference, registration and expiry dates, status, when it was read, a keyed hash of the owner's email and a masked form of it (`s•••@g•••.com`). The full email, name, phone and address are not stored. |
 | ED-4 | **A partial pull removes nothing.** Only a complete list may mark a domain as no longer there, and only after two complete lists at least 12 hours apart, as in PV-306. |
 | ED-5 | **Real customer data stays in production.** Staging can read the live registrar account, so it is excluded here in code: outside production a pull reads a simulated list only. |
-| ED-6 | **Other registrars later.** The list is a port per registrar. DomainNameAPI and Namecheap come first; go54, Dynadot and Spaceship can be added without changing the rest. |
+| ED-6 | **Every registrar.** The sync covers all five: DomainNameAPI and Namecheap first, then Dynadot and Spaceship through their domain lists (calls to confirm, section 7). go54's approved actions have no list, so for go54 staff enter the names, and each is checked with the approved domain sync before it is added. |
 
 ### 4.2 Proving the owner
 
@@ -48,7 +48,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | ED-8 | **Automatic match.** A domain is linked when its owner email at the registrar equals the **confirmed** email of the **owner** of exactly one account. It is checked when an email is confirmed and after each pull. The owner email is read again from the registrar just before linking; if it changed or cannot be read, nothing is linked. |
 | ED-9 | **Shared addresses never match.** Staff keep a list of emails that prove nothing (Paxofi's own, a web designer's). The list must be filled in before automatic matching can be turned on. Besides that, an email on more than 10 domains waits for staff. |
 | ED-10 | **A code to the old email.** A customer whose email differs can enter a domain under "I already have a domain with Paxofi". If we hold it and its owner email is usable, a six-digit code goes to that email: 15 minutes, five tries. The page gives the same answer whether or not we hold the domain. Limits: 5 requests an hour per account, 3 codes a day per domain. |
-| ED-11 | **Staff link.** For everything else, one staff member proposes the account and writes what proof was seen; a second approves. Each uses a fresh sign-in code. This follows the two-person rule in STAFF-DOMAIN-CONTROL-POLICY.md. |
+| ED-11 | **Staff assign a domain to a customer.** This does not depend on the emails matching: it is for an active domain whose owner signed up with another address. One staff member finds the customer by email, name or account, sees both sides together (domain, registrar, expiry, masked owner email; customer name and confirmed email) and writes what proof was seen. A second approves. Each uses a fresh sign-in code. This follows the two-person rule in STAFF-DOMAIN-CONTROL-POLICY.md. Works for any domain that is waiting; a linked one must be unlinked first, and a hidden one shown first. |
 | ED-12 | **Both sides are told.** Each link emails the account owner and the registrar's owner email, with "this was not me" instructions. After a staff link, unlocking, the transfer code and contact changes are held for 7 days. |
 
 ### 4.3 What the customer gets
@@ -64,8 +64,8 @@ The web tier and the staff console never call a registrar. They leave a request 
 
 | ID | Decision |
 |---|---|
-| ED-17 | **"Existing domains" page.** Each registrar shows its last pull, the number found and any fault, with **Pull now**. The list shows domain, registrar, expiry, masked owner email, and state: *waiting*, *linked*, *hidden* or *gone*. It can be searched and filtered. |
-| ED-18 | **Actions.** *Pull now* (one registrar or one domain, at most once every 10 minutes for each registrar); *Link to account* (ED-11); *Unlink* (two people; the domain leaves the account, nothing changes at the registrar; refused while an order or change for it is open); *Hide* for Paxofi's own domains, which can then never be matched, claimed or linked until shown again. |
+| ED-17 | **"Existing domains" page.** **Sync all registrars** starts every one; each registrar also has its own **Sync now**, its last sync, the number found and any fault. The list shows domain, registrar, expiry, masked owner email, and state: *waiting*, *assigned* (with the customer), *hidden* or *gone*. It can be searched and filtered. |
+| ED-18 | **Actions.** *Sync now* (all registrars, one registrar or one domain, at most once every 10 minutes for each registrar); *Assign to customer* (ED-11); *Unlink* (two people; the domain leaves the account, nothing changes at the registrar; refused while an order or change for it is open); *Hide* for Paxofi's own domains, which can then never be matched, claimed or linked until shown again. |
 | ED-19 | **Permissions.** The page needs `customer.view`. Pull and hide need `provisioning.job.manage`; propose and approve need a new `domains.link`, given to Super Admin and Provisioning Operator. |
 | ED-20 | **Switch.** "Automatic linking of existing domains" on the Switches page starts off and takes two people to turn on. With it off, pulls, codes and staff links still work, so the first list can be checked by hand. |
 | ED-21 | **Audit.** Every pull, match, code sent, claim, proposal, approval, unlink and hide is recorded with ids and fixed codes, never an email address. |
@@ -90,8 +90,8 @@ The web tier and the staff console never call a registrar. They leave a request 
 
 | Part | What |
 |---|---|
-| 1 | Pull from both registrars, the staff page with Pull now and Hide |
-| 2 | Domains without an order; staff link and unlink |
+| 1 | Sync from the registrars (ED-6), the staff page with Sync now and Hide |
+| 2 | Domains without an order; assign to a customer and unlink |
 | 3 | Automatic match, code to the old email, My domains, emails, switch |
 
 Part 1 alone shows how many domains have a usable owner email, before anything is given to anyone.
@@ -105,6 +105,7 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | Which domains are Paxofi's own | Staff, on the page after the first pull |
 | Privacy notice covers showing registrar-held domains and emailing their owners | Counsel, before part 3 is live |
 | Namecheap list and contact calls, page sizes and call limits | Read calls on the real account; its documentation could not be read automatically |
+| Dynadot and Spaceship list calls, and that our keys may use them | Their documentation and a read call, before they are added |
 | DomainNameAPI page size and call limit | One read of the live list in production |
 
 ## 8. Residual risks
@@ -120,3 +121,4 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | Date | Change |
 |---|---|
 | 26 Dec 2026 | First version, before any code. The CEO asked for the feature and for staff control with pull and sync. |
+| 26 Dec 2026 | CEO: sync every registrar, and let staff assign any domain found to its rightful customer without a matching email (ED-6, ED-11, ED-17). |
