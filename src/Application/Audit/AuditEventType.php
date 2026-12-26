@@ -136,6 +136,10 @@ final class AuditEventType
     /** PV-319: a paid registration moved to another registrar because its own was down. */
     public const string PROVISIONING_REGISTRAR_FAILOVER = 'provisioning.registrar_failover';
     /** PV-310: the daily sync marked a domain gone at its registrar, saw it again, or found a different expiry there. */
+    public const string EXISTING_DOMAINS_SYNC_REQUESTED = 'existing_domains.sync_requested';
+    public const string EXISTING_DOMAINS_SYNCED = 'existing_domains.synced';
+    public const string EXISTING_DOMAIN_HIDDEN = 'existing_domains.hidden';
+    public const string EXISTING_DOMAIN_SHOWN = 'existing_domains.shown';
     public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
     public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';
     public const string DOMAIN_REGISTRY_EXPIRY_DIFFERS = 'domain.registry_expiry_differs';

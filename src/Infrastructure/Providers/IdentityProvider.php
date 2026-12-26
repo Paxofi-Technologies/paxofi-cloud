@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Providers;
 
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
 use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
+use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
@@ -904,6 +907,16 @@ final class IdentityProvider implements Provider
                 new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions)),
             );
         });
+
+        // Existing domains (THREAT-MODEL-EXISTING-DOMAINS.md ED-17): reads our rows and leaves requests for the worker.
+        $container->singleton(AdminExistingDomainsController::class, static fn (Container $c): AdminExistingDomainsController => new AdminExistingDomainsController(new ExistingDomainsAdmin(
+            Resolve::get($c, StaffAuthorizer::class),
+            new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
+        )));
 
         // Payment processing fee (payments PY-20, PT-28): catalogue.manage and a fresh code to change; audited.
         $container->singleton(AdminPaymentFeesController::class, static function (Container $c): AdminPaymentFeesController {

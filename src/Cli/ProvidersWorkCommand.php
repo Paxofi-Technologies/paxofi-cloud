@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
@@ -64,6 +65,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingServerReadings)|null $hostingReadings how full each hosting server is (THREAT-MODEL-HOSTING.md HO-2), one server a minute at most
      * @param (\Closure(): HostingDomainProofWorker)|null $hostingProofs customers' "Check now" for a domain held elsewhere (HO-8), every loop
      * @param (\Closure(): HostingOpenWorker)|null $hostingOpens customers' "Open cPanel" (HO-16), every loop
+     * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -83,6 +85,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingReadings = null,
         private ?\Closure $hostingProofs = null,
         private ?\Closure $hostingOpens = null,
+        private ?\Closure $existingDomains = null,
     ) {
     }
 
@@ -130,6 +133,7 @@ final readonly class ProvidersWorkCommand implements Command
         $nextServerReading = 0;
         $proofs = null;
         $opens = null;
+        $existing = null;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -215,6 +219,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The page gives up after a minute and offers the button again (HO-16).
                     $this->console->error('Opening hosting failed: ' . $e::class);
+                }
+            }
+            if ($this->existingDomains !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers which registrar is resting (ED-2).
+                    $existing ??= ($this->existingDomains)();
+                    $handled += $existing->runOnce();
+                } catch (\Throwable $e) {
+                    // By class only: a message could hold an owner's details (ED-3).
+                    $this->console->error('Existing domains sync failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

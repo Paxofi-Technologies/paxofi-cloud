@@ -1,6 +1,6 @@
 # Threat model: domains customers already hold with us
 
-Written before any code, 26 December 2026. Status: **waiting for CEO approval**.
+Written before any code, 26 December 2026. Status: **approved by the CEO on 26 December 2026** (in chat), including the second staff member who approves each assignment (ED-11). Part 1 is built (section 10).
 
 ## 1. Scope
 
@@ -122,3 +122,20 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 |---|---|
 | 26 Dec 2026 | First version, before any code. The CEO asked for the feature and for staff control with pull and sync. |
 | 26 Dec 2026 | CEO: sync every registrar, and let staff assign any domain found to its rightful customer without a matching email (ED-6, ED-11, ED-17). |
+| 26 Dec 2026 | Approved by the CEO in chat: "Approve domains design, start building part 1". |
+| 26 Dec 2026 | Part 1 built (section 10). |
+
+## 10. As built
+
+### Part 1: sync and the staff page (migration 0077)
+
+- `registrar_domains` holds what each registrar lists; `registrar_domain_syncs` holds the request from staff and the last result for each registrar. The provider worker (`ExistingDomainSync`) does a little in each loop: one registrar's list, or up to five owners a second apart. It stops a run at the first failed owner read, so it cannot hold up orders. After a refused key or a rate limit, the owner reads of that registrar rest for 10 minutes; a failed list is tried again after an hour.
+- The sync respects an open breaker but never reports to it, so a failed pull cannot pause orders (E-10).
+- ED-1: its clients carry a write guard that is always off, whatever the switches say.
+- ED-3: only the masked email is stored. The keyed hash comes with part 3, which needs it and its key. The registrar's own reference is not stored: neither list has one that a later call needs.
+- ED-4: a list is refused as `list_incomplete` when the number of domains read differs from the registrar's total, or the total changes between pages. An entry whose name cannot be read is counted and shown to staff.
+- ED-5: `ExistingDomainSync` refuses to start with a real list outside production, or a simulated one in it.
+- ED-6: DomainNameAPI and Namecheap are built. Dynadot, Spaceship and go54 show as "Not connected yet".
+- ED-17: domains a PaxofiCloud customer already holds are counted but not listed. *Assigned* comes with part 2.
+- ED-18: Sync now works for all registrars or one. Syncing one domain comes with part 2, where the domain is read again before it is assigned.
+- DomainNameAPI's list was tried on its test system on 26 December 2026. Only list status `0` (Active) has a known meaning; any other number shows as "Not active". Namecheap's calls have not been tried on a real account (section 7): a reply of another shape is an error, never an empty list.

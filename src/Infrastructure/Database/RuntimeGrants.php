@@ -114,6 +114,9 @@ final readonly class RuntimeGrants
         'catalogue_plans' => self::CRUD,
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
+        // Domains found at the registrars (THREAT-MODEL-EXISTING-DOMAINS.md ED-3): never deleted; which domain a row is never changes.
+        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by)'],
+        'registrar_domain_syncs' => ['SELECT', 'INSERT', 'UPDATE'],
         // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
         'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
         'hosting_server_packages' => ['SELECT', 'INSERT', 'DELETE'],

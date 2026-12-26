@@ -1045,6 +1045,93 @@ export async function fetchHostingServers(fetchImpl: typeof fetch = fetch): Prom
   return { kind: 'ok', data: { simulated: body.simulated === true, hostSuffix: typeof body.host_suffix === 'string' ? body.host_suffix : '', servers } };
 }
 
+/** One registrar on the Existing domains page (THREAT-MODEL-EXISTING-DOMAINS.md ED-17). */
+export interface RegistrarSync {
+  registrar: string;
+  supported: boolean;
+  waiting: boolean;
+  completedAt: string | null;
+  lastCode: string | null;
+  found: number;
+  unreadable: number;
+}
+
+/** A domain in a registrar account of ours; the owner's email only masked (ED-3). */
+export interface ExistingDomain {
+  id: string;
+  registrar: string;
+  name: string;
+  active: boolean;
+  expiresAt: string | null;
+  ownerHint: string | null;
+  ownerRead: boolean;
+}
+
+export interface ExistingDomains {
+  simulated: boolean;
+  canManage: boolean;
+  registrars: RegistrarSync[];
+  counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number };
+  domains: ExistingDomain[];
+  limit: number;
+}
+
+export async function fetchExistingDomains(
+  filter: { state: string; registrar: string; search: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ kind: 'ok'; data: ExistingDomains } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/existing-domains?${new URLSearchParams(filter).toString()}`, fetchImpl);
+  const body = obj(result?.data);
+  const counts = obj(body?.counts);
+  if (result === null || result.status !== 200 || !body || !counts || !Array.isArray(body.registrars) || !Array.isArray(body.domains)) return { kind: 'failed' };
+  const registrars: RegistrarSync[] = [];
+  for (const raw of body.registrars) {
+    const r = obj(raw);
+    if (!r || typeof r.registrar !== 'string') return { kind: 'failed' };
+    registrars.push({
+      registrar: r.registrar,
+      supported: r.supported === true,
+      waiting: r.waiting === true,
+      completedAt: nullableString(r.completed_at),
+      lastCode: nullableString(r.last_code),
+      found: minor(r.found) ?? 0,
+      unreadable: minor(r.unreadable) ?? 0,
+    });
+  }
+  const domains: ExistingDomain[] = [];
+  for (const raw of body.domains) {
+    const d = obj(raw);
+    if (!d || typeof d.id !== 'string' || typeof d.name !== 'string' || typeof d.registrar !== 'string') return { kind: 'failed' };
+    domains.push({
+      id: d.id,
+      registrar: d.registrar,
+      name: d.name,
+      active: d.active === true,
+      expiresAt: nullableString(d.expires_at),
+      ownerHint: nullableString(d.owner_hint),
+      ownerRead: d.owner_read === true,
+    });
+  }
+  return {
+    kind: 'ok',
+    data: {
+      simulated: body.simulated === true,
+      canManage: body.can_manage === true,
+      registrars,
+      counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0 },
+      domains,
+      limit: minor(body.limit) ?? 200,
+    },
+  };
+}
+
+/** One registrar, or null for all of them. */
+export const syncExistingDomains = (csrfToken: string, registrar: string | null, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/sync`, { registrar }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const hideExistingDomain = (csrfToken: string, id: string, hidden: boolean, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/hide`, { id, hidden }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** One hosting account (THREAT-MODEL-HOSTING.md HO-34). */
 export interface HostingAccount {
   id: string;

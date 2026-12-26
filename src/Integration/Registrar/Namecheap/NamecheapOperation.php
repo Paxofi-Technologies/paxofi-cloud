@@ -19,6 +19,8 @@ enum NamecheapOperation: string
     case DomainsCheck = 'namecheap.domains.check';
     case DomainsCreate = 'namecheap.domains.create';
     case DomainsGetInfo = 'namecheap.domains.getInfo';
+    case DomainsGetList = 'namecheap.domains.getList';
+    case DomainsGetContacts = 'namecheap.domains.getContacts';
     case DomainsRenew = 'namecheap.domains.renew';
     case WhoisguardGetList = 'namecheap.whoisguard.getList';
     case WhoisguardEnable = 'namecheap.whoisguard.enable';
@@ -33,6 +35,8 @@ enum NamecheapOperation: string
             self::DomainsCheck => RegistrarAction::Availability,
             self::DomainsCreate => RegistrarAction::Register,
             self::DomainsGetInfo => RegistrarAction::DomainDetails,
+            // THREAT-MODEL-EXISTING-DOMAINS.md ED-1: reads.
+            self::DomainsGetList, self::DomainsGetContacts => RegistrarAction::DomainDetails,
             // PV-158: a renewal spends money, so it is a write.
             self::DomainsRenew => RegistrarAction::Renew,
             // PV-132, PV-133: the list is a read; enable and disable are privacy writes.

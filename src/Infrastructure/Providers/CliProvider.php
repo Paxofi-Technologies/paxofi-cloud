@@ -6,7 +6,9 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
+use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
@@ -65,6 +67,9 @@ use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
+use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiDomainList;
+use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapDomainList;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedDomainList;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
 use PaxofiCloud\Integration\Security\TurnstileVerification;
 use PaxofiCloud\Integration\Fx\ExchangeRateApiSource;
@@ -959,7 +964,42 @@ final readonly class CliProvider implements Provider
                 self::hostingAccounts($c, $appEnv),
                 new SodiumHostingLinks(),
                 new SystemClock(),
-            )));
+            ), static function () use ($c, $appEnv, $calls, $domainNameApi): ExistingDomainSync {
+                $audit = Resolve::get($c, AuditTrail::class);
+                if ($appEnv === 'production') {
+                    $credentials = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
+                    // ED-1: writes are off whatever the switches say; these clients only ever list and read.
+                    $guard = new RegistrarWriteGuard(false, $audit);
+                    $listers = [
+                        new DomainNameApiDomainList($domainNameApi($credentials, $guard)),
+                        new NamecheapDomainList(new NamecheapClient(
+                            $calls->watch(new ProviderHttpClient([NamecheapClient::endpoint(NamecheapEnvironment::Live)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap]]),
+                            $credentials,
+                            ProviderConnection::Namecheap->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            NamecheapEnvironment::Live,
+                            $guard,
+                        )),
+                    ];
+                } else {
+                    $listers = [
+                        new SimulatedDomainList(DomainNameApiClient::PROVIDER, new SystemClock(), $appEnv),
+                        new SimulatedDomainList(NamecheapClient::PROVIDER, new SystemClock(), $appEnv),
+                    ];
+                }
+
+                return new ExistingDomainSync(
+                    new MysqlExistingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                    $listers,
+                    new RegistrarCircuit(Resolve::get($c, RedisClient::class), $audit, Resolve::get($c, Logger::class)),
+                    $audit,
+                    new SystemClock(),
+                    static function (int $milliseconds): void {
+                        usleep($milliseconds * 1000);
+                    },
+                    $appEnv,
+                    Resolve::get($c, Logger::class),
+                );
+            }));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
