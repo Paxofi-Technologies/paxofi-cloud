@@ -1,0 +1,122 @@
+# Threat model: domains customers already hold with us
+
+Written before any code, 26 December 2026. Status: **waiting for CEO approval**.
+
+## 1. Scope
+
+Paxofi already manages domains for customers in its reseller accounts at DomainNameAPI and Namecheap. They were registered outside PaxofiCloud, so their owners cannot see them there. This design:
+
+- reads the domains in those reseller accounts into a staff list;
+- shows a domain in My domains once its owner is proven;
+- gives staff a page to pull, check, link, unlink and hide domains.
+
+Out of scope: domains held in someone else's registrar account (that is a transfer in), moving a domain between registrars, importing old invoices, and inviting owners by email.
+
+## 2. Assets
+
+- Control of a domain: whoever has it in My domains can change its name servers, DNS and contacts, unlock it and transfer it away.
+- Contact details of people who may not be PaxofiCloud customers.
+- The reseller balance, which renewals spend.
+
+## 3. Data flow and trust boundaries
+
+1. The provider worker lists the domains at each registrar. It is the only part that holds the registrar credentials.
+2. It stores one row per domain that PaxofiCloud does not already have.
+3. A match, a code or a staff link creates the domain in one account.
+4. From then on it is an ordinary domain: daily sync, reminders, renewal, DNS.
+
+The web tier and the staff console never call a registrar. They leave a request that the worker carries out.
+
+## 4. Design decisions
+
+### 4.1 Reading the registrars
+
+| ID | Decision |
+|---|---|
+| ED-1 | **Reads only.** Pulling uses only list and detail calls: DomainNameAPI `GET /api/v1/domains` and `GET /api/v1/domains/info`; Namecheap `domains.getList`, `domains.getInfo` and `domains.getContacts`. They are declared as reads behind the existing write guard, so a pull can never change or renew a domain. |
+| ED-2 | **When.** Once a day, and when staff press "Pull now". Requests are spread out and use the registrar's existing breaker. Owner details need one call per domain, so they are read for new domains, on "Pull now", and otherwise weekly. |
+| ED-3 | **What is stored.** Name, registrar, its reference, registration and expiry dates, status, when it was read, a keyed hash of the owner's email and a masked form of it (`s•••@g•••.com`). The full email, name, phone and address are not stored. |
+| ED-4 | **A partial pull removes nothing.** Only a complete list may mark a domain as no longer there, and only after two complete lists at least 12 hours apart, as in PV-306. |
+| ED-5 | **Real customer data stays in production.** Staging can read the live registrar account, so it is excluded here in code: outside production a pull reads a simulated list only. |
+| ED-6 | **Other registrars later.** The list is a port per registrar. DomainNameAPI and Namecheap come first; go54, Dynadot and Spaceship can be added without changing the rest. |
+
+### 4.2 Proving the owner
+
+| ID | Decision |
+|---|---|
+| ED-7 | **Never by name.** A name is not proof: anyone can sign up with it. Staff see no "same name" suggestion either. |
+| ED-8 | **Automatic match.** A domain is linked when its owner email at the registrar equals the **confirmed** email of the **owner** of exactly one account. It is checked when an email is confirmed and after each pull. The owner email is read again from the registrar just before linking; if it changed or cannot be read, nothing is linked. |
+| ED-9 | **Shared addresses never match.** Staff keep a list of emails that prove nothing (Paxofi's own, a web designer's). The list must be filled in before automatic matching can be turned on. Besides that, an email on more than 10 domains waits for staff. |
+| ED-10 | **A code to the old email.** A customer whose email differs can enter a domain under "I already have a domain with Paxofi". If we hold it and its owner email is usable, a six-digit code goes to that email: 15 minutes, five tries. The page gives the same answer whether or not we hold the domain. Limits: 5 requests an hour per account, 3 codes a day per domain. |
+| ED-11 | **Staff link.** For everything else, one staff member proposes the account and writes what proof was seen; a second approves. Each uses a fresh sign-in code. This follows the two-person rule in STAFF-DOMAIN-CONTROL-POLICY.md. |
+| ED-12 | **Both sides are told.** Each link emails the account owner and the registrar's owner email, with "this was not me" instructions. After a staff link, unlocking, the transfer code and contact changes are held for 7 days. |
+
+### 4.3 What the customer gets
+
+| ID | Decision |
+|---|---|
+| ED-13 | **An ordinary domain.** It appears in My domains with its real expiry date, and with the same functions as any other domain at that registrar. Nothing at the registrar changes when it is linked: name servers, DNS, lock, privacy and contacts stay as they are. |
+| ED-14 | **Renewal** is at PaxofiCloud's current price, with an invoice shown before payment. Automatic renewal starts **off**, and the registrar's own automatic renewal is not touched, so a customer billed elsewhere is not charged twice. The expiry is read from the registrar again before a renewal is sold. |
+| ED-15 | **DNS.** Our DNS pages show records only when the domain uses our name servers. Otherwise the page says where its DNS is, and changes nothing. |
+| ED-16 | **Storage.** The `domains` table requires an order today. An existing domain has none, so the order becomes optional and a `source` column says `order` or `existing`; a check allows a missing order only for `existing`. Many stores lock a domain through its order. They change to lock the domain's own row, and every one of them gets a test with an existing domain. A unique key allows a name at a registrar one live holder. |
+
+### 4.4 Staff control
+
+| ID | Decision |
+|---|---|
+| ED-17 | **"Existing domains" page.** Each registrar shows its last pull, the number found and any fault, with **Pull now**. The list shows domain, registrar, expiry, masked owner email, and state: *waiting*, *linked*, *hidden* or *gone*. It can be searched and filtered. |
+| ED-18 | **Actions.** *Pull now* (one registrar or one domain, at most once every 10 minutes for each registrar); *Link to account* (ED-11); *Unlink* (two people; the domain leaves the account, nothing changes at the registrar; refused while an order or change for it is open); *Hide* for Paxofi's own domains, which can then never be matched, claimed or linked until shown again. |
+| ED-19 | **Permissions.** The page needs `customer.view`. Pull and hide need `provisioning.job.manage`; propose and approve need a new `domains.link`, given to Super Admin and Operations. |
+| ED-20 | **Switch.** "Automatic linking of existing domains" on the Switches page starts off and takes two people to turn on. With it off, pulls, codes and staff links still work, so the first list can be checked by hand. |
+| ED-21 | **Audit.** Every pull, match, code sent, claim, proposal, approval, unlink and hide is recorded with ids and fixed codes, never an email address. |
+
+## 5. Threats and tests
+
+| ID | Type | Threat | Answer | Test |
+|---|---|---|---|---|
+| E-01 | S | Someone signs up with a customer's name to take the domain | ED-7, ED-8 | Same name with another email links nothing |
+| E-02 | S | Someone signs up with the customer's email but cannot confirm it | ED-8 | An unconfirmed email links nothing |
+| E-03 | E | One shared or company email hands many domains to one account | ED-9 | Listed address and the eleventh domain wait for staff; an empty list blocks the switch |
+| E-04 | I | The claim page is used to learn which domains we hold, or an owner's email | ED-10 | Same answer, status and limits for held, unknown and hidden names |
+| E-05 | E | One staff member gives a domain to a friend's account | ED-11, ED-12, ED-21 | The proposer cannot approve; both emails are queued |
+| E-06 | T | A failed or short list makes domains disappear | ED-4 | Failure on page two changes nothing |
+| E-07 | T | A domain is in two accounts | ED-16 | Two links at once: one succeeds |
+| E-08 | T | The customer pays twice, here and in the old billing | ED-14 | Automatic renewal is off; a changed expiry stops the sale |
+| E-09 | I | Real owners' details reach staging, logs or the audit | ED-3, ED-5, ED-21 | The live list refuses to run outside production; no address in rows, logs or audit |
+| E-10 | D | Pulls use up the registrar's call limit, so orders fail | ED-2, ED-18 | Pacing, the 10-minute limit and an open breaker |
+| E-11 | E | A customer reads or changes another account's domain through the missing order | ED-16 | Tenant isolation test on every domain route with an existing domain |
+
+## 6. Build order
+
+| Part | What |
+|---|---|
+| 1 | Pull from both registrars, the staff page with Pull now and Hide |
+| 2 | Domains without an order; staff link and unlink |
+| 3 | Automatic match, code to the old email, My domains, emails, switch |
+
+Part 1 alone shows how many domains have a usable owner email, before anything is given to anyone.
+
+## 7. To confirm
+
+| What | How |
+|---|---|
+| How these customers pay for renewals today, and whether that system also renews by itself | **CEO** |
+| Which emails belong to Paxofi or are shared | **CEO**, before the switch is turned on |
+| Which domains are Paxofi's own | Staff, on the page after the first pull |
+| Privacy notice covers showing registrar-held domains and emailing their owners | Counsel, before part 3 is live |
+| Namecheap list and contact calls, page sizes and call limits | Read calls on the real account; its documentation could not be read automatically |
+| DomainNameAPI page size and call limit | One read of the live list in production |
+
+## 8. Residual risks
+
+| ID | Risk | Position |
+|---|---|---|
+| ED-R1 | The email at the registrar belongs to someone other than the owner (a typing mistake, a former employee, a given-up mailbox) | The same person could already receive that domain's registry emails; ED-12 tells both sides |
+| ED-R2 | Two staff members act together | Audited, emailed to both sides, and held for 7 days |
+| ED-R3 | Production is off until January, so real lists cannot be read before then | Built and tried with simulated lists; the first real pull is part of launch week |
+
+## 9. Review log
+
+| Date | Change |
+|---|---|
+| 26 Dec 2026 | First version, before any code. The CEO asked for the feature and for staff control with pull and sync. |
