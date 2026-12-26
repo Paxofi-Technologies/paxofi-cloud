@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\CredentialIntake;
 use PaxofiCloud\Application\Contracts\CredentialSealer;
+use PaxofiCloud\Application\Contracts\HostingServerStore;
 use PaxofiCloud\Application\Contracts\ProviderCredentialStatus;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Staff\SignIn\StaffSecondFactor;
@@ -33,6 +34,10 @@ use PaxofiCloud\Domain\Staff\Permission;
  * Payment gateway keys are sealed to a different key, the payments intake key,
  * which only the payments worker can open (THREAT-MODEL-PAYMENTS.md PY-3),
  * and their test/live mode must match this environment (PY-4).
+ *
+ * Each hosting server has a connection of its own (THREAT-MODEL-HOSTING.md
+ * HO-5). Test sites pass no server store: their servers are simulated and no
+ * token may be entered there (HO-77).
  */
 final readonly class ProviderConnections
 {
@@ -51,6 +56,7 @@ final readonly class ProviderConnections
         private Clock $clock,
         private AuditTrail $audit,
         private ?CredentialSealer $paymentsSealer = null,
+        private ?HostingServerStore $hostingServers = null,
     ) {
     }
 
@@ -65,11 +71,11 @@ final readonly class ProviderConnections
         $configured = $this->status->configured();
         $pending = $this->intake->pending();
         $result = [];
-        foreach (ProviderConnection::cases() as $provider) {
-            $id = $provider->credentialId($this->environment);
+        foreach ($this->connections() as [$provider, $serverId, $label]) {
+            $id = $provider->credentialId($this->environment, $serverId);
             $result[] = [
-                'provider' => $provider->value,
-                'label' => $provider->label(),
+                'provider' => $provider->connectionName($serverId),
+                'label' => $label,
                 'category' => $provider->category(),
                 'credential_id' => $id,
                 'fields' => array_map(static fn (ConnectionField $f): array => ['name' => $f->name, 'label' => $f->label, 'secret' => $f->secret, 'hint' => $f->hint], $provider->fields()),
@@ -94,15 +100,17 @@ final readonly class ProviderConnections
         if ($retry > 0) {
             $this->refuse(ProviderConnectionRefused::THROTTLED, $client, $staffId, null, retryAfter: $retry);
         }
-        $provider = ProviderConnection::tryFrom($providerName);
-        if ($provider === null) {
+        $named = ProviderConnection::named($providerName);
+        if ($named === null || ($named[1] !== null && $this->hostingServers?->find($named[1]) === null)) {
             $this->refuse(ProviderConnectionRefused::UNKNOWN_PROVIDER, $client, $staffId, null);
         }
+        [$provider, $serverId] = $named;
         if ($this->secondFactor === null || !$this->secondFactor->verifyStepUp($staffId, $code, $client)) {
             $this->refuse(ProviderConnectionRefused::STEP_UP, $client, $staffId, $provider->value);
         }
         try {
             $secret = $provider->secretFrom($fields);
+            $provider->expiryOf($secret, $this->clock->now());
         } catch (InvalidConnectionFields $e) {
             $this->refuse(ProviderConnectionRefused::INVALID_FIELDS, $client, $staffId, $provider->value, field: $e->getMessage());
         }
@@ -120,7 +128,7 @@ final readonly class ProviderConnections
             $this->refuse(ProviderConnectionRefused::UNAVAILABLE, $client, $staffId, $provider->value);
         }
 
-        $credentialId = $provider->credentialId($this->environment);
+        $credentialId = $provider->credentialId($this->environment, $serverId);
         $payload = json_encode([
             'v' => 1,
             'credential_id' => $credentialId,
@@ -140,6 +148,22 @@ final readonly class ProviderConnections
             'provider' => $provider->value,
             'credential_id' => $credentialId,
         ]);
+    }
+
+    /** @return list<array{0: ProviderConnection, 1: ?string, 2: string}> provider, hosting server ID, label */
+    private function connections(): array
+    {
+        $connections = [];
+        foreach (ProviderConnection::cases() as $provider) {
+            if ($provider !== ProviderConnection::Whm) {
+                $connections[] = [$provider, null, $provider->label()];
+            }
+        }
+        foreach ($this->hostingServers?->all() ?? [] as $server) {
+            $connections[] = [ProviderConnection::Whm, $server->id, ProviderConnection::Whm->label() . ': ' . $server->name . ' (' . $server->hostName . ')'];
+        }
+
+        return $connections;
     }
 
     /** @return never */

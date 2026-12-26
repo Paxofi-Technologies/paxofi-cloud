@@ -89,7 +89,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-15 | **What we send.** Domain, user name, plan, contact email. Never: reseller rights, shell access, a forced DNS overwrite (`forcedns=0`), or owner. `metadata.output.raw` may contain HTML; it is never stored, logged or shown. |
 
 | HO-31 | **As built in part 3: the record.** `hosting_services` is written with the server and user name before the first call that creates anything, and those columns can never be changed by the application. The states are `creating`, `active`, `suspended`, `terminated` and `abandoned` (the job failed and nothing was created). The unique key of HO-9 covers the first three. A domain is given back only when the job ended as failed; an unclear one goes to staff and keeps the name. The paid period starts when the account is confirmed. |
-| HO-32 | **As built: the switch.** "Hosting changes" on the Switches page (`hosting_writes`) must be on for an account to be created; production also needs `HOSTING_WRITES=enabled`. Test sites obey the switch too. With it off, a paid line goes to staff. Checking an earlier attempt and opening cPanel still work. Production has no account adapter before part 5, so the job is not even claimed there. |
+| HO-32 | **As built: the switch.** "Hosting changes" on the Switches page (`hosting_writes`) must be on for an account to be created; production also needs `HOSTING_WRITES=enabled`. Test sites obey the switch too. With it off, a paid line goes to staff. Checking an earlier attempt and opening cPanel still work. Production uses real servers since part 5 (HO-77). |
 | HO-35 | **As built: placement and breaker.** The reading's count and our own count of live services must both be under the server's limit, so accounts made since the last reading count too. Each server has its own circuit breaker. For a domain held elsewhere the TXT record is read again just before the account is made. |
 
 ### 4.4 Using the service
@@ -115,6 +115,15 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-41 | **As built: ask, check, confirm.** The customer picks a plan; the worker reads the usage afresh and compares disk, traffic, mailboxes and databases with the package's limits on that server; the customer then sees the amount and has 30 minutes to confirm it with the terms. The browser sends the amounts it showed, and a different amount is refused. It needs `hosting.manage` and `orders.place`. The database allows one live change per service; an unconfirmed one, or one whose order was cancelled or ran out, makes room for the next. At most 20 checks an hour per account, and the ordinary order limit. |
 | HO-42 | **As built: credit for a smaller plan.** What it gives back is fixed at confirmation, one amount per paid invoice, newest first, each with that invoice's own VAT and never above what its hosting line or invoice has left. It is booked only after the server has the smaller package, as a refund to account credit with a credit note, under the refund rules (Payments RC-6): above the four-eyes limit it waits for a member of staff. It never goes back to a card or bank. The refund's ID is made from the change and the invoice, so a repeat books nothing twice. |
 | HO-43 | **As built: applying it.** The same order as creating (HO-14): look at the account, change the package only when it still has the old one, look again, and believe only that second look. Another domain or package goes to staff and nothing is sent. "Hosting changes" stops it; it waits and goes on when the switch is on. A larger plan is an order line of the kind `hosting_change` and a job, so a failed one is refunded like any other (PV-33). A smaller one has no order and is tried again, at most hourly, until the server answers. The new limits show at the next reading, which is asked for at once. "Hosting accounts" shows staff each change under way, why it waits, and a credit that could not be booked. |
+
+**The real server, as built in part 5 (first step).** Written from cPanel's WHM API 1 reference (11.140) and tested against made-up answers in its form. Nothing here has met a real server; §7 lists what must be seen on one.
+
+| ID | Decision |
+|---|---|
+| HO-75 | **One client, a fixed list of calls.** `WhmClient` is the only way to a server. It allows 12 named WHM functions; deleting an account, reading a private key, setting a password and making a token are not among them. The server's name is checked against the suffix again just before its token is opened. A call that changes something may take 60 seconds, a reading 20. "No such account" is only believed from a clear, empty answer of `listaccts` for exactly that user name; `accountsummary` answers an error, which could also mean a missing right (changes HO-14). |
+| HO-76 | **Answers are read strictly.** The answer must name the call that was made and say 0 or 1. Every value must have the documented form: a size, a count, "unlimited", a public IPv4 address. Anything else is "bad answer", never a guess. The server's own words (`reason`, `output.raw`) are not read, stored or shown. A package with a name we never sell is skipped, so it cannot stop the readings. The disk figure is the fuller of `/` and `/home`. |
+| HO-77 | **Real servers in production only.** Every other site keeps the simulated server (HO-6), shows no place to enter a WHM token and refuses one, so a real token cannot end up on a test site. In production the suffix is `paxoficloud.com`, set in the compose file. Creating, changing and suspending need the deploy setting `HOSTING_WRITES` (the agent's `switch hosting-writes on`, given to the provider worker only) and "Hosting changes" on the Switches page. Without a server nothing is called. |
+| HO-78 | **The token as built** (HO-5). Each server has its own entry under API providers, Server providers: reseller user (never `root`), token and expiry date, at most a year ahead. It is stored under a name that holds the server's ID, so one server's token cannot be used for another. The Hosting servers page shows only the expiry date, or that there is no token. Staff who may enter keys are emailed 30, 14 and 7 days before it runs out, then daily from 3 days before until it is replaced. |
 
 ### 4.5 The server itself
 
@@ -223,6 +232,8 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | H-32 | S | A false reminder email makes a customer pay someone else | HO-49 | `EmailTemplatesTest::testHostingRenewal`: one link, our own Billing page, and refused parameters |
 | H-33 | D | An account is deleted by mistake, with the customer's only copy | HO-55 | `HostingSuspenderTest`: no call to a server deletes anything; `HostingSuspensionIntegrationTest`: an ended account is still on the server and its domain taken. The token right is checked in part 5 |
 | H-34 | E, R | Credit is spent on a renewal nobody agreed to, twice, or for a stopped site | HO-73, HO-74 | `HostingSuspensionIntegrationTest`: no terms, another account, a member who left, one kobo short, twice in a day, stopped by staff |
+| H-35 | T, S | A server, or someone in between, answers something false and an account is created twice, or a wrong one is changed | HO-75, HO-76 | `WhmHostingTest`: a refusal is never "no such account"; another user's row, another call's answer, a sign-in page, a redirect and malformed values are refused |
+| H-36 | I, E | A real token is entered on a test site, for a server that does not exist, or outlives its date unnoticed | HO-77, HO-78 | `ProviderConnectionsTest`, `CredentialIntakeWorkerTest`, `HostingTokenRemindersTest` |
 
 ## 6. Build order
 
@@ -232,7 +243,7 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 2 (built) | Hosting plan with a domain at checkout; proof for outside domains | No |
 | 3 (built) | Create the account; My hosting; open cPanel; mailboxes | No |
 | 4 (built) | Usage, certificate status, DNS hints | No |
-| 5 | The real WHM calls, tried on a test server | **Yes** |
+| 5 (first step built) | The real WHM calls, written and tested against made-up answers. Still to do: trying them on a real server, SPF and DKIM records (HO-38), extra domains against a smaller plan (HO-R7) | **Yes**, for the trial |
 | 6 (built) | Change plan | For the last test |
 | 7 (built) | Renewals, reminders, suspension (§4.6) | For the last test |
 | 8 | Deleting ended accounts, with its own design (HO-55) | **Yes** |
@@ -248,7 +259,9 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 - How long `createacct` takes, against our 60-second limit.
 - How `listpkgs` writes each limit, and what `changepackage` does when extra domains or mailboxes are above the new package's limits. Extra domains are not checked yet (HO-R7).
 - What visitors and senders of email see while an account is suspended, and whether incoming mail is kept or refused. The reference does not say, and the customer emails must.
-- How `accountsummary` shows a suspended account and its reason.
+- How `listaccts` shows a suspended account and its reason, and that it finds an account by exact user name for a reseller token.
+- Whether a reseller token may read `getdiskusage`. If not, the disk figure must come from another call before a server can be opened.
+- That a token without the right to delete accounts is refused by `removeacct` (H-33).
 
 ## 8. Residual risks
 
@@ -284,3 +297,4 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 26 Dec 2026 | The CEO changed the suspension date from day +7 to day +3. The last reminder before it moves from +3 to +2, and the notice required before suspending from 3 days to 2. The end stays at day +30. |
 | 26 Dec 2026 | Part 7, second step built: HO-64 to HO-69, H-27, H-29, H-33, HO-R11. |
 | 26 Dec 2026 | Part 7, third step built: HO-70 to HO-74, H-31, H-34, HO-R12, HO-R13. HO-R11 closed. |
+| 26 Dec 2026 | Part 5, first step built: HO-75 to HO-78, H-35, H-36. HO-14 changed: `listaccts` instead of `accountsummary`. Not tried on a real server yet. |

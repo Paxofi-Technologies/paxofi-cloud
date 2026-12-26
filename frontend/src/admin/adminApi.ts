@@ -1015,6 +1015,8 @@ export interface HostingServer {
   readingFresh: boolean;
   lastCode: string | null;
   hasRoom: boolean;
+  /** The day its WHM token runs out (HO-5); null without a token, and on test sites. */
+  tokenExpiresOn: string | null;
 }
 
 export interface HostingServers {
@@ -1047,6 +1049,7 @@ export async function fetchHostingServers(fetchImpl: typeof fetch = fetch): Prom
       readingFresh: s.reading_fresh === true,
       lastCode: typeof s.last_code === 'string' ? s.last_code : null,
       hasRoom: s.has_room === true,
+      tokenExpiresOn: nullableString(s.token_expires_on),
     });
   }
   return { kind: 'ok', data: { simulated: body.simulated === true, hostSuffix: typeof body.host_suffix === 'string' ? body.host_suffix : '', servers } };

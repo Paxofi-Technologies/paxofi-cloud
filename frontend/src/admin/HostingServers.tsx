@@ -17,6 +17,7 @@ const PROBLEMS: Record<string, string> = {
   unreachable: 'The server did not answer the last check.',
   refused: 'The server refused our key at the last check.',
   bad_answer: 'The server gave an answer we could not use at the last check.',
+  no_token: 'This server has no API token yet. Enter one under API providers, Server providers.',
 };
 
 /**
@@ -60,13 +61,13 @@ export function HostingServersPage({ session, fetchImpl }: { session: StaffSessi
         </Button>
       </div>
       {data.simulated && <Alert tone="info">This is a test site. Servers here are simulated: nothing is called, and the readings are made up.</Alert>}
-      {!data.simulated && <Alert tone="warning">Real hosting servers are not connected yet, so they are not checked and cannot be opened.</Alert>}
+      {!data.simulated && data.hostSuffix === '' && <Alert tone="warning">No server address ending is set for this site, so no server can be added.</Alert>}
       {data.servers.length === 0 ? (
         <Card title="No servers yet">
           <p>Add a server to give hosting plans somewhere to run.</p>
         </Card>
       ) : (
-        data.servers.map((server) => <ServerCard key={server.id} server={server} onEdit={() => setEditing(server)} onMove={(to) => setMoving({ server, to })} />)
+        data.servers.map((server) => <ServerCard key={server.id} server={server} simulated={data.simulated} onEdit={() => setEditing(server)} onMove={(to) => setMoving({ server, to })} />)
       )}
       <Modal
         open={editing !== null}
@@ -92,7 +93,10 @@ export function HostingServersPage({ session, fetchImpl }: { session: StaffSessi
   );
 }
 
-function ServerCard({ server, onEdit, onMove }: { server: HostingServer; onEdit: () => void; onMove: (to: string) => void }) {
+const formatDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const daysUntil = (day: string): number => (Date.parse(`${day}T00:00:00Z`) - Date.now()) / 86_400_000;
+
+function ServerCard({ server, simulated, onEdit, onMove }: { server: HostingServer; simulated: boolean; onEdit: () => void; onMove: (to: string) => void }) {
   const state = STATES[server.state] ?? { label: server.state, tone: 'neutral' as const };
   return (
     <Card title={server.name}>
@@ -119,6 +123,14 @@ function ServerCard({ server, onEdit, onMove }: { server: HostingServer; onEdit:
             {server.readAt === null ? 'Never' : formatWhen(server.readAt)} {server.readAt !== null && !server.readingFresh && <Badge tone="warning">Too old</Badge>}
           </dd>
         </div>
+        {!simulated && (
+          <div>
+            <dt>API token</dt>
+            <dd>
+              {server.tokenExpiresOn === null ? 'Not entered yet' : `Runs out on ${formatDay(server.tokenExpiresOn)}`} {server.tokenExpiresOn !== null && daysUntil(server.tokenExpiresOn) <= 30 && <Badge tone="warning">Replace it</Badge>}
+            </dd>
+          </div>
+        )}
       </dl>
       {server.lastCode !== null && <Alert tone="warning">{PROBLEMS[server.lastCode] ?? 'The last check failed.'}</Alert>}
       <div className="pc-row">

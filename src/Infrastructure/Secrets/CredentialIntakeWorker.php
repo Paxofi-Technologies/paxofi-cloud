@@ -15,6 +15,7 @@ use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Domain\Providers\InvalidConnectionFields;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Domain\Staff\StaffRole;
@@ -64,14 +65,14 @@ final readonly class CredentialIntakeWorker
                 continue;
             }
             try {
-                [$credential, $secret, $submittedBy] = $this->validated($row, $payload);
+                [$credential, $secret, $submittedBy, $reviewDueOn] = $this->validated($row, $payload);
             } catch (\InvalidArgumentException $e) {
                 sodium_memzero($payload);
                 $this->reject($row, $e->getMessage());
                 continue;
             }
             sodium_memzero($payload);
-            $this->vault->save($credential, $secret, $this->clock->now()->modify('+' . self::REVIEW_DAYS . ' days'));
+            $this->vault->save($credential, $secret, $reviewDueOn);
             sodium_memzero($secret);
             $this->intake->remove($row['credential_id'], $row['sealed']);
             $this->audit->record(AuditEventType::PROVIDER_CREDENTIAL_STORED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), details: [
@@ -88,7 +89,7 @@ final readonly class CredentialIntakeWorker
 
     /**
      * @param array{credential_id: string, provider: string, sealed: string, submitted_by: string} $row
-     * @return array{StoredCredential, string, string}
+     * @return array{StoredCredential, string, string, \DateTimeImmutable} with the day it must be replaced by
      * @throws \InvalidArgumentException with a fixed reason code
      */
     private function validated(array $row, #[\SensitiveParameter] string $payload): array
@@ -105,7 +106,12 @@ final readonly class CredentialIntakeWorker
         if ($provider === null || $provider->value !== $row['provider'] || $provider->isPaymentGateway() !== $this->paymentGateways) {
             throw new \InvalidArgumentException('provider_mismatch');
         }
-        $expectedId = $provider->credentialId($this->environment);
+        // HO-5: a WHM token is stored for one hosting server, which is part of its name.
+        $serverId = null;
+        if ($provider === ProviderConnection::Whm) {
+            $serverId = preg_match('/^whm-([a-z0-9]{32})-[a-z]+$/D', $row['credential_id'], $m) === 1 ? $m[1] : throw new \InvalidArgumentException('credential_mismatch');
+        }
+        $expectedId = $provider->credentialId($this->environment, $serverId);
         if (($data['credential_id'] ?? null) !== $expectedId || $row['credential_id'] !== $expectedId
             || ($data['environment'] ?? null) !== $this->environment || ($data['access_level'] ?? null) !== $provider->accessLevel()) {
             throw new \InvalidArgumentException('credential_mismatch');
@@ -119,7 +125,14 @@ final readonly class CredentialIntakeWorker
             throw new \InvalidArgumentException('submitter_mismatch');
         }
 
-        return [new StoredCredential($expectedId, $provider->value, $this->environment, $provider->accessLevel()), $secret, $submittedBy];
+        $now = $this->clock->now();
+        try {
+            $reviewDueOn = $provider->expiryOf($secret, $now) ?? $now->modify('+' . self::REVIEW_DAYS . ' days');
+        } catch (InvalidConnectionFields) {
+            throw new \InvalidArgumentException('secret_invalid');
+        }
+
+        return [new StoredCredential($expectedId, $provider->value, $this->environment, $provider->accessLevel()), $secret, $submittedBy, $reviewDueOn];
     }
 
     /** @param array{credential_id: string, provider: string, sealed: string, submitted_by: string} $row */

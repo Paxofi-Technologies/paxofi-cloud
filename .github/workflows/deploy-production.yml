@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); backup-now = take an encrypted off-site backup now (§5)"
+        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); backup-now = take an encrypted off-site backup now (§5)"
         type: choice
-        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, backup-now]
+        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, hosting-writes-on, hosting-writes-off, backup-now]
         default: status
 
 permissions:
@@ -406,6 +406,19 @@ jobs:
           state="${ACTION##*-}"
           ssh -F "$RUNNER_TEMP/ssh_config" production switch registrar-writes "$state"
           echo "Registrar writes are now $state."
+
+      # THREAT-MODEL-HOSTING.md HO-6: accounts on real hosting servers. Only
+      # the provider worker is recreated.
+      - name: Switch hosting writes
+        if: inputs.action == 'hosting-writes-on' || inputs.action == 'hosting-writes-off'
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          state="${ACTION##*-}"
+          ssh -F "$RUNNER_TEMP/ssh_config" production switch hosting-writes "$state"
+          echo "Hosting writes are now $state."
 
       # PR-10: one backup now (also the first check that the bucket accepts it).
       - name: Back up now

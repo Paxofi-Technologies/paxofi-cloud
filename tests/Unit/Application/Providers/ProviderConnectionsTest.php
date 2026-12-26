@@ -11,10 +11,13 @@ use PaxofiCloud\Application\Providers\ProviderConnections;
 use PaxofiCloud\Application\Staff\SignIn\StaffSecondFactor;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
+use PaxofiCloud\Domain\Hosting\HostingServer;
+use PaxofiCloud\Domain\Hosting\ServerState;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Infrastructure\Secrets\SealedBox;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryCredentialIntake;
+use PaxofiCloud\Tests\Support\InMemoryHostingServers;
 use PaxofiCloud\Tests\Support\MfaFixtures;
 use PaxofiCloud\Tests\Support\StaffPasskeyFixtures;
 use PHPUnit\Framework\TestCase;
@@ -158,6 +161,43 @@ final class ProviderConnectionsTest extends TestCase
         $this->expectRefused(ProviderConnectionRefused::UNAVAILABLE, fn () => $service->submit($this->staffId, 'hetzner', ['api_token' => 't'], $this->f->totpCode($this->staffId), AuditFixtures::client()));
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-5, HO-77: each real server has its own connection; test sites have none. */
+    public function testEachHostingServerTakesItsOwnToken(): void
+    {
+        $id = str_repeat('a1', 16);
+        $name = 'whm-' . $id;
+        $fields = ['username' => 'paxofi', 'token' => str_repeat('b', 32), 'expires_on' => $this->f->clock->now()->modify('+90 days')->format('Y-m-d')];
+        $servers = new InMemoryHostingServers();
+        $servers->servers[$id] = new HostingServer($id, 'Web 1', 'web1.example.com', ServerState::Draining, 200, 80);
+        $production = $this->service(SealedBox::forSealing($this->keys['public']), environment: 'prod', servers: $servers);
+
+        $shown = array_column($production->overview($this->staffId, AuditFixtures::client()), null, 'provider');
+        self::assertSame('cPanel hosting server: Web 1 (web1.example.com)', $shown[$name]['label']);
+        self::assertSame('servers', $shown[$name]['category']);
+        $testSite = array_column($this->connections->overview($this->staffId, AuditFixtures::client()), 'provider');
+        self::assertSame([], preg_grep('/^whm/', $testSite));
+
+        $production->submit($this->staffId, $name, $fields, $this->recoveryCodes[0], AuditFixtures::client());
+        self::assertSame([$name . '-prod'], array_keys($this->intake->rows));
+        self::assertStringNotContainsString($fields['token'], serialize([$this->intake->rows, $this->f->audit->events]));
+
+        $refused = [];
+        foreach ([
+            [$this->connections, $name, $fields],
+            [$production, 'whm', $fields],
+            [$production, 'whm-' . str_repeat('c3', 16), $fields],
+            [$production, $name, ['expires_on' => '2020-01-01'] + $fields],
+        ] as $i => [$service, $provider, $values]) {
+            try {
+                $service->submit($this->staffId, $provider, $values, $this->recoveryCodes[$i + 1], AuditFixtures::client());
+            } catch (ProviderConnectionRefused $e) {
+                $refused[] = $e->reason . ':' . $e->field;
+            }
+        }
+        self::assertSame(['unknown_provider:', 'unknown_provider:', 'unknown_provider:', 'invalid_fields:expires_on'], $refused);
+        self::assertCount(1, $this->intake->rows);
+    }
+
     public function testGatewayKeysAreSealedToThePaymentsKeyNotTheProviderKey(): void
     {
         $key = 'sk_test_' . str_repeat('0a1b2c3d', 5);
@@ -258,7 +298,7 @@ final class ProviderConnectionsTest extends TestCase
     }
 
     /** @param 'dev'|'staging'|'prod' $environment */
-    private function service(?SealedBox $sealer, bool $withSecondFactor = true, bool $withPayments = true, string $environment = 'staging'): ProviderConnections
+    private function service(?SealedBox $sealer, bool $withSecondFactor = true, bool $withPayments = true, string $environment = 'staging', ?InMemoryHostingServers $servers = null): ProviderConnections
     {
         $configured = &$this->configured;
         $status = new class ($configured) implements ProviderCredentialStatus {
@@ -285,6 +325,7 @@ final class ProviderConnectionsTest extends TestCase
             $this->f->clock,
             $trail,
             $withPayments ? SealedBox::forSealing($this->paymentKeys['public'], 'PAYMENTS_INTAKE') : null,
+            $servers,
         );
     }
 }

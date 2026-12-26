@@ -13,9 +13,10 @@
 #   from the php image gets that directory as a small tmpfs owned by www-data,
 #   so the cache lives in memory only, dies with the container and is never
 #   written to the image or the host disk.
-# - The provider worker alone may read the registrar and DNS write switches
-#   (registrar-writes.env, dns-writes.env). They are optional: absent means
-#   real registrations and DNS writes stay off (DR-4, ADR-003). The deploy
+# - The provider worker alone may read the registrar, DNS and hosting write
+#   switches (registrar-writes.env, dns-writes.env, hosting-writes.env). They
+#   are optional: absent means real registrations, DNS writes and changes on
+#   hosting servers stay off (DR-4, ADR-003, HO-6). The deploy
 #   agent's `switch` verb writes and removes them (PRODUCTION-GO-LIVE.md §3).
 #
 # - Images are built in CI and loaded onto the host; nothing is built here.
@@ -68,6 +69,8 @@ services:
       DB_DSN: mysql:host=mysql;port=3306;dbname=paxoficloud;charset=utf8mb4
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      # The only names hosting servers may have (THREAT-MODEL-HOSTING.md HO-4).
+      HOSTING_SERVER_SUFFIX: paxoficloud.com
     tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
     networks: [edge, data]
     depends_on:
@@ -112,6 +115,9 @@ services:
       - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/registrar-writes.env"
         required: false
       - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/dns-writes.env"
+        required: false
+      # THREAT-MODEL-HOSTING.md HO-6: creating, changing and suspending cPanel accounts.
+      - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/hosting-writes.env"
         required: false
     environment: *app-environment
     tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]

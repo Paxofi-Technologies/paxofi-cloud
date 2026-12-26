@@ -105,6 +105,18 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertSame(['hosting_state', 'server_refused'], [$this->outbox->queued[0]['parameters']['alert'], $this->outbox->queued[0]['parameters']['code']]);
     }
 
+    /** Hosting HO-78: once a day for each server, to those who can enter a token. */
+    public function testATokenThatRunsOutIsAnnouncedOnceADayPerServer(): void
+    {
+        $alerts = $this->alerts();
+        foreach (['a', 'a', 'b'] as $server) {
+            $alerts->hostingTokenExpires(str_repeat($server, 32), 'Web ' . $server, '2026-12-10', -2);
+        }
+        self::assertSame(['manager@example.test', 'manager@example.test'], $this->recipients());
+        self::assertSame(['server' => 'Web a', 'expires_on' => '2026-12-10', 'days' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(EmailTemplates::HOSTING_TOKEN_EXPIRES, $this->outbox->queued[0]['template']);
+    }
+
     public function testAJobThatNeedsStaffEmailsTheOperatorsAndManagersWithCodesOnly(): void
     {
         $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);

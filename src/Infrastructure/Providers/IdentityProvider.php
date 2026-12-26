@@ -748,6 +748,8 @@ final class IdentityProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 is_string($paymentsKey) && $paymentsKey !== '' ? SealedBox::forSealing($paymentsKey, 'PAYMENTS_INTAKE') : null,
+                // THREAT-MODEL-HOSTING.md HO-77: servers have tokens in production only.
+                $env === 'production' ? new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)) : null,
             );
         });
         $container->singleton(AdminProviderConnectionsController::class, static fn (Container $c): AdminProviderConnectionsController => new AdminProviderConnectionsController(
@@ -935,7 +937,7 @@ final class IdentityProvider implements Provider
 
             return new AdminHostingController(
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
-                new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production'),
+                new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production', new MysqlProviderCredentialStatus($repository)),
                 new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit, Resolve::get($c, EmailOutbox::class)),
             );
         });

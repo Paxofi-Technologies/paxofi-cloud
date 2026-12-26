@@ -94,6 +94,8 @@ final readonly class EmailTemplates
     /** HO-51, to staff. */
     public const string HOSTING_CREDIT_RENEWAL = 'hosting-credit-renewal';
     public const string HOSTING_SUSPENSIONS_HELD = 'hosting-suspensions-held';
+    /** To staff: a hosting server's token runs out soon (THREAT-MODEL-HOSTING.md HO-78). */
+    public const string HOSTING_TOKEN_EXPIRES = 'hosting-token-expires';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
     /** PV-330: look for the registrar's email and confirm the registrant address. */
@@ -228,7 +230,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -265,6 +267,7 @@ final readonly class EmailTemplates
             self::HOSTING_STATE => $this->hostingState($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_CREDIT_RENEWAL => $this->hostingCreditRenewal($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_SUSPENSIONS_HELD => $this->hostingSuspensionsHeld($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_TOKEN_EXPIRES => $this->hostingTokenExpires($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
@@ -2130,6 +2133,37 @@ final readonly class EmailTemplates
             TXT;
 
         return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, ['Domain' => $domain, 'Plan' => $plan, 'Invoice' => $invoice, 'Total' => $total]), self::HOSTING_CREDIT_RENEWAL, $key);
+    }
+
+    /** @param array<string, string> $parameters server, expires_on, days (0 once it has run out) */
+    private function hostingTokenExpires(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $server = $parameters['server'] ?? '';
+        $expires = $parameters['expires_on'] ?? '';
+        $days = $parameters['days'] ?? '';
+        if (preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/uD', $server) !== 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $expires) !== 1 || preg_match('/^\d{1,3}$/D', $days) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting token alert.');
+        }
+        $date = (new \DateTimeImmutable($expires))->format('j F Y');
+        $over = $days === '0';
+        $subject = $over ? "The key of hosting server {$server} has run out" : "The key of hosting server {$server} runs out soon";
+        $when = $over ? "ran out on {$date}" : ($days === '1' ? "runs out tomorrow, on {$date}" : "runs out in {$days} days, on {$date}");
+        $what = "The API token PaxofiCloud uses on hosting server {$server} {$when}. " . ($over ? 'Until it is replaced' : 'After that') . ', no hosting account on this server can be created, opened, changed, suspended or brought back. Websites and email keep working. Create a new token in WHM and enter it under API providers, Server providers.';
+        $link = $this->adminUrl . '/api-providers/server-providers';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($what), 'Open Server providers', $link, 'You get this alert at most once a day for each server.'), self::HOSTING_TOKEN_EXPIRES, $key);
     }
 
     /**
