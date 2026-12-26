@@ -156,13 +156,13 @@ export function checkContact(values: DomainContactValues): Partial<Record<Contac
   return errors;
 }
 
-export function requestContactChange(domainId: string, values: DomainContactValues, proof: StepUp, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<ApiResult> {
+export function requestContactChange(domainId: string, values: DomainContactValues, contactConsent: boolean, proof: StepUp, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<ApiResult> {
   const contact: Partial<DomainContactValues> = {};
   for (const field of CONTACT_FIELDS) {
     const v = values[field].trim();
     if (v !== '' || !OPTIONAL_FIELDS.has(field)) contact[field] = v;
   }
-  return postJson('/api/v1/domains/contact', { domain_id: domainId, contact, ...stepUpBody(proof) }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  return postJson('/api/v1/domains/contact', { domain_id: domainId, contact, contact_consent: contactConsent, ...stepUpBody(proof) }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 }
 
 /** PV-326: shown before the confirm button. ICANN is revising the 60 days, so the registrar's own rule is what counts. */
@@ -175,6 +175,7 @@ export const VERIFICATION_NOTE =
 
 export const CONTACT_ERRORS: Readonly<Record<string, string>> = {
   owner_or_admin_only: 'Only the account owner or an admin can change the owner contact.',
+  contact_consent_required: 'Please agree to sharing the contact details. If you do not see the tick box, reload the page.',
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. To keep your domain safe, you can change this after that.',
   recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. To keep your domain safe, you can change this after that.',
   contact_support: 'Contact support to change the owner contact of this domain.',

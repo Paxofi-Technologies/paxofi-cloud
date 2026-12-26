@@ -20,14 +20,14 @@ use PaxofiCloud\Http\RequestId;
 /**
  * Transfers in (THREAT-MODEL-PROVISIONING.md §4.32):
  *   GET  /api/v1/domains/transfer-in?domain=      the transfer quote (PV-258, PV-270)
- *   POST /api/v1/domains/transfer-in {domain, auth_code, privacy, public_consent, accept_terms} + Idempotency-Key   place a transfer order
+ *   POST /api/v1/domains/transfer-in {domain, auth_code, privacy, public_consent, accept_terms, contact_consent} + Idempotency-Key   place a transfer order
  *   GET  /api/v1/domains/transfers                 the account's transfers of the last 90 days (PV-270)
  * The transfer code is read from the body only to be sealed; it is never
  * echoed, logged or put in a problem detail (PV-261).
  */
 final readonly class DomainTransfersController
 {
-    private const array FIELDS = ['domain', 'auth_code', 'privacy', 'public_consent', 'accept_terms'];
+    private const array FIELDS = ['domain', 'auth_code', 'privacy', 'public_consent', 'accept_terms', 'contact_consent'];
 
     public function __construct(private DomainTransferIn $transfers, private Sessions $sessions)
     {
@@ -60,7 +60,8 @@ final readonly class DomainTransfersController
         // PV-258: the body names the domain, the code, the privacy choice and the terms, nothing else.
         if ($data === null || array_diff(array_keys($data), self::FIELDS) !== []
             || !is_string($data['domain'] ?? null) || !is_string($data['auth_code'] ?? null)
-            || !is_string($data['privacy'] ?? 'private') || !is_bool($data['public_consent'] ?? false) || !is_bool($data['accept_terms'] ?? null)) {
+            || !is_string($data['privacy'] ?? 'private') || !is_bool($data['public_consent'] ?? false) || !is_bool($data['accept_terms'] ?? null)
+            || !is_bool($data['contact_consent'] ?? false)) {
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
         $privacy = WhoisPrivacy::tryFrom((string) ($data['privacy'] ?? 'private'));
@@ -78,6 +79,7 @@ final readonly class DomainTransfersController
                 $data['accept_terms'],
                 (string) $request->header('idempotency-key'),
                 RequestClient::of($request),
+                ($data['contact_consent'] ?? false) === true,
             );
         } catch (DomainTransferInRefused $e) {
             return self::refused($request, $e);

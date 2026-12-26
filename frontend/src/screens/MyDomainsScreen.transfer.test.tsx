@@ -62,6 +62,8 @@ describe('MyDomainsScreen transfer in (THREAT-MODEL-PROVISIONING.md PV-258 to PV
     const place = within(dialog).getByRole('button', { name: 'Place transfer order' });
     expect(place).toBeDisabled();
     await user.click(within(dialog).getByLabelText(/Terms of Service \(version 2026-10-01\)/));
+    expect(within(dialog).getByRole('button', { name: 'Place transfer order' })).toBeDisabled();
+    await user.click(within(dialog).getByLabelText(/contact details are shared with the registrar/));
     await user.click(place);
     expect(posts).toHaveLength(0);
     expect(within(dialog).getByText(/Enter the transfer code/)).toBeInTheDocument();
@@ -69,7 +71,7 @@ describe('MyDomainsScreen transfer in (THREAT-MODEL-PROVISIONING.md PV-258 to PV
     await user.type(within(dialog).getByLabelText(/Transfer code/), 'Ab1!x9yz');
     await user.click(place);
     expect(posts).toHaveLength(1);
-    expect(posts[0]?.body).toEqual({ domain: 'moving.com', auth_code: 'Ab1!x9yz', privacy: 'private', public_consent: false, accept_terms: true });
+    expect(posts[0]?.body).toEqual({ domain: 'moving.com', auth_code: 'Ab1!x9yz', privacy: 'private', public_consent: false, accept_terms: true, contact_consent: true });
     expect(posts[0]?.key).toMatch(/^[0-9a-f]{32}$/);
 
     expect(await screen.findByText(/We created invoice PXC-2026-000020 for the transfer of moving\.com/)).toBeInTheDocument();

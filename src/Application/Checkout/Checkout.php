@@ -130,7 +130,7 @@ final readonly class Checkout
      * @return array{order_id: string, order_number: string, invoice_number: string, replayed: bool}
      * @throws CheckoutRefused
      */
-    public function place(string $identityId, string $accountId, string $reviewId, bool $acceptTerms, bool $confirmCountry, string $idempotencyKey, ClientContext $client, array $publicDomains = [], bool $publicConsent = false): array
+    public function place(string $identityId, string $accountId, string $reviewId, bool $acceptTerms, bool $confirmCountry, string $idempotencyKey, ClientContext $client, array $publicDomains = [], bool $publicConsent = false, bool $contactConsent = false): array
     {
         if (preg_match(self::KEY, $idempotencyKey) !== 1) {
             throw new CheckoutRefused(CheckoutRefused::KEY_INVALID);
@@ -158,6 +158,10 @@ final readonly class Checkout
         }
         if (!$acceptTerms) {
             throw new CheckoutRefused(CheckoutRefused::TERMS_REQUIRED);
+        }
+        // PV-383: every line is a domain, so contact details leave us for the registrar and registry.
+        if (!$contactConsent) {
+            throw new CheckoutRefused(CheckoutRefused::CONTACT_CONSENT_REQUIRED);
         }
         if ($review['confirm_country'] && !$confirmCountry) {
             throw new CheckoutRefused(CheckoutRefused::COUNTRY_CONFIRMATION);
@@ -231,6 +235,7 @@ final readonly class Checkout
             // PV-103, PV-T69: the consent to publish, when any line is public.
             'whois_public' => count($public),
             'whois_consent_at' => $public === [] ? 0 : $now->getTimestamp(),
+            'contact_consent' => true,
         ]);
 
         return ['order_id' => $order->orderId, 'order_number' => $numbers['order_number'], 'invoice_number' => $numbers['invoice_number'], 'replayed' => false];

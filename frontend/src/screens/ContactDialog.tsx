@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Alert, Button, Modal, RegistrantDataNotice, TextField } from '../components';
+import { Alert, Button, Modal, RegistrantDataConsent, TextField } from '../components';
 import { describeWait } from '../lib/api';
 import {
   checkContact,
@@ -64,6 +64,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
   const [useRecovery, setUseRecovery] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
+  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const domainId = domain?.id ?? null;
 
@@ -74,6 +75,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
     setPage(null);
     setLoadFailed(false);
     setEditing(false);
+    setConsent(false);
     setErrors({});
     setProblem(null);
     setPassword('');
@@ -110,7 +112,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
 
     setBusy(true);
     const proof = { password, factor: needsCode ? { kind: useRecovery ? ('recovery' as const) : ('code' as const), value: factor.trim() } : undefined };
-    const result = await requestContactChange(page.domainId, values, proof, csrfToken, fetchImpl);
+    const result = await requestContactChange(page.domainId, values, consent, proof, csrfToken, fetchImpl);
     setBusy(false);
     setPassword('');
     setFactor('');
@@ -180,7 +182,10 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
           {page.unchangeableReason === null && !page.mayChange && <p className="pc-small pc-muted">{CONTACT_ERRORS.owner_or_admin_only}</p>}
           {page.mayChange && page.changeable && (
             <div className="pc-row pc-form-actions">
-              <Button type="button" onClick={() => setEditing(true)}>
+              <Button type="button" onClick={() => {
+                  setConsent(false);
+                  setEditing(true);
+                }}>
                 Change contact
               </Button>
             </div>
@@ -189,7 +194,6 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
       )}
       {page && editing && (
         <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate aria-label="Change owner contact">
-          <RegistrantDataNotice />
           {problem && <Alert tone="danger">{problem}</Alert>}
           <div className="pc-form-grid">
             {CONTACT_FIELDS.filter((f) => f !== 'country').map((field) => (
@@ -222,6 +226,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
               {errors.country && <p className="pc-field__error">{errors.country}</p>}
             </div>
           </div>
+          <RegistrantDataConsent checked={consent} onChange={setConsent} />
           <Alert tone="warning">{TRANSFER_LOCK_WARNING}</Alert>
           <p className="pc-small pc-muted">{VERIFICATION_NOTE}</p>
           <p className="pc-small pc-muted">
@@ -259,7 +264,7 @@ export function ContactDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClos
             <Button type="button" variant="secondary" onClick={() => setEditing(false)} disabled={busy}>
               Back
             </Button>
-            <Button type="submit" loading={busy}>
+            <Button type="submit" loading={busy} disabled={!consent}>
               Change contact
             </Button>
           </div>
