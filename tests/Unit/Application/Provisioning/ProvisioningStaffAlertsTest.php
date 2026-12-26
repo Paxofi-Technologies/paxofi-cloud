@@ -89,6 +89,22 @@ final class ProvisioningStaffAlertsTest extends TestCase
         return array_column($this->logger->records, 'message');
     }
 
+    /** Hosting HO-51, HO-64: the people who can act are told, once a day, with counts and codes only. */
+    public function testHostingAlertsGoToThoseWhoCanAct(): void
+    {
+        $alerts = $this->alerts();
+        $alerts->hostingSuspensionsHeld(11, 20);
+        $alerts->hostingSuspensionsHeld(12, 20);
+        self::assertSame(['billing@example.test', 'manager@example.test'], $this->recipients());
+        self::assertSame(['name' => $this->outbox->queued[0]['parameters']['name'], 'wanted' => '11', 'running' => '20', 'time' => '2026-12-12T10:00:00Z'], $this->outbox->queued[0]['parameters']);
+
+        $this->outbox->queued = [];
+        $alerts->hostingStateNeedsStaff(self::ORDER, 'server_refused');
+        $alerts->hostingStateNeedsStaff(self::ORDER, 'server_refused');
+        self::assertSame(['manager@example.test', 'operator@example.test'], $this->recipients());
+        self::assertSame(['hosting_state', 'server_refused'], [$this->outbox->queued[0]['parameters']['alert'], $this->outbox->queued[0]['parameters']['code']]);
+    }
+
     public function testAJobThatNeedsStaffEmailsTheOperatorsAndManagersWithCodesOnly(): void
     {
         $this->alerts()->jobNeedsStaff(self::ORDER, JobKind::DomainRegister, 'loss_hold', false);

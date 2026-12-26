@@ -79,6 +79,7 @@ final class CustomerRoutes
         'GET /api/v1/hosting/change' => 'hosting.manage',
         'POST /api/v1/hosting/change' => 'hosting.manage',
         'POST /api/v1/hosting/change/confirm' => 'hosting.manage',
+        'POST /api/v1/hosting/renewal' => 'hosting.manage',
         'POST /api/v1/hosting/open' => 'hosting.manage',
         'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',

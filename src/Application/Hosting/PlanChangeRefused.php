@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Hosting;
 
-/** Why a plan was not changed: a fixed code (THREAT-MODEL-HOSTING.md HO-41). */
+/** Why a plan, or whether it renews, was not changed: a fixed code (THREAT-MODEL-HOSTING.md HO-41, HO-56). */
 final class PlanChangeRefused extends \RuntimeException
 {
     public const string MALFORMED = 'malformed_request';
@@ -20,6 +20,8 @@ final class PlanChangeRefused extends \RuntimeException
     public const string PRICE_CHANGED = 'price_changed';
     public const string TERMS_REQUIRED = 'terms_not_accepted';
     public const string BUSY = 'plan_change_busy';
+    /** HO-56: the paid period is over, so there is nothing left to choose. */
+    public const string PERIOD_OVER = 'period_over';
     public const string TOO_MANY = 'too_many_requests';
 
     /** @param self::* $reason */

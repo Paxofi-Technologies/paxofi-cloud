@@ -88,6 +88,10 @@ final readonly class EmailTemplates
     public const string DOMAIN_AUTO_RENEW = 'domain-auto-renew';
     /** THREAT-MODEL-HOSTING.md HO-49: the renewal invoice and its reminders. */
     public const string HOSTING_RENEWAL = 'hosting-renewal';
+    /** THREAT-MODEL-HOSTING.md HO-50, HO-52, HO-55, HO-56: suspended, back on, about to end, ended. */
+    public const string HOSTING_STATE = 'hosting-state';
+    /** HO-51, to staff. */
+    public const string HOSTING_SUSPENSIONS_HELD = 'hosting-suspensions-held';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
     /** PV-330: look for the registrar's email and confirm the registrant address. */
@@ -222,7 +226,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_SUSPENSIONS_HELD, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -256,6 +260,8 @@ final readonly class EmailTemplates
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_RENEWAL => $this->hostingRenewal($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_STATE => $this->hostingState($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_SUSPENSIONS_HELD => $this->hostingSuspensionsHeld($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
@@ -511,6 +517,13 @@ final readonly class EmailTemplates
                 'no_renewal_price' => 'Check that its plan still has a renewal price and a cost for this period on Hosting plans.',
                 'no_billing_details' => 'The account has no billing details in the currency it was sold in.',
                 default => 'The account has no active owner to invoice.',
+            }),
+            // THREAT-MODEL-HOSTING.md HO-64: the order and the code only.
+            'hosting_state' => sprintf('The hosting sold on order %s could not be suspended or brought back on its server (code %s). %s We keep trying. Search for the domain on Hosting accounts to see which it is.', $order, $code, match ($code) {
+                'suspended_by_hand' => 'The account was suspended on the server itself for another reason, so we leave it as it is. Check why in WHM.',
+                'account_differs' => 'The server does not have the account we expect. Check it in WHM.',
+                'server_refused' => 'The server refused the call. Check our key on that server.',
+                default => 'The server does not answer.',
             }),
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). In the staff console, open the order, then DNS records beside the domain, to see why and send it again.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
@@ -1970,6 +1983,112 @@ final readonly class EmailTemplates
             $footer,
             $details,
         ), self::HOSTING_RENEWAL, $key);
+    }
+
+    /**
+     * HO-50, HO-52, HO-55, HO-56: hosting was suspended for an unpaid renewal,
+     * is back on, is about to end, or has ended.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function hostingState(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $plan = $parameters['plan'] ?? '';
+        $until = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $parameters['paid_until'] ?? '', new \DateTimeZone('UTC'));
+        if (!DomainNames::isValid($domain) || $until === false || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $plan) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting email.');
+        }
+        $day = static fn (int $after): string => $until->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->modify('+' . $after . ' days')->format('j M Y');
+        [$end, $over] = [$day(0), $day(RenewalReminder::END_DAYS)];
+        $details = ['Domain' => $domain, 'Plan' => $plan];
+        [$path, $button] = ['/my-hosting', 'Go to My hosting'];
+        $kept = 'The files and mailboxes are kept on the server for a short time. If you want this hosting back, contact our support team as soon as you can.';
+        switch ($parameters['stage'] ?? '') {
+            case 'suspended':
+                $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+                $total = self::money($parameters['total_minor'] ?? '', $parameters['currency'] ?? '');
+                $subject = "Your hosting for {$domain} is suspended";
+                $lead = "The {$plan} hosting for {$domain} was paid until {$end} and invoice {$invoice} is still unpaid, so it is suspended. The website and mailboxes do not work now; nothing has been deleted. Pay invoice {$invoice} ({$total}, tax included) from Billing and it comes back by itself, usually within a few minutes. The time it was suspended is added to your next period. If it is not paid before {$over}, the hosting ends.";
+                $details += ['Invoice' => $invoice, 'To pay' => $total];
+                [$path, $button] = ['/billing', 'Go to Billing'];
+                break;
+            case 'back':
+                $subject = "Your hosting for {$domain} is back on";
+                $lead = "The {$plan} hosting for {$domain} is running again: the website and mailboxes work as before. It is paid until {$end}.";
+                $details += ['Paid until' => $end];
+                break;
+            case 'ending':
+                $subject = "Your hosting for {$domain} ends on {$end}";
+                $lead = "Renewal is turned off for the {$plan} hosting for {$domain}, so it ends on {$end} and nothing more is charged. The website and mailboxes stop working then. Save a copy of anything you need before that day. If you want to keep the hosting, turn renewal on again on My hosting before it ends.";
+                $details += ['Ends on' => $end];
+                break;
+            case 'ended':
+                $subject = "Your hosting for {$domain} has ended";
+                $lead = "The {$plan} hosting for {$domain} was paid until {$end} and the renewal was not paid within " . RenewalReminder::END_DAYS . " days, so it has ended. The invoice is closed and there is nothing to pay. {$kept}";
+                break;
+            case 'ended_off':
+                $subject = "Your hosting for {$domain} has ended";
+                $lead = "The paid period of the {$plan} hosting for {$domain} is over and renewal was turned off, so it has ended. There is nothing to pay. {$kept}";
+                break;
+            default:
+                throw new \InvalidArgumentException('Unreadable hosting email.');
+        }
+        $link = $this->appUrl . $path;
+        $footer = "We never send a payment link or bank account details by email; sign in to {$this->productName} yourself.";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$button}:
+
+            {$link}
+
+            {$footer}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $details), self::HOSTING_STATE, $key);
+    }
+
+    /**
+     * HO-51: counts only, never a customer or a domain.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function hostingSuspensionsHeld(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $wanted = $parameters['wanted'] ?? '';
+        $running = $parameters['running'] ?? '';
+        if (preg_match('/^[1-9]\d{0,6}$/D', $wanted) !== 1 || preg_match('/^\d{1,7}$/D', $running) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting suspension alert.');
+        }
+        $time = self::time($parameters['time'] ?? '');
+        $what = "{$wanted} of {$running} running hosting services were due to be suspended for non-payment today, which is unusually many ({$time}). None of them was suspended. Check first that payments are being recorded and that the renewal invoices are right. If the list is right, release it on Hosting accounts; otherwise do nothing and tell engineering.";
+        $link = $this->adminUrl . '/hosting-accounts';
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, 'Hosting suspensions are waiting for your check', $text, $this->html(
+            'Hosting suspensions are waiting for your check',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($what),
+            'Open Hosting accounts',
+            $link,
+            'You get this alert at most once a day.',
+        ), self::HOSTING_SUSPENSIONS_HELD, $key);
     }
 
     /**

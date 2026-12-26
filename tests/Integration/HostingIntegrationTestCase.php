@@ -50,6 +50,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSuspensionStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
@@ -91,6 +92,7 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
     protected bool $writes = true;
     protected string $planId;
     protected MysqlHostingRenewalStore $renewals;
+    protected MysqlHostingSuspensionStore $suspensions;
     protected MysqlInvoiceExpiryStore $invoices;
     protected MysqlHostingPlanStore $plans;
     protected MysqlTaxRateStore $taxes;
@@ -146,6 +148,7 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
         $this->refunds = new MysqlRefundStore($connection, $repository, $transactions, $ledger);
         $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
         $this->renewals = new MysqlHostingRenewalStore($connection, $repository, $transactions);
+        $this->suspensions = new MysqlHostingSuspensionStore($connection, $repository, $transactions);
         $this->invoices = new MysqlInvoiceExpiryStore($connection, $repository, $transactions, $ledger);
         $this->plans = $plans;
         $this->planIds = $ids;

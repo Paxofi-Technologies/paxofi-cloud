@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, TextField } from '../components';
+import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
-import { fetchHostingAccounts, type HostingAccount } from './adminApi';
+import { fetchHostingAccounts, releaseHostingSuspensions, type HostingAccount, type HostingHold, type StaffSession } from './adminApi';
+import { ConfirmForm } from './HostingPlans';
 import { JOB_CODE_TEXT } from './Orders';
 
 const STATES: Record<string, { tone: Tone; label: string }> = {
@@ -22,11 +23,27 @@ const CHANGE_STATES: Record<string, string> = {
   crediting: 'credit being booked',
 };
 
-/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Read only; staff cannot open a customer's cPanel here. */
-export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
+/** HO-53: why an account is off. */
+const STOP_REASONS: Record<string, string> = { billing: 'not paid or not renewed', abuse: 'abuse', staff: 'by staff' };
+
+/** HO-64: why a server was not told yet. */
+const SERVER_CODES: Record<string, string> = {
+  hosting_writes_off: 'Hosting changes are switched off on Operating switches',
+  server_paused: 'calls to this server are paused after errors',
+  account_differs: 'the server does not have the account we expect',
+  server_refused: 'the server refused the call',
+  server_unreachable: 'the server does not answer',
+  change_unconfirmed: 'the server did not confirm it',
+  suspended_by_hand: 'it was suspended on the server itself for another reason',
+};
+
+/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Staff cannot open a customer's cPanel here; the only change is letting held suspensions go on (HO-51). */
+export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
-  const [data, setData] = useState<{ accounts: HostingAccount[]; limit: number } | 'loading' | 'failed'>('loading');
+  const [data, setData] = useState<{ accounts: HostingAccount[]; limit: number; hold: HostingHold | null } | 'loading' | 'failed'>('loading');
+  const [version, setVersion] = useState(0);
+  const [releasing, setReleasing] = useState<HostingHold | null>(null);
   const [shownFor, setShownFor] = useState(search);
   if (shownFor !== search) {
     setShownFor(search);
@@ -41,7 +58,7 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
     return () => {
       live = false;
     };
-  }, [search, fetchImpl]);
+  }, [search, fetchImpl, version]);
 
   return (
     <>
@@ -51,6 +68,26 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
           <p className="pc-muted">Every hosting account, newest first, with the server it is on.</p>
         </div>
       </div>
+      {typeof data === 'object' && data.hold !== null && <HoldCard hold={data.hold} onRelease={session.permissions.includes('service.suspend.billing') ? () => setReleasing(data.hold) : undefined} />}
+      <Modal
+        open={releasing !== null}
+        title="Suspend these services"
+        description={releasing === null ? '' : `${releasing.services.length} services will be suspended in the next working hours, between 09:00 and 17:00. Any that is paid before then is left alone.`}
+        onClose={() => setReleasing(null)}
+      >
+        {releasing !== null && (
+          <ConfirmForm
+            danger
+            label="Release the list"
+            onCancel={() => setReleasing(null)}
+            onSaved={() => {
+              setReleasing(null);
+              setVersion((v) => v + 1);
+            }}
+            send={(code) => releaseHostingSuspensions(session.csrfToken, { day: releasing.day, code }, fetchImpl)}
+          />
+        )}
+      </Modal>
       <Card title="Find an account">
         <form
           onSubmit={(e: FormEvent) => {
@@ -102,6 +139,13 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
                         </td>
                         <td role="cell" data-label="State">
                           <Badge tone={state.tone}>{state.label}</Badge> {a.simulated && <Badge tone="neutral">Test</Badge>}
+                          {a.stopReasons.length > 0 && <div className="pc-small pc-muted">Reason: {a.stopReasons.map((r) => STOP_REASONS[r] ?? r).join(', ')}</div>}
+                          {a.serverWaits && (
+                            <div className="pc-small pc-muted">
+                              {a.stopReasons.length > 0 ? 'Waiting to be suspended on the server' : 'Waiting to be brought back on the server'}
+                              {a.serverCode !== null && `: ${SERVER_CODES[a.serverCode] ?? a.serverCode}`}
+                            </div>
+                          )}
                         </td>
                         <td role="cell" data-label="Plan">
                           <div>
@@ -130,6 +174,8 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
                         <td role="cell" data-label="Paid until">
                           <div>
                             {a.paidUntil === null ? 'Not started' : formatWhen(a.paidUntil)}
+                            {!a.renews && <div className="pc-small pc-muted">The customer turned renewal off</div>}
+                            {a.lateAndRunning && <Badge tone="warning">Period over, still running</Badge>}
                             {a.renewalInvoice !== null && <div className="pc-small pc-muted">Renewal invoice {a.renewalInvoice} is not paid</div>}
                             {a.renewalRefunded === 'before_start' && <div className="pc-small pc-muted">The renewal was refunded, so it was taken back. No new invoice is made for that period.</div>}
                             {a.renewalRefunded === 'after_start' && <Badge tone="warning">This period was refunded in full: decide whether to keep it</Badge>}
@@ -146,5 +192,36 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
         </Card>
       )}
     </>
+  );
+}
+
+/** HO-51: more than ten services and more than a tenth of them were due in one day, so staff look first. */
+function HoldCard({ hold, onRelease }: { hold: HostingHold; onRelease?: (() => void) | undefined }) {
+  return (
+    <Card title="Suspensions waiting for your check">
+      <Alert tone="warning">
+        {hold.wanted} of {hold.running} running services were due to be suspended in one day, which is unusually many. None of them was suspended.
+      </Alert>
+      <p>
+        Check first that payments are being recorded and that these customers really have not paid. If the list is right, release it. If it is not, do nothing: this list cannot be used after tomorrow, and services that are still
+        unpaid are looked at again.
+      </p>
+      <ul>
+        {hold.services.map((s) => (
+          <li key={s.domain}>
+            {s.domain}, paid until {formatWhen(s.paidUntil)}
+          </li>
+        ))}
+      </ul>
+      {onRelease ? (
+        <div className="pc-row">
+          <Button variant="danger" onClick={onRelease} aria-haspopup="dialog">
+            Release the list
+          </Button>
+        </div>
+      ) : (
+        <p className="pc-small pc-muted">Only staff who may suspend for billing can release it.</p>
+      )}
+    </Card>
   );
 }

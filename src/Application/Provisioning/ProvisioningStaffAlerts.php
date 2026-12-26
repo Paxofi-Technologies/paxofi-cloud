@@ -49,6 +49,8 @@ final class ProvisioningStaffAlerts
     public const string LOCK_REQUEST = 'lock_request';
     public const string CONTACT_CHANGE = 'contact_change';
     public const string HOSTING_RENEWAL = 'hosting_renewal';
+    public const string HOSTING_STATE = 'hosting_state';
+    public const string HOSTING_HELD = 'hosting_held';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -117,6 +119,31 @@ final class ProvisioningStaffAlerts
     public function hostingNotRenewed(string $orderId, string $code): void
     {
         $this->alert(self::HOSTING_RENEWAL, $orderId, $code, false, null, Permission::CatalogueManage);
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-52, HO-64: hosting sold on this order could not be suspended or brought back on its server. */
+    public function hostingStateNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::HOSTING_STATE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-51: too many services were due to be suspended in one day, so none was. */
+    public function hostingSuspensionsHeld(int $wanted, int $running): void
+    {
+        try {
+            $now = $this->utcNow();
+            if (!$this->claim(self::HOSTING_HELD, 'all', $now)) {
+                return;
+            }
+            $sent = $this->send([Permission::ServiceSuspendBilling], EmailTemplates::HOSTING_SUSPENSIONS_HELD, [
+                'wanted' => (string) $wanted,
+                'running' => (string) $running,
+                'time' => $now->format(self::TIME_FORMAT),
+            ]);
+            $this->record(['alert' => self::HOSTING_HELD, 'wanted' => $wanted, 'running' => $running, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::HOSTING_HELD, 'error' => $e::class]);
+        }
     }
 
     /** PV-41 (b): the payments worker has just recorded a compensation that needs staff. */

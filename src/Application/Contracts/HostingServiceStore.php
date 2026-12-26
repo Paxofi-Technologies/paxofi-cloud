@@ -30,7 +30,7 @@ interface HostingServiceStore
     /** Creating to active, once. False when it was not creating. */
     public function activate(string $id, \DateTimeImmutable $paidUntil, \DateTimeImmutable $at): bool;
 
-    /** @return array<string, int> server ID => services on it that are not over */
+    /** @return array<string, int> server ID => services with an account on it, ended ones included (HO-55) */
     public function liveCounts(): array;
 
     /** @phpstan-impure */
@@ -39,14 +39,14 @@ interface HostingServiceStore
     /**
      * The account's paid hosting, newest first; one being set up has no ID or a creating state.
      *
-     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null, renewal: array{invoice_number: string, total: int, price: int, last_price: int, currency: string, paying: bool}|null}>
+     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null, renews: bool, stopped_for: 'unpaid'|'other'|null, renewal: array{invoice_number: string, total: int, price: int, last_price: int, currency: string, paying: bool}|null}>
      */
     public function listFor(string $accountId): array;
 
     /**
      * For staff, newest first; `$domain` narrows to names that start with it.
      *
-     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool, renewal_invoice: ?string, renewal_refunded: 'before_start'|'after_start'|null}>
+     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool, renewal_invoice: ?string, renewal_refunded: 'before_start'|'after_start'|null, renews: bool, stop_reasons: list<string>, server_waits: bool, server_code: ?string}>
      */
     public function search(string $domain, int $limit): array;
 }

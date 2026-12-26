@@ -846,7 +846,7 @@ function Dashboard({
           )}
           {page === 'hosting-plans' && <HostingPlansPage session={session} fetchImpl={fetchImpl} />}
           {page === 'existing-domains' && <ExistingDomainsPage session={session} fetchImpl={fetchImpl} />}
-          {page === 'hosting-accounts' && <HostingAccountsPage fetchImpl={fetchImpl} />}
+          {page === 'hosting-accounts' && <HostingAccountsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'hosting-servers' && <HostingServersPage session={session} fetchImpl={fetchImpl} />}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}

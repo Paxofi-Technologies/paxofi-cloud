@@ -162,6 +162,7 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/hosting/change', static fn (HttpRequest $r): HttpResponse => $planChanges()->options($r));
             $router->post('/api/v1/hosting/change', static fn (HttpRequest $r): HttpResponse => $planChanges()->ask($r));
             $router->post('/api/v1/hosting/change/confirm', static fn (HttpRequest $r): HttpResponse => $planChanges()->confirm($r));
+            $router->post('/api/v1/hosting/renewal', static fn (HttpRequest $r): HttpResponse => $planChanges()->renewal($r));
             $router->post('/api/v1/hosting/open', static fn (HttpRequest $r): HttpResponse => $myHosting()->open($r));
             $router->post('/api/v1/hosting/open/result', static fn (HttpRequest $r): HttpResponse => $myHosting()->result($r));
             $router->post('/api/v1/cart/remove', static fn (HttpRequest $r): HttpResponse => $cart()->remove($r));
