@@ -183,7 +183,7 @@ services:
       retries: 12
 
   mysql:
-    image: mysql:8.4@sha256:6ea90827b1100f8f2ae306a539f86d2c264a26ed435a2a9f75551dd5c3aeb242
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     env_file:
@@ -206,7 +206,7 @@ services:
       retries: 30
 
   redis:
-    image: redis:7@sha256:4fa24486b8bcca8eec45ee0eb166edc674795e53a2b53d1a9ef263eecebaac85
+    image: redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
     restart: unless-stopped
     # The image's own unprivileged redis user (skips the root entrypoint step).
     user: "999:999"

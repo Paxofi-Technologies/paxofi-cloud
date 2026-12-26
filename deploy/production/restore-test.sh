@@ -18,8 +18,15 @@ umask 077
 bundle="${1:?usage: restore-test.sh <backup.pxbk> <age-identity-file> <php-image>}"
 identity="${2:?age identity file required}"
 php_image="${3:?php image required (paxoficloud-php:<sha>)}"
-mysql_image="mysql:8.4@sha256:6ea90827b1100f8f2ae306a539f86d2c264a26ed435a2a9f75551dd5c3aeb242"
-redis_image="redis:7@sha256:4fa24486b8bcca8eec45ee0eb166edc674795e53a2b53d1a9ef263eecebaac85"
+# The images production runs, read from its container set, so the restore
+# drill always proves the versions production is on.
+compose="$(dirname "${BASH_SOURCE[0]}")/compose.yaml"
+mysql_image="$(sed -nE 's/^ +image: (mysql:[^ ]+@sha256:[0-9a-f]{64})$/\1/p' "$compose")"
+redis_image="$(sed -nE 's/^ +image: (redis:[^ ]+@sha256:[0-9a-f]{64})$/\1/p' "$compose")"
+if [ "$(wc -w <<<"$mysql_image")" -ne 1 ] || [ "$(wc -w <<<"$redis_image")" -ne 1 ]; then
+  echo "Expected one pinned MySQL and one pinned Redis image in $compose" >&2
+  exit 1
+fi
 tag="pxrestore-$$"
 work="$(mktemp -d)"
 
