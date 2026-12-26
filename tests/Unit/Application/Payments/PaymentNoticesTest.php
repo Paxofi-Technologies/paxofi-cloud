@@ -33,7 +33,7 @@ final class PaymentNoticesTest extends TestCase
     protected function setUp(): void
     {
         $this->attempts = new InMemoryPaymentAttemptStore();
-        $this->attempts->notices[self::ATTEMPT] = ['invoice_number' => 'PXC-2026-000042', 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
+        $this->attempts->notices[self::ATTEMPT] = ['invoice_number' => 'PXC-2026-000042', 'fee_minor' => 0, 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
         $this->staff = new InMemoryStaffDirectory();
         $this->outbox = new RecordingOutbox();
         $this->logger = new RecordingLogger();
@@ -68,6 +68,19 @@ final class PaymentNoticesTest extends TestCase
     private function sent(): array
     {
         return array_map(static fn (array $q): array => [$q['to'], $q['template']], $this->outbox->queued);
+    }
+
+    /** TF-8: the owner gets the receipt with the fee apart; Billing gets nothing. */
+    public function testATopUpGivesTheOwnerAReceipt(): void
+    {
+        $this->member('b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', 'bola@paxofi.com', 'active', StaffRole::Billing);
+        $this->attempts->notices[self::ATTEMPT] = ['invoice_number' => 'PXT-2026-000001', 'fee_minor' => 34_500, 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
+
+        $this->notices()->toppedUp(self::attempt());
+
+        self::assertSame([['ada@example.ng', EmailTemplates::CREDIT_ADDED]], $this->sent());
+        $parameters = $this->outbox->queued[0]['parameters'];
+        self::assertSame(['1200000', '34500', '1234500'], [$parameters['credit_minor'] ?? null, $parameters['fee_minor'] ?? null, $parameters['paid_minor'] ?? null]);
     }
 
     public function testOnlyActiveBillingStaffAreTold(): void

@@ -406,4 +406,12 @@
 .pc-wallet__amount { margin: var(--pc-space-3) 0 var(--pc-space-2); font-size: var(--pc-font-size-3xl); font-weight: var(--pc-font-weight-bold); letter-spacing: -0.02em; line-height: var(--pc-font-lineHeight-tight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pc-wallet__note { margin: 0; color: var(--pc-semantic-nav-text); font-size: var(--pc-font-size-sm); }
 .pc-record .pc-button { white-space: normal; min-width: 0; padding-block: var(--pc-space-2); }
+.pc-wallet__action { margin-top: var(--pc-space-5); }
+.pc-wallet__action .pc-button { background: #fff; border-color: #fff; color: var(--pc-color-brand-navy); }
+.pc-wallet__action .pc-button:hover:not(:disabled) { background: var(--pc-semantic-surface-page); }
+/* Quick amounts: one press fills the field. */
+.pc-quick { display: flex; flex-wrap: wrap; gap: var(--pc-space-2); }
+.pc-quick__item { min-height: var(--pc-size-control); padding: 0 var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-full, 999px); background: transparent; color: inherit; font: inherit; font-size: var(--pc-font-size-sm); font-weight: var(--pc-font-weight-medium); cursor: pointer; }
+.pc-quick__item[aria-pressed='true'] { border-color: var(--pc-semantic-action-switchOn); box-shadow: inset 0 0 0 1px var(--pc-semantic-action-switchOn); }
+.pc-quick__item:disabled { cursor: not-allowed; opacity: 0.6; }
 .pc-wallet--wide .pc-wallet__amount { margin-top: 0; }

@@ -77,7 +77,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         /** @var RefundOutcome */
         return $this->transactions->transaction(function () use ($refund): RefundOutcome {
             $attempt = $this->repository->fetchAll(
-                'SELECT id, account_id, invoice_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE reference = :reference FOR UPDATE',
+                'SELECT id, account_id, invoice_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE reference = :reference AND invoice_id IS NOT NULL FOR UPDATE',
                 ['reference' => $refund->payment->value],
             )[0] ?? null;
             if ($attempt === null) {

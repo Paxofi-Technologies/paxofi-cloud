@@ -522,13 +522,13 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         $attempt = $this->pendingAttempt('pay-key-00000000033');
         $number = self::column("SELECT number FROM invoices WHERE id = '{$this->invoiceId}'");
 
-        self::assertSame(['invoice_number' => $number, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'no owner membership yet');
+        self::assertSame(['invoice_number' => $number, 'fee_minor' => 0, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'no owner membership yet');
 
         self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([self::ALICE, self::ALICE_ID]);
-        self::assertSame(['invoice_number' => $number, 'owner_email' => 'alice@example.test', 'owner_name' => 'Alice'], $this->attempts->noticeDetails($attempt->id));
+        self::assertSame(['invoice_number' => $number, 'fee_minor' => 0, 'owner_email' => 'alice@example.test', 'owner_name' => 'Alice'], $this->attempts->noticeDetails($attempt->id));
 
         self::pdo()->exec("UPDATE identities SET status = 'suspended' WHERE id = '" . self::ALICE_ID . "'");
-        self::assertSame(['invoice_number' => $number, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'a suspended owner is not emailed');
+        self::assertSame(['invoice_number' => $number, 'fee_minor' => 0, 'owner_email' => null, 'owner_name' => ''], $this->attempts->noticeDetails($attempt->id), 'a suspended owner is not emailed');
         self::assertNull($this->attempts->noticeDetails(str_repeat('0', 32)));
     }
 

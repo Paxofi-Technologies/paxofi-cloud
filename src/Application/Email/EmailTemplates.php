@@ -63,6 +63,8 @@ final readonly class EmailTemplates
     public const string PAYMENT_CREDITED = 'payment-credited';
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment-amount-mismatch';
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
+    public const string CREDIT_ADDED = 'credit-added';
+    public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
@@ -230,7 +232,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -279,6 +281,8 @@ final readonly class EmailTemplates
             self::PAYMENT_CREDITED => $this->paymentCredited($to, $name, $parameters, $idempotencyKey),
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
+            self::CREDIT_ADDED => $this->creditAdded($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
             self::BILLING_EXTERNAL_REFUND => $this->billingExternalRefund($to, $name, $parameters, $idempotencyKey),
@@ -1442,10 +1446,13 @@ final readonly class EmailTemplates
     {
         $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
         $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $topUp = str_starts_with($invoice, 'PXT-');
         $reference = self::paymentReference($parameters['reference'] ?? '');
         $link = $this->appUrl . '/billing';
-        $lead = "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
+        $lead = $topUp
+            ? "We received a payment of {$paid} (reference {$reference}) to top up your account ({$invoice}), but it should have been {$expected}, so we have not added it to your credit yet."
+            : "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
         $footer = 'Your money is safe. Our billing team will contact you to apply or refund it; you can also contact support and quote the reference above.';
         $text = <<<TXT
             Hi {$name},
@@ -1481,27 +1488,31 @@ final readonly class EmailTemplates
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $topUp = str_starts_with($invoice, 'PXT-');
         $what = match ($parameters['kind'] ?? '') {
             'credited' => 'was credited to the customer\'s account because the invoice was no longer unpaid (already paid, expired or cancelled). The customer was told they can ask for a refund.',
-            'mismatch' => 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
+            'mismatch' => $topUp
+                ? 'to top up did not match the amount or currency asked for, so no credit was added and the money is in unallocated receipts. Contact the customer to apply or refund it.'
+                : 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
             default => throw new \InvalidArgumentException('Unknown payment review kind.'),
         };
         $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
         $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
         $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
         $reference = self::paymentReference($parameters['reference'] ?? '');
         $link = $this->adminUrl . '/audit-log';
+        $subject = $topUp ? 'Top-up' : 'Invoice';
         $lead = "A {$gateway} payment {$what}";
         $text = <<<TXT
             Hi {$name},
 
             {$lead}
 
-            Invoice: {$invoice}
+            {$subject}: {$invoice}
             Reference: {$reference}
             Received: {$paid}
-            Invoice amount: {$expected}
+            {$subject} amount: {$expected}
 
             {$link}
 
@@ -1515,8 +1526,76 @@ final readonly class EmailTemplates
             'Open the audit log',
             $link,
             'Search the audit log for the reference to see the payment events.',
-            ['Invoice' => $invoice, 'Reference' => $reference, 'Received' => $paid, 'Invoice amount' => $expected],
+            [$subject => $invoice, 'Reference' => $reference, 'Received' => $paid, $subject . ' amount' => $expected],
         ), self::BILLING_PAYMENT_REVIEW, $key);
+    }
+
+    /**
+     * TF-8: the receipt for money added to account credit. It says that it is
+     * not a tax invoice: tax is on the invoices the credit later pays.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function creditAdded(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $currency = $parameters['paid_currency'] ?? '';
+        $added = self::money($parameters['credit_minor'] ?? '', $currency);
+        $fee = self::money($parameters['fee_minor'] ?? '', $currency);
+        $paid = self::money($parameters['paid_minor'] ?? '', $currency);
+        $number = self::paidNumber($parameters['invoice'] ?? '');
+        $reference = self::paymentReference($parameters['reference'] ?? '');
+        $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
+        $link = $this->appUrl . '/billing';
+        $rows = ['Receipt' => $number, 'Added to your credit' => $added];
+        if (($parameters['fee_minor'] ?? '') !== '0') {
+            $rows['Payment processing fee'] = $fee;
+        }
+        $rows += ['Paid with ' . $gateway => $paid, 'Payment reference' => $reference];
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $lead = "We received your payment and added {$added} to your {$this->productName} account credit.";
+        $footer = 'This is a payment receipt, not a tax invoice. You get an invoice for each service you pay for with your credit.';
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, 'Payment receipt: ' . $added . ' added to your credit', $text, $this->html(
+            'Your credit was topped up',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'View billing',
+            $link,
+            $footer,
+            $rows,
+        ), self::CREDIT_ADDED, $key);
+    }
+
+    /**
+     * PT-92: an account reached the hourly limit of top-ups. The account ID
+     * only, never a name, address or card detail.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function billingTopUpLimit(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $account = $parameters['account'] ?? '';
+        if (preg_match('/^[0-9a-f]{32}$/D', $account) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "account" is missing or malformed.');
+        }
+        $link = $this->adminUrl . '/audit-log';
+        $lead = 'A customer account started as many top-ups of its credit in one hour as we allow, and the next one was refused. This can be a customer having trouble paying, or someone trying stolen cards.';
+        $footer = 'Look at the payments of this account in the audit log and in the Paystack or Flutterwave dashboard. You get this at most once a day for an account.';
+        $text = "Hi {$name},\n\n{$lead}\n\nAccount: {$account}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, 'Many top-ups from one account', $text, $this->html(
+            'Many top-ups from one account',
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open the audit log',
+            $link,
+            $footer,
+            ['Account' => $account],
+        ), self::BILLING_TOP_UP_LIMIT, $key);
     }
 
     /**
@@ -1741,6 +1820,12 @@ final readonly class EmailTemplates
         }
 
         return $value;
+    }
+
+    /** What a payment was for: an invoice (PXC) or a top-up of account credit (PXT). */
+    private static function paidNumber(string $value): string
+    {
+        return preg_match('/^PXT-[0-9]{4}-[0-9]{6,12}$/D', $value) === 1 ? $value : self::invoiceNumber($value);
     }
 
     private static function paymentReference(string $value): string

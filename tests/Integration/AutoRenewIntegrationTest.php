@@ -276,6 +276,31 @@ final class AutoRenewIntegrationTest extends IntegrationTestCase
         self::assertSame([], $this->ledger->verify()->problems);
     }
 
+    /** Payments TF-9, PT-94: not while an online payment for the same invoice may still go through. */
+    public function testCreditWaitsForAnOpenOnlinePayment(): void
+    {
+        $this->paid('pay-key-00000000001', '4099260516');
+        $renewal = $this->place('order-key-000000002', self::DOMAIN);
+        $this->paid('pay-key-00000000002', '4099260517');
+        $invoice = self::column("SELECT id FROM invoices WHERE order_id = '{$renewal}'");
+        self::assertIsString($invoice);
+        $attempt = new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $invoice, self::ALICE_ID, Gateway::Paystack,
+            Money::of(self::TOTAL, 'NGN'), 'pay-key-00000000003', hash('sha256', 'x'), $this->now,
+        );
+        self::assertTrue($this->attempts->create($attempt));
+
+        self::assertNull($this->credit->payOrder(self::ALICE, $renewal, $this->now));
+        self::assertSame('unpaid', self::column("SELECT status FROM invoices WHERE id = '{$invoice}'"));
+
+        $this->attempts->markFailed($attempt->id, 'gateway_down', $this->now);
+        self::assertNotNull($this->credit->payOrder(self::ALICE, $renewal, $this->now));
+        self::assertFalse($this->attempts->create(new NewPaymentAttempt(
+            bin2hex(random_bytes(16)), PaymentReference::generate($this->now), self::ALICE, $invoice, self::ALICE_ID, Gateway::Paystack,
+            Money::of(self::TOTAL, 'NGN'), 'pay-key-00000000004', hash('sha256', 'y'), $this->now,
+        )), 'a paid invoice takes no online payment');
+    }
+
     private static function column(string $sql): mixed
     {
         $statement = self::pdo()->query($sql);

@@ -181,6 +181,9 @@ final class AuditEventType
     public const string PAYMENT_CREDITED = 'payment.credited';
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment.amount_mismatch';
     public const string PAYMENT_ABANDONED = 'payment.abandoned';
+    // Topping up account credit (payments TF-3, TF-5): amounts and fixed codes only.
+    public const string PAYMENT_TOPPED_UP = 'payment.topped_up';
+    public const string PAYMENT_TOP_UP_REFUSED = 'payment.top_up_refused';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';
     // Email delivery reports (email threat model E-15): provider and fixed reason only.
     public const string EMAIL_WEBHOOK_REJECTED = 'email.webhook_rejected';

@@ -80,7 +80,7 @@ final readonly class FlutterwaveClient implements PaymentGateway
             'currency' => $request->amount->currency->value,
             'redirect_url' => $request->callbackUrl,
             'customer' => ['email' => $request->email],
-            'customizations' => ['title' => 'PaxofiCloud', 'description' => 'Invoice ' . $request->invoiceNumber],
+            'customizations' => ['title' => 'PaxofiCloud', 'description' => (str_starts_with($request->invoiceNumber, 'PXT-') ? 'Top-up ' : 'Invoice ') . $request->invoiceNumber],
             'meta' => ['invoice' => $request->invoiceNumber],
         ]));
         GatewayResponses::failIfUnusable($response->status);

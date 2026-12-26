@@ -271,6 +271,10 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-15 | Section 16 (paying a renewal from account credit, AR-1 to AR-5, PT-84, PT-85), written before the code. The first path that spends credit; gateway refunds of credited money are limited to the available credit under the account row lock. | Claude (security engineering) |
 | 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
 | 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-13, R-14), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
+| 2026-12-26 | Section 18 approved by the CEO with the three points in 18.5; step 1 built (18.6): the top-up record, its payment, the ledger entry, the limits and the switch. Changed while building: a top-up has no state of its own, it is read from its one payment. | Claude (security engineering) |
+| 2026-12-26 | Section 18, step 2 built (18.6): the "Add funds" window, the receipt, the list on Billing and the staff alert of PT-92. | Claude (security engineering) |
+| 2026-12-26 | Section 18, step 3 built (18.6): paying an invoice from account credit; no credit payment while an online payment is open. | Claude (security engineering) |
+| 2026-12-26 | Section 18: "Add funds" is now called "Top up" everywhere, also the switch (`top_up`), before anything was released (CEO request). | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -460,15 +464,15 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | PT-88 | T | More credit comes back than was paid, or the same credit comes back twice | 2 | 3 | RC-3 under the invoice lock; PV-256 once per order | `CreditReturnIntegrationTest` |
 
 
-## 18. Adding funds to account credit (CEO request 26 Dec 2026)
+## 18. Topping up account credit (CEO request 26 Dec 2026)
 
-**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Nothing here is built yet.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Steps 1 to 3 of 18.4 are built (18.6); the switch stays off until all four steps are.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
 
 ### 18.1 Design decisions
 
 | ID | Decision |
 |---|---|
-| TF-1 | **What it is.** "Add funds" on the account credit card. The customer chooses an amount and pays it with Paystack or Flutterwave on the gateway's page, as for an invoice. The credit can only pay PaxofiCloud invoices of the same account. It earns nothing, cannot be sent to another account and cannot be drawn as cash. |
+| TF-1 | **What it is.** "Top up" on the account credit card. The customer chooses an amount and pays it with Paystack or Flutterwave on the gateway's page, as for an invoice. The credit can only pay PaxofiCloud invoices of the same account. It earns nothing, cannot be sent to another account and cannot be drawn as cash. |
 | TF-2 | **Who.** A member with `payments.make`, with a confirmed email. The account, currency and person come from the session, never from the request. The currency is the account's billing currency; an account with no fixed currency yet fixes it with its first top-up, as its first invoice does. |
 | TF-3 | **Limits.** ₦1,000 to ₦500,000, or US$5 to US$500, for one top-up; at most ₦1,000,000 or US$1,000 of credit held after it; at most 5 started per hour and ₦1,000,000 or US$1,000 added per day for an account. The server checks them under the account row lock and counts top-ups still open. Refunds to credit are never blocked by the ceiling. |
 | TF-4 | **Its own record, not an invoice.** Nothing is sold yet, so there is no order, invoice or revenue. A new table `credit_topups` holds a number `PXT-YYYY-NNNNNN`, the account, amount, currency, who asked and the state. A payment attempt belongs to exactly one invoice **or** one top-up, enforced by the database. |
@@ -479,7 +483,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | TF-9 | **Paying an invoice from credit.** An open invoice gets "Pay from account credit" when credit covers all of it, through the existing `payOrder` (AR-1 to AR-5): whole invoice only, no mix with a card. It is refused while a card payment for that invoice is still open, and keeps the order checks (review of flagged orders, price and expiry). |
 | TF-10 | **Getting it back.** Unspent money from a top-up can be refunded to the same card or bank account it came from, through staff and the existing refund rules (PY-22, AR-4, a second person above the threshold), as long as the gateway still allows it. Credit that came from elsewhere is unchanged. Credit does not expire. **Counsel must confirm the wording in the Terms and Refund Policy.** |
 | TF-11 | **Card disputes.** If a customer's bank takes a top-up back, staff put a hold on the account's credit: it cannot be spent or refunded until they lift it. A hold needs `billing.refund.issue`, a note and a fresh code; lifting it needs a second person. What was already spent is followed up by Billing. |
-| TF-12 | **Switch.** A new operating switch "Add funds" (OS rules: two people on, one person off), off at first in every environment. Off stops new top-ups only; a payment already started is still credited, and credit can still be spent. |
+| TF-12 | **Switch.** A new operating switch "Top up" (OS rules: two people on, one person off), off at first in every environment. Off stops new top-ups only; a payment already started is still credited, and credit can still be spent. |
 
 ### 18.2 Threats
 
@@ -506,7 +510,7 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 ### 18.4 Build order
 
 1. Top-up record, payment, verification, ledger entry, limits and switch.
-2. The "Add funds" window, receipt and Billing lines.
+2. The "Top up" window, receipt and Billing lines.
 3. Pay an invoice from credit.
 4. Credit hold and refund of an unspent top-up for staff.
 
@@ -515,3 +519,22 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 1. The limits in TF-3.
 2. Unspent added money can be refunded to the same card or bank account (TF-10), not only kept as credit.
 3. The customer pays the gateway's processing fee on a top-up, by the same setting as invoices (TF-7).
+
+### 18.6 As built
+
+**Step 1 (26 Dec 2026).** Migration 0088: `credit_topups`, `payment_attempts.topup_id` (unique) with a CHECK that an attempt has exactly one of invoice and top-up, the `topup` number series and the ledger kind `credit_topup`. `GET /api/v1/credit/top-ups/options` and `POST /api/v1/credit/top-ups` (`payments.make`); the payment is then followed at `/api/v1/payments/detail` like any other.
+
+- **State (TF-4).** A top-up has one payment attempt, and its state is that attempt's. The row itself is written once (runtime grant: SELECT and INSERT only), so the top-up and its payment can never disagree and nothing can change an amount later.
+- **Limits (TF-3).** "Per day" is the last 24 hours and counts top-ups that are open, paid or held for staff; the hourly limit counts every start, also failed ones (PT-92). The ceiling counts the ledger credit before refunds on their way out.
+- **Dollars.** No gateway collects US dollars yet (`Gateway::collects`), so a dollar account can add nothing until one does; the dollar limits are in place.
+- **Different amount.** The customer and Billing get the existing mismatch emails, worded for a top-up. No credit is added.
+- **Until step 4** the staff refund and outside-refund screens answer "not found" for a top-up's payment reference. A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it came with step 2.
+
+**Step 2 (26 Dec 2026).** "Top up" on the credit card of the dashboard and Billing, for members who may pay, and only while the switch is on and a gateway is connected. The window shows each gateway's total, its fee and the credit that will be added, all from the server, before anything starts. The return page says that the credit was added, not that an order is processed. `GET /api/v1/credit/top-ups` (`billing.view`) lists what was added or is still open on Billing under "Top-ups"; tries that came to nothing are left out.
+
+- **Emails.** `credit-added` is the owner's receipt ("This is a payment receipt, not a tax invoice"), sent once by the worker that recorded the money. `billing-top-up-limit` tells Billing, or the security admins when nobody holds Billing, that an account reached the hourly limit (PT-92): the account ID only, at most once a day for each account.
+
+**Step 3 (26 Dec 2026).** `POST /api/v1/payments/credit {order_id}` (`payments.make`) pays the whole invoice from account credit through `payOrder`. The pay screen offers it, with a second press to confirm, when credit covers the invoice. It counts against the same 10 tries an hour as online payments, and is audited `payment.credit_applied` with `via: customer`. It does not depend on the "Top up" switch (TF-12).
+
+- `payOrder` itself now pays nothing while an online payment for the invoice is open, so this also holds for automatic renewals. A payment is recorded under a lock on the invoice row, which `payOrder` holds, so neither can slip past the other (PT-94).
+- There is no key against repeats: an invoice is paid once, and a second request is told that it can no longer be paid.

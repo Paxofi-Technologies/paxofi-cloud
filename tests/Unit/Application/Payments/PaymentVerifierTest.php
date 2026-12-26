@@ -74,7 +74,7 @@ final class PaymentVerifierTest extends TestCase
             Money::of(1_234_500, 'NGN'), 'pay-key-' . substr($id, 0, 12), str_repeat('0', 64), $this->created,
         ));
         $this->attempts->markCheckoutReady($id, 'https://checkout.paystack.com/x', $this->created, $this->created->modify('+120 seconds'));
-        $this->attempts->notices[$id] = ['invoice_number' => 'PXC-2026-000042', 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
+        $this->attempts->notices[$id] = ['invoice_number' => 'PXC-2026-000042', 'fee_minor' => 0, 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
     }
 
     private function verifier(): PaymentVerifier

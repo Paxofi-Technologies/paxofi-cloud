@@ -54,6 +54,13 @@ final readonly class MysqlAccountCredit implements AccountCredit
             if ($invoice === null) {
                 return null;
             }
+            // TF-9, PT-94: a payment is started under a lock on this invoice row, so none can appear after this look.
+            if ($this->repository->fetchAll(
+                "SELECT id FROM payment_attempts WHERE invoice_id = :invoice AND state IN ('initiated', 'pending', 'unknown') LIMIT 1",
+                ['invoice' => Row::string($invoice, 'id')],
+            ) !== []) {
+                return null;
+            }
             $total = new Money(Row::int($invoice, 'total_minor'), Currency::fromCode(Row::string($invoice, 'currency')));
             // AR-5: all or nothing; a zero total is never "paid from credit".
             if ($total->minorUnits <= 0 || $total->minorUnits > $credit->available($accountId, $total->currency)) {

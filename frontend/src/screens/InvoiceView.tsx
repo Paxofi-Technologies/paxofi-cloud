@@ -23,6 +23,7 @@ export function InvoiceView({
   fetchImpl,
   navigate,
   canPay = true,
+  onPaid,
 }: {
   orderId: string;
   csrfToken: string;
@@ -30,9 +31,12 @@ export function InvoiceView({
   navigate?: (url: string) => void;
   /** Whether the role may pay (THREAT-MODEL-IDENTITY §6.33); the server refuses otherwise. */
   canPay?: boolean;
+  /** Paid from account credit just now (TF-9): the page behind shows older numbers. */
+  onPaid?: () => void;
 }) {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [justPaid, setJustPaid] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -46,7 +50,7 @@ export function InvoiceView({
     return () => {
       active = false;
     };
-  }, [orderId, fetchImpl]);
+  }, [orderId, fetchImpl, justPaid]);
 
   if (error) return <Alert tone="danger">{error}</Alert>;
   if (invoice === null)
@@ -193,7 +197,23 @@ export function InvoiceView({
         </section>
       )}
 
-      {canPay && invoice.status === 'unpaid' && <PayPanel orderId={orderId} csrfToken={csrfToken} fetchImpl={fetchImpl} {...(navigate ? { navigate } : {})} />}
+      {justPaid ? (
+        <Alert tone="success">Paid from your account credit. Thank you. Your order is now being processed.</Alert>
+      ) : (
+        canPay &&
+        invoice.status === 'unpaid' && (
+          <PayPanel
+            orderId={orderId}
+            csrfToken={csrfToken}
+            fetchImpl={fetchImpl}
+            onPaid={() => {
+              setJustPaid(true);
+              onPaid?.();
+            }}
+            {...(navigate ? { navigate } : {})}
+          />
+        )
+      )}
 
       <div className="pc-invoice__actions">
         <Button variant={canPay && invoice.status === 'unpaid' ? 'secondary' : 'primary'} disabled={downloading !== null} onClick={() => download(invoicePdfPath(orderId), invoice.number)}>

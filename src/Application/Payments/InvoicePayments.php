@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Contracts\BillingStore;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DuplicateIdempotencyKey;
@@ -44,6 +45,7 @@ final readonly class InvoicePayments
         private Clock $clock,
         private string $environment,
         private PaymentFeeSettingsStore $fees,
+        private AccountCredit $credit,
     ) {
     }
 
@@ -53,7 +55,7 @@ final readonly class InvoicePayments
      * Each gateway's processing fee and total are shown before the customer
      * chooses (PY-20); the fee is recomputed when the attempt is created.
      *
-     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>}
+     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>, credit: array{available: int, state: 'offered'|'short'|'payment_open'}}
      * @throws PaymentRefused
      */
     public function options(string $accountId, string $orderId): array
@@ -75,6 +77,7 @@ final readonly class InvoicePayments
             'payable' => $payable,
             'gateways' => array_map(static fn (Gateway $g): string => $g->value, $offered),
             'fees' => $fees,
+            'credit' => $this->creditOption($accountId, $invoice, $payable),
         ];
     }
 
@@ -161,6 +164,69 @@ final readonly class InvoicePayments
         ]);
 
         return ['payment_id' => $attempt->id, 'replayed' => false];
+    }
+
+    /**
+     * TF-9: pays the whole invoice from account credit, or nothing. An
+     * invoice is paid once, so a repeated request cannot spend twice; the
+     * store checks everything again under the account's lock (AR-3).
+     *
+     * @throws PaymentRefused
+     */
+    public function payFromCredit(string $identityId, string $accountId, string $orderId, ClientContext $client): CreditPayment
+    {
+        if (!$this->billing->may($identityId, $accountId, CustomerPermission::PaymentsMake)) {
+            throw new PaymentRefused(PaymentRefused::NOT_OWNER);
+        }
+        $retry = $this->limiter->hit('payments:start:' . hash('sha256', $accountId), self::ATTEMPTS_PER_HOUR, 3600);
+        if ($retry > 0) {
+            throw new PaymentRefused(PaymentRefused::TOO_MANY, $retry);
+        }
+        $this->mustBePayableFromCredit($accountId, $orderId);
+        $paid = $this->credit->payOrder($accountId, $orderId, $this->clock->now());
+        if ($paid === null) {
+            // Something changed in between: say what it is now.
+            $this->mustBePayableFromCredit($accountId, $orderId);
+            throw new PaymentRefused(PaymentRefused::NOT_PAYABLE);
+        }
+        $this->audit->record(AuditEventType::PAYMENT_CREDIT_APPLIED, AuditEvent::SUCCESS, $client, $identityId, $accountId, [
+            'order' => $paid->orderId,
+            'invoice' => $paid->invoiceId,
+            'amount_minor' => $paid->amount->minorUnits,
+            'currency' => strtolower($paid->amount->currency->value),
+            'via' => 'customer',
+        ]);
+
+        return $paid;
+    }
+
+    /** @throws PaymentRefused */
+    private function mustBePayableFromCredit(string $accountId, string $orderId): void
+    {
+        $invoice = $this->attempts->payableInvoice($accountId, $orderId) ?? throw new PaymentRefused(PaymentRefused::INVOICE_NOT_FOUND);
+        if ($invoice->status !== InvoiceStatus::Unpaid) {
+            throw new PaymentRefused(PaymentRefused::NOT_PAYABLE);
+        }
+        if ($invoice->expiresAt <= $this->clock->now()) {
+            throw new PaymentRefused(PaymentRefused::EXPIRED);
+        }
+        match ($this->creditOption($accountId, $invoice, true)['state']) {
+            'offered' => null,
+            'payment_open' => throw new PaymentRefused(PaymentRefused::PAYMENT_IN_PROGRESS),
+            'short' => throw new PaymentRefused(PaymentRefused::CREDIT_NOT_ENOUGH),
+        };
+    }
+
+    /** @return array{available: int, state: 'offered'|'short'|'payment_open'} */
+    private function creditOption(string $accountId, PayableInvoice $invoice, bool $payable): array
+    {
+        $available = $payable ? $this->credit->available($accountId, $invoice->balance->currency) : 0;
+
+        return ['available' => $available, 'state' => match (true) {
+            $invoice->balance->minorUnits <= 0 || $available < $invoice->balance->minorUnits => 'short',
+            $this->attempts->openAttempts($invoice->invoiceId) > 0 => 'payment_open',
+            default => 'offered',
+        }];
     }
 
     /**

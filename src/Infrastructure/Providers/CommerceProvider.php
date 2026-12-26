@@ -95,6 +95,7 @@ use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
 use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Infrastructure\Billing\MysqlInvoiceDocumentStore;
+use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
 use PaxofiCloud\Application\Payments\WebhookReceiver;
@@ -106,8 +107,11 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
 use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
+use PaxofiCloud\Application\Payments\CreditTopUps;
+use PaxofiCloud\Application\Payments\TopUpLimitAlert;
 use PaxofiCloud\Application\Payments\InvoicePayments;
 use PaxofiCloud\Application\Payments\OrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlCreditTopUpStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
@@ -511,6 +515,30 @@ final class CommerceProvider implements Provider
             Resolve::get($c, Sessions::class),
         ));
         // Paying invoices (payments PY-5, PY-6, PY-17): the web tier records attempts; the payments worker starts checkouts.
+        // Topping up account credit (payments §18).
+        $container->singleton(CreditTopUpController::class, static function (Container $c): CreditTopUpController {
+            $env = Resolve::get($c, Configuration::class)->get('app.env');
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+
+            return new CreditTopUpController(new CreditTopUps(
+                new MysqlCreditTopUpStore($connection, $repository, $transactions),
+                new MysqlPaymentAttemptStore($connection, $repository, $transactions, Resolve::get($c, MysqlLedger::class)),
+                new MysqlBillingStore($connection, $repository),
+                new MysqlPaymentFeeSettingsStore($connection, $repository),
+                Resolve::get($c, SwitchReader::class),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                ProviderConnection::environmentFor(is_string($env) ? $env : ''),
+                new TopUpLimitAlert(
+                    Resolve::get($c, StaffDirectory::class),
+                    Resolve::get($c, EmailOutbox::class),
+                    new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                    Resolve::get($c, Logger::class),
+                ),
+            ), Resolve::get($c, Sessions::class));
+        });
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
 
@@ -527,6 +555,12 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 ProviderConnection::environmentFor(is_string($env) ? $env : ''),
                 new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlAccountCredit(
+                    Resolve::get($c, Connection::class),
+                    Resolve::get($c, Repository::class),
+                    Resolve::get($c, TransactionManager::class),
+                    Resolve::get($c, MysqlLedger::class),
+                ),
             ), Resolve::get($c, Sessions::class));
         });
         // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, the one web process with the payments key ring.

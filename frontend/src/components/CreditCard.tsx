@@ -13,7 +13,7 @@ export function CreditCard({ credit, wide = false, action }: { credit: Money; wi
         </span>
       </div>
       <p className="pc-wallet__amount">{formatMoney(credit)}</p>
-      <p className="pc-wallet__note">Pays for domains and hosting that you set to renew from credit.</p>
+      <p className="pc-wallet__note">Pays your invoices, and domains and hosting that you set to renew from credit.</p>
       {action}
     </section>
   );

@@ -10,12 +10,13 @@ use PaxofiCloud\Domain\Payments\PaymentReference;
 /**
  * What a hosted checkout needs: our reference, the amount copied from the
  * invoice balance (PY-5), the payer's email, the page the gateway sends the
- * customer back to, and the invoice number shown on the gateway's page.
+ * customer back to, and the invoice (PXC) or top-up (PXT) number shown on the
+ * gateway's page.
  */
 final readonly class CheckoutRequest
 {
     private const string EMAIL = '/^[^\s@<>"\x00-\x1F\x7F]{1,64}@[A-Za-z0-9.-]{1,253}$/D';
-    private const string INVOICE = '/^PXC-[0-9]{4}-[0-9]{6}$/D';
+    private const string INVOICE = '/^PX[CT]-[0-9]{4}-[0-9]{6}$/D';
 
     public function __construct(
         public PaymentReference $reference,
@@ -36,7 +37,7 @@ final readonly class CheckoutRequest
             throw new \InvalidArgumentException('The return address must be a plain https URL.');
         }
         if (preg_match(self::INVOICE, $invoiceNumber) !== 1) {
-            throw new \InvalidArgumentException('Not an invoice number.');
+            throw new \InvalidArgumentException('Not an invoice or top-up number.');
         }
     }
 }

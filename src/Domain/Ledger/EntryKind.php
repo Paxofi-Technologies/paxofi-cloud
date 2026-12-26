@@ -20,4 +20,6 @@ enum EntryKind: string
     case CreditNote = 'credit_note';
     /** An invoice paid from the customer's credit (payments AR-1): one per invoice. */
     case CreditApplied = 'credit_applied';
+    /** Money a customer added to their credit (payments TF-6): one per payment attempt. */
+    case CreditTopUp = 'credit_topup';
 }

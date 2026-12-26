@@ -769,6 +769,44 @@ final class EmailTemplatesTest extends TestCase
         self::assertSame(EmailTemplates::PAYMENT_CREDITED, $message->tag);
     }
 
+    /** Payments TF-8: a receipt, and it says it is not a tax invoice. */
+    public function testCreditAddedIsAReceipt(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com');
+        $parameters = [
+            'name' => 'Ada', 'invoice' => 'PXT-2026-000007', 'reference' => self::REFERENCE, 'gateway' => 'paystack', 'credit_minor' => '1000000', 'fee_minor' => '25381',
+            'paid_minor' => '1025381', 'paid_currency' => 'NGN',
+        ];
+        $message = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::CREDIT_ADDED, $parameters, 'k1');
+
+        self::assertSame('Payment receipt: NGN 10,000.00 added to your credit', $message->subject);
+        foreach (['Receipt: PXT-2026-000007', 'Payment processing fee: NGN 253.81', 'Paid with Paystack: NGN 10,253.81', 'not a tax invoice', 'https://cloud.paxofi.com/billing'] as $part) {
+            self::assertStringContainsString($part, $message->textBody);
+        }
+        self::assertStringContainsString('NGN 10,253.81', $message->htmlBody);
+        self::assertStringNotContainsString('processing fee', $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::CREDIT_ADDED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $parameters, 'k2')->textBody);
+    }
+
+    /** Payments PT-90, PT-92: the staff and customer emails about a top-up name the top-up, not an invoice. */
+    public function testTopUpProblemsAreNamedAsTopUps(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $mismatch = [
+            'name' => 'Ada', 'kind' => 'mismatch', 'gateway' => 'paystack', 'invoice' => 'PXT-2026-000007', 'reference' => self::REFERENCE, 'paid_minor' => '100', 'paid_currency' => 'NGN',
+            'expected_minor' => '1000000', 'expected_currency' => 'NGN',
+        ];
+        $customer = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::PAYMENT_AMOUNT_MISMATCH, $mismatch, 'k1');
+        self::assertStringContainsString('to top up your account (PXT-2026-000007)', $customer->textBody);
+        $billing = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_PAYMENT_REVIEW, $mismatch, 'k2');
+        self::assertStringContainsString('Top-up: PXT-2026-000007', $billing->textBody);
+        self::assertStringNotContainsString('invoice is still unpaid', $billing->textBody);
+        $limit = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TOP_UP_LIMIT, ['name' => 'Bola', 'account' => str_repeat('a', 32)], 'k3');
+        self::assertStringContainsString('Account: ' . str_repeat('a', 32), $limit->textBody);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TOP_UP_LIMIT, ['name' => 'Bola', 'account' => '<b>x</b>'], 'k4');
+    }
+
     public function testOrderCancelledByStaffEmailCarriesOnlyTheNumbers(): void
     {
         $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ORDER_CANCELLED_BY_STAFF, [

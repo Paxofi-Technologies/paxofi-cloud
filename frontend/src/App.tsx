@@ -244,6 +244,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           onMyDomains={() => go('my-domains')}
           onMyHosting={canSeeHosting ? () => go('my-hosting') : undefined}
           canPay={can(session, 'payments.make')}
+          csrfToken={session.csrfToken}
           onSetUpMfa={() => go('security')}
           fetchImpl={fetchImpl}
         />
