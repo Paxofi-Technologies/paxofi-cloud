@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Integration;
 use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
 use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Cli\Console;
 use PaxofiCloud\Domain\Money\BasisPoints;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
@@ -18,12 +19,15 @@ use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Providers\CliProvider;
 use PaxofiCloud\Infrastructure\Providers\CommerceProvider;
 use PaxofiCloud\Infrastructure\Registrar\MysqlDomainCostStore;
 use PaxofiCloud\Infrastructure\Secrets\SealedBox;
 use PaxofiCloud\Tests\Support\PricingFixtures;
 use PaxofiCloud\Tests\Support\ScriptedPriceFeed;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
+use Paxofi\Core\CLI\CommandRegistry;
+use Paxofi\Core\CLI\CommandRunner;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\RedisClient;
 use Paxofi\Core\Contracts\Repository;
@@ -31,7 +35,7 @@ use Paxofi\Core\Contracts\TransactionManager;
 
 /**
  * Checkout while the default name check is down, through the real provider
- * worker process, MySQL and Redis (THREAT-MODEL-COMMERCE.md CD-31, C-51, C-52).
+ * worker command, MySQL and Redis (THREAT-MODEL-COMMERCE.md CD-31, C-51, C-52).
  * Outside production the backups' own checks are simulated.
  */
 final class CheckoutOutageIntegrationTest extends IntegrationTestCase
@@ -83,27 +87,32 @@ final class CheckoutOutageIntegrationTest extends IntegrationTestCase
         self::assertNull($redis->get('pc:circuit:registrar:domainnameapi:failures'), 'C-54: the breaker of paid registrations is untouched');
     }
 
+    /** The provider worker's own command, wired as in bin/paxoficloud. */
     private function runWorker(): void
     {
         $keys = SealedBox::generateKeyPair();
-        $log = tmpfile();
+        $settings = [
+            'CREDENTIAL_INTAKE_PUBLIC_KEY' => $keys['public'],
+            'CREDENTIAL_INTAKE_SECRET_KEY' => $keys['secret'],
+            'EMAIL_OUTBOX_PUBLIC_KEY' => $keys['public'],
+            'PROVIDER_CREDENTIAL_KEYS' => 't1:' . base64_encode(str_repeat("\x33", 32)),
+            'PROVIDER_CREDENTIAL_ACTIVE_KEY' => 't1',
+        ];
+        $before = [];
+        foreach ($settings as $name => $value) {
+            $before[$name] = getenv($name);
+            putenv($name . '=' . $value);
+        }
+        $log = fopen('php://memory', 'w+');
         self::assertIsResource($log);
-        $process = proc_open(
-            [PHP_BINARY, self::basePath() . '/bin/paxoficloud', 'providers:work', '--max-seconds=2'],
-            [1 => $log, 2 => $log],
-            $pipes,
-            self::basePath(),
-            [
-                ...getenv(),
-                'CREDENTIAL_INTAKE_PUBLIC_KEY' => $keys['public'],
-                'CREDENTIAL_INTAKE_SECRET_KEY' => $keys['secret'],
-                'EMAIL_OUTBOX_PUBLIC_KEY' => $keys['public'],
-                'PROVIDER_CREDENTIAL_KEYS' => 't1:' . base64_encode(str_repeat("\x33", 32)),
-                'PROVIDER_CREDENTIAL_ACTIVE_KEY' => 't1',
-            ],
-        );
-        self::assertIsResource($process);
-        $exit = proc_close($process);
+        try {
+            $registry = Resolve::get(AppFactory::create(self::basePath(), [new CliProvider(new Console($log, $log))])->container(), CommandRegistry::class);
+            $exit = (new CommandRunner($registry))->run('providers:work', ['--max-seconds=2']);
+        } finally {
+            foreach ($before as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
         rewind($log);
         $output = (string) stream_get_contents($log);
         self::assertSame(0, $exit, $output);
