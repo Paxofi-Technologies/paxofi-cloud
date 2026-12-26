@@ -16,6 +16,8 @@ final class ScriptedDomainLister implements RegistrarDomainLister
     public array|string $domains = [];
     /** @var array<string, string> name => failure code of the owner read */
     public array $ownerFailures = [];
+    /** Given as it is instead of $domains. */
+    public ?RegistrarDomainList $list = null;
     /** @var list<string> */
     public array $calls = [];
 
@@ -36,6 +38,9 @@ final class ScriptedDomainLister implements RegistrarDomainLister
     public function listDomains(): RegistrarDomainList
     {
         $this->calls[] = 'list';
+        if ($this->list !== null) {
+            return $this->list;
+        }
         if (is_string($this->domains)) {
             throw new RegistrarListFailed($this->domains);
         }

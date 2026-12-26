@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Integration;
 
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
@@ -109,7 +110,7 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
         $trail = AuditFixtures::trail($this->audit);
         $authorizer = new StaffAuthorizer($directory, $trail);
         $this->assignments = new DomainAssignments($authorizer, $this->store, new ScriptedRateLimiter(), static fn (string $staffId, string $code): bool => $code === self::CODE, $this->outbox, $trail, $this->clock, new MysqlSharedEmailStore($this->connection, $this->repository));
-        $this->admin = new ExistingDomainsAdmin($authorizer, $this->entries, $this->store, new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($this->connection, $this->repository));
+        $this->admin = new ExistingDomainsAdmin($authorizer, $this->entries, $this->store, new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($this->connection, $this->repository), new MysqlRenewalGuardStore($this->connection, $this->repository));
 
         $pdo = self::pdo();
         foreach ([[self::ADA, self::ADA_ID, 'ada@example.ng', 'Ada Obi', true], [self::BOB, 'd0000000000000000000000000000002', 'bob@example.ng', 'Bob 100% Ltd', false]] as [$account, $identity, $email, $name, $verified]) {

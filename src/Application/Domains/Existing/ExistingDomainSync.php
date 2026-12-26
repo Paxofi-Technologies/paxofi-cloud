@@ -107,8 +107,11 @@ final class ExistingDomainSync
             return;
         }
         unset($this->paused[$registrar]);
-        $gone = $this->store->saveList($sync, $list, $now->modify('-' . self::GONE_AFTER_HOURS . ' hours'), $now);
-        $this->record(AuditEvent::SUCCESS, ['registrar' => $registrar, 'found' => count($list->domains), 'unreadable' => $list->unreadable, 'gone' => $gone]);
+        $saved = $this->store->saveList($sync, $list, $now->modify('-' . self::GONE_AFTER_HOURS . ' hours'), $now);
+        $this->record(AuditEvent::SUCCESS, ['registrar' => $registrar, 'found' => count($list->domains), 'unreadable' => $list->unreadable, 'gone' => $saved['gone']]);
+        foreach ($saved['renewals'] as $changed) {
+            $this->audit->record(AuditEventType::REGISTRAR_RENEWAL_CHANGED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), details: ['entry' => $changed['id'], 'registrar' => $registrar, 'state' => $changed['state']]);
+        }
     }
 
     /** @param list<string> $registrars */

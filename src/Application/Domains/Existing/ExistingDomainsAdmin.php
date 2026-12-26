@@ -44,6 +44,7 @@ final readonly class ExistingDomainsAdmin
         private Clock $clock,
         private bool $simulated,
         private SharedEmailStore $shared,
+        private RenewalGuardStore $renewals,
     ) {
     }
 
@@ -59,6 +60,7 @@ final readonly class ExistingDomainsAdmin
         $registrar = is_string($query['registrar'] ?? null) && isset(self::REGISTRARS[$query['registrar']]) ? $query['registrar'] : null;
         $search = is_string($query['search'] ?? null) ? substr((string) preg_replace('/[^a-z0-9.-]/', '', strtolower($query['search'])), 0, 253) : '';
         $registrars = [];
+        $renewals = $this->renewals->summary();
         foreach (self::REGISTRARS as $name => $supported) {
             $sync = $this->store->sync($name);
             $registrars[] = [
@@ -70,6 +72,7 @@ final readonly class ExistingDomainsAdmin
                 'last_code' => $sync->lastCode,
                 'found' => $sync->found,
                 'unreadable' => $sync->unreadable,
+                'renewals' => RenewalGuardAdmin::state($name, $renewals[$name] ?? null, $this->clock->now()),
             ];
         }
 
@@ -91,6 +94,9 @@ final readonly class ExistingDomainsAdmin
             'checks' => $canManage ? array_map(static fn (array $c): array => ['requested_at' => $c['requested_at']->format(\DATE_ATOM)] + $c, $this->assignments->checks($recent, 20)) : [],
             'shared_emails' => $canLink ? array_column($this->shared->all(), 'address') : [],
             'registrars' => $registrars,
+            // ED-24, ED-27: what costs Paxofi money without a customer's payment.
+            'renewing' => array_map(static fn (array $r): array => ['expires_at' => $r['expires_at']?->format(\DATE_ATOM)] + $r, $this->renewals->renewing(self::LIMIT)),
+            'unpaid' => array_map(static fn (array $u): array => ['expires_before' => $u['expires_before']->format(\DATE_ATOM), 'expires_at' => $u['expires_at']->format(\DATE_ATOM)] + $u, $this->renewals->unpaid(self::LIMIT)),
             'counts' => $this->store->counts() + ['assigned' => $this->assignments->countAssigned()],
             'domains' => array_map(
                 static fn (array $d): array => ['expires_at' => $d['expires_at']?->format(\DATE_ATOM)]

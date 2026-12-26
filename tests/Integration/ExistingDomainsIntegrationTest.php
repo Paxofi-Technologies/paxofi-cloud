@@ -18,6 +18,7 @@ use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -63,7 +64,7 @@ final class ExistingDomainsIntegrationTest extends IntegrationTestCase
         $directory->add(self::ADMIN, 'active', StaffRole::SuperAdmin);
         $directory->add(self::SUPPORT, 'active', StaffRole::Support);
         $trail = AuditFixtures::trail($this->audit);
-        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new MysqlDomainAssignmentStore($connection, $repository, Resolve::get($container, TransactionManager::class)), new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($connection, $repository));
+        $this->admin = new ExistingDomainsAdmin(new StaffAuthorizer($directory, $trail), $this->store, new MysqlDomainAssignmentStore($connection, $repository, Resolve::get($container, TransactionManager::class)), new ScriptedRateLimiter(), $trail, $this->clock, true, new MysqlSharedEmailStore($connection, $repository), new MysqlRenewalGuardStore($connection, $repository));
     }
 
     /** @param array<string, int> $open */

@@ -40,6 +40,7 @@ final class ProvisioningStaffAlerts
     public const string FAILOVER = 'failover';
     public const string REGISTRY_GONE = 'registry_gone';
     public const string REGISTRY_DIFFERS = 'registry_differs';
+    public const string RENEWED_UNPAID = 'renewed_unpaid';
     public const string FRAUD_HOLD = 'fraud_hold';
     public const string PRIVACY_CHANGE = 'privacy_change';
     public const string NAMESERVER_CHANGE = 'nameserver_change';
@@ -194,6 +195,26 @@ final class ProvisioningStaffAlerts
             $this->record(['alert' => $type, 'domain' => $domainId, 'registrar' => $registrar, 'members' => $sent]);
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => $type, 'error' => $e::class]);
+        }
+    }
+
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-27: a registrar renewed a domain and no paid renewal here explains it. */
+    public function renewedWithoutPayment(string $renewalId, string $domain, string $registrar, \DateTimeImmutable $before, \DateTimeImmutable $expiry): void
+    {
+        try {
+            if (preg_match('/^[a-f0-9]{32}$/', $renewalId) !== 1 || preg_match('/^[a-z0-9_-]{1,32}$/', $registrar) !== 1) {
+                throw new \InvalidArgumentException('Renewal alerts take a renewal ID and a registrar code.');
+            }
+            if (!$this->claim(self::RENEWED_UNPAID, $renewalId, $this->utcNow())) {
+                return;
+            }
+            $utc = new \DateTimeZone('UTC');
+            $sent = $this->send([Permission::ProvisioningJobManage], EmailTemplates::DOMAIN_RENEWED_UNPAID, [
+                'domain' => $domain, 'registrar' => $registrar, 'ours' => $before->setTimezone($utc)->format('Y-m-d'), 'registry' => $expiry->setTimezone($utc)->format('Y-m-d'),
+            ]);
+            $this->record(['alert' => self::RENEWED_UNPAID, 'renewal' => $renewalId, 'registrar' => $registrar, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::RENEWED_UNPAID, 'error' => $e::class]);
         }
     }
 

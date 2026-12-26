@@ -72,6 +72,8 @@ final readonly class EmailTemplates
     /** Provisioning PV-306, PV-307: the daily sync found a domain gone at its registrar, or a different expiry there. */
     public const string DOMAIN_NOT_AT_REGISTRAR = 'domain-not-at-registrar';
     public const string DOMAIN_EXPIRY_DIFFERS = 'domain-expiry-differs';
+    /** THREAT-MODEL-EXISTING-DOMAINS.md ED-27. */
+    public const string DOMAIN_RENEWED_UNPAID = 'domain-renewed-unpaid';
     // THREAT-MODEL-OPERATING-SWITCHES.md OS-11: a switch was asked for, turned on or off, or a request cancelled.
     public const string OPERATING_SWITCH_CHANGED = 'operating-switch-changed';
     /** Service status down alerts (THREAT-MODEL-SERVICE-STATUS.md SS-12). */
@@ -215,7 +217,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -242,7 +244,7 @@ final readonly class EmailTemplates
             self::ORDER_JOBS_WAITING => $this->orderJobsWaiting($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_UNAVAILABLE => $this->registrarUnavailable($to, $name, $parameters, $idempotencyKey),
             self::REGISTRAR_FAILOVER => $this->registrarFailover($to, $name, $parameters, $idempotencyKey),
-            self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS => $this->domainRegistryAlert($template, $to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID => $this->domainRegistryAlert($template, $to, $name, $parameters, $idempotencyKey),
             self::OPERATING_SWITCH_CHANGED => $this->operatingSwitchChanged($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
@@ -767,10 +769,12 @@ final readonly class EmailTemplates
             if ($ours === null || $theirs === null) {
                 throw new \InvalidArgumentException('Unreadable expiry dates.');
             }
-            $subject = "Expiry differs at {$registrar}: {$domain}";
-            $what = "{$registrar} says {$domain} expires on {$theirs}; we hold {$ours}. The two daily checks in a row agreed. Nothing was changed: a later date at the registrar is never recorded as a renewal. Check the domain at {$registrar} and correct our record if needed.";
+            $subject = $template === self::DOMAIN_RENEWED_UNPAID ? "Renewed without payment: {$domain}" : "Expiry differs at {$registrar}: {$domain}";
+            $what = $template === self::DOMAIN_RENEWED_UNPAID
+                ? "{$domain} was renewed at {$registrar}: it expired on {$ours} and now expires on {$theirs}. No paid renewal in PaxofiCloud explains it, so Paxofi may have paid for it. The customer was not charged. Check it at {$registrar}, make sure automatic renewal is off there, and decide with the customer."
+                : "{$registrar} says {$domain} expires on {$theirs}; we hold {$ours}. The two daily checks in a row agreed. Nothing was changed: a later date at the registrar is never recorded as a renewal. Check the domain at {$registrar} and correct our record if needed.";
         }
-        $link = $this->adminUrl . '/orders';
+        $link = $this->adminUrl . ($template === self::DOMAIN_RENEWED_UNPAID ? '/existing-domains' : '/orders');
         $text = <<<TXT
             Hi {$name},
 
@@ -782,10 +786,14 @@ final readonly class EmailTemplates
             TXT;
 
         return new EmailMessage($to, $subject, $text, $this->html(
-            $template === self::DOMAIN_NOT_AT_REGISTRAR ? 'A domain is not at its registrar' : 'A domain\'s expiry differs at its registrar',
+            match ($template) {
+                self::DOMAIN_NOT_AT_REGISTRAR => 'A domain is not at its registrar',
+                self::DOMAIN_RENEWED_UNPAID => 'A domain was renewed without payment',
+                default => 'A domain\'s expiry differs at its registrar',
+            },
             sprintf('Hi %s,', self::e($name)),
             self::e($what),
-            'Open Orders',
+            $template === self::DOMAIN_RENEWED_UNPAID ? 'Open Existing domains' : 'Open Orders',
             $link,
             'You get this alert once for each domain and finding.',
         ), $template, $key);

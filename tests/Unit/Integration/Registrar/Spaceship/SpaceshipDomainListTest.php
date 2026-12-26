@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\Spaceship;
 
+use PaxofiCloud\Application\Domains\Existing\RegistrarDomain;
 use PaxofiCloud\Application\Domains\Existing\RegistrarListFailed;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
 use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipClient;
@@ -45,6 +46,14 @@ final class SpaceshipDomainListTest extends TestCase
             return $e->reason;
         }
         self::fail('the answer was accepted');
+    }
+
+    public function testTheRegistrarsOwnRenewalIsRead(): void
+    {
+        // ED-24.
+        $this->transport->expect('GET', '/domains', 200, ['total' => 3, 'items' => [['autoRenew' => true] + self::item('a.com'), ['autoRenew' => false] + self::item('b.com'), ['autoRenew' => 'no'] + self::item('c.com')]]);
+
+        self::assertSame([true, false, null], array_map(static fn (RegistrarDomain $d): ?bool => $d->renewsItself, $this->lister()->listDomains()->domains));
     }
 
     public function testEveryPageIsRead(): void

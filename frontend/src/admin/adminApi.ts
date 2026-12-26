@@ -1054,6 +1054,29 @@ export interface RegistrarSync {
   lastCode: string | null;
   found: number;
   unreadable: number;
+  /** ED-24, ED-28: the registrar's own automatic renewal, by count; `byHand` when it does not tell us. */
+  renewals: { on: number; off: number; unknown: number; byHand: boolean; checkedAt: string | null; checkDue: boolean };
+}
+
+/** ED-24: a domain its registrar renews by itself, at Paxofi's cost. */
+export interface RenewingDomain {
+  id: string;
+  registrar: string;
+  name: string;
+  expiresAt: string | null;
+  withCustomer: boolean;
+  turningOff: boolean;
+  code: string | null;
+}
+
+/** ED-27: renewed at the registrar, and no paid renewal here explains it. */
+export interface UnpaidRenewal {
+  id: string;
+  registrar: string;
+  name: string;
+  expiresBefore: string;
+  expiresAt: string;
+  withCustomer: boolean;
 }
 
 /** A domain in a registrar account of ours; the owner's email only masked (ED-3). */
@@ -1065,6 +1088,7 @@ export interface ExistingDomain {
   expiresAt: string | null;
   ownerHint: string | null;
   ownerRead: boolean;
+  renewsItself: boolean | null;
   /** ED-8: a customer's confirmed email looks like the owner's. */
   matched: boolean;
   /** Set for a domain staff assigned. */
@@ -1114,6 +1138,8 @@ export interface ExistingDomains {
   /** ED-9; only for staff who may link. */
   sharedEmails: string[];
   registrars: RegistrarSync[];
+  renewing: RenewingDomain[];
+  unpaid: UnpaidRenewal[];
   counts: { waiting: number; hidden: number; withEmail: number; alreadyHere: number; assigned: number; matched: number };
   domains: ExistingDomain[];
   limit: number;
@@ -1127,10 +1153,12 @@ export async function fetchExistingDomains(
   const body = obj(result?.data);
   const counts = obj(body?.counts);
   if (result === null || result.status !== 200 || !body || !counts || !Array.isArray(body.registrars) || !Array.isArray(body.domains)) return { kind: 'failed' };
+  const rows = (value: unknown) => (Array.isArray(value) ? value.map(obj).flatMap((v) => (v ? [v] : [])) : []);
   const registrars: RegistrarSync[] = [];
   for (const raw of body.registrars) {
     const r = obj(raw);
     if (!r || typeof r.registrar !== 'string') return { kind: 'failed' };
+    const own = obj(r.renewals);
     registrars.push({
       registrar: r.registrar,
       supported: r.supported === true,
@@ -1139,6 +1167,7 @@ export async function fetchExistingDomains(
       lastCode: nullableString(r.last_code),
       found: minor(r.found) ?? 0,
       unreadable: minor(r.unreadable) ?? 0,
+      renewals: { on: minor(own?.on) ?? 0, off: minor(own?.off) ?? 0, unknown: minor(own?.unknown) ?? 0, byHand: own?.by_hand === true, checkedAt: nullableString(own?.checked_at), checkDue: own?.check_due === true },
     });
   }
   const domains: ExistingDomain[] = [];
@@ -1153,6 +1182,7 @@ export async function fetchExistingDomains(
       expiresAt: nullableString(d.expires_at),
       ownerHint: nullableString(d.owner_hint),
       ownerRead: d.owner_read === true,
+      renewsItself: typeof d.renews_itself === 'boolean' ? d.renews_itself : null,
       matched: d.matched === true,
       customerName: nullableString(d.customer_name),
       customerEmail: nullableString(d.customer_email),
@@ -1190,6 +1220,16 @@ export async function fetchExistingDomains(
       checks: list(body.checks).flatMap((c) => (c && typeof c.registrar === 'string' && typeof c.name === 'string' ? [{ registrar: c.registrar, name: c.name, result: nullableString(c.result) }] : [])),
       sharedEmails: Array.isArray(body.shared_emails) ? body.shared_emails.filter((e): e is string => typeof e === 'string') : [],
       registrars,
+      renewing: rows(body.renewing).flatMap((r) =>
+        typeof r.id === 'string' && typeof r.name === 'string' && typeof r.registrar === 'string'
+          ? [{ id: r.id, registrar: r.registrar, name: r.name, expiresAt: nullableString(r.expires_at), withCustomer: r.with_customer === true, turningOff: r.turning_off === true, code: nullableString(r.code) }]
+          : [],
+      ),
+      unpaid: rows(body.unpaid).flatMap((r) =>
+        typeof r.id === 'string' && typeof r.name === 'string' && typeof r.registrar === 'string' && typeof r.expires_before === 'string' && typeof r.expires_at === 'string'
+          ? [{ id: r.id, registrar: r.registrar, name: r.name, expiresBefore: r.expires_before, expiresAt: r.expires_at, withCustomer: r.with_customer === true }]
+          : [],
+      ),
       counts: { waiting: minor(counts.waiting) ?? 0, hidden: minor(counts.hidden) ?? 0, withEmail: minor(counts.with_email) ?? 0, alreadyHere: minor(counts.already_here) ?? 0, assigned: minor(counts.assigned) ?? 0, matched: minor(counts.matched) ?? 0 },
       domains,
       limit: minor(body.limit) ?? 200,
@@ -1227,6 +1267,17 @@ export const unassignExistingDomain = (csrfToken: string, body: { domain_id: str
 
 export const changeSharedEmail = (csrfToken: string, body: { address: string; shared: boolean; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/existing-domains/shared-email`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** ED-26: for a domain without a customer; the worker turns it off and reads it again. */
+export const turnOffRenewal = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/renewal-off`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const closeUnpaidRenewal = (csrfToken: string, id: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/renewal-closed`, { id }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** ED-28: staff looked on the registrar's own site. */
+export const recordRenewalCheck = (csrfToken: string, registrar: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/existing-domains/renewal-checked`, { registrar }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const decideExistingDomain = (csrfToken: string, body: { id: string; approve: boolean; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/existing-domains/decide`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });

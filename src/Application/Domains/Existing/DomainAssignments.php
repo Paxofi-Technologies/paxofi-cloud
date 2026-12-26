@@ -27,7 +27,7 @@ final readonly class DomainAssignments
 {
     /** Like the hosting changes (HO-26): working through a list of domains takes more than the usual 5. */
     public const int CODE_ATTEMPTS = 10;
-    private const int CODE_WINDOW = 900;
+    public const int CODE_WINDOW = 900;
     public const int CHECKS_PER_HOUR = 60;
     public const int SEARCHES_PER_HOUR = 120;
     public const int PROOF_MAX = 500;

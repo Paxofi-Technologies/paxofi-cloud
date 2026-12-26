@@ -46,7 +46,7 @@ interface DomainAssignmentStore
     /**
      * Domains staff linked that are still with the customer.
      *
-     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool, account_id: string, customer_name: ?string, customer_email: ?string, linked_at: ?\DateTimeImmutable}>
+     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool, renews_itself: ?bool, account_id: string, customer_name: ?string, customer_email: ?string, linked_at: ?\DateTimeImmutable}>
      */
     public function assigned(?string $registrar, string $text, int $limit): array;
 

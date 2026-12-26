@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Domains\Existing\DomainAssignments;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainRefused;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
+use PaxofiCloud\Application\Domains\Existing\RenewalGuardAdmin;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Http\Admin\AdminContext;
 use PaxofiCloud\Http\JsonBody;
@@ -20,7 +21,7 @@ use PaxofiCloud\Http\RequestId;
 /** The Existing domains page (THREAT-MODEL-EXISTING-DOMAINS.md ED-17 to ED-19). */
 final readonly class AdminExistingDomainsController
 {
-    public function __construct(private ExistingDomainsAdmin $domains, private DomainAssignments $assignments)
+    public function __construct(private ExistingDomainsAdmin $domains, private DomainAssignments $assignments, private RenewalGuardAdmin $renewals)
     {
     }
 
@@ -78,6 +79,21 @@ final readonly class AdminExistingDomainsController
     public function sharedEmail(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::change($request, $context, $this->assignments->sharedEmail(...));
+    }
+
+    public function renewalOff(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->renewals->turnOff(...));
+    }
+
+    public function renewalClosed(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->renewals->close(...));
+    }
+
+    public function renewalChecked(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->renewals->checked(...));
     }
 
     /** @param \Closure(string, ClientContext, array<array-key, mixed>): void $change */

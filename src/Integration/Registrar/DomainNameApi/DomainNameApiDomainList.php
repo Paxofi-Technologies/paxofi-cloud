@@ -106,6 +106,7 @@ final readonly class DomainNameApiDomainList implements RegistrarDomainLister
                     ($item['status'] ?? null) === self::ACTIVE,
                     DomainNameApiRenewalReply::date($item['startDate'] ?? null),
                     DomainNameApiRenewalReply::date($item['expirationDate'] ?? null),
+                    DomainNameApiRenewalSetting::renewsItself($item['renewalMode'] ?? null),
                 );
             }
         }

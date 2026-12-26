@@ -6,6 +6,7 @@ namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Existing\DomainAssignments;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
+use PaxofiCloud\Application\Domains\Existing\RenewalGuardAdmin;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
@@ -16,6 +17,7 @@ use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
@@ -922,6 +924,13 @@ final class IdentityProvider implements Provider
             $audit = Resolve::get($c, AuditTrail::class);
             $shared = new MysqlSharedEmailStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
 
+            $renewals = new MysqlRenewalGuardStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+            $verifyCode = static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                $secondFactor = self::staffSecondFactor($c);
+
+                return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+            };
+
             return new AdminExistingDomainsController(
                 new ExistingDomainsAdmin(
                     $authorizer,
@@ -932,21 +941,19 @@ final class IdentityProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Configuration::class)->get('app.env') !== 'production',
                     $shared,
+                    $renewals,
                 ),
                 new DomainAssignments(
                     $authorizer,
                     $assignments,
                     $limiter,
-                    static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
-                        $secondFactor = self::staffSecondFactor($c);
-
-                        return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
-                    },
+                    $verifyCode,
                     Resolve::get($c, EmailOutbox::class),
                     $audit,
                     new SystemClock(),
                     $shared,
                 ),
+                new RenewalGuardAdmin($authorizer, $renewals, $limiter, $verifyCode, $audit, new SystemClock()),
             );
         });
 

@@ -12,11 +12,14 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainMatcher;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
+use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainMatchStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Application\Contracts\HostingAccounts;
@@ -78,8 +81,11 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainExpiryReminderStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Integration\Rdap\RdapBootstrap;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiDomainList;
+use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRenewalSetting;
 use PaxofiCloud\Integration\Registrar\Namecheap\NamecheapDomainList;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedDomainList;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRenewalSetting;
+use PaxofiCloud\Integration\Registrar\Spaceship\SpaceshipRenewalSetting;
 use PaxofiCloud\Integration\Security\PwnedPasswordsRangeCheck;
 use PaxofiCloud\Integration\Security\TurnstileVerification;
 use PaxofiCloud\Integration\Fx\ExchangeRateApiSource;
@@ -1001,7 +1007,23 @@ final readonly class CliProvider implements Provider
                             $guard,
                         )),
                     ];
+                    // ED-25: turning a registrar's own renewal off is a change, so the setting and the switch decide, as for every other change.
+                    $writes = RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv);
+                    $switches = Resolve::get($c, SwitchReader::class);
+                    $writer = new RegistrarWriteGuard($writes, $audit, $switches);
+                    $settings = [
+                        new DomainNameApiRenewalSetting($domainNameApi($credentials, $writer)),
+                        new SpaceshipRenewalSetting(new SpaceshipClient(
+                            $calls->watch(new ProviderHttpClient([SpaceshipClient::endpoint()], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[SpaceshipClient::endpoint(), MonitoredService::Spaceship]]),
+                            $credentials,
+                            ProviderConnection::Spaceship->credentialId(ProviderConnection::environmentFor($appEnv)),
+                            $writer,
+                        )),
+                    ];
+                    $writesOn = static fn (): bool => $writes && $switches->isOn(OperatingSwitch::RegistrarWrites);
                 } else {
+                    $settings = [new SimulatedRenewalSetting(DomainNameApiClient::PROVIDER, $appEnv), new SimulatedRenewalSetting(SpaceshipClient::PROVIDER, $appEnv)];
+                    $writesOn = static fn (): bool => false;
                     $listers = [
                         new SimulatedDomainList(DomainNameApiClient::PROVIDER, new SystemClock(), $appEnv),
                         new SimulatedDomainList(NamecheapClient::PROVIDER, new SystemClock(), $appEnv),
@@ -1036,6 +1058,9 @@ final readonly class CliProvider implements Provider
                         new ExistingDomainClaimWorker(new MysqlDomainClaimStore(...$db), $shared, $reads, $hash, new Argon2idPasswordHasher(), $outbox, $audit, $clock),
                         new ExistingDomainLinker(new MysqlDomainAssignmentStore(...$db), $reads, $outbox, $audit, $clock),
                         new ExistingDomainMatcher(new MysqlDomainMatchStore(...$db), $shared, $reads, $hash, Resolve::get($c, SwitchReader::class), $outbox, $audit, $clock),
+                        new RenewalGuard(new MysqlRenewalGuardStore($db[0], $db[1]), $settings, $circuit, $writesOn, static function (array $renewal) use ($c): void {
+                            self::provisioningAlerts($c)->renewedWithoutPayment($renewal['id'], $renewal['name'], $renewal['registrar'], $renewal['expires_before'], $renewal['expires_at']);
+                        }, $audit, $clock, $appEnv),
                     ],
                     $hash,
                 );

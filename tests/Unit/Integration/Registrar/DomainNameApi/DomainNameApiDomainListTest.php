@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Integration\Registrar\DomainNameApi;
 
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Domains\Existing\RegistrarDomain;
 use PaxofiCloud\Application\Domains\Existing\RegistrarListFailed;
 use PaxofiCloud\Application\Registrar\RegistrarWriteGuard;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiClient;
@@ -52,6 +53,15 @@ final class DomainNameApiDomainListTest extends TestCase
         self::fail('the list was accepted');
     }
 
+    public function testTheRegistrarsOwnRenewalIsRead(): void
+    {
+        // ED-24, as OTE answers it.
+        $items = array_map(static fn (string $mode): array => ['renewalMode' => $mode] + self::item(strtolower($mode) . '.com'), ['AutoRenew', 'AutoExpire', 'NewWord']);
+        $this->transport->expect('GET', '/domains', 200, ['totalCount' => 3, 'items' => $items]);
+
+        self::assertSame([true, false, null], array_map(static fn (RegistrarDomain $d): ?bool => $d->renewsItself, $this->lister()->listDomains()->domains));
+    }
+
     public function testEveryPageIsRead(): void
     {
         $first = array_map(static fn (int $n): array => self::item("shop-{$n}.com"), range(1, 100));
@@ -65,6 +75,7 @@ final class DomainNameApiDomainListTest extends TestCase
         $last = $list->domains[100];
         self::assertSame(['last.com', false, '2027-05-01T07:00:00+00:00'], [$last->name, $last->active, $last->expiresAt?->setTimezone(new \DateTimeZone('UTC'))->format(\DATE_ATOM)]);
         self::assertTrue($list->domains[0]->active);
+        self::assertNull($list->domains[0]->renewsItself, 'ED-24: not told is not off');
         $this->transport->assertScriptConsumed();
     }
 

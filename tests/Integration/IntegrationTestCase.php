@@ -84,6 +84,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS existing_domain_email_checks');
         $pdo->exec('DROP TABLE IF EXISTS domain_assignments');
         $pdo->exec('DROP TABLE IF EXISTS registrar_domain_checks');
+        $pdo->exec('DROP TABLE IF EXISTS registrar_renewals_seen');
         $pdo->exec('DROP TABLE IF EXISTS registrar_domains');
         $pdo->exec('DROP TABLE IF EXISTS domains');
         $pdo->exec('DROP TABLE IF EXISTS provisioning_job_events');

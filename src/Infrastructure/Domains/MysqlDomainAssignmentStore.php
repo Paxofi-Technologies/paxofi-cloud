@@ -202,12 +202,13 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
             'expires_at' => self::time($row, 'expires_at'),
             'owner_hint' => self::text($row, 'owner_hint'),
             'owner_read' => ($row['owner_read_at'] ?? null) !== null,
+            'renews_itself' => ($row['renews_itself'] ?? null) === null ? null : Row::int($row, 'renews_itself') === 1,
             'account_id' => Row::string($row, 'account_id'),
             'customer_name' => self::text($row, 'full_name'),
             'customer_email' => self::text($row, 'email'),
             'linked_at' => self::time($row, 'linked_at'),
         ], $this->repository->fetchAll(
-            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at, ld.account_id, i.full_name, i.email,
+            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at, r.renews_itself, ld.account_id, i.full_name, i.email,
                     (SELECT MAX(p.finished_at) FROM domain_assignments p WHERE p.domain_id = ld.id AND p.kind = \'link\' AND p.state = \'done\') AS linked_at
              FROM registrar_domains r ' . self::LINKED . '
              JOIN accounts a ON a.id = ld.account_id
@@ -276,6 +277,10 @@ final readonly class MysqlDomainAssignmentStore implements DomainAssignmentStore
                 ['at' => $at, 'result' => $result, 'registrar' => $registrar, 'name' => $name],
             );
             if ($expiry !== null) {
+                $before = $this->repository->fetchAll('SELECT id, expires_at FROM registrar_domains WHERE registrar = :registrar AND name = :name', ['registrar' => $registrar, 'name' => $name])[0] ?? null;
+                if ($before !== null) {
+                    (new ExistingDomainRows($this->connection, $this->repository))->renewalSeen(Row::string($before, 'id'), $before, $expiry, $now);
+                }
                 $this->connection->execute(
                     'INSERT INTO registrar_domains (id, registrar, name, active, expires_at, owner_due_at, first_seen_at, last_seen_at)
                      VALUES (:id, :registrar, :name, :active, :expires, :due, :first, :last)

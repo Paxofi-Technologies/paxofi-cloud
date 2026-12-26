@@ -50,22 +50,43 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
         );
     }
 
-    public function saveList(DomainListSync $sync, RegistrarDomainList $list, \DateTimeImmutable $goneBefore, \DateTimeImmutable $at): int
+    public function saveList(DomainListSync $sync, RegistrarDomainList $list, \DateTimeImmutable $goneBefore, \DateTimeImmutable $at): array
     {
-        return $this->transactions->transaction(function () use ($sync, $list, $goneBefore, $at): int {
+        return $this->transactions->transaction(function () use ($sync, $list, $goneBefore, $at): array {
+            $known = [];
+            foreach ($this->repository->fetchAll('SELECT id, name, expires_at, renews_itself FROM registrar_domains WHERE registrar = :registrar', ['registrar' => $sync->registrar]) as $row) {
+                $known[Row::string($row, 'name')] = $row;
+            }
+            $seen = new ExistingDomainRows($this->connection, $this->repository);
+            $renewals = [];
             foreach ($list->domains as $domain) {
+                $before = $known[$domain->name] ?? null;
+                $id = $before === null ? bin2hex(random_bytes(16)) : Row::string($before, 'id');
+                $was = ($before['renews_itself'] ?? null) === null ? null : Row::int($before, 'renews_itself') === 1;
+                // A first reading that is off is what we want, so it is not news.
+                if ($was !== $domain->renewsItself && !($was === null && $domain->renewsItself === false)) {
+                    $renewals[] = ['id' => $id, 'state' => match ($domain->renewsItself) {
+                        true => 'on',
+                        false => 'off',
+                        null => 'unknown',
+                    }];
+                }
                 $this->connection->execute(
-                    'INSERT INTO registrar_domains (id, registrar, name, active, registered_at, expires_at, owner_due_at, first_seen_at, last_seen_at)
-                     VALUES (:id, :registrar, :name, :active, :registered, :expires, :due, :first, :last)
+                    'INSERT INTO registrar_domains (id, registrar, name, active, registered_at, expires_at, renews_itself, owner_due_at, first_seen_at, last_seen_at)
+                     VALUES (:id, :registrar, :name, :active, :registered, :expires, :renews, :due, :first, :last)
                      ON DUPLICATE KEY UPDATE active = VALUES(active), registered_at = VALUES(registered_at), expires_at = VALUES(expires_at),
+                        renews_itself = VALUES(renews_itself), renewal_off_by = IF(VALUES(renews_itself) = 1, renewal_off_by, NULL),
+                        renewal_off_after = IF(VALUES(renews_itself) = 1, renewal_off_after, NULL), renewal_off_code = IF(VALUES(renews_itself) = 1, renewal_off_code, NULL),
                         last_seen_at = VALUES(last_seen_at), missing_since = NULL, gone_at = NULL',
                     [
-                        'id' => bin2hex(random_bytes(16)), 'registrar' => $sync->registrar, 'name' => $domain->name, 'active' => $domain->active ? 1 : 0,
+                        'id' => $id, 'registrar' => $sync->registrar, 'name' => $domain->name, 'active' => $domain->active ? 1 : 0,
                         'registered' => $domain->registeredAt === null ? null : self::utc($domain->registeredAt),
                         'expires' => $domain->expiresAt === null ? null : self::utc($domain->expiresAt),
+                        'renews' => $domain->renewsItself === null ? null : (int) $domain->renewsItself,
                         'due' => self::utc($at), 'first' => self::utc($at), 'last' => self::utc($at),
                     ],
                 );
+                $seen->renewalSeen($id, $before, $domain->expiresAt, $at);
             }
             $gone = $this->connection->execute(
                 'UPDATE registrar_domains SET gone_at = :at WHERE registrar = :registrar AND last_seen_at < :seen AND gone_at IS NULL AND missing_since <= :before',
@@ -88,7 +109,7 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
             );
             $this->answered($sync);
 
-            return $gone;
+            return ['gone' => $gone, 'renewals' => $renewals];
         });
     }
 
@@ -179,9 +200,10 @@ final readonly class MysqlExistingDomainStore implements ExistingDomainStore
             'expires_at' => self::time($row, 'expires_at'),
             'owner_hint' => is_string($row['owner_hint'] ?? null) ? $row['owner_hint'] : null,
             'owner_read' => ($row['owner_read_at'] ?? null) !== null,
+            'renews_itself' => ($row['renews_itself'] ?? null) === null ? null : Row::int($row, 'renews_itself') === 1,
             'matched' => ($row['match_due_at'] ?? null) !== null,
         ], $this->repository->fetchAll(
-            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at, r.match_due_at FROM registrar_domains r
+            'SELECT r.id, r.registrar, r.name, r.active, r.expires_at, r.owner_hint, r.owner_read_at, r.match_due_at, r.renews_itself FROM registrar_domains r
              WHERE ' . self::STATE . ' = :state AND (:any = 1 OR r.registrar = :registrar) AND r.name LIKE :text AND NOT ' . self::HERE . '
              ORDER BY r.name, r.registrar LIMIT ' . max(1, min(500, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.

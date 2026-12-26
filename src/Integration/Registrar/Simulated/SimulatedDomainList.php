@@ -22,6 +22,10 @@ final readonly class SimulatedDomainList implements RegistrarDomainLister
         'simulate-expired' => [-10, 'ada@example.test'],
     ];
 
+    /** ED-24: on for these, and not told by the one registrar that does not say. */
+    private const array RENEW_THEMSELVES = ['simulate-okafor-foods', 'simulate-no-email'];
+    private const string DOES_NOT_SAY = 'namecheap';
+
     public function __construct(private string $provider, private Clock $clock, string $appEnv)
     {
         if ($appEnv === 'production') {
@@ -45,7 +49,7 @@ final readonly class SimulatedDomainList implements RegistrarDomainLister
         $domains = [];
         foreach (self::DOMAINS as $label => [$days]) {
             $expires = $today->modify(sprintf('%+d days', $days));
-            $domains[] = new RegistrarDomain($label . '-' . $this->provider . '.com', $days > 0, $expires->modify('-2 years'), $expires);
+            $domains[] = new RegistrarDomain($label . '-' . $this->provider . '.com', $days > 0, $expires->modify('-2 years'), $expires, $this->provider === self::DOES_NOT_SAY ? null : in_array($label, self::RENEW_THEMSELVES, true));
         }
 
         return new RegistrarDomainList($domains);

@@ -1,6 +1,6 @@
 # Threat model: domains customers already hold with us
 
-Written before any code, 26 December 2026. Status: **approved by the CEO on 26 December 2026** (in chat), including the second staff member who approves each assignment (ED-11). Parts 1 and 2 are built (section 10).
+Written before any code, 26 December 2026. Status: **approved by the CEO on 26 December 2026** (in chat), including the second staff member who approves each assignment (ED-11). Parts 1 to 4 are built (section 10). The renewal guard (section 11) was approved by the CEO the same day.
 
 ## 1. Scope
 
@@ -94,7 +94,7 @@ The web tier and the staff console never call a registrar. They leave a request 
 | 1 | Sync from the registrars (ED-6), the staff page with Sync now and Hide |
 | 2 | Domains without an order; assign to a customer and unlink |
 | 3 | Automatic match, code to the old email, My domains, emails, switch |
-| 4 | Renewal guard (section 11), once its design is approved |
+| 4 | Renewal guard (section 11) |
 
 Part 1 alone shows how many domains have a usable owner email, before anything is given to anyone.
 
@@ -103,7 +103,7 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | What | How |
 |---|---|
 | How these customers pay for renewals today, and whether that system also renews by itself | **Answered by the CEO, 26 December 2026:** by bank transfer, with Paxofi buying and renewing by hand. From now on they do everything in PaxofiCloud (ED-14) |
-| Whether automatic renewal is on inside the registrar accounts | The CEO believes it is off (26 December 2026); not yet checked at the registrars. Section 11 proposes a guard that does not depend on it |
+| Whether automatic renewal is on inside the registrar accounts | The CEO believes it is off (26 December 2026); not yet checked at the registrars. The guard in section 11 does not depend on it |
 | Which emails belong to Paxofi or are shared | The CEO confirmed on 26 December 2026 that some domains were bought with Paxofi's email and some with the customer's own. The exact addresses are entered on the staff page before the switch is turned on |
 | Which domains are Paxofi's own | Staff, on the page after the first pull |
 | Privacy notice covers showing registrar-held domains and emailing their owners | **Confirmed by counsel**, as told by the CEO on 26 December 2026 |
@@ -111,6 +111,9 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | Spaceship list and contact calls | Built from its published documentation; a read on the real account is still needed. The key needs the scopes `domains:read` and `contacts:read` |
 | Dynadot list call | Not confirmed; its domains are added by name (ED-22) |
 | DomainNameAPI page size and call limit | One read of the live list in production |
+| Which number turns DomainNameAPI's own renewal off | **Answered on its test system, 26 December 2026:** 1 reads back as `AutoRenew`, 2 as `AutoExpire`; the reply is 204. Only 2 is ever sent |
+| Turning Spaceship's own renewal off | Built from its published documentation; not tried on a real account. The key also needs `domains:write` |
+| Where to click at Namecheap, Dynadot and go54 | The PDF guide follows their help pages where one was found; not tried in our own accounts |
 
 ## 8. Residual risks
 
@@ -131,7 +134,8 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | 26 Dec 2026 | CEO: start part 2, for every registrar and not only DomainNameAPI and Namecheap (ED-22); counsel confirms the privacy notice covers it; these customers paid by bank transfer, and from now on order, pay and renew in their PaxofiCloud portal (ED-14). |
 | 26 Dec 2026 | Part 2 built (section 10). |
 | 26 Dec 2026 | CEO: start part 3. Some domains were bought with Paxofi's own email, others with the customer's details. Automatic renewal is believed to be off; design a guard so that Paxofi never pays for a renewal the customer has not paid for. |
-| 26 Dec 2026 | Part 3 built (section 10). Renewal guard proposed (section 11), **not approved yet and not built**. |
+| 26 Dec 2026 | Part 3 built (section 10). Renewal guard proposed (section 11). |
+| 26 Dec 2026 | Renewal guard approved by the CEO in chat: "Approve both designs, start building". Part 4 built (section 10). |
 
 ## 10. As built
 
@@ -172,7 +176,18 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 - Dynadot and go54 give no owner email here, so their domains are assigned by staff only.
 - On a test site the owners are made up, so the code goes to the customer who asked.
 
-## 11. Renewal guard: proposed, not approved, not built
+### Part 4: the renewal guard (migration 0080)
+
+- **ED-24.** `registrar_domains.renews_itself` is what the registrar said last. An unknown word from DomainNameAPI, or anything but true or false from Spaceship, is kept as not known. Namecheap's list is not read for it (ED-28).
+- **ED-25.** `RenewalGuard` runs in the provider worker, after what customers and staff wait for, and changes one domain in each run. Its clients carry the normal write guard, so nothing is sent unless registrar writes are allowed in the settings and *Registrar writes* is on. The interface has no way to turn automatic renewal on. A failure, or an answer that it is still on, is tried again after 6 hours and shows on the page. Every domain in the account is in the daily list, so new registrations and transfers are covered at the next sync.
+- **ED-26.** A domain without a customer is changed only after staff ask, with `domains.link` and a fresh code. *Registrar writes* must be on for that too.
+- **ED-27.** `registrar_renewals_seen` keeps each move of the expiry by 360 days or more, from the list or from checking one domain. It is decided a day later: paid when our own renewals reach that date within 4 days, left open while a paid renewal order is running, otherwise unpaid. Staff are emailed once and it stays on the page until someone marks it as settled. For a domain linked from this list, only renewals paid here count, not the date it came with.
+- Dynadot and go54 give no list. Their customers' domains are read daily by the older check (PROVISIONING PV-307), which emails staff when the expiry differs; they appear under "Renewed without payment" only when staff sync the domain on this page.
+- **ED-28.** Staff press "I checked, it is off" for each of the three; the page asks again after 90 days. It records who and when, not a proof.
+- **ED-30.** Audited: a setting that changes, a switch-off asked for and done, an unpaid renewal, one marked as settled, and a check by hand. A first reading that is off is not recorded.
+- On test sites the setting is made up. The next simulated sync shows it on again, which exercises E-13.
+
+## 11. Renewal guard: approved by the CEO on 26 December 2026
 
 **Goal.** Paxofi never pays a registrar for a renewal that the customer has not paid for.
 
@@ -182,7 +197,7 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 |---|---|
 | ED-23 | **One rule.** PaxofiCloud alone starts renewals, and only after payment. The registrar's own automatic renewal should be off for every domain in our accounts. |
 | ED-24 | **Look every day.** Where a registrar tells us its setting (DomainNameAPI and Spaceship do), the daily sync reads it. The staff page shows "Renews at the registrar" on each such domain and a count at the top. A setting that cannot be read shows as "Not known", never as off. |
-| ED-25 | **Turn it off, for customers' domains.** For a domain that is in a customer's account here, the worker turns the registrar's setting off and reads it again to confirm. These customers get our expiry reminders, so the domain does not lapse in silence. It changes registrar settings, so it runs only while *Registrar changes* is on. New registrations and transfers are checked the same way. |
+| ED-25 | **Turn it off, for customers' domains.** For a domain that is in a customer's account here, the worker turns the registrar's setting off and reads it again to confirm. These customers get our expiry reminders, so the domain does not lapse in silence. It changes registrar settings, so it runs only while *Registrar writes* is on. New registrations and transfers are checked the same way. |
 | ED-26 | **Never by itself for a domain without a customer.** Nobody would be reminded and the domain could be lost. Staff see it, and choose: assign it, or press "Turn off at registrar" (`domains.link`, fresh code). |
 | ED-27 | **Notice an unpaid renewal.** When a registrar's expiry date moves forward by a period of a year or more and no paid renewal here explains it, staff get an alert and the domain is listed under "Renewed without payment". The customer is not charged for it by itself; staff decide. |
 | ED-28 | **Registrars we cannot ask.** For Namecheap, Dynadot and go54, staff check the setting on the registrar's own site and record it on the page with the date; it is asked for again after 90 days. A PDF guide shows where to click. ED-27 still covers those whose expiry we can read. |
@@ -196,6 +211,6 @@ Part 1 alone shows how many domains have a usable owner email, before anything i
 | E-14 | R | A paid renewal is reported as unpaid | ED-27 | A paid renewal still running, or finished late, raises no alert |
 | E-15 | T | A wrong value turns automatic renewal on | ED-25 | Only the confirmed "off" value is ever sent; the setting is read again afterwards |
 
-**To confirm before building ED-25:** DomainNameAPI's documentation gives the setting two numbers without saying which one is automatic. This is found on its test system, or from its support, before any change is sent. Spaceship's key would also need `domains:write`.
+**Confirmed before building ED-25:** the value that turns DomainNameAPI's setting off (section 7).
 
-**Residual risk ED-R4:** between two daily readings a registrar can still renew one domain. ED-27 reports it the next day.
+**Residual risk ED-R4:** between two daily readings a registrar can still renew one domain. ED-27 reports it the next day. Some registries also show a year more for a few weeks after expiry, before anyone has paid; such a domain may be reported although nothing was charged, and staff see that at the registrar.

@@ -157,6 +157,12 @@ final class AuditEventType
     /** ED-10: linked after the code. */
     public const string EXISTING_DOMAIN_CLAIMED = 'existing_domains.claimed';
     public const string EXISTING_DOMAIN_SHARED_EMAILS_CHANGED = 'existing_domains.shared_emails_changed';
+    public const string REGISTRAR_RENEWAL_CHANGED = 'registrar_renewal.changed';
+    public const string REGISTRAR_RENEWAL_OFF_REQUESTED = 'registrar_renewal.off_requested';
+    public const string REGISTRAR_RENEWAL_TURNED_OFF = 'registrar_renewal.turned_off';
+    public const string REGISTRAR_RENEWAL_UNPAID = 'registrar_renewal.unpaid';
+    public const string REGISTRAR_RENEWAL_CLOSED = 'registrar_renewal.closed';
+    public const string REGISTRAR_RENEWAL_CHECKED = 'registrar_renewal.checked';
     public const string EXISTING_DOMAIN_CHANGE_REFUSED = 'existing_domains.change_refused';
     public const string DOMAIN_REGISTRY_GONE = 'domain.registry_gone';
     public const string DOMAIN_REGISTRY_BACK = 'domain.registry_back';

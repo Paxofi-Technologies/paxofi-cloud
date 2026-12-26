@@ -18,9 +18,11 @@ interface ExistingDomainStore
      * back is neither. `$sync` is what the list answers: a request left after
      * it stays, and one it answers makes every owner's details due.
      *
-     * @return int domains newly gone
+     * A domain renewed at the registrar is kept for the renewal guard (ED-27).
+     *
+     * @return array{gone: int, renewals: list<array{id: string, state: 'on'|'off'|'unknown'}>} domains newly gone, and those whose own renewal changed (ED-30)
      */
-    public function saveList(DomainListSync $sync, RegistrarDomainList $list, \DateTimeImmutable $goneBefore, \DateTimeImmutable $at): int;
+    public function saveList(DomainListSync $sync, RegistrarDomainList $list, \DateTimeImmutable $goneBefore, \DateTimeImmutable $at): array;
 
     public function saveFailure(DomainListSync $sync, string $code, \DateTimeImmutable $at): void;
 
@@ -55,7 +57,7 @@ interface ExistingDomainStore
      * By name; without the domains PaxofiCloud already manages.
      *
      * @param 'waiting'|'hidden'|'gone' $state
-     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool, matched: bool}>
+     * @return list<array{id: string, registrar: string, name: string, active: bool, expires_at: ?\DateTimeImmutable, owner_hint: ?string, owner_read: bool, renews_itself: ?bool, matched: bool}>
      */
     public function search(string $state, ?string $registrar, string $text, int $limit): array;
 

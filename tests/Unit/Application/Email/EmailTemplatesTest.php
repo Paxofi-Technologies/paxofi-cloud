@@ -603,6 +603,14 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('expires on 20 Dec 2028; we hold 20 Dec 2027', $differs->textBody);
         self::assertStringContainsString('never recorded as a renewal', $differs->textBody);
 
+        // THREAT-MODEL-EXISTING-DOMAINS.md ED-27.
+        $unpaid = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::DOMAIN_RENEWED_UNPAID, [
+            'name' => 'Olu', 'domain' => 'example.com', 'registrar' => 'dynadot', 'ours' => '2027-12-20', 'registry' => '2028-12-20',
+        ], 'k2b');
+        self::assertSame('Renewed without payment: example.com', $unpaid->subject);
+        self::assertStringContainsString('expired on 20 Dec 2027 and now expires on 20 Dec 2028', $unpaid->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/existing-domains', $unpaid->textBody);
+
         foreach ([
             [EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, ['domain' => 'not a domain']],
             [EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, ['registrar' => 'connectreseller']],

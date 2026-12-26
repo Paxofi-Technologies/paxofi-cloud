@@ -68,6 +68,7 @@ final readonly class SpaceshipDomainList implements RegistrarDomainLister
                     ($item['lifecycleStatus'] ?? null) === 'registered',
                     SpaceshipRegistrar::expirationDate($item['registrationDate'] ?? null),
                     SpaceshipRegistrar::expirationDate($item['expirationDate'] ?? null),
+                    is_bool($item['autoRenew'] ?? null) ? $item['autoRenew'] : null,
                 );
             }
             if ($seen >= $total || $items === []) {

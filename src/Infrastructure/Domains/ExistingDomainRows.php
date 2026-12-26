@@ -62,6 +62,32 @@ final readonly class ExistingDomainRows
     }
 
     /**
+     * ED-27: keeps a move of the expiry by a year or more, to be explained by a paid renewal or shown to staff.
+     *
+     * @param array<string, mixed>|null $before expires_at as it was
+     */
+    public function renewalSeen(string $id, ?array $before, ?\DateTimeImmutable $expiry, \DateTimeImmutable $now): void
+    {
+        if ($expiry === null || !is_string($before['expires_at'] ?? null)) {
+            return;
+        }
+        $was = new \DateTimeImmutable($before['expires_at'], new \DateTimeZone('UTC'));
+        // A leap day or another time of day is never the difference.
+        if ($expiry < $was->modify('+360 days')) {
+            return;
+        }
+        $this->connection->execute(
+            'INSERT INTO registrar_renewals_seen (id, registrar_domain_id, expires_before, expires_at, seen_at, decide_at)
+             VALUES (:id, :domain, :before, :expires, :seen, :decide) ON DUPLICATE KEY UPDATE id = id',
+            [
+                'id' => bin2hex(random_bytes(16)), 'domain' => $id, 'before' => self::utc($was), 'expires' => self::utc($expiry),
+                // E-14: a renewal paid for here may still be on its way into our records.
+                'seen' => self::utc($now), 'decide' => self::utc($now->modify('+1 day')),
+            ],
+        );
+    }
+
+    /**
      * @param array<string, mixed> $entry from lock()
      * @return string the customer's domain
      */

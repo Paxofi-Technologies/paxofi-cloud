@@ -116,7 +116,8 @@ final readonly class RuntimeGrants
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
         // Domains found at the registrars (THREAT-MODEL-EXISTING-DOMAINS.md ED-3): never deleted; which domain a row is never changes.
-        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id, owner_hash, owner_key, match_due_at)'],
+        'registrar_domains' => ['SELECT', 'INSERT', 'UPDATE (active, registered_at, expires_at, owner_hint, owner_read_at, owner_due_at, last_seen_at, missing_since, gone_at, hidden_at, hidden_by, linked_domain_id, owner_hash, owner_key, match_due_at, renews_itself, renewal_off_by, renewal_off_after, renewal_off_code)'],
+        'registrar_renewals_seen' => ['SELECT', 'INSERT', 'UPDATE (id, state, closed_at, closed_by)'],
         'existing_domain_email_checks' => ['SELECT', 'INSERT', 'UPDATE'],
         // ED-9: an entry is added or removed, never edited.
         'domain_shared_emails' => ['SELECT', 'INSERT', 'DELETE'],

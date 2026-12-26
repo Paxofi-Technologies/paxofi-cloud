@@ -3,9 +3,10 @@ import { Alert, Badge, Button, Card, TextField } from '../components';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
 import { SharedEmailsCard } from './SharedEmails';
+import { RegistrarRenewalsCard } from './RegistrarRenewals';
 import { registrarName } from './registrarNames';
 import { AddDomain, AssignDialog, ProposalsCard, UnassignDialog } from './ExistingDomainAssignments';
-import { checkExistingDomain, fetchExistingDomains, hideExistingDomain, syncExistingDomains, type ExistingDomain, type ExistingDomains, type RegistrarSync, type StaffSession } from './adminApi';
+import { checkExistingDomain, closeUnpaidRenewal, fetchExistingDomains, hideExistingDomain, recordRenewalCheck, syncExistingDomains, type ExistingDomain, type ExistingDomains, type RegistrarSync, type StaffSession } from './adminApi';
 
 
 const PROBLEMS: Record<string, string> = {
@@ -192,6 +193,15 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
           </table>
         </div>
       </Card>
+      <RegistrarRenewalsCard
+        data={data}
+        csrfToken={session.csrfToken}
+        fetchImpl={fetchImpl}
+        busy={busy}
+        onSaved={saved}
+        onClose={(u) => void run(() => closeUnpaidRenewal(session.csrfToken, u.id, fetchImpl), `${u.name} is off this list.`)}
+        onChecked={(name) => void run(() => recordRenewalCheck(session.csrfToken, name, fetchImpl), `Recorded for ${registrarName(name)}. We ask again in 90 days.`)}
+      />
       {data.canManage && <AddDomain registrars={data.registrars.map((r) => r.registrar)} checks={data.checks} busy={busy} onAdd={(registrar, name) => void check(registrar, name)} />}
       {data.canLink && <SharedEmailsCard emails={data.sharedEmails} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={saved} />}
       <Card title="Domains">
@@ -285,7 +295,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
                       {registrarName(d.registrar)}
                     </td>
                     <td role="cell" data-label="Expires">
-                      {d.expiresAt === null ? 'Not given' : dateText(d.expiresAt)} {!d.active && <Badge tone="warning">Not active</Badge>}
+                      {d.expiresAt === null ? 'Not given' : dateText(d.expiresAt)} {!d.active && <Badge tone="warning">Not active</Badge>} {d.renewsItself === true && <Badge tone="warning">Renews at the registrar</Badge>}
                     </td>
                     <td role="cell" data-label={assigned ? 'Customer' : 'Owner email'}>
                       {assigned ? <Customer domain={d} /> : <Owner domain={d} />}
