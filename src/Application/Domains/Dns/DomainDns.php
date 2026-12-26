@@ -9,11 +9,14 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\HostingReadingStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
 use PaxofiCloud\Domain\Dns\EmailSetup;
+use PaxofiCloud\Domain\Dns\HostingRecords;
+use PaxofiCloud\Domain\Dns\RecordType;
 
 /**
  * A customer's DNS records (domain management threat model DM-1, DM-2,
@@ -30,6 +33,8 @@ final readonly class DomainDns
     /** D-4: record set changes per account in WINDOW_SECONDS. */
     public const int LIMIT = 120;
     public const int WINDOW_SECONDS = 3600;
+    /** HO-38: when the hosting page looks again after its records are set. */
+    private const int LOOK_AGAIN_SECONDS = 120;
     private const string ID = '/^[a-f0-9]{32}$/D';
     private const string PLAN = '/^[a-f0-9]{64}$/D';
 
@@ -38,6 +43,8 @@ final readonly class DomainDns
         private DomainPrivacyStore $domains,
         private Clock $clock,
         private AuditTrail $audit,
+        /** The hosting of the account's domains (THREAT-MODEL-HOSTING.md HO-38). */
+        private ?HostingReadingStore $hosting = null,
     ) {
     }
 
@@ -142,6 +149,71 @@ final readonly class DomainDns
             'removed' => count($plan->removed),
             'changes' => count($result->changeIds),
         ]);
+
+        return $this->zone($domain);
+    }
+
+    /**
+     * THREAT-MODEL-HOSTING.md HO-38: what sending the domain to its hosting
+     * would add and remove. Writes nothing. Without `mail`, email moves only
+     * when the domain has no mail servers yet.
+     *
+     * @param array<array-key, mixed> $input domain_id and, optionally, mail
+     * @return array<string, mixed>
+     * @throws DomainDnsRefused
+     */
+    public function previewHosting(string $accountId, array $input): array
+    {
+        $mail = $input['mail'] ?? null;
+        if (array_diff(array_keys($input), ['domain_id', 'mail']) !== [] || ($mail !== null && !is_bool($mail))) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $domain = $this->domains->find($accountId, self::id($input['domain_id'] ?? null)) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+        $address = $this->hosting?->address($accountId, $domain->name) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_HOSTED);
+        $records = $this->store->records($domain->id);
+        $ours = HostingRecords::mailRecord($domain->name);
+        $elsewhere = array_filter($records, static fn (ZoneRecord $z): bool => $z->record->name === DnsRecord::APEX && $z->record->type === RecordType::MX && !$z->record->sameRecord($ours)) !== [];
+        $mail ??= !$elsewhere;
+        $plan = EmailSetupPlan::forHosting($domain, $records, new HostingRecords($domain->name, $address, $mail), self::MAX_RECORDS, $this->clock->now());
+        if ($plan->refusal !== null) {
+            throw new DomainDnsRefused($plan->refusal);
+        }
+
+        return $plan->toArray() + ['mail' => $mail, 'mail_elsewhere' => $elsewhere];
+    }
+
+    /**
+     * HO-38: applies the plan the customer saw.
+     *
+     * @param array<array-key, mixed> $input domain_id, mail, the preview's plan, and replace when records are removed
+     * @throws DomainDnsRefused
+     */
+    public function setUpHosting(string $identityId, string $accountId, ClientContext $client, array $input): DnsZoneView
+    {
+        $mail = $input['mail'] ?? null;
+        $seen = $input['plan'] ?? null;
+        $replace = $input['replace'] ?? false;
+        if (array_diff(array_keys($input), ['domain_id', 'mail', 'plan', 'replace']) !== [] || !is_bool($mail) || !is_bool($replace) || !is_string($seen) || preg_match(self::PLAN, $seen) !== 1) {
+            throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
+        }
+        $domainId = self::id($input['domain_id'] ?? null);
+        $actor = ['actor' => $identityId, 'domain' => $domainId];
+        $domain = $this->domains->find($accountId, $domainId) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
+        $address = $this->hosting?->address($accountId, $domain->name) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_HOSTED);
+        $now = $this->clock->now();
+        $edit = new EmailSetupEdit($domainId, $accountId, $identityId, new HostingRecords($domain->name, $address, $mail), $seen, $replace, $now);
+        $result = $this->store->applyEmailSetup($edit, self::MAX_RECORDS, self::LIMIT, self::WINDOW_SECONDS);
+        $plan = $result->emailPlan;
+        if ($result->result !== DnsEditResult::APPLIED || $plan === null) {
+            throw $this->refused($client, $accountId, $actor, $result->result, $result->retryAfter);
+        }
+        $this->audit->record(AuditEventType::DOMAIN_DNS_HOSTING_SET_UP, AuditEvent::SUCCESS, $client, $identityId, $accountId, $actor + [
+            'mail' => $mail,
+            'added' => count($plan->added),
+            'removed' => count($plan->removed),
+            'changes' => count($result->changeIds),
+        ]);
+        $this->hosting->checkBy($accountId, $domain->name, $now->modify('+' . self::LOOK_AGAIN_SECONDS . ' seconds'));
 
         return $this->zone($domain);
     }

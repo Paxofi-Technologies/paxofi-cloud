@@ -18,7 +18,9 @@ use PaxofiCloud\Domain\Hosting\ServiceState;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
+use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
 use PaxofiCloud\Tests\Support\InMemoryHostingOpenings;
+use PaxofiCloud\Tests\Support\InMemoryHostingReadings;
 use PaxofiCloud\Tests\Support\InMemoryHostingServers;
 use PaxofiCloud\Tests\Support\InMemoryHostingServices;
 use PaxofiCloud\Tests\Support\MutableClock;
@@ -57,7 +59,7 @@ final class CustomerHostingTest extends TestCase
 
     private function hosting(): CustomerHosting
     {
-        return new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), $this->limiter, AuditFixtures::trail($this->audit), $this->clock);
+        return new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), $this->limiter, AuditFixtures::trail($this->audit), $this->clock, new InMemoryHostingReadings($this->services, $this->clock->now()), new InMemoryDomainPrivacyStore());
     }
 
     private function work(): int

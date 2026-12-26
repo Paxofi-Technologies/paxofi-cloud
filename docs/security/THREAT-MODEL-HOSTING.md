@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | CRT-004, HST-001, HST-002, HST-003, HST-006, HST-007, HST-008, SSL-001, SSL-002 (Sprint 6); HST-004, HST-005 (Sprint 8) and HST-009 (Sprint 9) are designed here where they shape the data |
 | Standard | OWASP ASVS 5.0 — Level 2; **Level 3** for the WHM token |
-| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Part 1 is built; the rest is not. |
+| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Parts 1 to 4 are built; the rest is not. |
 
 Facts about WHM come from cPanel's own reference (api.docs.cpanel.net, API version 11.140, read
 26 Dec 2026). What the reference does not say is listed in §7 and must be tried on a real server.
@@ -105,6 +105,10 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 
 | HO-33 | **As built: roles and opening.** `hosting.view` (every role) lists the account's hosting; `hosting.manage` (owner, admin, technical) opens cPanel and mailboxes. The key pair is made per press: the secret half goes to the browser and comes back only in a request body, and is not stored. Only the member who asked, on the same account, gets the answer, and only with that key. The service state is read again by the worker, so a suspension in between wins. The new tab has no opener; it receives our site's address without a path as referrer. On a test site no tab opens, because the simulated server does not exist. |
 | HO-34 | **As built: staff.** "Hosting accounts" lists accounts with server and user name for `customer.view`. It is read only, and staff have no way to open a customer's cPanel. |
+| HO-36 | **As built in part 4: readings.** `hosting_service_readings` keeps one row per active service, overwritten. The worker reads one account every 10 seconds at most: usage every 6 hours, then the domain and certificate. An account whose domain or certificate is not ready is looked at every 30 minutes for its first week, and one whose server failed until it answers. A failed reading keeps the last good one with its own time; after 13 hours the page says the numbers may be old. The customer never sees a fault code. |
+| HO-37 | **As built: the certificate is read from our own server only** (changes HO-20). The check connects to the server's address, on port 443, with the customer's domain as the name, and only once the domain points there. So a domain's owner cannot make the worker connect to an address they choose, and a certificate somewhere else is not judged. Issuer and expiry are kept only from a certificate that passed verification. The AutoSSL request is sent while the domain points here without a valid certificate, at most once a day, and only while "Hosting changes" is on; asking straight after creation would fail, because the domain does not point here yet. |
+| HO-38 | **As built: pointing the domain** (HO-21). When the domain uses our name servers, "Point domain here" shows a plan and applies it through the same steps as the email set-up (PV-368, PV-372): fingerprint of the plan, all or nothing, a tick before anything is removed, the DNS change limit and the audit entry. It replaces A and AAAA records of the domain, and A, AAAA and CNAME records of `www`; every other record stays. Email moves only when the domain has no mail servers, or when the customer ticks it. It needs `domains.manage`. The address comes from the server's reading, never from the browser, and must be one public IPv4 address. Other domains get the two A records to copy. The sender rule (SPF) and signing key wait for part 5, because only a real server can give them. |
+| HO-39 | **As built: test sites.** The simulated server gives made-up usage and an address reserved for documentation. Domain checks there read the records saved in our own DNS pages, so nothing on the internet is asked. The real probe is built and tested, and comes into use with the real server in part 5; until then production reads nothing. |
 
 ### 4.5 The server itself
 
@@ -137,6 +141,8 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | H-18 | D | One account floods the worker with DNS checks | HO-29 | Limit per account; three readings a loop |
 | H-19 | T | A lost or false answer makes a second account, or marks one active that does not exist | HO-14, HO-31 | `HostingCreateHandlerTest`: lost answer, unanswered check, different account; `HostingServiceIntegrationTest`: one account after a lost answer |
 | H-20 | E | A member keeps a request and opens cPanel after losing the role or after a suspension | HO-33 | `CustomerHostingTest`: suspended after the press, other member, one minute, second read |
+| H-21 | S | A domain's owner points it to an internal or chosen address, so the worker connects there | HO-37 | `HostingAccountReadingsTest`: no connection unless the domain points to our server; `PublicSiteProbeTest`: addresses that are not public refused |
+| H-22 | T | A hostile server names an address that customers then put in their DNS | HO-38 | `HostingAccountReadingsTest`: only one public IPv4 address accepted; the records are shown before they are written |
 
 ## 6. Build order
 
@@ -145,7 +151,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | 1 (built) | Plans, prices and servers in the admin site; simulated server | No |
 | 2 (built) | Hosting plan with a domain at checkout; proof for outside domains | No |
 | 3 (built) | Create the account; My hosting; open cPanel; mailboxes | No |
-| 4 | Usage, certificate status, DNS hints | No |
+| 4 (built) | Usage, certificate status, DNS hints | No |
 | 5 | The real WHM calls, tried on a test server | **Yes** |
 | 6 | Change plan | For the last test |
 | 7 | Renewals, reminders, suspension (Sprint 8), then public sale | For the last test |
@@ -156,6 +162,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 - The exact privilege names each call needs; the reference names only some.
 - What `createacct` answers for a user name or domain that already exists.
 - That `whm.<server>` on port 443 has a certificate our client accepts.
+- Whether the usage calls answer for a reseller token, and how they write "unlimited".
 - How long `createacct` takes, against our 60-second limit.
 
 ## 8. Residual risks
@@ -167,6 +174,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-R3 | One data centre per server | Off-server backups; a second server when the first is half full |
 | HO-R4 | Two orders from different accounts can both be paid for the same domain | Only one becomes an account (HO-9); the other goes to staff to refund; each account must have proven the domain |
 | HO-R5 | A new account cannot be told apart from one made by hand with the same random name, domain and package | Accepted: the name is random and checked as free first |
+| HO-R6 | A domain behind a service such as Cloudflare always shows as pointing somewhere else | The page says it can be ignored; judging the other certificate would mean connecting to an address we do not choose (HO-37) |
 
 ## 9. Review log
 
@@ -176,3 +184,4 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | 26 Dec 2026 | Part 1 built: HO-26, H-15. |
 | 26 Dec 2026 | Part 2 built: HO-7 changed for transfers in; HO-27 to HO-30, H-16 to H-18, HO-R4. |
 | 26 Dec 2026 | Part 3 built: HO-31 to HO-35, H-19, H-20, HO-R4 changed, HO-R5. |
+| 26 Dec 2026 | Part 4 built: HO-36 to HO-39, H-21, H-22, HO-R6. HO-20 narrowed by HO-37. |

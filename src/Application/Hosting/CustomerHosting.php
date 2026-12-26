@@ -11,8 +11,11 @@ use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\HostingLinkSealer;
 use PaxofiCloud\Application\Contracts\HostingOpeningStore;
+use PaxofiCloud\Application\Contracts\HostingReadingStore;
 use PaxofiCloud\Application\Contracts\HostingServiceStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
+use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\ServiceState;
 
@@ -27,6 +30,8 @@ final readonly class CustomerHosting
     public const int OPENS_PER_MINUTE = 10;
     /** A sealed link is given out for this long after it was made, and a request answered for this long after it was left. */
     public const int LINK_SECONDS = 60;
+    /** Past this many domains the page shows the records to set instead of the button. */
+    private const int DOMAINS_READ = 500;
     private const string ID = '/^[a-f0-9]{32}$/D';
 
     public function __construct(
@@ -36,13 +41,32 @@ final readonly class CustomerHosting
         private RateLimiter $limiter,
         private AuditTrail $audit,
         private Clock $clock,
+        private HostingReadingStore $readings,
+        private DomainPrivacyStore $domains,
     ) {
     }
 
     /** @return list<array<string, mixed>> */
     public function overview(string $accountId): array
     {
-        return array_map(static fn (array $s): array => ['paid_until' => $s['paid_until']?->format(\DATE_ATOM)] + $s, $this->services->listFor($accountId));
+        $services = $this->services->listFor($accountId);
+        if ($services === []) {
+            return [];
+        }
+        $now = $this->clock->now();
+        $readings = $this->readings->forAccount($accountId);
+        $ours = [];
+        foreach ($this->domains->forAccount($accountId, self::DOMAINS_READ, 0) as $domain) {
+            if (DnsEditPlan::answersFor($domain, $now)) {
+                $ours[$domain->name] = $domain->id;
+            }
+        }
+
+        return array_map(static fn (array $s): array => [
+            'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
+            // HO-38: set when we answer the domain's DNS, so its records can be set from here.
+            'dns_domain_id' => $s['state'] === ServiceState::Active->value ? ($ours[$s['domain']] ?? null) : null,
+        ] + $s + (($readings[$s['id'] ?? ''] ?? null)?->toArray($now) ?? ['usage' => null, 'site' => null]), $services);
     }
 
     /**

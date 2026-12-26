@@ -51,6 +51,7 @@ use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
@@ -215,6 +216,8 @@ final class CommerceProvider implements Provider
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
+                new MysqlHostingReadingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
             ),
             Resolve::get($c, Sessions::class),
         ));
@@ -449,6 +452,7 @@ final class CommerceProvider implements Provider
                 $domains,
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
+                new MysqlHostingReadingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
             ), Resolve::get($c, Sessions::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.

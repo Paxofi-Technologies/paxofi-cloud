@@ -11,7 +11,6 @@ use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
 use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
-use PaxofiCloud\Application\Domains\Dns\EmailSetupPlan;
 use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
 use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
@@ -95,7 +94,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
         if ($domain === null) {
             return new DnsEditResult(DnsEditResult::NOT_FOUND);
         }
-        $plan = EmailSetupPlan::decide($domain, $this->records($domain->id), $edit->setup, $maxRecords, $edit->now);
+        $plan = $edit->planFor($domain, $this->records($domain->id), $maxRecords);
         $refusal = $edit->refusal($plan);
         if ($refusal !== null) {
             return new DnsEditResult($refusal);

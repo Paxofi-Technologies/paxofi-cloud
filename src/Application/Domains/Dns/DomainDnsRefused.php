@@ -22,6 +22,9 @@ final class DomainDnsRefused extends \RuntimeException
     public const string SPF_MULTIPLE = EmailSetupPlan::SPF_MULTIPLE;
     public const string SPF_TOO_MANY = EmailSetupPlan::SPF_TOO_MANY;
 
+    /** THREAT-MODEL-HOSTING.md HO-38: no active hosting of this account for the domain, or its server was not read yet. */
+    public const string NOT_HOSTED = 'hosting_not_ready';
+
     /** @param array<string, string> $errors field => code, for INVALID */
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0, public readonly array $errors = [])
     {

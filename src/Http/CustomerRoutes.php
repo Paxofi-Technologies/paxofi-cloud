@@ -114,6 +114,8 @@ final class CustomerRoutes
         // Provisioning PV-366: email set-up, shown first and then applied.
         'POST /api/v1/domains/dns/email/preview' => 'domains.manage',
         'POST /api/v1/domains/dns/email' => 'domains.manage',
+        'POST /api/v1/domains/dns/hosting/preview' => 'domains.manage',
+        'POST /api/v1/domains/dns/hosting' => 'domains.manage',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

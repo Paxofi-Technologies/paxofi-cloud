@@ -15,7 +15,7 @@ function setup(services: unknown[], results: unknown[] = [], props: { canManage?
     if (path === '/api/v1/hosting/open') return Promise.resolve(asked);
     return Promise.resolve(json(200, results.shift() ?? { state: 'failed', url: null, code: 'expired' }));
   }) as unknown as typeof fetch;
-  render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={props.canManage ?? true} onOrder={props.onOrder} pollMs={1} />);
+  render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={props.canManage ?? true} canPoint onOrder={props.onOrder} pollMs={1} />);
   return calls;
 }
 

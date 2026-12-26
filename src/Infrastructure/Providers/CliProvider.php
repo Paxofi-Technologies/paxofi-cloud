@@ -25,6 +25,7 @@ use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
 use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
 use PaxofiCloud\Application\Hosting\CircuitBreakingHostingAccounts;
+use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
@@ -32,9 +33,11 @@ use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedSiteProbe;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
@@ -981,6 +984,14 @@ final readonly class CliProvider implements Provider
                 self::hostingAccounts($c, $appEnv),
                 new SodiumHostingLinks(),
                 new SystemClock(),
+            ), $appEnv === 'production' ? null : static fn (): HostingAccountReadings => new HostingAccountReadings(
+                // HO-39: test sites look at their own records; PublicSiteProbe comes into use with the real server in build part 5.
+                new MysqlHostingReadingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                self::hostingAccounts($c, $appEnv),
+                new SimulatedSiteProbe(Resolve::get($c, Repository::class), new SystemClock(), $appEnv),
+                self::hostingGuard($c, $appEnv),
+                new SystemClock(),
             ), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
                 $audit = Resolve::get($c, AuditTrail::class);
                 // ED-22: all five registrars can read one domain, as the daily sync does (PV-302).
@@ -1346,10 +1357,15 @@ final readonly class CliProvider implements Provider
             new MysqlHostingDomainStore($connection, $repository),
             self::domainProofs($appEnv),
             self::hostingAccounts($c, $appEnv),
-            new HostingWriteGuard(HostingWriteGuard::ceiling((string) getenv('HOSTING_WRITES'), $appEnv), Resolve::get($c, SwitchReader::class)),
+            self::hostingGuard($c, $appEnv),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
         )];
+    }
+
+    private static function hostingGuard(Container $c, string $appEnv): HostingWriteGuard
+    {
+        return new HostingWriteGuard(HostingWriteGuard::ceiling((string) getenv('HOSTING_WRITES'), $appEnv), Resolve::get($c, SwitchReader::class));
     }
 
     private static function domainProofs(string $appEnv): HostingDomainProofReader
