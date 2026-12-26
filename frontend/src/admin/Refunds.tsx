@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ReceiptIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -149,7 +150,7 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
       </div>
       {notice && <Alert tone="success">{notice}</Alert>}
       {cancelError && <Alert tone="danger">{cancelError}</Alert>}
-      <Card title="Refunds">
+      <Card title="Refunds" icon={<ReceiptIcon />}>
         <div className="pc-admin__filters">
           <div className="pc-field">
             <label className="pc-field__label" htmlFor={stateId}>
@@ -181,22 +182,22 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
           (data.refunds.length === 0 ? (
             <p className="pc-muted">No refunds{state === '' ? ' yet' : ' in this state'}.</p>
           ) : (
-            <div className="pc-table-scroll">
-              <table className="pc-table">
+            <div className="pc-table-scroll pc-table-scroll--stack">
+              <table role="table" className="pc-table">
                 <caption className="pc-visually-hidden">Refunds, newest first</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Requested</th>
-                    <th scope="col">Order</th>
-                    <th scope="col">Amount</th>
-                    <th scope="col">Reason</th>
-                    <th scope="col">State</th>
-                    <th scope="col">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">Requested</th>
+                    <th role="columnheader" scope="col">Order</th>
+                    <th role="columnheader" scope="col">Amount</th>
+                    <th role="columnheader" scope="col">Reason</th>
+                    <th role="columnheader" scope="col">State</th>
+                    <th role="columnheader" scope="col">
                       <span className="pc-visually-hidden">Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.refunds.map((refund) => (
                     <RefundRow
                       key={refund.id}
@@ -260,25 +261,25 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
   const label = `${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${refund.orderNumber}`;
 
   return (
-    <tr>
-      <td>
+    <tr role="row">
+      <td role="cell">
         {formatWhen(refund.requestedAt)}
         <br />
         <span className="pc-muted">by {refund.mine ? 'you' : refund.requestedByName}</span>
       </td>
-      <td>
+      <td role="cell" data-label="Order">
         <span className="pc-table__primary">{refund.orderNumber}</span>
         <br />
         <span className="pc-muted">
           {refund.invoiceNumber} · {refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}
         </span>
       </td>
-      <td>
+      <td role="cell" data-label="Amount">
         {formatMoney({ minor: refund.amountMinor, currency: refund.currency })}
         <br />
         <span className="pc-muted">{REFUND_DESTINATION_LABELS[refund.destination] ?? refund.destination}</span>
       </td>
-      <td>
+      <td role="cell" data-label="Reason">
         {reason}
         {refund.note !== null && (
           <>
@@ -287,7 +288,7 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="State">
         <RefundState state={refund.state} />
         {refund.needsApproval && pending && (
           <>
@@ -328,7 +329,7 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
           </>
         )}
       </td>
-      <td>
+      <td role="cell">
         <div className="pc-row">
           {canDecide && (
             <>

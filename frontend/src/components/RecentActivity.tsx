@@ -1,3 +1,4 @@
+import { ClockIcon } from './icons';
 import { useEffect, useState } from 'react';
 import { describe, fetchActivity, formatWhen, type ActivityEvent } from '../lib/activity';
 import { Alert } from './Alert';
@@ -24,12 +25,8 @@ export function RecentActivity({ fetchImpl, refreshKey = 0 }: { fetchImpl?: type
   }, [fetchImpl, refreshKey]);
 
   return (
-    <Card>
+    <Card title="Recent security activity" icon={<ClockIcon />} subtitle="Sign-ins, failed attempts and security changes on your account. Locations are approximate.">
       <div className="pc-stack">
-        <div>
-          <h2>Recent security activity</h2>
-          <p className="pc-muted">Sign-ins, failed attempts and security changes on your account. Locations are approximate.</p>
-        </div>
         {events === 'loading' && <p role="status">Loading…</p>}
         {events === null && <Alert tone="danger">We could not load your recent activity. Please reload the page.</Alert>}
         {Array.isArray(events) && events.length === 0 && <p className="pc-muted">No activity yet.</p>}

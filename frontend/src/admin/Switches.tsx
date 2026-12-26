@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { Alert, Badge, Button, Card, Modal, SettingList, SettingRow, Switch, TextField } from '../components';
+import { ClockIcon, PowerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -237,47 +238,35 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
       {result !== 'loading' && result.kind === 'loaded' && (
         <>
           {!canManage && <Alert tone="info">You can see the switches but not change them. Ask a Security Admin.</Alert>}
-          {groups.map((group) => (
-            <Card key={group.key} title={group.label}>
-              <p className="pc-muted pc-small">{group.help}</p>
-              <div className="pc-table-scroll">
-                <table className="pc-table">
-                  <caption className="pc-visually-hidden">{group.label}</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">{group.rows[0]?.perRegistrar ? 'Registrar' : 'Applies to'}</th>
-                      <th scope="col">State</th>
-                      <th scope="col">Last change</th>
-                      {canManage && <th scope="col">Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.rows.map((row) => (
-                      <SwitchRow key={`${row.switch}:${row.scope}`} row={row} session={session} canManage={canManage} onAction={setAction} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          ))}
-          <Card title="Recent changes">
+          <div className="pc-records">
+            {groups.map((group) => (
+              <Card key={group.key} title={group.label} icon={<PowerIcon />} subtitle={group.help} aria-label={group.label}>
+                <SettingList>
+                  {group.rows.map((row) => (
+                    <SwitchRow key={`${row.switch}:${row.scope}`} row={row} session={session} canManage={canManage} onAction={setAction} />
+                  ))}
+                </SettingList>
+              </Card>
+            ))}
+          </div>
+          <Card title="Recent changes" icon={<ClockIcon />}>
             {result.history.length === 0 && <p className="pc-muted">No changes yet.</p>}
             {result.history.length > 0 && (
-              <div className="pc-table-scroll">
-                <table className="pc-table">
+              <div className="pc-table-scroll pc-table-scroll--stack">
+                <table role="table" className="pc-table">
                   <caption className="pc-visually-hidden">Recent switch changes, newest first</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Switch</th>
-                      <th scope="col">Asked</th>
-                      <th scope="col">Reason</th>
-                      <th scope="col">Outcome</th>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">Switch</th>
+                      <th role="columnheader" scope="col">Asked</th>
+                      <th role="columnheader" scope="col">Reason</th>
+                      <th role="columnheader" scope="col">Outcome</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {result.history.map((h) => (
-                      <tr key={h.id}>
-                        <td>
+                      <tr role="row" key={h.id}>
+                        <td role="cell">
                           <span className="pc-table__primary">{labels[h.switch] ?? h.switch}</span>
                           {h.scope !== '' && (
                             <>
@@ -286,13 +275,13 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
                             </>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Asked" role="cell">
                           {h.level ? `Set to ${ORDER_LEVEL_NAMES[h.level]}` : h.action === 'turn_on' ? 'Turn on' : 'Turn off'} — {who(h.requestedBy, session)}
                           <br />
                           <span className="pc-small pc-muted">{formatWhen(h.requestedAt)}</span>
                         </td>
-                        <td className="pc-small">{h.reason}</td>
-                        <td>
+                        <td data-label="Reason" role="cell" className="pc-small">{h.reason}</td>
+                        <td data-label="Outcome" role="cell">
                           {h.level && (h.state === 'done' || h.state === 'approved') ? (
                             <Badge tone={LEVEL_TONES[h.level]}>{h.state === 'done' ? 'Done' : 'Approved'}</Badge>
                           ) : (
@@ -339,70 +328,63 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
   );
 }
 
+/** One switch. It shows the real state and never moves by itself: pressing it opens the dialog, and turning on still needs a second person. */
 function SwitchRow({ row, session, canManage, onAction }: { row: OperatingSwitchRow; session: StaffSession; canManage: boolean; onAction: (action: Action) => void }) {
   const mine = row.request !== null && row.request.requestedBy === session.id;
-  let state: { label: string; tone: Tone };
-  if (row.level) state = { label: ORDER_LEVEL_NAMES[row.level], tone: LEVEL_TONES[row.level] };
-  else if (row.on) state = { label: 'On', tone: 'success' };
-  else if (row.request) state = { label: 'Waiting for approval', tone: 'warning' };
-  else state = { label: 'Off', tone: 'neutral' };
+  const name = registrarName(row.scope, row.level !== null);
+  const waiting = row.request !== null && (!row.on || row.level !== null);
 
   return (
-    <tr>
-      <td>
-        <span className="pc-table__primary">{registrarName(row.scope, row.level !== null)}</span>
-      </td>
-      <td>
-        <Badge tone={state.tone}>{state.label}</Badge>
-        {row.request && (
-          <p className="pc-small pc-muted">
-            {mine ? 'You asked' : 'Another staff member asked'}
-            {row.request.level && ` for ${ORDER_LEVEL_NAMES[row.request.level]}`}: “{row.request.reason}”{row.request.expiresAt && <> Expires {formatWhen(row.request.expiresAt)}.</>}
-          </p>
-        )}
-      </td>
-      <td className="pc-small">
-        {row.changedAt ? (
-          <>
-            {who(row.changedBy, session)}
-            <br />
-            <span className="pc-muted">{formatWhen(row.changedAt)}</span>
-          </>
-        ) : (
-          'Never turned on'
-        )}
-      </td>
-      {canManage && (
-        <td>
-          <div className="pc-stack">
-          {row.level && (
-            <Button variant="secondary" onClick={() => onAction({ kind: 'level', row })}>
-              Change
-            </Button>
-          )}
-          {row.on && !row.level && (
-            <Button variant="danger" onClick={() => onAction({ kind: 'off', row })}>
-              Turn off
-            </Button>
-          )}
-          {(!row.on || row.level) && row.request && !mine && <Button onClick={() => onAction({ kind: 'approve', row })}>Approve</Button>}
-          {(!row.on || row.level) && row.request && mine && (
-            <span className="pc-stack">
-              <span className="pc-small pc-muted">Needs a second person.</span>
-              <button type="button" className="pc-link-button" onClick={() => onAction({ kind: 'cancel', row })}>
-                Withdraw request
-              </button>
+    <SettingRow
+      label={name}
+      note={
+        <>
+          {row.changedAt ? `${who(row.changedBy, session)}, ${formatWhen(row.changedAt)}` : 'Never turned on'}
+          {row.request && (
+            <span className="pc-setting__line">
+              {mine ? 'You asked' : 'Another staff member asked'}
+              {row.request.level && ` for ${ORDER_LEVEL_NAMES[row.request.level]}`}: “{row.request.reason}”{row.request.expiresAt && <> Expires {formatWhen(row.request.expiresAt)}.</>}
+              {mine && waiting && ' Needs a second person.'}
             </span>
           )}
-          {!row.on && !row.level && !row.request && (
-            <Button variant="secondary" onClick={() => onAction({ kind: 'request', row })}>
-              Ask to turn on
-            </Button>
+          {canManage && waiting && (
+            <span className="pc-setting__line">
+              {mine ? (
+                <button type="button" className="pc-link-button" onClick={() => onAction({ kind: 'cancel', row })}>
+                  Withdraw request
+                </button>
+              ) : (
+                <Button onClick={() => onAction({ kind: 'approve', row })}>Approve</Button>
+              )}
+            </span>
           )}
-          </div>
-        </td>
-      )}
-    </tr>
+        </>
+      }
+    >
+      <span className="pc-setting__inline">
+        {row.level ? (
+          <>
+            <Badge tone={LEVEL_TONES[row.level]}>{ORDER_LEVEL_NAMES[row.level]}</Badge>
+            {canManage && (
+              <Button variant="secondary" onClick={() => onAction({ kind: 'level', row })} aria-label={`Change ${row.label} at ${name}`}>
+                Change
+              </Button>
+            )}
+          </>
+        ) : (
+          <>
+            {waiting ? <Badge tone="warning">Waiting for approval</Badge> : <span aria-hidden="true">{row.on ? 'On' : 'Off'}</span>}
+            <Switch
+              label={row.scope === '' ? row.label : `${row.label} at ${name}`}
+              checked={row.on}
+              asks
+              disabled={!canManage || waiting}
+              onChange={() => onAction({ kind: row.on ? 'off' : 'request', row })}
+            />
+          </>
+        )}
+      </span>
+    </SettingRow>
   );
 }
 

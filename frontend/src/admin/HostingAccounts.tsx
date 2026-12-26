@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ClockIcon, SearchIcon, ServerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchHostingAccounts, releaseHostingSuspensions, type HostingAccount, type HostingHold, type StaffSession } from './adminApi';
@@ -101,7 +102,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
           if (saved) setVersion((v) => v + 1);
         }}
       />
-      <Card title="Find an account">
+      <Card title="Find an account" icon={<SearchIcon />}>
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
@@ -125,9 +126,9 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
         </form>
       </Card>
       {data === 'failed' && <Alert tone="danger">The hosting accounts could not be loaded. Refresh to try again.</Alert>}
-      {data === 'loading' && <Card title="Accounts">Loading hosting accounts…</Card>}
+      {data === 'loading' && <Card title="Accounts" icon={<ServerIcon />}>Loading hosting accounts…</Card>}
       {typeof data === 'object' && (
-        <Card title="Accounts">
+        <Card title="Accounts" icon={<ServerIcon />}>
           {data.accounts.length === 0 ? (
             <p>{search === '' ? 'No hosting accounts yet.' : `No hosting account for a domain that starts with ${search}.`}</p>
           ) : (
@@ -238,7 +239,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
 /** HO-51: more than ten services and more than a tenth of them were due in one day, so staff look first. */
 function HoldCard({ hold, onRelease }: { hold: HostingHold; onRelease?: (() => void) | undefined }) {
   return (
-    <Card title="Suspensions waiting for your check">
+    <Card title="Suspensions waiting for your check" icon={<ClockIcon />}>
       <Alert tone="warning">
         {hold.wanted} of {hold.running} running services were due to be suspended in one day, which is unusually many. None of them was suspended.
       </Alert>

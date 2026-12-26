@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, GatewayLogos, OrderItems } from '../components';
-import { CheckIcon, GlobeIcon, ReceiptIcon } from '../components/icons';
+import { Alert, Badge, Button, Card, CreditCard, GatewayLogos, OrderItems } from '../components';
+import { CheckIcon, ClockIcon, GlobeIcon, ReceiptIcon } from '../components/icons';
 import { fetchOrders, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
-import { formatMoney } from '../lib/money';
+import { fetchBilling } from '../lib/billing';
+import { formatMoney, type Money } from '../lib/money';
 
 export interface DashboardScreenProps {
   /** Opens domain search; left out when the role cannot place orders (§6.33). */
@@ -37,6 +38,8 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [credit, setCredit] = useState<Money | null>(null);
+  const seesBilling = onBilling !== undefined;
 
   useEffect(() => {
     let active = true;
@@ -47,10 +50,16 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
         setHasMore(r.hasMore);
       } else setError(r.message);
     });
+    // The balance is extra: without it the page is still complete, so a failure shows nothing.
+    if (seesBilling) {
+      void fetchBilling(fetchImpl).then((r) => {
+        if (active && r.kind === 'ok' && r.billing.credit !== null && r.billing.currency) setCredit({ minor: r.billing.credit, currency: r.billing.currency });
+      });
+    }
     return () => {
       active = false;
     };
-  }, [fetchImpl]);
+  }, [fetchImpl, seesBilling]);
 
   const unpaid = (orders ?? []).filter((o) => o.status === 'pending_payment');
   const paid = (orders ?? []).filter((o) => PAID.has(o.status));
@@ -104,8 +113,35 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
             </Alert>
           )}
 
-          <div className="pc-grid-2">
-            <Card title="Recent orders" actions={orders.length > 0 ? onBilling && <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
+          <div className="pc-grid-2 pc-dash">
+            <div className="pc-stack">
+              {credit && <CreditCard credit={credit} />}
+              <Card title="Next invoice" icon={<ClockIcon />} className={next ? 'pc-card--due' : undefined}>
+                {next ? (
+                  <>
+                    <p className="pc-amount">{formatMoney({ minor: next.total, currency: next.currency })}</p>
+                    <p className="pc-muted">
+                      Invoice {next.invoiceNumber} · order {next.number}
+                      {next.tax > 0 ? ` · includes ${next.taxName || 'tax'}` : ''}
+                    </p>
+                    <div className="pc-card__footer">
+                      {canPay && onBilling && (
+                        <Button block onClick={onBilling}>
+                          Pay now
+                        </Button>
+                      )}
+                      {unpaid.length > 1 && <p className="pc-small pc-muted">You have {unpaid.length} unpaid invoices.</p>}
+                      <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
+                      <GatewayLogos />
+                    </div>
+                  </>
+                ) : (
+                  <p className="pc-muted">Nothing to pay right now.</p>
+                )}
+              </Card>
+            </div>
+
+            <Card title="Recent orders" icon={<ReceiptIcon />} actions={orders.length > 0 ? onBilling && <Button variant="ghost" size="sm" onClick={onBilling}>View all</Button> : undefined}>
               {orders.length === 0 ? (
                 <div className="pc-stack">
                   <p className="pc-muted">{onFindDomain ? 'You have no orders yet. Find a domain name to get started.' : 'This account has no orders yet.'}</p>
@@ -136,8 +172,8 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                         <tr role="row" key={o.id}>
                           <td role="cell" className="pc-nowrap pc-table__primary">{o.number}</td>
                           <td role="cell" className="pc-table__items" data-label="Items">
-                  <OrderItems domains={o.lines.map(orderItem)} />
-                </td>
+                            <OrderItems domains={o.lines.map(orderItem)} />
+                          </td>
                           <td role="cell" data-label="Status">
                             <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
                             {o.simulated && (
@@ -154,30 +190,6 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                     </tbody>
                   </table>
                 </div>
-              )}
-            </Card>
-
-            <Card title="Next invoice" className={next ? 'pc-card--due' : undefined}>
-              {next ? (
-                <>
-                  <p className="pc-amount">{formatMoney({ minor: next.total, currency: next.currency })}</p>
-                  <p className="pc-muted">
-                    Invoice {next.invoiceNumber} · order {next.number}
-                    {next.tax > 0 ? ` · includes ${next.taxName || 'tax'}` : ''}
-                  </p>
-                  <div className="pc-card__footer">
-                    {canPay && onBilling && (
-                      <Button block onClick={onBilling}>
-                        Pay now
-                      </Button>
-                    )}
-                    {unpaid.length > 1 && <p className="pc-small pc-muted">You have {unpaid.length} unpaid invoices.</p>}
-                    <p className="pc-small pc-muted">Card payments are handled securely by Paystack or Flutterwave. We never see your card number.</p>
-                    <GatewayLogos />
-                  </div>
-                </>
-              ) : (
-                <p className="pc-muted">Nothing to pay right now.</p>
               )}
             </Card>
           </div>

@@ -1,3 +1,4 @@
+import { MailIcon } from '../components/icons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, RecentActivity, SignedInDevices, TextField } from '../components';
 import { QrCode } from '../components/QrCode';
@@ -460,12 +461,8 @@ function EmailChangeCard({ csrfToken, mfaEnabled, fetchImpl, onChanged }: { csrf
   }
 
   return (
-    <Card>
+    <Card title="Sign-in email" icon={<MailIcon />} subtitle="We send a link to the new address to confirm it. Your current address is told straight away and can undo the change for 48 hours.">
       <div className="pc-stack">
-        <div>
-          <h2>Sign-in email</h2>
-          <p className="pc-muted">We send a link to the new address to confirm it. Your current address is told straight away and can undo the change for 48 hours.</p>
-        </div>
         {sentTo && !open && (
           <Alert tone="success">
             If {sentTo} can be used, we have sent it a confirmation link. It lasts 24 hours. Nothing changes until you open it.

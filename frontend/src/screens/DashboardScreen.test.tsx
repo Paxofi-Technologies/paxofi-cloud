@@ -53,6 +53,21 @@ describe('DashboardScreen', () => {
     expect(onBilling).toHaveBeenCalled();
   });
 
+  it('shows the credit balance to those who may see Billing, and only then', async () => {
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(path.startsWith('/api/v1/orders') ? json(200, { orders: [], has_more: false }) : json(200, { details: null, currency: 'NGN', currency_locked: true, tax: null, credit: 1_250_000, countries: [] })),
+    ) as unknown as typeof fetch;
+    const { unmount } = render(<DashboardScreen fullName="Ada Obi" onBilling={() => {}} fetchImpl={fetchImpl} />);
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent('₦12,500.00');
+    unmount();
+
+    const viewer = vi.fn(() => Promise.resolve(json(200, { orders: [], has_more: false }))) as unknown as typeof fetch;
+    render(<DashboardScreen fullName="Ada Obi" fetchImpl={viewer} />);
+    await screen.findByText('Nothing to pay right now.');
+    expect(viewer).not.toHaveBeenCalledWith('/api/v1/account/billing', expect.anything());
+    expect(screen.queryByRole('region', { name: 'Account credit' })).toBeNull();
+  });
+
   it('marks staging orders handled by the simulated registrar (PV-66)', async () => {
     setup({ orders: [{ ...order(2, 'fulfilled', 700_000, ['abokinh.com']), simulated: true }, order(1, 'fulfilled', 700_000, ['real.ng'])], has_more: false });
 

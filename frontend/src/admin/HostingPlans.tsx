@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { TagIcon } from '../components/icons';
 import { formatMoney, type Currency } from '../lib/money';
 import { fetchHostingPlans, moveHostingPlan, saveHostingPlan, type HostingCycle, type HostingPlan, type HostingPlanBody, type HostingPlans, type StaffSession } from './adminApi';
 import { amountToMinor } from './DomainExtensions';
@@ -67,8 +68,8 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Hosting plans">Loading hosting plans…</Card>;
-  if (data === 'failed') return <Card title="Hosting plans"><Alert tone="danger">The hosting plans could not be loaded. Refresh to try again.</Alert></Card>;
+  if (data === 'loading') return <Card title="Hosting plans" icon={<TagIcon />}>Loading hosting plans…</Card>;
+  if (data === 'failed') return <Card title="Hosting plans" icon={<TagIcon />}><Alert tone="danger">The hosting plans could not be loaded. Refresh to try again.</Alert></Card>;
 
   const done = () => {
     setEditing(null);
@@ -91,7 +92,7 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
       </div>
       <Alert tone="info">Hosting is not on sale yet. Customers do not see these plans, even active ones, until hosting is launched.</Alert>
       {data.plans.length === 0 && (
-        <Card title="No plans yet">
+        <Card title="No plans yet" icon={<TagIcon />}>
           <p>{data.canManage ? 'Add your first plan to set its name, prices and server package.' : 'No hosting plan has been added.'}</p>
         </Card>
       )}
@@ -127,7 +128,7 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
 function PlanCard({ plan, canManage, onEdit, onMove }: { plan: HostingPlan; canManage: boolean; onEdit: () => void; onMove: (to: string) => void }) {
   const state = STATES[plan.state] ?? { label: plan.state, tone: 'neutral' as const };
   return (
-    <Card title={plan.name}>
+    <Card title={plan.name} icon={<TagIcon />}>
       <p>
         <Badge tone={state.tone}>{state.label}</Badge> <span className="pc-muted">Server package: {plan.packageName}</span>
       </p>

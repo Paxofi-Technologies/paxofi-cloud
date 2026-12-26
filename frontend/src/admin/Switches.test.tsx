@@ -117,15 +117,16 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
 
     await screen.findByRole('heading', { name: 'Registrar writes' });
     expect(screen.getByText(/launch setting that is changed only by a deploy/)).toBeInTheDocument();
-    const renewals = within(screen.getByRole('table', { name: 'Renewals' }));
+    const renewals = within(screen.getByRole('region', { name: 'Renewals' }));
     expect(renewals.getByText('Namecheap')).toBeInTheDocument();
     expect(renewals.getByText('On')).toBeInTheDocument();
     expect(renewals.getByText(/Carried over at set-up/)).toBeInTheDocument();
     expect(renewals.getByText('Waiting for approval')).toBeInTheDocument();
     expect(renewals.getByText(/Another staff member asked: “OTE passed”/)).toBeInTheDocument();
-    expect(renewals.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
+    expect(renewals.getByRole('switch', { name: 'Renewals at Namecheap' })).toBeChecked();
+    expect(renewals.getByRole('switch', { name: 'Renewals at DomainNameAPI' })).toBeDisabled();
     expect(renewals.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'Registrar writes' })).getByRole('button', { name: 'Ask to turn on' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Registrar writes' })).getByRole('switch')).not.toBeChecked();
     expect(within(screen.getByRole('table', { name: /Recent switch changes/ })).getByText('OTE passed')).toBeInTheDocument();
   });
 
@@ -161,7 +162,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
     );
     render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Ask to turn on' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /Registrar writes/ }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: 'Ask to turn on' }));
     expect(await dialog.findByText('Write why, so the other staff can see it.')).toBeInTheDocument();
@@ -211,7 +212,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
     const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(403, { code: 'step_up_required' }) : json(200, BOARD)));
     render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Renewals at Namecheap' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText(/Reason/), {
       target: { value: 'Balance spike' },
@@ -277,11 +278,11 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
     it('shows each registrar with its setting, go54 twice', async () => {
       render(<SwitchesPage session={ADMIN} fetchImpl={server(() => json(200, board))} />);
 
-      const table = within(await screen.findByRole('table', { name: 'New domain orders' }));
+      const table = within(await screen.findByRole('region', { name: 'New domain orders' }));
       expect(table.getByText('Backup only')).toBeInTheDocument();
       expect(table.getByText('go54: Nigerian extensions')).toBeInTheDocument();
       expect(table.getByText('go54: all other extensions')).toBeInTheDocument();
-      expect(table.getAllByRole('button', { name: 'Change' })).toHaveLength(3);
+      expect(table.getAllByRole('button', { name: /^Change / })).toHaveLength(3);
       expect(table.queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument();
       expect(table.queryByRole('button', { name: 'Ask to turn on' })).not.toBeInTheDocument();
     });
@@ -290,7 +291,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
       const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(200, { status: 'set', id: 'e'.repeat(32), expires_at: null }) : json(200, board)));
       render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
 
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[0] as HTMLElement);
+      fireEvent.click((await screen.findAllByRole('button', { name: /^Change / }))[0] as HTMLElement);
       const dialog = choose(/^Paused/);
       expect(dialog.queryByRole('radio', { name: /^Backup only/ })).not.toBeInTheDocument();
       expect(dialog.getByText(/No approval is needed/)).toBeInTheDocument();
@@ -305,7 +306,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
       const fetchImpl = server((_url, init) => (init?.method === 'POST' ? json(200, { status: 'requested', id: 'e'.repeat(32), expires_at: null }) : json(200, board)));
       render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
 
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[0] as HTMLElement);
+      fireEvent.click((await screen.findAllByRole('button', { name: /^Change / }))[0] as HTMLElement);
       const dialog = choose(/^On/);
       expect(dialog.getByText(/needs a second person/)).toBeInTheDocument();
       fill(dialog);
@@ -317,7 +318,7 @@ describe('SwitchesPage (THREAT-MODEL-OPERATING-SWITCHES)', () => {
       const fetchImpl = server(() => json(200, board));
       render(<SwitchesPage session={ADMIN} fetchImpl={fetchImpl} />);
 
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Change' }))[1] as HTMLElement);
+      fireEvent.click((await screen.findAllByRole('button', { name: /^Change / }))[1] as HTMLElement);
       const dialog = within(screen.getByRole('dialog'));
       expect(dialog.getAllByRole('radio')).toHaveLength(2);
       expect(dialog.queryByRole('radio', { name: /^Backup only/ })).not.toBeInTheDocument();

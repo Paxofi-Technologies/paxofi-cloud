@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Card } from '../components';
+import { TransferIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { exportCatalogueSettings, importCatalogueSettings, readImportSummary, type CatalogueImportSummary, type StaffSession } from './adminApi';
@@ -77,7 +78,7 @@ export function CatalogueBackupCard({ session, fetchImpl, onImported }: { sessio
   }
 
   return (
-    <Card title="Back up catalogue settings">
+    <Card title="Back up catalogue settings" icon={<TransferIcon />}>
       <p className="pc-muted">
         Download the pricing settings, every extension's settings (pin, featured order, label, category, grace, redemption, price overrides), the domain search
         settings and lookups as one file, and load it back after a rebuild. No costs, credentials or customer data are included. The file holds your margins:

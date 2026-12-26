@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ClockIcon, ReceiptIcon } from '../components/icons';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatWhen } from '../lib/activity';
@@ -49,8 +50,8 @@ export function TaxRatesPage({ session, fetchImpl }: { session: StaffSession; fe
     };
   }, [fetchImpl, version]);
 
-  if (data === 'loading') return <Card title="Tax rates">Loading tax rates…</Card>;
-  if (data === 'failed') return <Card title="Tax rates"><Alert tone="danger">The tax rates could not be loaded. Refresh to try again.</Alert></Card>;
+  if (data === 'loading') return <Card title="Tax rates" icon={<ReceiptIcon />}>Loading tax rates…</Card>;
+  if (data === 'failed') return <Card title="Tax rates" icon={<ReceiptIcon />}><Alert tone="danger">The tax rates could not be loaded. Refresh to try again.</Alert></Card>;
 
   return (
     <>
@@ -68,27 +69,27 @@ export function TaxRatesPage({ session, fetchImpl }: { session: StaffSession; fe
           </Button>
         )}
       </div>
-      <Card title="Rates in force">
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Tax rates in force">
-            <thead>
-              <tr>
-                <th scope="col">Country</th>
-                <th scope="col">Tax</th>
-                <th scope="col">Rate</th>
-                <th scope="col">Since</th>
-                <th scope="col">Scheduled change</th>
-                {data.canManage && <th scope="col"><span className="pc-visually-hidden">Change</span></th>}
+      <Card title="Rates in force" icon={<ReceiptIcon />}>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Tax rates in force">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Country</th>
+                <th role="columnheader" scope="col">Tax</th>
+                <th role="columnheader" scope="col">Rate</th>
+                <th role="columnheader" scope="col">Since</th>
+                <th role="columnheader" scope="col">Scheduled change</th>
+                {data.canManage && <th role="columnheader" scope="col"><span className="pc-visually-hidden">Change</span></th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.countries.map((c) => (
-                <tr key={c.country}>
-                  <th scope="row">{c.countryName}</th>
-                  <td>{c.current?.taxName ?? '—'}</td>
-                  <td className="pc-num">{c.current ? formatRate(c.current.rateBp) : '—'}</td>
-                  <td>{c.current ? formatDay(c.current.starts) : 'Not started yet'}</td>
-                  <td>
+                <tr role="row" key={c.country}>
+                  <th role="rowheader" scope="row">{c.countryName}</th>
+                  <td data-label="Tax" role="cell">{c.current?.taxName ?? '—'}</td>
+                  <td data-label="Rate" role="cell" className="pc-num">{c.current ? formatRate(c.current.rateBp) : '—'}</td>
+                  <td data-label="Since" role="cell">{c.current ? formatDay(c.current.starts) : 'Not started yet'}</td>
+                  <td data-label="Scheduled change" role="cell">
                     {c.scheduled.length === 0
                       ? '—'
                       : c.scheduled.map((s) => (
@@ -98,7 +99,7 @@ export function TaxRatesPage({ session, fetchImpl }: { session: StaffSession; fe
                         ))}
                   </td>
                   {data.canManage && (
-                    <td>
+                    <td role="cell">
                       <Button variant="secondary" onClick={() => setEditing(c.country)} aria-label={`Change the rate for ${c.countryName}`}>
                         Change
                       </Button>
@@ -110,26 +111,26 @@ export function TaxRatesPage({ session, fetchImpl }: { session: StaffSession; fe
           </table>
         </div>
       </Card>
-      <Card title="History">
-        <div className="pc-table-scroll">
-          <table className="pc-table" aria-label="Tax rate history">
-            <thead>
-              <tr>
-                <th scope="col">Starts</th>
-                <th scope="col">Country</th>
-                <th scope="col">Tax</th>
-                <th scope="col">Rate</th>
-                <th scope="col">Added by</th>
+      <Card title="History" icon={<ClockIcon />}>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table" aria-label="Tax rate history">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Starts</th>
+                <th role="columnheader" scope="col">Country</th>
+                <th role="columnheader" scope="col">Tax</th>
+                <th role="columnheader" scope="col">Rate</th>
+                <th role="columnheader" scope="col">Added by</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.history.map((h) => (
-                <tr key={`${h.country}-${h.starts}`}>
-                  <td>{formatWhen(h.starts)}</td>
-                  <td>{data.countries.find((c) => c.country === h.country)?.countryName ?? h.country}</td>
-                  <td>{h.taxName}</td>
-                  <td className="pc-num">{formatRate(h.rateBp)}</td>
-                  <td>{h.addedBy === 'migration' ? 'Launch setting' : `Staff ${h.addedBy.slice(0, 8)}`}</td>
+                <tr role="row" key={`${h.country}-${h.starts}`}>
+                  <td role="cell">{formatWhen(h.starts)}</td>
+                  <td data-label="Country" role="cell">{data.countries.find((c) => c.country === h.country)?.countryName ?? h.country}</td>
+                  <td data-label="Tax" role="cell">{h.taxName}</td>
+                  <td data-label="Rate" role="cell" className="pc-num">{formatRate(h.rateBp)}</td>
+                  <td data-label="Added by" role="cell">{h.addedBy === 'migration' ? 'Launch setting' : `Staff ${h.addedBy.slice(0, 8)}`}</td>
                 </tr>
               ))}
             </tbody>

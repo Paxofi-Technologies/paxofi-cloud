@@ -33,7 +33,7 @@ const zone = (records: unknown[], over: Record<string, unknown> = {}) => ({
 const ZONE_PATH = `GET /api/v1/domains/dns?domain_id=${COM}`;
 
 async function openDns(user: ReturnType<typeof userEvent.setup>) {
-  const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
+  const row = (await screen.findByText('example.com')).closest('article') as HTMLElement;
   await user.click(within(row).getByRole('button', { name: 'DNS records for example.com' }));
   return screen.findByRole('dialog');
 }
@@ -66,7 +66,7 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
     expect(within(dialog).getByText(/Sending your latest changes/)).toBeInTheDocument();
   });
 
-  it('names the column of every value in both tables, for the stacked view on small screens', async () => {
+  it('names the column of every value in the records table, for the stacked view on small screens', async () => {
     const user = userEvent.setup();
     render(
       <MyDomainsScreen
@@ -75,7 +75,6 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
       />,
     );
     await screen.findByText('example.com');
-    expectLabelledCells(screen.getByRole('table'));
 
     const dialog = await openDns(user);
     await within(dialog).findByText('www.example.com');
