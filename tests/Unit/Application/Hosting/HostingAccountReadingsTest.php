@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
 use PaxofiCloud\Domain\Hosting\ServerState;
@@ -32,6 +33,7 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
 {
     private const string SERVICE = 'cccccccccccccccccccccccccccccccc';
     private const string ADDRESS = '203.0.113.10';
+    private const string KEY = 'v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA;';
 
     private InMemoryHostingServices $services;
     private InMemoryHostingServers $servers;
@@ -55,6 +57,7 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
         $this->readings = new InMemoryHostingReadings($this->services, $this->clock->now());
         $this->accounts = new ScriptedHostingAccounts();
         $this->accounts->usage = self::usage(100);
+        $this->accounts->mail = new HostedMail(self::ADDRESS, self::KEY);
         $this->certificate = SiteCertificate::valid('Test CA', new \DateTimeImmutable('2027-03-01T00:00:00Z'));
     }
 
@@ -72,7 +75,7 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
 
     private static function usage(int $disk, string $address = self::ADDRESS): HostingUsage
     {
-        return new HostingUsage($disk, 10_240, 5, null, 2, 1, $address);
+        return new HostingUsage($disk, 10_240, 5, null, 2, 1, $address, 1);
     }
 
     private function read(?string $advance = null): HostingReading
@@ -98,10 +101,10 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
     {
         $first = $this->read();
         self::assertSame([100, 'here', '360', 'valid'], $this->shape($first));
-        self::assertSame(['usage:k3abcdef'], $this->accounts->calls, 'a valid certificate is not asked for again');
+        self::assertSame(['usage:k3abcdef', 'mail:shop-test.com'], $this->accounts->calls, 'a valid certificate is not asked for again');
         self::assertSame([
-            'usage' => ['disk_mb' => 100, 'disk_limit_mb' => 10_240, 'bandwidth_mb' => 5, 'bandwidth_limit_mb' => null, 'mailboxes' => 2, 'databases' => 1, 'read_at' => '2026-12-26T12:00:00+00:00', 'old' => false],
-            'site' => ['address' => self::ADDRESS, 'dns' => 'here', 'checked_at' => '2026-12-26T12:00:00+00:00', 'certificate' => 'valid', 'certificate_issuer' => 'Test CA', 'certificate_expires_at' => '2027-03-01T00:00:00+00:00'],
+            'usage' => ['disk_mb' => 100, 'disk_limit_mb' => 10_240, 'bandwidth_mb' => 5, 'bandwidth_limit_mb' => null, 'mailboxes' => 2, 'databases' => 1, 'websites' => 2, 'read_at' => '2026-12-26T12:00:00+00:00', 'old' => false],
+            'site' => ['address' => self::ADDRESS, 'mail' => ['spf' => 'v=spf1 ip4:203.0.113.10 ~all', 'dkim' => self::KEY], 'dns' => 'here', 'checked_at' => '2026-12-26T12:00:00+00:00', 'certificate' => 'valid', 'certificate_issuer' => 'Test CA', 'certificate_expires_at' => '2027-03-01T00:00:00+00:00'],
         ], $first->toArray($this->clock->now()));
         self::assertNull($this->readings->due($this->clock->now()->modify('+5 hours'), true));
         self::assertNull($this->readings->due($this->clock->now()->modify('+7 hours'), false), 'a real service is never read from the simulated server');
@@ -114,7 +117,7 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
         self::assertSame([100, 'elsewhere', '30', null], $this->shape($this->read()));
         $this->found = [];
         self::assertSame([100, 'none', '30', null], $this->shape($this->read('+30 minutes')));
-        self::assertSame(['usage:k3abcdef'], $this->accounts->calls, 'usage is still read every 6 hours only');
+        self::assertSame(['usage:k3abcdef', 'mail:shop-test.com'], $this->accounts->calls, 'usage is still read every 6 hours only');
         self::assertSame([], $this->connected);
         // After a week a domain left elsewhere is no longer looked at every half hour.
         self::assertSame([100, 'none', '360', null], $this->shape($this->read('+8 days')));
@@ -151,6 +154,37 @@ final class HostingAccountReadingsTest extends TestCase implements HostingSitePr
         self::assertStringNotContainsString('unreachable', (string) json_encode($failed->toArray($this->clock->now())), 'the customer sees no fault code');
         $again = $this->read('+30 minutes');
         self::assertSame([200, null], [$again->usage?->diskMb, $again->usageCode]);
+    }
+
+    /** HO-79: the email records are extra; without them the usage still counts, and a new account is asked again soon. */
+    public function testTheEmailRecordsAreReadWithTheUsageAndAskedForAgainWhileNew(): void
+    {
+        $this->accounts->mail = null;
+        $without = $this->read();
+        self::assertSame([[100, 'here', '30', 'valid'], null, null], [$this->shape($without), $without->mail, $without->usageCode]);
+        $this->accounts->mail = new HostedMail(self::ADDRESS, null);
+        self::assertSame([self::ADDRESS, null], [$this->read('+30 minutes')->mail?->sender, $this->readings->readings[self::SERVICE]->mail?->key]);
+        $this->accounts->mail = new HostedMail(self::ADDRESS, self::KEY);
+        $with = $this->read('+30 minutes');
+        self::assertSame([self::KEY, '360'], [$with->mail?->key, $this->shape($with)[2]]);
+        $this->accounts->faults['mail'] = [new HostingServerUnreadable(HostingServerUnreadable::UNREACHABLE)];
+        self::assertSame(self::KEY, $this->read('+6 hours')->mail?->key, 'what was read before stays');
+        $this->accounts->mail = null;
+        self::assertSame('360', $this->shape($this->read('+8 days'))[2]);
+    }
+
+    /** H-37: these values end up in customers' DNS. */
+    public function testEmailRecordsOutsideTheirFormAreRefused(): void
+    {
+        $refused = 0;
+        foreach ([['10.0.0.5', null], ['8.8.8.8 include:evil.test', null], ['2001:db8::1', null], [self::ADDRESS, ''], [self::ADDRESS, 'v=spf1 +all'], [self::ADDRESS, self::KEY . ' x'], [self::ADDRESS, "v=DKIM1; p=\n"]] as [$sender, $key]) {
+            try {
+                new HostedMail($sender, $key);
+            } catch (\InvalidArgumentException) {
+                ++$refused;
+            }
+        }
+        self::assertSame(7, $refused);
     }
 
     public function testAnAnswerOutOfBoundsIsNotKept(): void

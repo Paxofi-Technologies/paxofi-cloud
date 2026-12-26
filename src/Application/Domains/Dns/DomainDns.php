@@ -169,12 +169,19 @@ final readonly class DomainDns
             throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
         }
         $domain = $this->domains->find($accountId, self::id($input['domain_id'] ?? null)) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
-        $address = $this->hosting?->address($accountId, $domain->name) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_HOSTED);
+        $hosted = $this->hosting?->site($accountId, $domain->name) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_HOSTED);
         $records = $this->store->records($domain->id);
         $ours = HostingRecords::mailRecord($domain->name);
         $elsewhere = array_filter($records, static fn (ZoneRecord $z): bool => $z->record->name === DnsRecord::APEX && $z->record->type === RecordType::MX && !$z->record->sameRecord($ours)) !== [];
+        $asked = $mail !== null;
         $mail ??= !$elsewhere;
-        $plan = EmailSetupPlan::forHosting($domain, $records, new HostingRecords($domain->name, $address, $mail), self::MAX_RECORDS, $this->clock->now());
+        $decide = fn (bool $mail): EmailSetupPlan => EmailSetupPlan::forHosting($domain, $records, new HostingRecords($domain->name, $hosted, $mail), self::MAX_RECORDS, $this->clock->now());
+        $plan = $decide($mail);
+        if (!$asked && in_array($plan->refusal, [EmailSetupPlan::SPF_MULTIPLE, EmailSetupPlan::SPF_TOO_MANY], true)) {
+            // A sender rule only the customer can sort out must not keep the website from moving.
+            $mail = false;
+            $plan = $decide($mail);
+        }
         if ($plan->refusal !== null) {
             throw new DomainDnsRefused($plan->refusal);
         }
@@ -199,9 +206,9 @@ final readonly class DomainDns
         $domainId = self::id($input['domain_id'] ?? null);
         $actor = ['actor' => $identityId, 'domain' => $domainId];
         $domain = $this->domains->find($accountId, $domainId) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
-        $address = $this->hosting?->address($accountId, $domain->name) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_HOSTED);
+        $hosted = $this->hosting?->site($accountId, $domain->name) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_HOSTED);
         $now = $this->clock->now();
-        $edit = new EmailSetupEdit($domainId, $accountId, $identityId, new HostingRecords($domain->name, $address, $mail), $seen, $replace, $now);
+        $edit = new EmailSetupEdit($domainId, $accountId, $identityId, new HostingRecords($domain->name, $hosted, $mail), $seen, $replace, $now);
         $result = $this->store->applyEmailSetup($edit, self::MAX_RECORDS, self::LIMIT, self::WINDOW_SECONDS);
         $plan = $result->emailPlan;
         if ($result->result !== DnsEditResult::APPLIED || $plan === null) {
@@ -210,6 +217,7 @@ final readonly class DomainDns
         $this->audit->record(AuditEventType::DOMAIN_DNS_HOSTING_SET_UP, AuditEvent::SUCCESS, $client, $identityId, $accountId, $actor + [
             'mail' => $mail,
             'added' => count($plan->added),
+            'changed' => $plan->changed === null ? 0 : 1,
             'removed' => count($plan->removed),
             'changes' => count($result->changeIds),
         ]);

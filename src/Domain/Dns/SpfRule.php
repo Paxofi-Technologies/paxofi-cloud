@@ -20,17 +20,29 @@ final class SpfRule
     /** The rule with this sender allowed, placed before the closing rule; unchanged when it is already there. */
     public static function allowing(string $rule, string $include): string
     {
+        return self::with($rule, 'include:' . $include);
+    }
+
+    /** As allowing(), for one IPv4 address. */
+    public static function allowingAddress(string $rule, string $address): string
+    {
+        return self::with($rule, 'ip4:' . $address);
+    }
+
+    private static function with(string $rule, string $wanted): string
+    {
         $terms = self::terms($rule);
         $at = count($terms);
         foreach ($terms as $i => $term) {
-            if (preg_match('/^\+?include:(.+)$/i', $term, $m) === 1 && strtolower(rtrim($m[1], '.')) === $include) {
+            // "+" is what a term without a sign means; an address may carry the length of one address.
+            if (preg_replace(['/^\+/', '/^(ip4:.+)\/32$/', '/\.$/'], ['', '$1', ''], strtolower($term)) === $wanted) {
                 return $rule;
             }
             if ($at === count($terms) && preg_match(self::CLOSING, $term) === 1) {
                 $at = $i;
             }
         }
-        array_splice($terms, $at, 0, ['include:' . $include]);
+        array_splice($terms, $at, 0, [$wanted]);
 
         return implode(' ', $terms);
     }

@@ -8,13 +8,14 @@ use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingServerUnreadable;
 use PaxofiCloud\Application\Hosting\FoundHostingAccount;
 use PaxofiCloud\Application\Hosting\NewHostingAccount;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
 use PaxofiCloud\Domain\Hosting\PackageLimits;
 use PaxofiCloud\Domain\Hosting\ServerReading;
 
-/** The accounts of a real WHM server (THREAT-MODEL-HOSTING.md HO-12 to HO-22, HO-75, HO-76). */
+/** The accounts of a real WHM server (THREAT-MODEL-HOSTING.md HO-12 to HO-22, HO-75, HO-76, HO-79, HO-80). */
 final readonly class WhmHostingAccounts implements HostingAccounts
 {
     private const string USER = '/^[a-z][a-z0-9]{7}$/D';
@@ -77,6 +78,7 @@ final readonly class WhmHostingAccounts implements HostingAccounts
         $row = $this->account($server, $userName) ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
         [$traffic, $trafficLimit] = $this->traffic($server, $userName);
         $counts = $this->counts($server, $userName);
+        $extra = $this->extraDomains($server, $userName, strtolower(WhmValue::text($row, 'domain')));
 
         return self::accepted(static fn (): HostingUsage => new HostingUsage(
             WhmValue::number($row, 'diskused', 'M'),
@@ -86,7 +88,30 @@ final readonly class WhmHostingAccounts implements HostingAccounts
             $counts['emailaccounts'],
             $counts['mysqldatabases'],
             WhmValue::text($row, 'ip'),
+            $extra,
         ));
+    }
+
+    public function mail(HostingServer $server, string $userName, string $domain): HostedMail
+    {
+        $sender = null;
+        foreach (WhmValue::rows($this->uapi($server, $userName, 'EmailAuth', 'validate_current_spfs', ['domain' => $domain]), 'data') as $row) {
+            if (($row['domain'] ?? null) === $domain && WhmValue::number($row, 'ip_version') === 4) {
+                $sender = preg_match('/^\+?ip4:([0-9.]{7,15})$/D', WhmValue::text($row, 'expected'), $m) === 1 ? $m[1] : throw WhmValue::bad();
+            }
+        }
+        $rows = WhmValue::rows($this->uapi($server, $userName, 'EmailAuth', 'validate_current_dkims', ['domain' => $domain]), 'data');
+        if ($sender === null || count($rows) !== 1 || ($rows[0]['domain'] ?? null) !== HostedMail::KEY_NAME . '.' . $domain) {
+            throw WhmValue::bad();
+        }
+        $key = $rows[0]['expected'] ?? null;
+        if (($rows[0]['state'] ?? null) === 'NOPUB') {
+            $key = null;
+        } elseif (!is_string($key)) {
+            throw WhmValue::bad();
+        }
+
+        return self::accepted(static fn (): HostedMail => new HostedMail($sender, $key));
     }
 
     public function packageLimits(HostingServer $server, string $package): PackageLimits
@@ -98,6 +123,7 @@ final readonly class WhmHostingAccounts implements HostingAccounts
                     WhmValue::limit($row, 'BWLIMIT'),
                     WhmValue::limit($row, 'MAXPOP'),
                     WhmValue::limit($row, 'MAXSQL'),
+                    WhmValue::limit($row, 'MAXADDON'),
                 ));
             }
         }
@@ -176,16 +202,7 @@ final readonly class WhmHostingAccounts implements HostingAccounts
     /** @return array{emailaccounts: int, mysqldatabases: int} */
     private function counts(HostingServer $server, string $userName): array
     {
-        $data = $this->client->call($server, 'uapi_cpanel', [
-            'cpanel.user' => self::user($userName),
-            'cpanel.module' => 'StatsBar',
-            'cpanel.function' => 'get_stats',
-            'display' => 'emailaccounts|mysqldatabases',
-        ]);
-        $uapi = is_array($data['uapi'] ?? null) ? $data['uapi'] : throw WhmValue::bad();
-        if (!WhmValue::flag($uapi, 'status')) {
-            throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
-        }
+        $uapi = $this->uapi($server, $userName, 'StatsBar', 'get_stats', ['display' => 'emailaccounts|mysqldatabases']);
         $counts = [];
         foreach (WhmValue::rows($uapi, 'data') as $row) {
             if (($row['id'] ?? null) === 'emailaccounts' || ($row['id'] ?? null) === 'mysqldatabases') {
@@ -194,6 +211,37 @@ final readonly class WhmHostingAccounts implements HostingAccounts
         }
 
         return ['emailaccounts' => $counts['emailaccounts'] ?? throw WhmValue::bad(), 'mysqldatabases' => $counts['mysqldatabases'] ?? throw WhmValue::bad()];
+    }
+
+    /**
+     * HO-80: cPanel writes that this call can answer blanks without an error, so the account's own domain must be there.
+     */
+    private function extraDomains(HostingServer $server, string $userName, string $domain): int
+    {
+        $data = $this->uapi($server, $userName, 'DomainInfo', 'list_domains', ['hide_temporary_domains' => 0])['data'] ?? null;
+        $extra = is_array($data) ? ($data['addon_domains'] ?? null) : null;
+        if (!is_array($data) || ($data['main_domain'] ?? null) !== $domain || !is_array($extra) || !array_is_list($extra)) {
+            throw WhmValue::bad();
+        }
+
+        return count($extra);
+    }
+
+    /**
+     * One of the account's own cPanel calls; WhmClient has the list of those allowed.
+     *
+     * @param array<string, string|int> $parameters
+     * @return array<array-key, mixed>
+     */
+    private function uapi(HostingServer $server, string $userName, string $module, string $function, array $parameters): array
+    {
+        $answer = $this->client->call($server, 'uapi_cpanel', ['cpanel.user' => self::user($userName), 'cpanel.module' => $module, 'cpanel.function' => $function] + $parameters);
+        $uapi = is_array($answer['uapi'] ?? null) ? $answer['uapi'] : throw WhmValue::bad();
+        if (!WhmValue::flag($uapi, 'status')) {
+            throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
+        }
+
+        return $uapi;
     }
 
     private static function user(string $userName): string

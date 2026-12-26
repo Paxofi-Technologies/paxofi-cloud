@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingServerUnreadable;
 use PaxofiCloud\Application\Hosting\FoundHostingAccount;
 use PaxofiCloud\Application\Hosting\NewHostingAccount;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
@@ -30,6 +31,8 @@ final class ScriptedHostingAccounts implements HostingAccounts
     public int $takenNames = 0;
     /** Null: the server names something outside the bounds. */
     public ?HostingUsage $usage = null;
+    /** Null: the server refuses to say. */
+    public ?HostedMail $mail = null;
     /** @var array<string, PackageLimits> by package */
     public array $packages = [];
     /** True: the package is changed before changePackage() fails (a lost answer). */
@@ -69,6 +72,13 @@ final class ScriptedHostingAccounts implements HostingAccounts
         $this->calling('usage:' . $userName);
 
         return $this->usage ?? throw new \InvalidArgumentException('out of range');
+    }
+
+    public function mail(HostingServer $server, string $userName, string $domain): HostedMail
+    {
+        $this->calling('mail:' . $domain);
+
+        return $this->mail ?? throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
     }
 
     public function packageLimits(HostingServer $server, string $package): PackageLimits

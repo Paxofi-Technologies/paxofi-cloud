@@ -37,7 +37,7 @@ final readonly class EmailSetup
         'eu' => ['zohomail.eu', 'zoho.eu', 'one.zoho.eu'],
     ];
     private const string SELECTOR = '/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D';
-    private const string DKIM_KEY = '/^v=DKIM1;\s*(?:[a-oq-z]=[A-Za-z0-9:*-]+;\s*)*p=[A-Za-z0-9+\/]{40,1500}={0,2};?$/D';
+    public const string DKIM_KEY = '/^v=DKIM1;\s*(?:[a-oq-z]=[A-Za-z0-9:*-]+;\s*)*p=[A-Za-z0-9+\/]{40,1500}={0,2};?$/D';
 
     /**
      * @param list<DnsRecord> $mail the domain's own MX records

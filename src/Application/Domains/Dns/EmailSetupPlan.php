@@ -60,27 +60,14 @@ final readonly class EmailSetupPlan
                 $removed,
             );
         }
-        $rules = array_values(array_filter($text, static fn (ZoneRecord $z): bool => SpfRule::is($z->record)));
-        if (count($rules) > 1) {
-            return new self(self::SPF_MULTIPLE);
-        }
-        $changed = null;
-        $before = $rules[0] ?? null;
-        $rule = $before === null ? 'v=spf1 include:' . $setup->sender . ' ' . $setup->closing : SpfRule::allowing($before->record->content, $setup->sender);
-        if ($before === null || $rule !== $before->record->content) {
-            if (SpfRule::lookups($rule) > SpfRule::MAX_LOOKUPS) {
-                return new self(self::SPF_TOO_MANY);
-            }
-            try {
-                $after = DnsRecord::parse(['type' => 'TXT', 'value' => $rule, 'ttl' => $ttl], $domain->name);
-            } catch (DnsRecordInvalid) {
-                return new self(self::SPF_TOO_MANY);
-            }
-            if ($before === null) {
-                $added[] = $after;
-            } else {
-                $changed = [$before, $after];
-            }
+        $changed = self::allowSender(
+            $domain,
+            $text,
+            static fn (?string $rule): string => $rule === null ? 'v=spf1 include:' . $setup->sender . ' ' . $setup->closing : SpfRule::allowing($rule, $setup->sender),
+            $added,
+        );
+        if (is_string($changed)) {
+            return new self($changed);
         }
 
         if (count($existing) - count($removed) + count($added) > $maxRecords) {
@@ -99,8 +86,9 @@ final readonly class EmailSetupPlan
 
     /**
      * THREAT-MODEL-HOSTING.md HO-21, HO-38: what sending the domain to our
-     * hosting does. Only the website's address records and, when asked, the
-     * mail servers are touched; other records at those names stay.
+     * hosting does. Only the website's address records are touched and, when
+     * asked, the mail servers with the sender rule and signing key other mail
+     * servers look for (HO-79); other records at those names stay.
      *
      * @param list<ZoneRecord> $existing every record of the domain's zone
      */
@@ -121,11 +109,23 @@ final readonly class EmailSetupPlan
         if ($wanted->mail !== null) {
             self::replace($at(DnsRecord::APEX, RecordType::MX), [$wanted->mail], $added, $removed);
         }
+        if ($wanted->key !== null) {
+            self::replace($at($wanted->key->name, RecordType::TXT, RecordType::CNAME), [$wanted->key], $added, $removed);
+        }
+        $changed = $wanted->sender === null ? null : self::allowSender(
+            $domain,
+            $at(DnsRecord::APEX, RecordType::TXT),
+            static fn (?string $rule): string => $rule === null ? $wanted->sender->senderRule() : SpfRule::allowingAddress($rule, $wanted->sender->sender),
+            $added,
+        );
+        if (is_string($changed)) {
+            return new self($changed);
+        }
         if (count($existing) - count($removed) + count($added) > $maxRecords) {
             return new self(DnsEditResult::ZONE_FULL);
         }
 
-        return new self(null, $added, $removed);
+        return new self(null, $added, $removed, $changed);
     }
 
     public function upToDate(): bool
@@ -171,6 +171,43 @@ final readonly class EmailSetupPlan
             'up_to_date' => $this->upToDate(),
             'plan' => $this->fingerprint(),
         ];
+    }
+
+    /**
+     * PV-370: a domain has one sender rule, so a sender is added to the rule that is there.
+     *
+     * @param list<ZoneRecord> $text the domain's own TXT records
+     * @param \Closure(?string): string $allowing the rule with the sender in it, from the one there now
+     * @param list<DnsRecord> $added
+     * @return array{ZoneRecord, DnsRecord}|string|null the rule before and after, why it cannot be done, or null
+     */
+    private static function allowSender(OwnedDomain $domain, array $text, \Closure $allowing, array &$added): array|string|null
+    {
+        $rules = array_values(array_filter($text, static fn (ZoneRecord $z): bool => SpfRule::is($z->record)));
+        if (count($rules) > 1) {
+            return self::SPF_MULTIPLE;
+        }
+        $before = $rules[0] ?? null;
+        $rule = $allowing($before?->record->content);
+        if ($rule === $before?->record->content) {
+            return null;
+        }
+        if (SpfRule::lookups($rule) > SpfRule::MAX_LOOKUPS) {
+            return self::SPF_TOO_MANY;
+        }
+        try {
+            // The domain's text records share one TTL.
+            $after = DnsRecord::parse(['type' => 'TXT', 'value' => $rule, 'ttl' => $text === [] ? DnsRecord::DEFAULT_TTL : $text[0]->record->ttl], $domain->name);
+        } catch (DnsRecordInvalid) {
+            return self::SPF_TOO_MANY;
+        }
+        if ($before === null) {
+            $added[] = $after;
+
+            return null;
+        }
+
+        return [$before, $after];
     }
 
     /**

@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
-use Paxofi\Core\Contracts\Connection;
-use Paxofi\Core\Contracts\Repository;
-use Paxofi\Core\Contracts\TransactionManager;
+use PDOException;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Checkout\NewOrder;
 use PaxofiCloud\Application\Checkout\NewOrderLine;
 use PaxofiCloud\Application\Contracts\HostingServiceStore;
 use PaxofiCloud\Application\Domains\Dns\DomainDns;
+use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
 use PaxofiCloud\Application\Hosting\CustomerHosting;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
@@ -26,6 +25,7 @@ use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Billing\TaxRate;
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
+use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Hosting\DomainSource;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\ServerReading;
@@ -58,7 +58,9 @@ use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
-use PDOException;
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
 
 /** From a paid hosting line to an open cPanel on MySQL (migration 0076; THREAT-MODEL-HOSTING.md HO-9 to HO-16, HO-31 to HO-34). */
 final class HostingServiceIntegrationTest extends IntegrationTestCase
@@ -252,7 +254,7 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         $on = $this->createStub(SwitchReader::class);
         $on->method('isOn')->willReturn(true);
         $job = new HostingAccountReadings($this->readings, $this->servers, $this->accounts, $this->probe, new HostingWriteGuard(true, $on), $this->clock);
-        self::assertNull($this->readings->address(self::ALICE, 'shop-test.com'));
+        self::assertNull($this->readings->site(self::ALICE, 'shop-test.com'));
         self::assertSame([1, 0], [$job->runOnce(), $job->runOnce()]);
 
         $hosting = new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock, $this->readings, $this->owned);
@@ -261,14 +263,20 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         self::assertIsArray($before['site']);
         self::assertSame([SimulatedHostingAccounts::ADDRESS, 'none', null], [$before['site']['address'], $before['site']['dns'], $before['site']['certificate']]);
         self::assertIsArray($before['usage']);
-        self::assertSame([10_240, null, false], [$before['usage']['disk_limit_mb'], $before['usage']['bandwidth_limit_mb'], $before['usage']['old']]);
-        self::assertNull($this->readings->address(self::BOB, 'shop-test.com'), 'H-01');
+        self::assertSame([10_240, null, false, 1], [$before['usage']['disk_limit_mb'], $before['usage']['bandwidth_limit_mb'], $before['usage']['old'], $before['usage']['websites']]);
+        self::assertNull($this->readings->site(self::BOB, 'shop-test.com'), 'H-01');
         self::assertSame([], $this->readings->forAccount(self::BOB), 'H-01');
 
         $dns = new DomainDns($this->zones, $this->owned, $this->clock, AuditFixtures::trail(), $this->readings);
+        $mail = $this->readings->site(self::ALICE, 'shop-test.com')?->mail;
+        self::assertNotNull($mail);
+        self::assertSame(['spf' => 'v=spf1 ip4:' . SimulatedHostingAccounts::ADDRESS . ' ~all', 'dkim' => $mail->key], $before['site']['mail'], 'HO-79');
         $plan = $dns->previewHosting(self::ALICE, ['domain_id' => $domainId]);
         $dns->setUpHosting(self::ALICE_ID, self::ALICE, AuditFixtures::client(), ['domain_id' => $domainId, 'mail' => true, 'plan' => $plan['plan']]);
         self::assertSame(0, $job->runOnce());
+        $texts = array_values(array_filter(array_map(static fn (ZoneRecord $z): ?string => $z->record->type === RecordType::TXT ? $z->record->name . ' ' . $z->record->content : null, $this->zones->records($domainId))));
+        sort($texts);
+        self::assertSame(['@ v=spf1 ip4:' . SimulatedHostingAccounts::ADDRESS . ' ~all', 'default._domainkey ' . $mail->key], $texts);
         $this->clock->advance('+2 minutes');
         self::assertSame(1, $job->runOnce());
         $after = $hosting->overview(self::ALICE)[0];
@@ -277,7 +285,7 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         self::assertSame($before['usage'], $after['usage'], 'usage is read every 6 hours');
 
         self::pdo()->exec("UPDATE hosting_services SET state = 'suspended'");
-        self::assertNull($this->readings->address(self::ALICE, 'shop-test.com'));
+        self::assertNull($this->readings->site(self::ALICE, 'shop-test.com'));
         self::assertNull($this->readings->due($this->clock->now()->modify('+1 day'), true));
         self::assertSame([null, null], [$hosting->overview(self::ALICE)[0]['site'], $hosting->overview(self::ALICE)[0]['dns_domain_id']]);
     }

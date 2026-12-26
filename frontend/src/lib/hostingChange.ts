@@ -60,6 +60,7 @@ export const CHANGE_PROBLEMS: Record<string, string> = {
   over_disk: 'Your files, mail and databases take more space than that plan has. Delete what you no longer need, then try again.',
   over_traffic: 'Your website has used more traffic this month than that plan includes.',
   over_mailboxes: 'You have more mailboxes than that plan includes. Delete some, then try again.',
+  over_websites: 'You have more websites than that plan includes. Remove the extra domains in cPanel, then try again.',
   over_databases: 'You have more databases than that plan includes. Delete some, then try again.',
   server_unreachable: 'The hosting server did not answer, so we could not check your usage. Please try again in a few minutes.',
   service_not_active: 'This hosting is not active, so its plan cannot be changed.',

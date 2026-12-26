@@ -41,6 +41,8 @@ final readonly class WhmClient
         'suspendacct' => true,
         'unsuspendacct' => true,
     ];
+    /** The account's own cPanel calls we make, all of them readings (HO-79): `EmailAuth` can also hand out private keys. */
+    private const array UAPI = ['StatsBar::get_stats', 'DomainInfo::list_domains', 'EmailAuth::validate_current_spfs', 'EmailAuth::validate_current_dkims'];
 
     /**
      * @param \Closure(ProviderEndpoint, int): ProviderTransport $transport for one endpoint, with a time limit in seconds
@@ -63,6 +65,9 @@ final readonly class WhmClient
     public function call(HostingServer $server, string $function, array $parameters = []): array
     {
         $writes = self::CALLS[$function] ?? throw new \LogicException('This WHM call is not allowed.');
+        if ($function === 'uapi_cpanel' && !in_array(($parameters['cpanel.module'] ?? '') . '::' . ($parameters['cpanel.function'] ?? ''), self::UAPI, true)) {
+            throw new \LogicException('This cPanel call is not allowed.');
+        }
         if (!ServerHostName::isOurs($server->hostName, $this->hostSuffix)) {
             throw new HostingServerUnreadable(HostingServerUnreadable::REFUSED);
         }
