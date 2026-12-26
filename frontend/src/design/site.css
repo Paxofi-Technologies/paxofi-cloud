@@ -1,7 +1,8 @@
 /* ---------- Public website: header, footer and homepage (THREAT-MODEL-PUBLIC-WEBSITE.md PW-1, PW-11) ----------
  * Illustrations are self-hosted SVGs under src/site/images; no third-party
- * request. Motion is CSS only and stops under prefers-reduced-motion (global.css
- * and the rule at the end of this file).
+ * request. All motion is in the last block of this file, which applies only when
+ * the visitor has not asked for less motion; site/reveal.ts marks what has been
+ * scrolled to.
  *
  * Interim look until the final design: an orange accent on deep navy. Every
  * public colour comes from the --pc-hx-* variables below, so the accent can be
@@ -134,7 +135,7 @@
 .pc-auth--public .pc-button--block { min-height: 3.1rem; font-size: 1.05rem; }
 .pc-auth--public .pc-checkbox input, .pc-auth--public input[type='checkbox'] { accent-color: var(--pc-hx-accent-fill); }
 .pc-auth--public .pc-auth__aside {
-  position: relative; overflow: hidden; align-content: start; padding: clamp(3rem, 12vh, 7rem) 4rem 0;
+  position: relative; border-left: 0; overflow: hidden; align-content: start; padding: clamp(3rem, 12vh, 7rem) 4rem 0;
   background: url('../site/images/hero-ground.svg') bottom / 200% 11rem no-repeat, linear-gradient(180deg, #071038 0%, #0D1F63 100%);
 }
 .pc-auth--public .pc-auth__aside-inner { position: relative; z-index: 1; max-width: 30rem; }
@@ -163,8 +164,6 @@
 .pc-hx-btn--ghost:hover { background: #fff; color: var(--pc-hx-navy); }
 .pc-hx-hero a:focus-visible, .pc-hx-hero button:focus-visible, .pc-hx-cta a:focus-visible { outline-color: #fff; }
 
-@keyframes pc-hx-drift { 50% { transform: translateY(-14px); } }
-
 /* Hero */
 .pc-hx-hero { position: relative; isolation: isolate; overflow: hidden; color: #fff; text-align: center; background: linear-gradient(180deg, #071038 0%, #0D1F63 100%); }
 .pc-hx-hero__stars { position: absolute; inset: 0; z-index: -3;
@@ -172,9 +171,10 @@
     radial-gradient(circle at 24px 36px, #fff 1.4px, transparent 2px), radial-gradient(circle at 190px 120px, #FFD9A8 1.8px, transparent 2.4px),
     radial-gradient(circle at 110px 210px, #8FA9F5 1.2px, transparent 1.8px), radial-gradient(circle at 270px 250px, #fff 1px, transparent 1.6px);
   background-size: 310px 290px, 370px 330px, 270px 350px, 430px 310px; mask-image: radial-gradient(ellipse 27rem 24rem at 50% 42%, transparent 85%, #000 100%); }
+.pc-hx-hero__comet { display: none; }
 .pc-hx-hero__ground { position: absolute; inset: auto 0 0; z-index: -2; width: 100%; height: 11rem; }
 .pc-hx-hero__planet { position: absolute; z-index: -1; left: max(1rem, calc(50% - 44rem)); top: 4rem; width: clamp(9rem, 16vw, 15rem); }
-.pc-hx-hero__astronaut { position: absolute; z-index: -1; right: max(1.5rem, calc(50% - 43.5rem)); bottom: 3.5rem; width: clamp(12rem, 19vw, 19rem); animation: pc-hx-drift 7s ease-in-out infinite; }
+.pc-hx-hero__astronaut { position: absolute; z-index: -1; right: max(1.5rem, calc(50% - 43.5rem)); bottom: 3.5rem; width: clamp(12rem, 19vw, 19rem); }
 .pc-hx-hero__inner { max-width: 49rem; margin: 0 auto; padding: 6rem var(--pc-space-6) 10.5rem; }
 .pc-hx-hero h1 { color: #fff; font-size: clamp(2.4rem, 5.2vw, 4.1rem); line-height: 1.06; letter-spacing: -0.035em; font-weight: 750; text-wrap: balance; }
 .pc-hx-hero__lead { margin: 1.25rem auto 2.25rem; max-width: 33rem; color: #D5DEF8; font-size: 1.15rem; line-height: 1.55; text-wrap: pretty; }
@@ -238,7 +238,8 @@
 .pc-hx-panel__globe { display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 10px; background: var(--pc-hx-navy); color: #fff; }
 .pc-hx-panel__ok { padding: 0.2rem 0.7rem; border-radius: 6px; background: #E3F6EA; color: #14663A; font-size: 0.875rem; font-weight: var(--pc-font-weight-semibold); }
 .pc-hx-panel__row { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 0; border-top: 1px solid #E4E8F2; }
-.pc-hx-panel__switch { width: 2.6rem; height: 1.5rem; border-radius: 1rem; background: radial-gradient(circle at calc(100% - 0.75rem) 50%, #fff 0.53rem, transparent 0.58rem) var(--pc-hx-accent-fill); }
+.pc-hx-panel__switch { display: grid; justify-items: end; align-items: center; width: 2.6rem; height: 1.5rem; padding: 0 0.2rem; box-sizing: border-box; border-radius: 1rem; background: var(--pc-hx-accent-fill); }
+.pc-hx-panel__switch::after { content: ''; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff; }
 .pc-hx-panel__dns { display: grid; gap: 0.5rem; margin-top: 0.5rem; padding: 1.1rem 1.2rem; border-radius: 10px; background: #F3F5FB; font-size: 0.925rem; }
 .pc-hx-panel__dns span { display: grid; grid-template-columns: 4.5rem 3rem 1fr; }
 .pc-hx-panel__dns i { font-style: normal; color: var(--pc-hx-muted); overflow-wrap: anywhere; }
@@ -281,7 +282,7 @@
 .pc-hx-faq details:first-child summary { padding-top: 0.5rem; }
 .pc-hx-faq summary::-webkit-details-marker { display: none; }
 .pc-hx-faq summary::after { content: '+'; flex: none; color: var(--pc-hx-accent-text); font-size: 1.6rem; line-height: 1; font-weight: 400; }
-.pc-hx-faq details[open] summary::after { content: '−'; }
+.pc-hx-faq details[open] summary::after { rotate: 45deg; }
 .pc-hx-faq p { padding: 0 3rem 1.4rem 0; color: var(--pc-hx-muted); line-height: 1.7; }
 
 /* Closing call to action */
@@ -383,13 +384,114 @@
   .pc-hx-cta > img { display: none; }
   .pc-hx-cta .pc-hx-btn { flex: 1 1 100%; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .pc-hx-hero__astronaut { animation: none; }
-}
 @media (max-width: 360px) {
   .pc-hx-panel__top { flex-wrap: wrap; }
   .pc-hx-panel__globe { flex: none; }
   .pc-hx-split > div, .pc-hx-panel { min-width: 0; }
   .pc-hx-panel__dns span { grid-template-columns: 3.8rem 2.4rem minmax(0, 1fr); }
   .pc-hx-tabs button { padding: 0 0.9rem; }
+}
+
+/* ---------- Motion (skipped entirely when the visitor asks for less) ----------
+ * Only opacity, transform, translate, scale and rotate move, so nothing shifts
+ * the layout. Artwork uses one property per effect: scale to arrive, transform
+ * to float, translate to follow the scroll. */
+@keyframes pc-hx-up { from { opacity: 0; translate: 0 1.75rem; } }
+@keyframes pc-hx-arrive { from { opacity: 0; scale: 0.86; } }
+@keyframes pc-hx-drift { 50% { transform: translateY(-16px) rotate(-2.5deg); } }
+@keyframes pc-hx-sway { 50% { transform: translateY(10px) rotate(3deg); } }
+@keyframes pc-hx-sink { to { translate: 0 6rem; } }
+@keyframes pc-hx-sink-far { to { translate: 0 11rem; } }
+@keyframes pc-hx-comet { 0% { opacity: 0; transform: rotate(-24deg) translateX(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: rotate(-24deg) translateX(-13rem); } }
+@keyframes pc-hx-launch { from { opacity: 0; translate: -3.5rem 6.5rem; } 45% { opacity: 1; } }
+@keyframes pc-hx-pop { from { scale: 0.4; } }
+@keyframes pc-hx-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes pc-hx-draw-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes pc-hx-knob { from { transform: translateX(-1.1rem); } }
+@keyframes pc-hx-turn-on { from { background-color: #B9C2D8; } }
+@keyframes pc-hx-breathe { 50% { opacity: 0.55; } }
+@keyframes pc-hx-lift-header { to { box-shadow: 0 10px 30px rgba(8, 20, 64, 0.1); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-site, .pc-auth--public { --pc-hx-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  html:has(.pc-site) { scroll-behavior: smooth; }
+
+  /* The homepage arrives once: words first, then the artwork settles. */
+  .pc-hx-hero h1, .pc-hx-hero__lead, .pc-hx-finder, .pc-hx-facts { animation: pc-hx-up 0.8s var(--pc-hx-ease) backwards; }
+  .pc-hx-hero__lead { animation-delay: 0.08s; }
+  .pc-hx-finder { animation-delay: 0.16s; }
+  .pc-hx-facts { animation-delay: 0.28s; }
+  .pc-hx-finder__prices, .pc-hx-transfer, .pc-hx-search { animation: pc-fade 0.35s ease-out; }
+  .pc-hx-hero__planet { animation: pc-hx-arrive 1.3s var(--pc-hx-ease) 0.1s backwards, pc-hx-sway 11s ease-in-out infinite; }
+  .pc-hx-hero__astronaut { animation: pc-hx-arrive 1.3s var(--pc-hx-ease) 0.2s backwards, pc-hx-drift 8s ease-in-out infinite; }
+  .pc-hx-hero__comet { display: block; position: absolute; z-index: -2; top: 9%; right: 6%; width: 9rem; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: pc-hx-comet 1.3s ease-in 1.4s 1; }
+
+  /* Reached by scrolling. */
+  [data-motion='wait'] { opacity: 0; }
+  [data-motion='in'] { animation: pc-hx-up 0.75s var(--pc-hx-ease) calc(var(--pc-i, 0) * 80ms) backwards; }
+  .pc-hx-panel[data-motion='in'] .pc-hx-panel__switch { animation: pc-hx-turn-on 0.35s ease-out backwards; }
+  .pc-hx-panel[data-motion='in'] .pc-hx-panel__switch::after { animation: pc-hx-knob 0.45s var(--pc-hx-ease) backwards; }
+  .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(2) > span, .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(2) > span::after { animation-delay: 0.55s; }
+  .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(3) > span, .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(3) > span::after { animation-delay: 0.75s; }
+  .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(4) > span, .pc-hx-panel[data-motion='in'] .pc-hx-panel__row:nth-child(4) > span::after { animation-delay: 0.95s; }
+  .pc-hx-panel[data-motion='in'] > img { animation: pc-hx-launch 1.5s var(--pc-hx-ease) 0.35s backwards; }
+  .pc-hx-cta[data-motion='in'] > img { animation: pc-hx-launch 1.5s var(--pc-hx-ease) 0.2s backwards; }
+  .pc-hx-steps [data-motion='in'] { animation-delay: calc(var(--pc-i, 0) * 0.22s); }
+  .pc-hx-steps [data-motion='in']::before { animation: pc-hx-pop 0.7s cubic-bezier(0.34, 1.4, 0.64, 1) calc(var(--pc-i, 0) * 0.22s) backwards; }
+  .pc-hx-steps [data-motion='in']::after { animation: pc-hx-draw 0.7s ease-in-out calc(var(--pc-i, 0) * 0.22s + 0.25s) backwards; }
+
+  /* Inner pages, sign-in and sign-up: the heading and artwork only. Forms are never held back. */
+  .pc-pagehero h1, .pc-pagehero__inner > p, .pc-policies { animation: pc-hx-up 0.6s var(--pc-hx-ease) backwards; }
+  .pc-pagehero__inner > p { animation-delay: 0.06s; }
+  .pc-policies { animation-delay: 0.12s; }
+  .pc-publicpage .pc-result { animation: pc-rise 0.35s ease-out backwards; }
+  .pc-auth--public .pc-auth__headline, .pc-auth--public .pc-auth__points li { animation: pc-hx-up 0.7s var(--pc-hx-ease) backwards; }
+  .pc-auth--public .pc-auth__points li:nth-child(1) { animation-delay: 0.1s; }
+  .pc-auth--public .pc-auth__points li:nth-child(2) { animation-delay: 0.17s; }
+  .pc-auth--public .pc-auth__points li:nth-child(3) { animation-delay: 0.24s; }
+  .pc-auth--public .pc-auth__points li:nth-child(4) { animation-delay: 0.31s; }
+  .pc-auth__art { animation: pc-hx-arrive 1.3s var(--pc-hx-ease) 0.15s backwards, pc-hx-drift 8s ease-in-out infinite; }
+
+  /* Answers to what the visitor does. */
+  .pc-hx-skeleton { animation: pc-hx-breathe 1.4s ease-in-out infinite; }
+  .pc-hx-plan__price, .pc-hx-plan__renew { animation: pc-rise 0.3s ease-out; }
+  .pc-site__menu--open { animation: pc-rise 0.25s ease-out; }
+  .pc-hx-btn, .pc-site__signup, .pc-hx-search button { transition: background 0.2s, color 0.2s, transform 0.2s var(--pc-hx-ease); }
+  .pc-hx-btn:active, .pc-site__signup:active, .pc-hx-search button:active { transform: scale(0.97); }
+  .pc-hx-finder__modes button, .pc-hx-tabs button { transition: background 0.2s, color 0.2s; }
+  .pc-hx-faq summary::after { transition: rotate 0.3s var(--pc-hx-ease); }
+  .pc-hx-tld, .pc-hx-plan, .pc-publicpage .pc-tldcard { transition: border-color 0.2s, background 0.2s, box-shadow 0.3s, transform 0.3s var(--pc-hx-ease); }
+  .pc-hx-search { transition: box-shadow 0.2s; }
+
+  @media (hover: hover) {
+    .pc-hx-tld:hover, .pc-hx-plan:hover, .pc-publicpage .pc-tldcard:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(120, 52, 12, 0.13); }
+    .pc-hx-btn:hover:not(:active), .pc-site__signup:hover:not(:active) { transform: translateY(-1px); }
+    .pc-hx-reasons__icon { transition: transform 0.35s var(--pc-hx-ease); }
+    .pc-hx-reasons li:hover .pc-hx-reasons__icon { transform: translateY(-3px) rotate(-4deg); }
+  }
+  @media (hover: hover) and (min-width: 901px) {
+    .pc-site__nav a { background: linear-gradient(currentColor, currentColor) 0 calc(100% - 0.3rem) / 0 2px no-repeat; transition: background-size 0.3s var(--pc-hx-ease), color 0.2s; }
+    .pc-site__nav a:hover, .pc-site__nav a[aria-current='page'] { background-size: 100% 2px; }
+  }
+  @media (max-width: 1180px) {
+    .pc-hx-hero__comet { display: none; }
+  }
+  @media (max-width: 640px) {
+    .pc-hx-steps [data-motion='in']::after { animation-name: pc-hx-draw-down; }
+  }
+
+  /* Newer browsers only; the others show the same page without these. */
+  @supports (interpolate-size: allow-keywords) {
+    .pc-hx-faq { interpolate-size: allow-keywords; }
+    .pc-hx-faq details::details-content { block-size: 0; overflow: clip; transition: block-size 0.35s var(--pc-hx-ease), content-visibility 0.35s allow-discrete; }
+    .pc-hx-faq details[open]::details-content { block-size: auto; }
+  }
+  @supports (animation-timeline: scroll()) {
+    .pc-site__header { animation: pc-hx-lift-header linear both; animation-timeline: scroll(root); animation-range: 0 10rem; }
+    .pc-hx-hero__planet { animation: pc-hx-arrive 1.3s var(--pc-hx-ease) 0.1s backwards, pc-hx-sway 11s ease-in-out infinite, pc-hx-sink-far linear both; animation-timeline: auto, auto, scroll(root); animation-range: normal, normal, 0 45rem; }
+    .pc-hx-hero__astronaut { animation: pc-hx-arrive 1.3s var(--pc-hx-ease) 0.2s backwards, pc-hx-drift 8s ease-in-out infinite, pc-hx-sink linear both; animation-timeline: auto, auto, scroll(root); animation-range: normal, normal, 0 45rem; }
+  }
+}
+@media print {
+  [data-motion='wait'] { opacity: 1; }
 }
