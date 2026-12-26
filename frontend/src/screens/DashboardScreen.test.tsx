@@ -39,8 +39,8 @@ describe('DashboardScreen', () => {
 
     const stats = await screen.findByRole('list', { name: 'Account summary' });
     expect(within(stats).getByText('Awaiting payment').nextSibling).toHaveTextContent('2');
-    expect(within(stats).getByText('Paid orders').nextSibling).toHaveTextContent('1');
-    expect(within(stats).getByText('Domains ordered').nextSibling).toHaveTextContent('2');
+    // Domains and hosting were not read here, so nothing is said about them.
+    expect(within(stats).getAllByRole('listitem')).toHaveLength(1);
     expect(fetchImpl).toHaveBeenCalledWith('/api/v1/orders?page=1', expect.anything());
     expect(screen.queryByText(/okafordesigns/)).not.toBeInTheDocument();
     expect(screen.queryByText('Account credit')).not.toBeInTheDocument();
@@ -66,6 +66,39 @@ describe('DashboardScreen', () => {
     await screen.findByText('Nothing to pay right now.');
     expect(viewer).not.toHaveBeenCalledWith('/api/v1/account/billing', expect.anything());
     expect(screen.queryByRole('region', { name: 'Account credit' })).toBeNull();
+  });
+
+  it('lists the account\'s services and what needs the customer, the most urgent first (CD-32)', async () => {
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const far = new Date(Date.now() + 300 * 86_400_000).toISOString();
+    const own = (id: number, name: string, expires: string, more = {}) => ({ id: String(id).repeat(32), name, expires_at: expires, privacy: 'private', change: null, changeable: true, unchangeable_reason: null, ...more });
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(
+        path.startsWith('/api/v1/domains')
+          ? json(200, { domains: [own(1, 'later.com', far), own(2, 'soon.com', soon), own(3, 'held.com', far, { suspended: 'phishing' })], more: false })
+          : path.startsWith('/api/v1/hosting')
+            ? json(200, { services: [{ id: '4'.repeat(32), domain: 'late.ng', plan: 'Cloud Grow', cycle: 'annual', state: 'suspended', stopped_for: 'unpaid', paid_until: '2026-12-01T10:00:00Z' }] })
+            : json(200, { orders: [], has_more: false }),
+      ),
+    ) as unknown as typeof fetch;
+    const onMyDomains = vi.fn();
+    render(<DashboardScreen fullName="Ada Obi" onBilling={() => {}} onMyDomains={onMyDomains} onMyHosting={() => {}} mfaEnabled={false} fetchImpl={fetchImpl} />);
+
+    const todo = within(await screen.findByRole('region', { name: 'Needs your attention' }));
+    expect((await todo.findAllByRole('listitem')).map((li) => li.querySelector('strong')?.textContent)).toEqual([
+      'Hosting for late.ng is suspended',
+      'held.com is suspended',
+      'soon.com expires soon',
+      'Protect your account',
+    ]);
+    const services = within(await screen.findByRole('list', { name: 'Your services' }));
+    expect(services.getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)).toEqual(['late.ng', 'soon.com', 'later.com', 'held.com']);
+    const stats = within(screen.getByRole('list', { name: 'Account summary' }));
+    expect(stats.getByText('Domains').nextSibling).toHaveTextContent('3');
+    expect(stats.getByText('Hosting').nextSibling).toHaveTextContent('1');
+    expect(stats.getByText('Due in 30 days').nextSibling).toHaveTextContent('2');
+    await userEvent.click(services.getByRole('button', { name: 'Manage soon.com (Domain)' }));
+    expect(onMyDomains).toHaveBeenCalled();
   });
 
   it('marks staging orders handled by the simulated registrar (PV-66)', async () => {

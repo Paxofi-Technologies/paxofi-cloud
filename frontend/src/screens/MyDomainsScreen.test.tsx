@@ -59,6 +59,34 @@ describe('MyDomainsScreen (THREAT-MODEL-PROVISIONING.md PV-113 to PV-122)', () =
     expect(privacy).toBeDisabled();
   });
 
+  it('lists many domains as short lines, reads every page, and finds one by name or by what it needs', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 5 }, (_, i) => domain({ id: `f200000000000000000000000000001${i}`, name: `shop${i}.com` }));
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () => json(200, { domains: many, page: 1, more: true }),
+      'GET /api/v1/domains?page=2': () => json(200, { domains: [domain({ name: 'late.ng', suspended: 'phishing' })], page: 2, more: false }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
+
+    expect(await screen.findAllByRole('article')).toHaveLength(6);
+    expect(screen.getByText('6 of 6 domains')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Manage shop1.com' }));
+    expect(screen.getByRole('switch', { name: 'WHOIS privacy for shop1.com' })).toBeChecked();
+    // One is open at a time.
+    await user.click(screen.getByRole('button', { name: 'Manage shop2.com' }));
+    expect(screen.queryByRole('switch', { name: 'WHOIS privacy for shop1.com' })).toBeNull();
+
+    await user.type(screen.getByLabelText('Search your domains'), 'SHOP3');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await user.clear(screen.getByLabelText('Search your domains'));
+    await user.selectOptions(screen.getByLabelText('Show'), 'Needs attention');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    // What is wrong shows without opening it.
+    expect(screen.getByRole('article')).toHaveTextContent('Suspended: contact support');
+  });
+
   it('says when the present privacy is not known, and offers to make it private', async () => {
     const user = userEvent.setup();
     const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain({ privacy_known: false })], page: 1, more: false }) });

@@ -162,9 +162,23 @@ export const changeFailed = (d: OwnedDomain): boolean => d.change !== null && (d
 
 /** null when the list could not be loaded. */
 export async function fetchMyDomains(fetchImpl: typeof fetch = fetch): Promise<OwnedDomain[] | null> {
+  const domains: OwnedDomain[] = [];
+  // The server gives 50 at a time; the limit only stops an endless loop.
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const next = await fetchDomainPage(page, fetchImpl);
+    if (next === null) return null;
+    domains.push(...next.domains);
+    if (!next.more) break;
+  }
+  return domains;
+}
+
+const MAX_PAGES = 40;
+
+async function fetchDomainPage(page: number, fetchImpl: typeof fetch): Promise<{ domains: OwnedDomain[]; more: boolean } | null> {
   let response: Response;
   try {
-    response = await fetchImpl('/api/v1/domains?page=1', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+    response = await fetchImpl(`/api/v1/domains?page=${page}`, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
   } catch {
     return null;
   }
@@ -177,7 +191,7 @@ export async function fetchMyDomains(fetchImpl: typeof fetch = fetch): Promise<O
   }
   const rows = obj(data)?.domains;
   if (!Array.isArray(rows)) return null;
-  return rows.map(parseDomain).filter((d): d is OwnedDomain => d !== null);
+  return { domains: rows.map(parseDomain).filter((d): d is OwnedDomain => d !== null), more: obj(data)?.more === true };
 }
 
 /** PV-115: public is sent only with the customer's consent ticked. */

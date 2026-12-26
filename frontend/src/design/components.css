@@ -382,6 +382,19 @@
 .pc-records { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr)); gap: var(--pc-space-6); align-items: start; }
 .pc-record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pc-space-4); }
 .pc-card.pc-record > * { margin: 0; }
+/* Many records: one short line each, which opens in place. */
+.pc-records--lines { grid-template-columns: minmax(0, 1fr); gap: var(--pc-space-3); }
+.pc-card.pc-record--line { padding: var(--pc-space-4) var(--pc-space-5); }
+.pc-record--line .pc-card__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--pc-space-3); }
+.pc-record--line .pc-card__title { overflow-wrap: anywhere; }
+.pc-filter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 14rem); gap: var(--pc-space-3) var(--pc-space-4); }
+.pc-filter > p { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 560px) {
+  .pc-filter { grid-template-columns: minmax(0, 1fr); }
+  .pc-card.pc-record--line { padding: var(--pc-space-4); }
+  .pc-record--line .pc-card__actions { flex: 1 1 100%; justify-content: space-between; padding-left: calc(2.5rem + var(--pc-space-3)); }
+  .pc-record--line .pc-card__actions > :only-child { margin-left: auto; }
+}
 
 /* ---------- Credit balance ---------- */
 .pc-wallet { position: relative; overflow: hidden; padding: var(--pc-space-6); border-radius: var(--pc-radius-lg); background: linear-gradient(135deg, var(--pc-color-brand-navy), var(--pc-color-navyTint-700)); box-shadow: var(--pc-shadow-md); color: var(--pc-semantic-text-inverse); }

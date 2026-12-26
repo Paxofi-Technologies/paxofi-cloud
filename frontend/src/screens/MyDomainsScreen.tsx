@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, CreditCard, Modal, SettingList, SettingRow, Switch } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, CreditCard, Modal, SettingList, SettingRow, Switch, TextField } from '../components';
 import { GlobeIcon, ListIcon, RenewIcon, TransferIcon, UserIcon } from '../components/icons';
 import { describeWait } from '../lib/api';
 import { AUTO_RENEW_TEXT, changeAutoRenew, fetchAutoRenew, lastRunText, type AutoRenewView } from '../lib/autoRenew';
@@ -61,6 +61,15 @@ export interface MyDomainsScreenProps {
   /** Whether the role may spend account credit, which auto-renew does (PV-236, PV-238); the server refuses otherwise. */
   canAutoRenew?: boolean;
 }
+
+/** From this many domains on, each is a short line that opens, with a search box above. */
+const COMPACT_FROM = 4;
+
+type Filter = 'all' | 'active' | 'attention';
+
+/** Something the customer should look at: not simply active and settled. */
+const needsAttention = (d: OwnedDomain): boolean =>
+  renewalState(d) !== 'active' || d.suspended !== null || d.goneAtRegistrar || d.renewalOrder !== null || (d.verification !== null && d.verification.state !== 'confirmed');
 
 const label = (p: Privacy): string => (p === 'private' ? 'Private' : 'Public');
 
@@ -144,6 +153,9 @@ export function MyDomainsScreen({
   const [autoError, setAutoError] = useState<string | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [existingOpen, setExistingOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [opened, setOpened] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<TransferItem[] | null>(null);
 
   useEffect(() => {
@@ -265,6 +277,9 @@ export function MyDomainsScreen({
 
   const toPublic = asking?.to === 'public';
   const price = quote?.price ?? null;
+  const compact = (domains?.length ?? 0) >= COMPACT_FROM;
+  const wanted = search.trim().toLowerCase();
+  const listed = (domains ?? []).filter((d) => !compact || (d.name.toLowerCase().includes(wanted) && (filter === 'all' || needsAttention(d) === (filter === 'attention'))));
 
   /** One domain: its state, a line for each setting, then what can be opened for it. */
   function domainCard(d: OwnedDomain) {
@@ -277,8 +292,27 @@ export function MyDomainsScreen({
     const mayChangePrivacy = canManage && d.changeable && !changesClosed(d) && d.suspended === null;
     const isPrivate = d.privacyKnown && d.privacy === 'private';
 
+    const expanded = !compact || opened === d.id;
+
     return (
-      <Card key={d.id} as="article" className="pc-record" icon={<GlobeIcon />} title={d.name} subtitle={`${gone ? 'Expired' : 'Expires'} ${dateText(d.expiresAt)}`}>
+      <Card
+        key={d.id}
+        as="article"
+        className={`pc-record${compact ? ' pc-record--line' : ''}`}
+        icon={<GlobeIcon />}
+        title={d.name}
+        subtitle={`${gone ? 'Expired' : 'Expires'} ${dateText(d.expiresAt)}${compact && auto && !gone ? ` · Auto-renew ${auto.enabled ? 'on' : 'off'}` : ''}`}
+        actions={
+          compact && (
+            <>
+              {!expanded && <Badge tone={STATE_TONES[state]}>{RENEWAL_STATE_LABELS[state]}</Badge>}
+              <Button size="sm" variant="secondary" aria-expanded={expanded} aria-label={`${expanded ? 'Close' : 'Manage'} ${d.name}`} onClick={() => setOpened(expanded ? null : d.id)}>
+                {expanded ? 'Close' : 'Manage'}
+              </Button>
+            </>
+          )
+        }
+      >
         {/* PV-339: on abuse hold; renewal stays allowed so the domain is not lost. */}
         {d.suspended !== null && (
           <Alert tone="danger" title="Suspended: contact support">
@@ -318,129 +352,133 @@ export function MyDomainsScreen({
           </Alert>
         )}
 
-        <SettingList>
-          <SettingRow label="Status" note={stateNote(d, state)}>
-            <Badge tone={STATE_TONES[state]}>{RENEWAL_STATE_LABELS[state]}</Badge>
-          </SettingRow>
-          {auto && (auto.enabled || auto.offered) && (
-            <SettingRow label="Auto-renew" note={last ?? (auto.enabled ? 'From your account credit, 30 days before it expires.' : undefined)}>
-              {canAutoRenew ? (
-                <Switch
-                  label={`Auto-renew for ${d.name}`}
-                  checked={auto.enabled}
-                  busy={autoBusy === d.id}
-                  asks={!auto.enabled}
-                  onChange={(on) => {
-                    if (!on) {
-                      void setAuto(d, false);
-                      return;
-                    }
-                    setNotice(null);
-                    setAutoError(null);
-                    setAutoTerms(false);
-                    setAutoOn(d);
-                  }}
-                />
-              ) : (
-                <span>{auto.enabled ? 'On' : 'Off'}</span>
+        {expanded && (
+          <>
+            <SettingList>
+              <SettingRow label="Status" note={stateNote(d, state)}>
+                <Badge tone={STATE_TONES[state]}>{RENEWAL_STATE_LABELS[state]}</Badge>
+              </SettingRow>
+              {auto && (auto.enabled || auto.offered) && (
+                <SettingRow label="Auto-renew" note={last ?? (auto.enabled ? 'From your account credit, 30 days before it expires.' : undefined)}>
+                  {canAutoRenew ? (
+                    <Switch
+                      label={`Auto-renew for ${d.name}`}
+                      checked={auto.enabled}
+                      busy={autoBusy === d.id}
+                      asks={!auto.enabled}
+                      onChange={(on) => {
+                        if (!on) {
+                          void setAuto(d, false);
+                          return;
+                        }
+                        setNotice(null);
+                        setAutoError(null);
+                        setAutoTerms(false);
+                        setAutoOn(d);
+                      }}
+                    />
+                  ) : (
+                    <span>{auto.enabled ? 'On' : 'Off'}</span>
+                  )}
+                </SettingRow>
               )}
-            </SettingRow>
-          )}
-          {!gone && (lock.state !== 'unknown' || lock.pending !== null) && (
-            <SettingRow
-              label="Transfer lock"
-              note={lock.pending === 'lock' ? 'Locking…' : lock.pending === 'unlock' ? 'Unlocking…' : lock.state === 'unlocked' ? 'Unlocked, so the domain can be moved to another registrar.' : undefined}
-            >
-              {canManage ? (
-                <Switch label={`Transfer lock for ${d.name}`} checked={lock.state === 'locked'} busy={lock.pending !== null} asks onChange={() => setTransferOutFor(d)} />
-              ) : (
-                <span>{lock.state === 'locked' ? 'On' : 'Off'}</span>
+              {!gone && (lock.state !== 'unknown' || lock.pending !== null) && (
+                <SettingRow
+                  label="Transfer lock"
+                  note={lock.pending === 'lock' ? 'Locking…' : lock.pending === 'unlock' ? 'Unlocking…' : lock.state === 'unlocked' ? 'Unlocked, so the domain can be moved to another registrar.' : undefined}
+                >
+                  {canManage ? (
+                    <Switch label={`Transfer lock for ${d.name}`} checked={lock.state === 'locked'} busy={lock.pending !== null} asks onChange={() => setTransferOutFor(d)} />
+                  ) : (
+                    <span>{lock.state === 'locked' ? 'On' : 'Off'}</span>
+                  )}
+                </SettingRow>
               )}
-            </SettingRow>
-          )}
-          <SettingRow label="WHOIS privacy" note={privacyNote(d)}>
-            {mayChangePrivacy ? (
-              <Switch label={`WHOIS privacy for ${d.name}`} checked={isPrivate} busy={changeOpen(d)} asks onChange={() => open(d)} />
-            ) : d.privacyKnown ? (
-              <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
-            ) : (
-              <Badge tone="neutral">Not known</Badge>
+              <SettingRow label="WHOIS privacy" note={privacyNote(d)}>
+                {mayChangePrivacy ? (
+                  <Switch label={`WHOIS privacy for ${d.name}`} checked={isPrivate} busy={changeOpen(d)} asks onChange={() => open(d)} />
+                ) : d.privacyKnown ? (
+                  <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
+                ) : (
+                  <Badge tone="neutral">Not known</Badge>
+                )}
+              </SettingRow>
+              <SettingRow
+                label="Name servers"
+                note={
+                  nameServerChangeOpen(d.nameServers)
+                    ? 'Changing…'
+                    : (nameServerProblem(d.nameServers) ?? (d.nameServers.changeable ? undefined : 'Name server changes are not available for this domain yet'))
+                }
+              >
+                <div className="pc-setting__stack">
+                  {d.nameServers.current ? (
+                    <ul className="pc-plain-list">
+                      {d.nameServers.current.map((host) => (
+                        <li key={host}>{host}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span>Set at registration</span>
+                  )}
+                  {canManage && d.nameServers.changeable && !changesClosed(d) && d.suspended === null && (
+                    <button
+                      type="button"
+                      className="pc-link-button"
+                      aria-label={`Change name servers for ${d.name}`}
+                      disabled={nameServerChangeOpen(d.nameServers)}
+                      onClick={() => {
+                        setNotice(null);
+                        setNsFor(d);
+                      }}
+                    >
+                      Change
+                    </button>
+                  )}
+                </div>
+              </SettingRow>
+            </SettingList>
+
+            {mayRenew && renewalProminent(d) && (
+              <Button block onClick={() => openRenewal(d)}>
+                Renew
+              </Button>
             )}
-          </SettingRow>
-          <SettingRow
-            label="Name servers"
-            note={
-              nameServerChangeOpen(d.nameServers)
-                ? 'Changing…'
-                : (nameServerProblem(d.nameServers) ?? (d.nameServers.changeable ? undefined : 'Name server changes are not available for this domain yet'))
-            }
-          >
-            <div className="pc-setting__stack">
-              {d.nameServers.current ? (
-                <ul className="pc-plain-list">
-                  {d.nameServers.current.map((host) => (
-                    <li key={host}>{host}</li>
-                  ))}
-                </ul>
-              ) : (
-                <span>Set at registration</span>
-              )}
-              {canManage && d.nameServers.changeable && !changesClosed(d) && d.suspended === null && (
+            {canManage && restoreOffered(d) && d.restore.requestedAt === null && (
+              <Button variant="secondary" block disabled={restoring === d.id} onClick={() => void askRestore(d)} aria-label={`Ask us to restore ${d.name}`}>
+                Ask us to restore
+              </Button>
+            )}
+            {!gone && (
+              <div className="pc-tools">
+                <button type="button" className="pc-tool" aria-label={`DNS records for ${d.name}`} onClick={() => setDnsFor(d)}>
+                  <ListIcon /> DNS records
+                </button>
                 <button
                   type="button"
-                  className="pc-link-button"
-                  aria-label={`Change name servers for ${d.name}`}
-                  disabled={nameServerChangeOpen(d.nameServers)}
+                  className="pc-tool"
+                  aria-label={`Owner contact for ${d.name}`}
                   onClick={() => {
                     setNotice(null);
-                    setNsFor(d);
+                    setContactFor(d);
                   }}
                 >
-                  Change
+                  <UserIcon /> Owner contact
                 </button>
-              )}
-            </div>
-          </SettingRow>
-        </SettingList>
-
-        {mayRenew && renewalProminent(d) && (
-          <Button block onClick={() => openRenewal(d)}>
-            Renew
-          </Button>
-        )}
-        {canManage && restoreOffered(d) && d.restore.requestedAt === null && (
-          <Button variant="secondary" block disabled={restoring === d.id} onClick={() => void askRestore(d)} aria-label={`Ask us to restore ${d.name}`}>
-            Ask us to restore
-          </Button>
-        )}
-        {!gone && (
-          <div className="pc-tools">
-            <button type="button" className="pc-tool" aria-label={`DNS records for ${d.name}`} onClick={() => setDnsFor(d)}>
-              <ListIcon /> DNS records
-            </button>
-            <button
-              type="button"
-              className="pc-tool"
-              aria-label={`Owner contact for ${d.name}`}
-              onClick={() => {
-                setNotice(null);
-                setContactFor(d);
-              }}
-            >
-              <UserIcon /> Owner contact
-            </button>
-            <button type="button" className="pc-tool" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
-              <TransferIcon /> Transfer out
-            </button>
-            {mayRenew && !renewalProminent(d) && (
-              <button type="button" className="pc-tool" onClick={() => openRenewal(d)}>
-                <RenewIcon /> Renew early
-              </button>
+                <button type="button" className="pc-tool" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
+                  <TransferIcon /> Transfer out
+                </button>
+                {mayRenew && !renewalProminent(d) && (
+                  <button type="button" className="pc-tool" onClick={() => openRenewal(d)}>
+                    <RenewIcon /> Renew early
+                  </button>
+                )}
+              </div>
             )}
-          </div>
+            {!gone && contactChangeOpen(d.contactChange) && <p className="pc-small pc-muted">Owner contact change waiting…</p>}
+            {!gone && d.verification?.state === 'confirmed' && <p className="pc-small pc-muted">Owner email confirmed</p>}
+          </>
         )}
-        {!gone && contactChangeOpen(d.contactChange) && <p className="pc-small pc-muted">Owner contact change waiting…</p>}
-        {!gone && d.verification?.state === 'confirmed' && <p className="pc-small pc-muted">Owner email confirmed</p>}
       </Card>
     );
   }
@@ -506,7 +544,25 @@ export function MyDomainsScreen({
       {domains && domains.length > 0 && autoRenew?.credit && (
         <CreditCard wide credit={money(autoRenew.credit.amount, autoRenew.credit.currency)} />
       )}
-      {domains && domains.length > 0 && <div className="pc-records">{domains.map(domainCard)}</div>}
+      {compact && (
+        <div className="pc-filter" role="search">
+          <TextField label="Search your domains" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="pc-field">
+            <label className="pc-field__label" htmlFor="domain-filter">
+              Show
+            </label>
+            <select id="domain-filter" className="pc-input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+              <option value="all">All domains</option>
+              <option value="active">Active</option>
+              <option value="attention">Needs attention</option>
+            </select>
+          </div>
+          <p className="pc-small pc-muted" role="status">
+            {listed.length} of {domains?.length} domains
+          </p>
+        </div>
+      )}
+      {listed.length > 0 && <div className={compact ? 'pc-records pc-records--lines' : 'pc-records'}>{listed.map(domainCard)}</div>}
 
       <Modal
         open={asking !== null}

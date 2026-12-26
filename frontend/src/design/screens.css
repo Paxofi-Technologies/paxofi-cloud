@@ -379,3 +379,21 @@
 .pc-lines > li { padding: var(--pc-space-3) 0; border-top: 1px solid var(--pc-semantic-border-default); }
 .pc-lines > li:last-child { padding-bottom: 0; }
 .pc-lines p { margin: var(--pc-space-1) 0 0; }
+/* ---------- Dashboard: what needs the customer, and their services ---------- */
+.pc-todo, .pc-service { display: flex; align-items: center; gap: var(--pc-space-4); }
+.pc-lines > :is(.pc-todo, .pc-service):last-child { padding-bottom: var(--pc-space-3); }
+.pc-todo__text, .pc-service__name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.pc-todo__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--pc-semantic-feedback-warningText); }
+.pc-todo__dot--danger { background: var(--pc-semantic-feedback-dangerText); }
+.pc-service__icon { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--pc-radius-md); background: var(--pc-semantic-surface-page); color: var(--pc-semantic-text-primary); }
+.pc-service__icon svg { width: 1.125rem; height: 1.125rem; }
+@media (max-width: 560px) {
+  /* The name has the full line; the state and the button go under it. */
+  .pc-todo, .pc-service { flex-wrap: wrap; row-gap: var(--pc-space-3); }
+  .pc-todo { align-items: baseline; }
+  .pc-todo__text { flex-basis: calc(100% - 0.625rem - var(--pc-space-4)); }
+  .pc-service__name { flex-basis: calc(100% - 2.5rem - var(--pc-space-4)); }
+  .pc-todo > .pc-button { margin-left: calc(0.625rem + var(--pc-space-4)); }
+  .pc-service > .pc-badge { margin-left: calc(2.5rem + var(--pc-space-4)); }
+  .pc-service > .pc-button { margin-left: auto; }
+}

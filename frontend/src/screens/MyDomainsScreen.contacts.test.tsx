@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { checkContact, emptyContact, parseContactPage } from '../lib/domainContacts';
@@ -217,6 +217,8 @@ describe('domainContacts helpers', () => {
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
     const row = async (name: string) => (await screen.findByText(name)).closest('article') as HTMLElement;
 
+    // Five domains are short lines: what needs the customer shows at once, the rest once opened.
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage one.com' }));
     expect(await row('one.com')).toHaveTextContent('Owner email confirmed');
     expect(await row('two.com')).toHaveTextContent('Confirm owner email');
     expect(await row('two.com')).toHaveTextContent(/Click it by .*5.*Jan.*2027/);
