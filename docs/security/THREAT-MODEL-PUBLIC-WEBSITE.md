@@ -104,3 +104,4 @@ Boundaries:
 | 2026-12-22 | Version 2026-12-22: Privacy Policy section 5, registrant details sent outside Nigeria (provisioning PV-356). Draft notice back on until counsel approves it and the CEO records that approval | Claude (security engineering) |
 | 2026-12-23 | Counsel's approval of version 2026-12-22 confirmed by the CEO in chat (recorded on PR #305); draft notice removed | Claude (security engineering) |
 | 2026-12-26 | Version 2026-12-26: Privacy Policy section 5, the customer's agreement, ICANN and data escrow, United Kingdom for DomainNameAPI (provisioning PV-384). Draft notice back on until counsel approves it and the CEO records that approval | Claude (security engineering) |
+| 2026-12-26 | Counsel's approval of version 2026-12-26 confirmed by the CEO in chat and recorded on the pull request; draft notice removed | Claude (security engineering) |
