@@ -65,6 +65,24 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
     expect(within(dialog).getByText(/Sending your latest changes/)).toBeInTheDocument();
   });
 
+  it('names the column of every value in both tables, for the stacked view on small screens', async () => {
+    const user = userEvent.setup();
+    render(
+      <MyDomainsScreen
+        csrfToken="csrf-1"
+        fetchImpl={server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [DOMAIN] }), [ZONE_PATH]: () => json(200, zone([WWW])) })}
+      />,
+    );
+    const labels = (root: HTMLElement) => within(root).getAllByRole('cell').map((cell) => cell.getAttribute('data-label'));
+    const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
+    expect(labels(row)).toEqual([null, 'Expires', 'Renewal', 'Name servers', 'WHOIS privacy', null]);
+
+    const dialog = await openDns(user);
+    const record = (await within(dialog).findByText('www.example.com')).closest('tr') as HTMLElement;
+    expect(labels(record)).toEqual([null, 'Type', 'Value', 'TTL', null]);
+    expect(within(dialog).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Type', 'Value', 'TTL', 'Change']);
+  });
+
   it('edits and deletes a record by its id', async () => {
     const user = userEvent.setup();
     const posted: [string, unknown][] = [];
