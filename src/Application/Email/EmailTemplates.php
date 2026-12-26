@@ -1442,10 +1442,13 @@ final readonly class EmailTemplates
     {
         $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
         $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $topUp = str_starts_with($invoice, 'PXT-');
         $reference = self::paymentReference($parameters['reference'] ?? '');
         $link = $this->appUrl . '/billing';
-        $lead = "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
+        $lead = $topUp
+            ? "We received a payment of {$paid} (reference {$reference}) to add funds to your account ({$invoice}), but it should have been {$expected}, so we have not added it to your credit yet."
+            : "We received a payment of {$paid} (reference {$reference}) for invoice {$invoice}, but the invoice is for {$expected}, so we could not mark it as paid.";
         $footer = 'Your money is safe. Our billing team will contact you to apply or refund it; you can also contact support and quote the reference above.';
         $text = <<<TXT
             Hi {$name},
@@ -1481,27 +1484,31 @@ final readonly class EmailTemplates
         if ($this->adminUrl === null) {
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $topUp = str_starts_with($invoice, 'PXT-');
         $what = match ($parameters['kind'] ?? '') {
             'credited' => 'was credited to the customer\'s account because the invoice was no longer unpaid (already paid, expired or cancelled). The customer was told they can ask for a refund.',
-            'mismatch' => 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
+            'mismatch' => $topUp
+                ? 'to add funds did not match the amount or currency asked for, so no credit was added and the money is in unallocated receipts. Contact the customer to apply or refund it.'
+                : 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
             default => throw new \InvalidArgumentException('Unknown payment review kind.'),
         };
         $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
         $paid = self::money($parameters['paid_minor'] ?? '', $parameters['paid_currency'] ?? '');
         $expected = self::money($parameters['expected_minor'] ?? '', $parameters['expected_currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
         $reference = self::paymentReference($parameters['reference'] ?? '');
         $link = $this->adminUrl . '/audit-log';
+        $subject = $topUp ? 'Top-up' : 'Invoice';
         $lead = "A {$gateway} payment {$what}";
         $text = <<<TXT
             Hi {$name},
 
             {$lead}
 
-            Invoice: {$invoice}
+            {$subject}: {$invoice}
             Reference: {$reference}
             Received: {$paid}
-            Invoice amount: {$expected}
+            {$subject} amount: {$expected}
 
             {$link}
 
@@ -1515,7 +1522,7 @@ final readonly class EmailTemplates
             'Open the audit log',
             $link,
             'Search the audit log for the reference to see the payment events.',
-            ['Invoice' => $invoice, 'Reference' => $reference, 'Received' => $paid, 'Invoice amount' => $expected],
+            [$subject => $invoice, 'Reference' => $reference, 'Received' => $paid, $subject . ' amount' => $expected],
         ), self::BILLING_PAYMENT_REVIEW, $key);
     }
 
@@ -1741,6 +1748,12 @@ final readonly class EmailTemplates
         }
 
         return $value;
+    }
+
+    /** What a payment was for: an invoice (PXC) or a top-up of account credit (PXT). */
+    private static function paidNumber(string $value): string
+    {
+        return preg_match('/^PXT-[0-9]{4}-[0-9]{6,12}$/D', $value) === 1 ? $value : self::invoiceNumber($value);
     }
 
     private static function paymentReference(string $value): string

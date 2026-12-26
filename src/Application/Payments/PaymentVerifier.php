@@ -117,7 +117,11 @@ final readonly class PaymentVerifier
             return;
         }
         $this->audit->record(
-            $result === 'applied' ? AuditEventType::PAYMENT_SUCCEEDED : AuditEventType::PAYMENT_CREDITED,
+            match ($result) {
+                'applied' => AuditEventType::PAYMENT_SUCCEEDED,
+                'credited' => AuditEventType::PAYMENT_CREDITED,
+                'topped_up' => AuditEventType::PAYMENT_TOPPED_UP,
+            },
             AuditEvent::SUCCESS,
             ClientContext::ip('0.0.0.0'),
             accountId: $attempt->accountId,

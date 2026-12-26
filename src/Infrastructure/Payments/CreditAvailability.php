@@ -31,18 +31,24 @@ final readonly class CreditAvailability
         }
     }
 
+    /** The account's credit as the ledger has it (credit-normal), before refunds on their way out. */
+    public function ledger(string $accountId, Currency $currency): int
+    {
+        return Row::int($this->repository->fetchAll(
+            'SELECT COALESCE(SUM(l.credit_minor), 0) - COALESCE(SUM(l.debit_minor), 0) AS credit
+             FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+             WHERE l.account_code = :code AND l.customer_account_id = :account AND e.currency = :currency',
+            ['code' => LedgerAccount::CustomerCredit->value, 'account' => $accountId, 'currency' => $currency->value],
+        )[0] ?? [], 'credit');
+    }
+
     /**
      * AR-2: credit in the ledger (credit-normal) less gateway refunds that
      * will take credit when they pay out; `$exceptRefundId` leaves one out.
      */
     public function available(string $accountId, Currency $currency, ?string $exceptRefundId = null): int
     {
-        $credit = Row::int($this->repository->fetchAll(
-            'SELECT COALESCE(SUM(l.credit_minor), 0) - COALESCE(SUM(l.debit_minor), 0) AS credit
-             FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-             WHERE l.account_code = :code AND l.customer_account_id = :account AND e.currency = :currency',
-            ['code' => LedgerAccount::CustomerCredit->value, 'account' => $accountId, 'currency' => $currency->value],
-        )[0] ?? [], 'credit');
+        $credit = $this->ledger($accountId, $currency);
         // The prefix is a SQL literal, not a bound value: a bound utf8mb4 string cannot be joined to the ascii attempt id (MySQL error 1267).
         $held = Row::int($this->repository->fetchAll(
             'SELECT COALESCE(SUM(r.amount_minor), 0) AS held FROM refunds r

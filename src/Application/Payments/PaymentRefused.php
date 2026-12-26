@@ -21,6 +21,12 @@ final class PaymentRefused extends \RuntimeException
     public const string ORDER_NOT_FOUND = 'order_not_found';
     public const string NOT_CANCELLABLE = 'order_not_cancellable';
     public const string PAYMENT_IN_PROGRESS = 'payment_in_progress';
+    // Adding funds to account credit (TF-2, TF-3, TF-12).
+    public const string ADD_FUNDS_OFF = 'add_funds_off';
+    public const string TOP_UP_AMOUNT = 'top_up_amount';
+    public const string CREDIT_LIMIT = 'credit_limit';
+    public const string BILLING_DETAILS = 'billing_details_required';
+    public const string EMAIL_UNCONFIRMED = 'email_unconfirmed';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

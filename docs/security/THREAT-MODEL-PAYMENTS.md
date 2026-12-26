@@ -271,6 +271,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-15 | Section 16 (paying a renewal from account credit, AR-1 to AR-5, PT-84, PT-85), written before the code. The first path that spends credit; gateway refunds of credited money are limited to the available credit under the account row lock. | Claude (security engineering) |
 | 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
 | 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-13, R-14), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
+| 2026-12-26 | Section 18 approved by the CEO with the three points in 18.5; step 1 built (18.6): the top-up record, its payment, the ledger entry, the limits and the switch. Changed while building: a top-up has no state of its own, it is read from its one payment. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -462,7 +463,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 
 ## 18. Adding funds to account credit (CEO request 26 Dec 2026)
 
-**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Nothing here is built yet.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Step 1 of 18.4 is built (18.6); the switch stays off until all four steps are.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
 
 ### 18.1 Design decisions
 
@@ -515,3 +516,13 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 1. The limits in TF-3.
 2. Unspent added money can be refunded to the same card or bank account (TF-10), not only kept as credit.
 3. The customer pays the gateway's processing fee on a top-up, by the same setting as invoices (TF-7).
+
+### 18.6 As built
+
+**Step 1 (26 Dec 2026).** Migration 0089: `credit_topups`, `payment_attempts.topup_id` (unique) with a CHECK that an attempt has exactly one of invoice and top-up, the `topup` number series and the ledger kind `credit_topup`. `GET /api/v1/credit/top-ups/options` and `POST /api/v1/credit/top-ups` (`payments.make`); the payment is then followed at `/api/v1/payments/detail` like any other.
+
+- **State (TF-4).** A top-up has one payment attempt, and its state is that attempt's. The row itself is written once (runtime grant: SELECT and INSERT only), so the top-up and its payment can never disagree and nothing can change an amount later.
+- **Limits (TF-3).** "Per day" is the last 24 hours and counts top-ups that are open, paid or held for staff; the hourly limit counts every start, also failed ones (PT-92). The ceiling counts the ledger credit before refunds on their way out.
+- **Dollars.** No gateway collects US dollars yet (`Gateway::collects`), so a dollar account can add nothing until one does; the dollar limits are in place.
+- **Different amount.** The customer and Billing get the existing mismatch emails, worded for a top-up. No credit is added.
+- **Until step 4** the staff refund and outside-refund screens answer "not found" for a top-up's payment reference. A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it comes with the emails of step 2.

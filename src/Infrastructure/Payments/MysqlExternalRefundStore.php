@@ -150,7 +150,7 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
     public function requestCheck(string $reference, \DateTimeImmutable $now): array
     {
         $attempt = $this->repository->fetchAll(
-            'SELECT id, account_id, state, gateway_transaction_id FROM payment_attempts WHERE reference = :reference',
+            'SELECT id, account_id, state, gateway_transaction_id FROM payment_attempts WHERE reference = :reference AND invoice_id IS NOT NULL',
             ['reference' => $reference],
         )[0] ?? null;
         if ($attempt === null) {

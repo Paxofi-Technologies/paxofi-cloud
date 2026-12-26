@@ -122,6 +122,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
             'currency' => $a['attempt']->amount->currency->value,
             'invoice_number' => $number,
             'order_id' => $order,
+            'topup_number' => null,
             'checkout_url' => $a['state'] === 'pending' ? $a['url'] : null,
             'failure_reason' => $a['reason'],
             'created_at' => $a['attempt']->createdAt->format(\DATE_ATOM),

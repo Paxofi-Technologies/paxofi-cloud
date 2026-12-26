@@ -17,7 +17,7 @@ use PaxofiCloud\Domain\Payments\PaymentAttemptState;
  * read is scoped by account in the query; state changes are conditional on
  * the current state, so a second worker or a replay changes nothing.
  *
- * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, fee: int, currency: string, invoice_number: string, order_id: string, checkout_url: ?string, failure_reason: ?string, created_at: string}
+ * @phpstan-type AttemptRow array{id: string, reference: string, gateway: string, state: string, amount: int, fee: int, currency: string, invoice_number: ?string, order_id: ?string, topup_number: ?string, checkout_url: ?string, failure_reason: ?string, created_at: string}
  */
 interface PaymentAttemptStore
 {
@@ -99,9 +99,10 @@ interface PaymentAttemptStore
      * fee and time. If its invoice is still unpaid, the invoice and order
      * become paid and the payment is posted against the receivable;
      * otherwise the money goes to the customer's credit (PY-12). The fee is
-     * posted when the gateway reported one in the same currency.
+     * posted when the gateway reported one in the same currency. An attempt for
+     * a top-up adds its amount, less the processing fee, to the credit (TF-5, TF-6).
      *
-     * @return 'applied'|'credited'|null null when the attempt was already settled
+     * @return 'applied'|'credited'|'topped_up'|null null when the attempt was already settled
      */
     public function recordSuccess(string $attemptId, GatewayVerification $verification, \DateTimeImmutable $now): ?string;
 
@@ -113,7 +114,7 @@ interface PaymentAttemptStore
     public function recordMismatch(string $attemptId, GatewayVerification $verification, \DateTimeImmutable $now): bool;
 
     /**
-     * For the PY-12 payment emails (PT-25): the invoice's number and the
+     * For the PY-12 payment emails (PT-25): the invoice's or top-up's number and the
      * account owner's address and name. The address is null when the owner
      * is not an active identity, so no email goes to a suspended or
      * unverified one. Null when the attempt does not exist.
