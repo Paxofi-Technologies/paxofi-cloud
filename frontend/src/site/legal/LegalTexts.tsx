@@ -39,37 +39,68 @@ export function TermsPage() {
           releases it.
         </p>
       </Section>
-      <Section title="4. Prices and payment">
+      <Section title="4. Web hosting">
+        <p>
+          Each hosting plan has limits, such as storage, traffic, mailboxes, databases and processing power. They are shown before you order. You are
+          responsible for what you put on your hosting. We make backups, but they are for emergencies and we cannot promise that every file can be restored,
+          so keep your own copy.
+        </p>
+        <p>
+          You pay for each period in advance, monthly or yearly. We email you a renewal invoice 14 days before the period ends, at the renewal price then in
+          force, and we send reminders. You can turn renewal off in your account at any time before the period ends. The hosting then ends on that day and
+          nothing more is charged.
+        </p>
+        <p>If a renewal is not paid:</p>
+        <ul>
+          <li>
+            <strong>3 days after the due date</strong> we may suspend the hosting. The website and mailboxes stop working, but nothing is deleted. Once you
+            pay, we bring it back, normally within minutes, and add the days it was suspended to your new period.
+          </li>
+          <li>
+            <strong>30 days after the due date</strong> the hosting ends and the invoice can no longer be paid. We keep the files for at least 14 more days.
+            After that we may delete them for good, including mailboxes, databases and backups.
+          </li>
+        </ul>
+        <p>
+          The same 14 days apply when you turn renewal off. Contact us within that time if you need a copy of your files. Hosting suspended for another reason,
+          such as breaking our <a href="/legal/acceptable-use">Acceptable Use Policy</a>, does not come back when an invoice is paid.
+        </p>
+        <p>
+          <strong>Virtual and dedicated servers.</strong> Where we offer these, no extra days apply: a server whose renewal is not paid is suspended on the due
+          date.
+        </p>
+      </Section>
+      <Section title="5. Prices and payment">
         <p>
           Prices are shown in naira and US dollars. Checkout shows the final amount, including VAT, before you pay. Payments are taken by our payment providers;
           we never see or store your full card number. An order is processed once payment is confirmed.
         </p>
       </Section>
-      <Section title="5. Refunds">
+      <Section title="6. Refunds">
         <p>
           Refunds follow our <a href="/legal/refunds">Refund Policy</a>.
         </p>
       </Section>
-      <Section title="6. Acceptable use">
+      <Section title="7. Acceptable use">
         <p>
           You must follow our <a href="/legal/acceptable-use">Acceptable Use Policy</a>. We may suspend a service that breaks it, or that a registry, registrar
           or court requires us to act on.
         </p>
       </Section>
-      <Section title="7. Availability and liability">
+      <Section title="8. Availability and liability">
         <p>
           We work to keep PaxofiCloud available and secure, but we depend on registries, registrars and other providers and cannot promise the service will
           never be interrupted. To the extent the law allows, our liability for any claim is limited to the amount you paid us for the service concerned in the
           twelve months before the claim. Nothing in these terms limits rights you have under Nigerian consumer protection law.
         </p>
       </Section>
-      <Section title="8. Ending your account">
+      <Section title="9. Ending your account">
         <p>
           You may stop using PaxofiCloud at any time. Domains you hold stay registered until they expire; you can transfer them away first. We may close an
           account that breaks these terms, after telling you why where the law allows.
         </p>
       </Section>
-      <Section title="9. Changes and law">
+      <Section title="10. Changes and law">
         <p>
           When we change these terms we show the new version here with its date, and ask you to accept it where the change matters to you. These terms are
           governed by the laws of the Federal Republic of Nigeria.
@@ -215,6 +246,17 @@ export function RefundsPage() {
           the spelling of a name before you pay.
         </p>
       </Section>
+      <Section title="Web hosting">
+        <p>
+          If you cancel within 7 days of your first purchase of a hosting plan, we refund what you paid for the hosting in full, including VAT. Contact us
+          within those 7 days to ask for it. A domain bought in the same order is not included.
+        </p>
+        <p>
+          After that, and for renewals, payments for hosting are not refundable, even if you stop using it, turn renewal off or let it end before the period
+          is over. If you move to a smaller plan, the price difference for the time left goes to your account credit. We do not refund hosting that we
+          suspended or ended because it broke our <a href="/legal/acceptable-use">Acceptable Use Policy</a>.
+        </p>
+      </Section>
       <Section title="Payments made in error">
         <p>
           If you paid twice or paid without an order being placed, contact us with the payment reference. After checking, we refund it to the original payment
@@ -225,6 +267,12 @@ export function RefundsPage() {
         <p>
           Refunds are sent as soon as they are approved. Your bank or card issuer may take several working days to show them. Your Billing page shows each
           refund and its status.
+        </p>
+      </Section>
+      <Section title="Your legal rights">
+        <p>
+          Nothing in this policy limits rights you have under Nigerian consumer protection law, for example when a service is not what you paid for or when we
+          made a mistake.
         </p>
       </Section>
     </LegalPage>

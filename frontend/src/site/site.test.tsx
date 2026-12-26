@@ -19,16 +19,27 @@ function calls(fetchImpl: ReturnType<typeof vi.fn>): string[] {
 
 afterEach(() => window.localStorage.clear());
 
+describe('web hosting in the legal texts (hosting HO-58)', () => {
+  it('names the days on which unpaid hosting is suspended and ends, and the refund window', () => {
+    const { container, unmount } = render(<App path="/legal/terms" navigate={vi.fn()} />);
+    const terms = container.textContent ?? '';
+    for (const text of ['3 days after the due date', '30 days after the due date', 'at least 14 more days', 'suspended on the due date']) expect(terms.replace(/\s+/g, ' ')).toContain(text);
+    unmount();
+    render(<App path="/legal/refunds" navigate={vi.fn()} />);
+    expect(screen.getByText(/cancel within 7 days of your first purchase of a hosting plan/)).toBeInTheDocument();
+  });
+});
+
 describe('public pages need no session (PW-4)', () => {
-  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and no draft notice once approved', (path, title) => {
+  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and the draft notice until it is approved', (path, title) => {
     const fetchImpl = vi.fn();
     render(<App path={path} fetchImpl={fetchImpl as unknown as typeof fetch} navigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: counsel approved version 2026-12-26 (CEO, 26 Dec 2026), so no page says it is a draft.
-    expect(LEGAL_TEXT_APPROVED).toBe(true);
-    expect(screen.queryByText(/Draft: under legal review/)).toBeNull();
+    // PW-8: no lawyer has reviewed version 2026-12-27 yet, so every page says it is a draft.
+    expect(LEGAL_TEXT_APPROVED).toBe(false);
+    expect(screen.getByText(/Draft: under legal review/)).toBeInTheDocument();
     expect(fetchImpl).not.toHaveBeenCalled();
     // Every page links to every legal page and the security contact.
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });
@@ -136,7 +147,7 @@ describe('inner public pages', () => {
   it('lists every section of a legal page, each linking to it', () => {
     const { container } = render(<App path="/legal/terms" navigate={vi.fn()} />);
     const links = within(screen.getByRole('navigation', { name: 'On this page' })).getAllByRole('link');
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(10);
     for (const link of links) {
       const section = container.querySelector(link.getAttribute('href') ?? '');
       expect(section?.querySelector('h2')?.textContent).toBe(link.textContent);
