@@ -6,7 +6,7 @@
 | Method | STRIDE per element of the data-flow diagram |
 | Requirements | CRT-004, HST-001, HST-002, HST-003, HST-006, HST-007, HST-008, SSL-001, SSL-002 (Sprint 6); HST-004, HST-005 (Sprint 8) and HST-009 (Sprint 9) are designed here where they shape the data |
 | Standard | OWASP ASVS 5.0 — Level 2; **Level 3** for the WHM token |
-| Status | Written **before** its code (26 Dec 2026). Not built. Waits for the CEO's approval. |
+| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Part 1 is built; the rest is not. |
 
 Facts about WHM come from cPanel's own reference (api.docs.cpanel.net, API version 11.140, read
 26 Dec 2026). What the reference does not say is listed in §7 and must be tried on a real server.
@@ -60,6 +60,8 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-4 | **Only our own server names.** The worker talks only to `whm.<server>` where the server's name ends in one suffix fixed in the deploy settings. So a stolen staff session cannot add a server that collects the token. The reference allows port 443 through that service name, so `ProviderHttpClient` keeps all its rules: https, verified certificate, public address, no redirects, no unusual port. |
 | HO-5 | **The token.** One token per server, entered in API providers, sealed and encrypted like every provider credential. It belongs to a reseller user, never `root`; has only the privileges the built calls need; is limited to our fixed outbound IPv4 (`whitelist_ip`); and has an expiry date that staff are warned about. The privilege to delete accounts (`kill-acct`) is not granted until termination is built, and is then a separate token. |
 | HO-6 | **Switches.** New `hosting.writes` (create, change, suspend) follows the operating switches model: off by default, two people to turn on, one to turn off, under a deploy ceiling. Staging uses a **simulated server** that keeps accounts in our database, so everything can be built and shown before a cPanel licence is bought. |
+
+| HO-26 | **As built in part 1.** A plan is saved whole: every billing period offered has first-term and renewal prices in both currencies and a cost, all above zero. A changed amount adds a row from now; nothing is overwritten, and a period no longer sold is marked, not deleted. A form opened before someone else's change is refused. **Active is not public:** `PublicCatalogue` leaves hosting out until part 7. Servers need `provider_credentials.manage` (plans need `catalogue.manage`), because a server receives a token. A new server starts with no new accounts; opening it needs a reading under 30 minutes old and the package of every active plan. A server's host name never changes and servers are never deleted. Staff get 10 code tries per 15 minutes on these pages, not 5, because setting up a few plans takes more than 5 saves. The simulated server answers readings only; it keeps accounts from part 3, and `hosting.writes` comes with the first write call there. Production has no reader yet, so no server can be opened there. |
 
 ### 4.2 Ordering
 
@@ -118,12 +120,13 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | H-12 | T | HTML in a server answer runs in the staff console | HO-15 | Raw output is dropped at the adapter |
 | H-13 | E | A customer escapes to the server and reaches our platform | HO-24 | Checked at set-up; no key of ours on the server |
 | H-14 | T | Creating hosting overwrites the customer's DNS | HO-15, HO-21 | Existing records unchanged without consent |
+| H-15 | T | A half-priced plan, or a price typed as 0, is sold | HO-26 | `HostingAdminTest`: each missing or zero amount refused, nothing saved |
 
 ## 6. Build order
 
 | Part | What | Needs a real server |
 |---|---|---|
-| 1 | Plans, prices and servers in the admin site; simulated server | No |
+| 1 (built) | Plans, prices and servers in the admin site; simulated server | No |
 | 2 | Hosting plan with a domain at checkout; proof for outside domains | No |
 | 3 | Create the account; My hosting; open cPanel; mailboxes | No |
 | 4 | Usage, certificate status, DNS hints | No |
@@ -151,4 +154,5 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 
 | Date | Change |
 |---|---|
-| 26 Dec 2026 | First version, before any code. Waits for the CEO's approval. |
+| 26 Dec 2026 | First version, before any code. Approved by the CEO in chat the same day. |
+| 26 Dec 2026 | Part 1 built: HO-26, H-15. |

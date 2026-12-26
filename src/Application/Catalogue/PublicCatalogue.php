@@ -12,6 +12,7 @@ use PaxofiCloud\Domain\Catalogue\OptionChoice;
 use PaxofiCloud\Domain\Catalogue\OptionDefinition;
 use PaxofiCloud\Domain\Catalogue\OptionKind;
 use PaxofiCloud\Domain\Catalogue\PlanDefinition;
+use PaxofiCloud\Domain\Catalogue\ProductKind;
 use PaxofiCloud\Domain\Money\Currency;
 
 /**
@@ -32,6 +33,10 @@ final readonly class PublicCatalogue
         $now = $this->clock->now();
         $products = [];
         foreach ($this->store->products() as $product) {
+            // THREAT-MODEL-HOSTING.md §1: hosting is not offered before it can be renewed and suspended (build part 7).
+            if ($product->kind === ProductKind::Hosting) {
+                continue;
+            }
             $plans = [];
             foreach ($product->plans as $plan) {
                 if ($plan->isForSale($now)) {

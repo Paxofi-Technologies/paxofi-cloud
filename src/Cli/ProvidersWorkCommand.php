@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
@@ -58,6 +59,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): ServiceCheckWorker)|null $serviceCheck Service status Check now (SS-7), a few services a loop
      * @param (\Closure(): ServiceDownAlerts)|null $serviceAlerts down and recovery emails (SS-9 to SS-13), at most once a minute
      * @param (\Closure(): NameServerChecks)|null $nameServers checks of ns1 to ns3 (SS-14), once a minute
+     * @param (\Closure(): HostingServerReadings)|null $hostingReadings how full each hosting server is (THREAT-MODEL-HOSTING.md HO-2), one server a minute at most
      */
     public function __construct(
         private \Closure $intake,
@@ -74,6 +76,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $serviceCheck = null,
         private ?\Closure $serviceAlerts = null,
         private ?\Closure $nameServers = null,
+        private ?\Closure $hostingReadings = null,
     ) {
     }
 
@@ -117,6 +120,8 @@ final readonly class ProvidersWorkCommand implements Command
         $nextSelfTest = 0;
         $nameServerChecks = null;
         $nextNameServerCheck = 0;
+        $serverReadings = null;
+        $nextServerReading = 0;
         do {
             $handled = $intake->runOnce();
             if ($this->registrarCheck !== null && !$once) {
@@ -174,6 +179,16 @@ final readonly class ProvidersWorkCommand implements Command
                     $this->console->error('DNS server check is not configured: ' . $e->getMessage());
                 } catch (\Throwable $e) {
                     $this->console->error('DNS server check failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingReadings !== null && !$once && time() >= $nextServerReading) {
+                $nextServerReading = time() + self::SCHEDULE_CHECK_SECONDS;
+                try {
+                    $serverReadings ??= ($this->hostingReadings)();
+                    $serverReadings->runOnce();
+                } catch (\Throwable $e) {
+                    // The last reading goes stale after 30 minutes and the server takes no new accounts (HO-3).
+                    $this->console->error('Hosting server reading failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

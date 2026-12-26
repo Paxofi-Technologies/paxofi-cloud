@@ -143,6 +143,8 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS domain_cost_snapshots');
         $pdo->exec('DROP TABLE IF EXISTS fx_rate_values');
         $pdo->exec('DROP TABLE IF EXISTS fx_rate_sets');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_server_packages');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_servers');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_option_prices');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_option_choices');
         $pdo->exec('DROP TABLE IF EXISTS catalogue_plan_options');
