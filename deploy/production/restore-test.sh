@@ -71,7 +71,18 @@ app() {
     -e DB_USERNAME=paxoficloud -e DB_PASSWORD="$owner_pw" -e REDIS_HOST="$tag-redis" -e REDIS_PORT=6379 \
     "$php_image" php bin/paxoficloud "$@"
 }
-app migrate:status || fail "migrate:status failed on the restored database"
+# Exit 2 means the backup is older than this release: apply the newer
+# migrations to the throwaway copy, as a real restore would. Any other failure
+# (a changed or missing migration) is a failed drill.
+status=0
+app migrate:status || status=$?
+if [ "$status" -eq 2 ]; then
+  echo "== the backup is older than this release: applying the newer migrations"
+  app migrate || fail "the newer migrations did not apply to the restored database"
+  status=0
+  app migrate:status || status=$?
+fi
+[ "$status" -eq 0 ] || fail "migrate:status failed on the restored database"
 app audit:verify || fail "the audit chain of the restored database is broken"
 app ledger:verify || fail "the ledger of the restored database is inconsistent"
 
