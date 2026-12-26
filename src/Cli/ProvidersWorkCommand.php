@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Cli;
 
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
+use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
@@ -46,6 +47,7 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 final readonly class ProvidersWorkCommand implements Command
 {
     private const int SCHEDULE_CHECK_SECONDS = 60;
+    private const int ACCOUNT_READING_SECONDS = 10;
     private const int FX_MAX_AGE_HOURS = 20;
 
     /**
@@ -65,6 +67,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingServerReadings)|null $hostingReadings how full each hosting server is (THREAT-MODEL-HOSTING.md HO-2), one server a minute at most
      * @param (\Closure(): HostingDomainProofWorker)|null $hostingProofs customers' "Check now" for a domain held elsewhere (HO-8), every loop
      * @param (\Closure(): HostingOpenWorker)|null $hostingOpens customers' "Open cPanel" (HO-16), every loop
+     * @param (\Closure(): HostingAccountReadings)|null $hostingAccounts usage, DNS and certificate of hosting accounts (HO-19 to HO-21), one account every 10 seconds at most
      * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      */
     public function __construct(
@@ -85,6 +88,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingReadings = null,
         private ?\Closure $hostingProofs = null,
         private ?\Closure $hostingOpens = null,
+        private ?\Closure $hostingAccounts = null,
         private ?\Closure $existingDomains = null,
     ) {
     }
@@ -133,6 +137,8 @@ final readonly class ProvidersWorkCommand implements Command
         $nextServerReading = 0;
         $proofs = null;
         $opens = null;
+        $accountReadings = null;
+        $nextAccountReading = 0;
         $existing = null;
         do {
             $handled = $intake->runOnce();
@@ -219,6 +225,17 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The page gives up after a minute and offers the button again (HO-16).
                     $this->console->error('Opening hosting failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {
+                // Not counted as work: it is background reading and must not hold up customers' answers.
+                $nextAccountReading = time() + self::ACCOUNT_READING_SECONDS;
+                try {
+                    $accountReadings ??= ($this->hostingAccounts)();
+                    $accountReadings->runOnce();
+                } catch (\Throwable $e) {
+                    // The page keeps the last reading and its time (HO-36). Names are never logged.
+                    $this->console->error('Hosting account reading failed: ' . $e::class);
                 }
             }
             if ($this->existingDomains !== null && !$once) {

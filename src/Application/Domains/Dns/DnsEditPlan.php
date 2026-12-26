@@ -51,6 +51,12 @@ final readonly class DnsEditPlan
         return null;
     }
 
+    /** Whether the domain's visitors read this zone and it can be changed now: it uses our name servers (THREAT-MODEL-HOSTING.md HO-38). */
+    public static function answersFor(OwnedDomain $domain, \DateTimeImmutable $now): bool
+    {
+        return self::unavailable($domain, $now) === null && ($domain->nameServers === null || OurNameServers::anyIn($domain->nameServers));
+    }
+
     /** @param list<ZoneRecord> $existing every record of the domain's zone */
     public static function decide(OwnedDomain $domain, array $existing, DnsEdit $edit, int $maxRecords): self
     {

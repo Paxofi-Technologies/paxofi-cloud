@@ -1,5 +1,6 @@
 import { describeWait, postJson, type ApiResult } from './api';
 import { readCart, type CartResult } from './cart';
+import { parseSite, parseUsage, type HostingSite, type HostingUsage } from './hostingSite';
 
 /** Choosing a hosting plan (THREAT-MODEL-HOSTING.md HO-7, HO-8). Prices are shown, never sent. */
 export type Cycle = 'monthly' | 'annual' | 'biennial' | 'triennial';
@@ -152,6 +153,11 @@ export interface MyHosting {
   paidUntil: string | null;
   /** A made-up account on a test site: there is no cPanel behind it. */
   simulated: boolean;
+  /** Null until the server was read, or when the hosting is not active. */
+  usage: HostingUsage | null;
+  site: HostingSite | null;
+  /** Set when we answer the domain's DNS, so its records can be set here (HO-38). */
+  dnsDomainId: string | null;
 }
 
 const SERVICE_STATES: readonly MyHosting['state'][] = ['creating', 'active', 'suspended', 'terminated'];
@@ -174,6 +180,9 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         state,
         paidUntil: typeof s.paid_until === 'string' ? s.paid_until : null,
         simulated: s.simulated === true,
+        usage: parseUsage(s.usage),
+        site: parseSite(s.site),
+        dnsDomainId: typeof s.dns_domain_id === 'string' ? s.dns_domain_id : null,
       });
     }
     return { kind: 'ok', services };

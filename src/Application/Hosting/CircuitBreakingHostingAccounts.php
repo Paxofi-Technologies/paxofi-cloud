@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Contracts\HostingServerUnreadable;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
+use PaxofiCloud\Domain\Hosting\HostingUsage;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 
 /** One breaker per hosting server, so a server that is down stops only its own calls (THREAT-MODEL-HOSTING.md HO-11, H-09). */
@@ -44,6 +45,20 @@ final readonly class CircuitBreakingHostingAccounts implements HostingAccounts
     {
         $this->call($server, function () use ($server, $account): null {
             $this->accounts->create($server, $account);
+
+            return null;
+        });
+    }
+
+    public function usage(HostingServer $server, string $userName): HostingUsage
+    {
+        return $this->call($server, fn (): HostingUsage => $this->accounts->usage($server, $userName));
+    }
+
+    public function startCertificateCheck(HostingServer $server, string $userName): void
+    {
+        $this->call($server, function () use ($server, $userName): null {
+            $this->accounts->startCertificateCheck($server, $userName);
 
             return null;
         });

@@ -9,12 +9,13 @@ use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
 use PaxofiCloud\Domain\Dns\DnsZoneRules;
 use PaxofiCloud\Domain\Dns\EmailSetup;
+use PaxofiCloud\Domain\Dns\HostingRecords;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Dns\SpfRule;
 
 /**
- * What setting up an email service does to a zone (THREAT-MODEL-PROVISIONING.md
- * PV-368 to PV-371): the records added, the sender rule changed and the
+ * What setting up an email service, or pointing a domain to our hosting, does
+ * to a zone (THREAT-MODEL-PROVISIONING.md PV-368 to PV-371): the records added, the sender rule changed and the
  * records removed. The preview and the store both use this, so what is
  * written is what was shown.
  */
@@ -94,6 +95,37 @@ final readonly class EmailSetupPlan
         }
 
         return new self(null, $added, $removed, $changed);
+    }
+
+    /**
+     * THREAT-MODEL-HOSTING.md HO-21, HO-38: what sending the domain to our
+     * hosting does. Only the website's address records and, when asked, the
+     * mail servers are touched; other records at those names stay.
+     *
+     * @param list<ZoneRecord> $existing every record of the domain's zone
+     */
+    public static function forHosting(OwnedDomain $domain, array $existing, HostingRecords $wanted, int $maxRecords, \DateTimeImmutable $now): self
+    {
+        if (!DnsEditPlan::answersFor($domain, $now)) {
+            return new self(DnsEditResult::UNAVAILABLE);
+        }
+        $added = [];
+        $removed = [];
+        $at = static fn (string $name, RecordType ...$types): array => array_values(array_filter($existing, static fn (ZoneRecord $z): bool => $z->record->name === $name && in_array($z->record->type, $types, true)));
+        self::replace($at(DnsRecord::APEX, RecordType::A, RecordType::AAAA), [$wanted->site], $added, $removed);
+        $www = $at($wanted->www->name, RecordType::A, RecordType::AAAA, RecordType::CNAME);
+        // www that already follows the domain itself needs nothing.
+        if (count($www) !== 1 || $www[0]->record->type !== RecordType::CNAME || $www[0]->record->content !== $domain->name) {
+            self::replace($www, [$wanted->www], $added, $removed);
+        }
+        if ($wanted->mail !== null) {
+            self::replace($at(DnsRecord::APEX, RecordType::MX), [$wanted->mail], $added, $removed);
+        }
+        if (count($existing) - count($removed) + count($added) > $maxRecords) {
+            return new self(DnsEditResult::ZONE_FULL);
+        }
+
+        return new self(null, $added, $removed);
     }
 
     public function upToDate(): bool

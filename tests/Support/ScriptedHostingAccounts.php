@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Hosting\FoundHostingAccount;
 use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
+use PaxofiCloud\Domain\Hosting\HostingUsage;
 
 /** A hosting server that keeps accounts in memory and fails when told to. */
 final class ScriptedHostingAccounts implements HostingAccounts
@@ -26,6 +27,8 @@ final class ScriptedHostingAccounts implements HostingAccounts
     public bool $createsAnyway = false;
     public string $link = 'https://web1.hosting.test:2083/cpsess1234567890/login/?session=abc';
     public int $takenNames = 0;
+    /** Null: the server names something outside the bounds. */
+    public ?HostingUsage $usage = null;
 
     public function simulated(): bool
     {
@@ -54,6 +57,18 @@ final class ScriptedHostingAccounts implements HostingAccounts
         }
         $this->calling('create');
         $this->accounts[$account->userName] = new FoundHostingAccount($account->domain, $account->package);
+    }
+
+    public function usage(HostingServer $server, string $userName): HostingUsage
+    {
+        $this->calling('usage:' . $userName);
+
+        return $this->usage ?? throw new \InvalidArgumentException('out of range');
+    }
+
+    public function startCertificateCheck(HostingServer $server, string $userName): void
+    {
+        $this->calling('certificate:' . $userName);
     }
 
     public function openLink(HostingServer $server, string $userName, HostingApp $app): string

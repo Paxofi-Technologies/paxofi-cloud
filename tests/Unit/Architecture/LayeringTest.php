@@ -76,6 +76,18 @@ final class LayeringTest extends TestCase
         self::assertSame([], $violations, 'web-auth/webauthn-lib may only be used in src/Integration (ADR-002).');
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-20, H-11: this WHM call returns every customer's private key. */
+    public function testTheCallThatReturnsPrivateKeysIsNeverNamed(): void
+    {
+        $named = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 3) . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file instanceof \SplFileInfo && str_contains((string) file_get_contents($file->getPathname()), 'fetch_vhost_ssl_components')) {
+                $named[] = $file->getFilename();
+            }
+        }
+        self::assertSame([], $named);
+    }
+
     /** @return iterable<string, array{string, list<string>}> */
     public static function samples(): iterable
     {

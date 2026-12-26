@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Hosting\FoundHostingAccount;
 use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
+use PaxofiCloud\Domain\Hosting\HostingUsage;
 
 /**
  * The account calls to a hosting server (THREAT-MODEL-HOSTING.md HO-12 to
@@ -32,6 +33,12 @@ interface HostingAccounts
 
     /** WHM `createacct`. Returning says only that the call ended; find() decides whether it worked (HO-14). */
     public function create(HostingServer $server, NewHostingAccount $account): void;
+
+    /** WHM `accountsummary`, `showbw` and the account's statistics (HO-19). */
+    public function usage(HostingServer $server, string $userName): HostingUsage;
+
+    /** WHM `start_autossl_check_for_one_user` (HO-20): asks the server to get a certificate for the account's names. */
+    public function startCertificateCheck(HostingServer $server, string $userName): void;
 
     /** WHM `create_user_session` for cpaneld: a one-time link, unchecked (HO-17). */
     public function openLink(HostingServer $server, string $userName, HostingApp $app): string;

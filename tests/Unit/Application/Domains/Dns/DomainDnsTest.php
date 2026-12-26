@@ -17,6 +17,8 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDnsZoneStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
+use PaxofiCloud\Tests\Support\InMemoryHostingReadings;
+use PaxofiCloud\Tests\Support\InMemoryHostingServices;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +35,7 @@ final class DomainDnsTest extends TestCase
     private InMemoryDnsZoneStore $store;
     private InMemoryAuditLog $audit;
     private MutableClock $clock;
+    private InMemoryHostingReadings $hosting;
     private DomainDns $dns;
 
     protected function setUp(): void
@@ -44,7 +47,8 @@ final class DomainDnsTest extends TestCase
         $this->store = new InMemoryDnsZoneStore($this->domains);
         $this->audit = new InMemoryAuditLog();
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-15T09:00:00Z'));
-        $this->dns = new DomainDns($this->store, $this->domains, $this->clock, AuditFixtures::trail($this->audit));
+        $this->hosting = new InMemoryHostingReadings(new InMemoryHostingServices(), $this->clock->now());
+        $this->dns = new DomainDns($this->store, $this->domains, $this->clock, AuditFixtures::trail($this->audit), $this->hosting);
     }
 
     /** @param array<string, mixed> $fields */
@@ -386,5 +390,82 @@ final class DomainDnsTest extends TestCase
         $refused = self::refusal(fn () => $this->setUpEmail(['plan' => $this->plan()]));
         self::assertSame([DomainDnsRefused::TOO_MANY, true], [$refused->reason, $refused->retryAfter > 0]);
         self::assertSame($records, $this->store->records, 'one change left is not enough for two: none is made');
+    }
+
+    /** @param array<string, mixed> $input */
+    private function point(array $input, string $account = self::ACCOUNT, string $domain = self::DOMAIN): DnsZoneView
+    {
+        return $this->dns->setUpHosting(self::ME, $account, AuditFixtures::client(), $input + ['domain_id' => $domain, 'mail' => true, 'plan' => str_repeat('0', 64)]);
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-38: an empty zone gets the website and the email. */
+    public function testADomainIsPointedToItsHostingInOneStep(): void
+    {
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        $preview = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        self::assertSame([true, false, false], [$preview['mail'], $preview['mail_elsewhere'], $preview['up_to_date']]);
+        self::assertSame([], $this->store->records, 'a preview writes nothing');
+        $this->point(['plan' => $preview['plan']]);
+        self::assertSame(['@ A 203.0.113.10', '@ MX 0 example.com', 'www A 203.0.113.10'], $this->lines());
+        self::assertSame([['example.com', '09:02']], $this->hosting->soon);
+        $event = $this->audit->events[0];
+        self::assertSame(AuditEventType::DOMAIN_DNS_HOSTING_SET_UP, $event->type);
+        self::assertSame(['actor' => self::ME, 'domain' => self::DOMAIN, 'mail' => true, 'added' => 3, 'removed' => 0, 'changes' => 3], $event->details);
+        $again = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        self::assertSame([true, true, false], [$again['up_to_date'], $again['mail'], $again['mail_elsewhere']]);
+    }
+
+    /** HO-21, HO-38, H-14: records already there go only with a tick, and email elsewhere stays unless asked. */
+    public function testRecordsAlreadyThereAreNeverReplacedSilently(): void
+    {
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        foreach ([
+            ['type' => 'A', 'value' => '192.0.2.1'],
+            ['type' => 'AAAA', 'value' => '2001:db8::1'],
+            ['type' => 'MX', 'priority' => 1, 'value' => 'smtp.google.com'],
+            ['type' => 'TXT', 'value' => 'v=spf1 include:_spf.google.com ~all'],
+            ['name' => 'www', 'type' => 'CNAME', 'value' => 'shops.example.net'],
+            ['name' => 'blog', 'type' => 'A', 'value' => '192.0.2.9'],
+        ] as $record) {
+            $this->add($record);
+        }
+        $before = $this->lines();
+        $preview = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        self::assertSame([false, true], [$preview['mail'], $preview['mail_elsewhere']]);
+        $input = ['mail' => false, 'plan' => $preview['plan']];
+        self::assertSame(DomainDnsRefused::CONFIRM_REMOVAL, self::refusal(fn () => $this->point($input))->reason);
+        self::assertSame(DomainDnsRefused::PLAN_CHANGED, self::refusal(fn () => $this->point(['mail' => true, 'replace' => true] + $input))->reason, 'the email choice is part of what was shown');
+        self::assertSame($before, $this->lines());
+        $this->point($input + ['replace' => true]);
+        self::assertSame(['@ A 203.0.113.10', '@ MX 1 smtp.google.com', '@ TXT v=spf1 include:_spf.google.com ~all', 'blog A 192.0.2.9', 'www A 203.0.113.10'], $this->lines());
+        $mail = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN, 'mail' => true]);
+        $this->point(['plan' => $mail['plan'], 'replace' => true]);
+        self::assertContains('@ MX 0 example.com', $this->lines());
+        self::assertNotContains('@ MX 1 smtp.google.com', $this->lines());
+    }
+
+    /** HO-38: www that follows the domain is left alone. */
+    public function testWwwThatFollowsTheDomainStays(): void
+    {
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        $this->add(['name' => 'www', 'type' => 'CNAME', 'value' => 'example.com']);
+        $preview = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN, 'mail' => false]);
+        self::assertSame([['name' => '@', 'type' => 'A', 'ttl' => 3600, 'value' => '203.0.113.10']], $preview['added']);
+        self::assertSame([], $preview['removed']);
+    }
+
+    /** H-01, HO-38. */
+    public function testPointingIsRefusedWithoutHostingOrForAnotherAccount(): void
+    {
+        self::assertSame(DomainDnsRefused::NOT_HOSTED, self::refusal(fn () => $this->point([]))->reason);
+        self::assertSame(DomainDnsRefused::NOT_HOSTED, self::refusal(fn () => $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]))->reason);
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        $this->hosting->addresses[self::ACCOUNT . ':example.net'] = '203.0.113.10';
+        self::assertSame(DomainDnsRefused::NOT_FOUND, self::refusal(fn () => $this->point([], self::OTHER))->reason);
+        self::assertSame(DomainDnsRefused::NOT_FOUND, self::refusal(fn () => $this->dns->previewHosting(self::OTHER, ['domain_id' => self::DOMAIN]))->reason);
+        self::assertSame(DomainDnsRefused::UNAVAILABLE, self::refusal(fn () => $this->point([], domain: self::REAL))->reason);
+        foreach ([['mail' => 'yes'], ['plan' => 'x'], ['address' => '192.0.2.1'], ['replace' => 1]] as $bad) {
+            self::assertSame(DomainDnsRefused::MALFORMED, self::refusal(fn () => $this->point($bad))->reason);
+        }
     }
 }

@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
 import type { Tone } from '../components/Badge';
 import { fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+import { HostingSiteFacts } from './HostingSiteFacts';
 
 export interface MyHostingScreenProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
   /** Whether the role may open cPanel; the server refuses otherwise. */
   canManage: boolean;
+  /** Whether the role may change DNS records. */
+  canPoint: boolean;
   /** Undefined when the role may not order. */
   onOrder?: (() => void) | undefined;
   pollMs?: number;
@@ -27,7 +30,7 @@ const day = (iso: string): string => new Intl.DateTimeFormat('en-GB', { day: 'nu
  * The account's hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). cPanel
  * opens in a new tab through a link that works once, for a minute.
  */
-export function MyHostingScreen({ csrfToken, fetchImpl, canManage, onOrder, pollMs }: MyHostingScreenProps) {
+export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onOrder, pollMs }: MyHostingScreenProps) {
   const [services, setServices] = useState<MyHosting[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [opening, setOpening] = useState<{ id: string; app: HostingApp } | null>(null);
@@ -131,6 +134,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, onOrder, poll
                 </Button>
               </div>
             )}
+            {s.state === 'active' && <HostingSiteFacts service={s} csrfToken={csrfToken} fetchImpl={fetchImpl} canPoint={canPoint} />}
             {answer !== null && answer.id === s.id && (
               <Alert tone={answer.tone}>
                 {answer.text}{' '}

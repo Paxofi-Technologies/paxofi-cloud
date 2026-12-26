@@ -260,6 +260,8 @@ final class AuditEventType
     public const string DOMAIN_DNS_RECORD_DELETED = 'domain.dns_record_deleted';
     /** PV-373: the provider code and counts only. */
     public const string DOMAIN_DNS_EMAIL_SET_UP = 'domain.dns_email_set_up';
+    /** THREAT-MODEL-HOSTING.md HO-38: counts only, never an address. */
+    public const string DOMAIN_DNS_HOSTING_SET_UP = 'domain.dns_hosting_set_up';
     public const string DOMAIN_DNS_CHANGE_REFUSED = 'domain.dns_change_refused';
     public const string DOMAIN_DNS_CHANGE_SUCCEEDED = 'domain.dns_change_succeeded';
     public const string DOMAIN_DNS_CHANGE_FAILED = 'domain.dns_change_failed';

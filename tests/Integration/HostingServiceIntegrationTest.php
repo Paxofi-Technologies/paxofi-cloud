@@ -11,7 +11,9 @@ use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Checkout\NewOrder;
 use PaxofiCloud\Application\Checkout\NewOrderLine;
 use PaxofiCloud\Application\Contracts\HostingServiceStore;
+use PaxofiCloud\Application\Domains\Dns\DomainDns;
 use PaxofiCloud\Application\Hosting\CustomerHosting;
+use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
 use PaxofiCloud\Application\Hosting\HostingDomainProof;
 use PaxofiCloud\Application\Hosting\HostingLineChoice;
@@ -34,12 +36,16 @@ use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
 use PaxofiCloud\Infrastructure\Catalogue\MysqlCatalogueStore;
 use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
+use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedSiteProbe;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
@@ -66,6 +72,10 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
     private MysqlHostingServiceStore $services;
     private MysqlHostingOpeningStore $openings;
     private MysqlHostingServerStore $servers;
+    private MysqlHostingReadingStore $readings;
+    private MysqlDomainPrivacyStore $owned;
+    private MysqlDnsZoneStore $zones;
+    private SimulatedSiteProbe $probe;
     private MysqlHostingDomainStore $domains;
     private MysqlProvisioningJobStore $jobs;
     private SimulatedHostingAccounts $accounts;
@@ -98,6 +108,10 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         $this->services = new MysqlHostingServiceStore($connection, $repository, $transactions);
         $this->openings = new MysqlHostingOpeningStore($connection, $repository);
         $this->servers = new MysqlHostingServerStore($connection, $repository, $transactions);
+        $this->readings = new MysqlHostingReadingStore($connection, $repository);
+        $this->owned = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+        $this->zones = new MysqlDnsZoneStore($connection, $repository, $transactions, $this->owned);
+        $this->probe = new SimulatedSiteProbe($repository, $this->clock, 'testing');
         $this->domains = new MysqlHostingDomainStore($connection, $repository);
         $this->jobs = new MysqlProvisioningJobStore($connection, $repository, $transactions);
         $this->accounts = new SimulatedHostingAccounts($connection, $repository, $this->clock, 'testing');
@@ -192,7 +206,7 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         self::assertSame([], $this->services->search('other', 10));
         self::assertTrue($this->domains->hosted('simulate-verified-shop.com', self::BOB));
 
-        $hosting = new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock);
+        $hosting = new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock, $this->readings, $this->owned);
         $asked = $hosting->open(self::ALICE_ID, self::ALICE, AuditFixtures::client(), ['service_id' => $id, 'app' => 'email']);
         self::assertSame('waiting', $hosting->result(self::ALICE_ID, self::ALICE, AuditFixtures::client(), $asked)['state']);
         $worker = new HostingOpenWorker($this->openings, $this->services, $this->servers, $this->accounts, new SodiumHostingLinks(), $this->clock);
@@ -224,6 +238,48 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         $count = self::pdo()->query('SELECT COUNT(*) FROM hosting_simulated_accounts');
         self::assertNotFalse($count);
         self::assertSame(1, (int) $count->fetchColumn());
+    }
+
+    /** HO-19, HO-21, HO-36, HO-38: read, point the domain from the page, read again; HO-39: the simulator follows the saved records. */
+    public function testTheAccountIsReadAndItsDomainPointed(): void
+    {
+        $domainId = str_repeat('d', 32);
+        $orderId = $this->paid('shop-test.com');
+        self::pdo()->prepare("UPDATE order_line_hosting SET domain_source = 'account' WHERE order_id = ?")->execute([$orderId]);
+        self::pdo()->prepare("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, simulated, registered_at, expires_at) VALUES (?, ?, ?, 1, 'shop-test.com', 'domainnameapi', 1, '2026-12-26 12:00:00', '2027-12-26 12:00:00')")
+            ->execute([$domainId, self::ALICE, $orderId]);
+        $this->work();
+        $on = $this->createStub(SwitchReader::class);
+        $on->method('isOn')->willReturn(true);
+        $job = new HostingAccountReadings($this->readings, $this->servers, $this->accounts, $this->probe, new HostingWriteGuard(true, $on), $this->clock);
+        self::assertNull($this->readings->address(self::ALICE, 'shop-test.com'));
+        self::assertSame([1, 0], [$job->runOnce(), $job->runOnce()]);
+
+        $hosting = new CustomerHosting($this->services, $this->openings, new SodiumHostingLinks(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock, $this->readings, $this->owned);
+        $before = $hosting->overview(self::ALICE)[0];
+        self::assertSame($domainId, $before['dns_domain_id']);
+        self::assertIsArray($before['site']);
+        self::assertSame([SimulatedHostingAccounts::ADDRESS, 'none', null], [$before['site']['address'], $before['site']['dns'], $before['site']['certificate']]);
+        self::assertIsArray($before['usage']);
+        self::assertSame([10_240, null, false], [$before['usage']['disk_limit_mb'], $before['usage']['bandwidth_limit_mb'], $before['usage']['old']]);
+        self::assertNull($this->readings->address(self::BOB, 'shop-test.com'), 'H-01');
+        self::assertSame([], $this->readings->forAccount(self::BOB), 'H-01');
+
+        $dns = new DomainDns($this->zones, $this->owned, $this->clock, AuditFixtures::trail(), $this->readings);
+        $plan = $dns->previewHosting(self::ALICE, ['domain_id' => $domainId]);
+        $dns->setUpHosting(self::ALICE_ID, self::ALICE, AuditFixtures::client(), ['domain_id' => $domainId, 'mail' => true, 'plan' => $plan['plan']]);
+        self::assertSame(0, $job->runOnce());
+        $this->clock->advance('+2 minutes');
+        self::assertSame(1, $job->runOnce());
+        $after = $hosting->overview(self::ALICE)[0];
+        self::assertIsArray($after['site']);
+        self::assertSame(['here', 'valid', 'Test certificate'], [$after['site']['dns'], $after['site']['certificate'], $after['site']['certificate_issuer']]);
+        self::assertSame($before['usage'], $after['usage'], 'usage is read every 6 hours');
+
+        self::pdo()->exec("UPDATE hosting_services SET state = 'suspended'");
+        self::assertNull($this->readings->address(self::ALICE, 'shop-test.com'));
+        self::assertNull($this->readings->due($this->clock->now()->modify('+1 day'), true));
+        self::assertSame([null, null], [$hosting->overview(self::ALICE)[0]['site'], $hosting->overview(self::ALICE)[0]['dns_domain_id']]);
     }
 
     /** HO-9: the database keeps one live service per domain; a failed job gives the name back. */

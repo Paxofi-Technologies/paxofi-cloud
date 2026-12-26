@@ -26,6 +26,8 @@ use PaxofiCloud\Http\RequestId;
  *   POST /api/v1/domains/dns/records/delete {domain_id, record_id}                      remove a record
  *   POST /api/v1/domains/dns/email/preview {domain_id, provider, ...}                   what an email set-up would change
  *   POST /api/v1/domains/dns/email {domain_id, provider, ..., plan, replace}            apply it (PV-366 to PV-373)
+ *   POST /api/v1/domains/dns/hosting/preview {domain_id, mail?}                         what sending the domain to its hosting would change
+ *   POST /api/v1/domains/dns/hosting {domain_id, mail, plan, replace}                   apply it (THREAT-MODEL-HOSTING.md HO-38)
  * Reads need `domains.view`, changes `domains.manage` (CustomerRoutes).
  * Scoped by the session's account in SQL; another account's domain is 404,
  * the same as an unknown id. A POST needs the CSRF token; its answer is 202,
@@ -72,8 +74,25 @@ final readonly class DnsController
         return $this->change($request, 'email');
     }
 
+    public function setUpHosting(HttpRequest $request): HttpResponse
+    {
+        return $this->change($request, 'hosting');
+    }
+
     /** PV-368: a POST because it carries the set-up's fields; it writes nothing. */
     public function previewEmail(HttpRequest $request): HttpResponse
+    {
+        return $this->preview($request, 'email');
+    }
+
+    /** HO-38: like the email preview, it writes nothing. */
+    public function previewHosting(HttpRequest $request): HttpResponse
+    {
+        return $this->preview($request, 'hosting');
+    }
+
+    /** @param 'email'|'hosting' $what */
+    private function preview(HttpRequest $request, string $what): HttpResponse
     {
         $session = Authenticated::session($request, $this->sessions, write: true);
         if ($session instanceof HttpResponse) {
@@ -84,15 +103,15 @@ final readonly class DnsController
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
         try {
-            $plan = $this->dns->previewEmail($session->accountId, $data);
+            $plan = $what === 'email' ? $this->dns->previewEmail($session->accountId, $data) : $this->dns->previewHosting($session->accountId, $data);
         } catch (DomainDnsRefused $e) {
             return self::refused($request, $e);
         }
 
-        return self::body(200, ['email' => $plan]);
+        return self::body(200, [$what => $plan]);
     }
 
-    /** @param 'add'|'update'|'delete'|'email' $action */
+    /** @param 'add'|'update'|'delete'|'email'|'hosting' $action */
     private function change(HttpRequest $request, string $action): HttpResponse
     {
         $session = Authenticated::session($request, $this->sessions, write: true);
@@ -110,6 +129,7 @@ final readonly class DnsController
                 'update' => $this->dns->update($session->identityId, $session->accountId, $client, $data),
                 'delete' => $this->dns->delete($session->identityId, $session->accountId, $client, $data),
                 'email' => $this->dns->setUpEmail($session->identityId, $session->accountId, $client, $data),
+                'hosting' => $this->dns->setUpHosting($session->identityId, $session->accountId, $client, $data),
             };
         } catch (DomainDnsRefused $e) {
             return self::refused($request, $e);

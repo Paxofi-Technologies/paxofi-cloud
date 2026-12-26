@@ -29,7 +29,7 @@ export interface EmailSetupPanelProps {
 
 const PROVIDER_IDS = Object.keys(PROVIDERS) as EmailProvider[];
 
-function RecordList({ title, records, domain }: { title: string; records: PlannedRecord[]; domain: string }) {
+export function RecordList({ title, records, domain }: { title: string; records: PlannedRecord[]; domain: string }) {
   const id = useId();
   if (records.length === 0) return null;
   return (
