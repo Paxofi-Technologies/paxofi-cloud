@@ -50,7 +50,7 @@ final class InMemoryCreditTopUpStore implements CreditTopUpStore
             if ($topUp->accountId === $accountId) {
                 $rows[] = [
                     'number' => 'PXT-2026-000001', 'reference' => $topUp->reference->value, 'gateway' => $topUp->gateway->value, 'state' => 'open', 'credit' => $topUp->credit->minorUnits,
-                    'fee' => $topUp->fee->minorUnits, 'currency' => $topUp->credit->currency->value, 'created_at' => $topUp->createdAt->format(\DATE_ATOM), 'paid_at' => null,
+                    'fee' => $topUp->fee->minorUnits, 'refunded' => 0, 'currency' => $topUp->credit->currency->value, 'created_at' => $topUp->createdAt->format(\DATE_ATOM), 'paid_at' => null,
                 ];
             }
         }

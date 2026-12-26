@@ -123,6 +123,7 @@ export function PayPanel({ orderId, csrfToken, fetchImpl, navigate = (url) => wi
       {credit.state === 'payment_open' && credit.available >= options.amount && (
         <p className="pc-muted pc-small">You can use your account credit once the online payment you started has closed.</p>
       )}
+      {credit.state === 'on_hold' && <p className="pc-muted pc-small">Your account credit is on hold. Please pay another way or contact our support team.</p>}
       {options.gateways.length === 0 && credit.state === 'offered' ? null : options.gateways.length === 0 ? (
         <p className="pc-muted">Online payment is not available for this invoice yet. Contact support to pay.</p>
       ) : (

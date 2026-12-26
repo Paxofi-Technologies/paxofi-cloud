@@ -741,7 +741,7 @@ function OrderDetailView({
 }
 
 /** Loads the refund reasons and limit, then the Refunds request form for one payment. */
-function RefundFromOrder({
+export function RefundFromOrder({
   start,
   session,
   fetchImpl,
@@ -784,14 +784,17 @@ function RefundFromOrder({
 }
 
 /** Payments ER-11: books one completed outside refund with a reason and the member's fresh code. */
-function RecordOutsideRefund({
+export function RecordOutsideRefund({
   outside,
+  topUp = false,
   session,
   fetchImpl,
   onCancel,
   onDone,
 }: {
   outside: AdminOutsideRefund;
+  /** The payment was a top-up: no invoice, credit note or order. */
+  topUp?: boolean;
   session: StaffSession;
   fetchImpl?: typeof fetch | undefined;
   onCancel: () => void;
@@ -860,7 +863,7 @@ function RecordOutsideRefund({
         <p>
           {formatMoney({ minor: outside.amountMinor, currency: outside.currency })} refunded in the {outside.gateway} dashboard (gateway refund <code>{outside.gatewayRefundId}</code>) on payment <code>{outside.paymentReference}</code>.
         </p>
-        <p className="pc-muted">Another staff member with refund approval must approve this on the Refunds page. Their approval issues a credit note for this amount and updates the ledger; a full refund cancels the order. The customer is not emailed.</p>
+        <p className="pc-muted">Another staff member with refund approval must approve this on the Refunds page. {topUp ? 'Their approval takes this amount out of the customer’s credit in our books; they can already no longer spend it.' : 'Their approval issues a credit note for this amount and updates the ledger; a full refund cancels the order.'} The customer is not emailed.</p>
         <div className="pc-field">
           <label className="pc-field__label" htmlFor={reasonId}>
             Reason

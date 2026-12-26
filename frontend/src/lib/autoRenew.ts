@@ -20,8 +20,8 @@ export interface DomainAutoRenew {
 }
 
 export interface AutoRenewView {
-  /** The credit that can be spent now, in minor units; null until billing details are saved. */
-  credit: { amount: number; currency: Currency } | null;
+  /** The credit in minor units, and whether staff have put it on hold; null until billing details are saved. */
+  credit: { amount: number; currency: Currency; onHold: boolean } | null;
   termsVersion: string;
   domains: Readonly<Record<string, DomainAutoRenew>>;
 }
@@ -59,7 +59,7 @@ export function parseAutoRenew(value: unknown): AutoRenewView | null {
     };
   }
   return {
-    credit: typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && currency !== null ? { amount, currency } : null,
+    credit: typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && currency !== null ? { amount, currency, onHold: credit?.on_hold === true } : null,
     termsVersion: view.terms_version,
     domains,
   };

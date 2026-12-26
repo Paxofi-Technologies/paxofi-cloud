@@ -95,7 +95,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
 
       {billing?.currency && (
         <div className="pc-records">
-          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} action={canPay && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} onHold={billing.creditOnHold} action={canPay && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
         <Card title="How you pay" icon={<WalletIcon />} subtitle="The currency and tax on your orders.">
           <SettingList>
             <SettingRow

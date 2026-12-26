@@ -96,7 +96,7 @@ final readonly class CreditTopUpController
             PaymentRefused::TOO_MANY => 429,
             PaymentRefused::KEY_INVALID => 400,
             PaymentRefused::NOT_OWNER => 403,
-            PaymentRefused::KEY_REUSED, PaymentRefused::TOP_UP_OFF, PaymentRefused::CREDIT_LIMIT, PaymentRefused::BILLING_DETAILS, PaymentRefused::EMAIL_UNCONFIRMED => 409,
+            PaymentRefused::KEY_REUSED, PaymentRefused::TOP_UP_OFF, PaymentRefused::CREDIT_LIMIT, PaymentRefused::CREDIT_ON_HOLD, PaymentRefused::BILLING_DETAILS, PaymentRefused::EMAIL_UNCONFIRMED => 409,
             default => 422,
         };
         $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];

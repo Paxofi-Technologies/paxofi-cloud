@@ -150,7 +150,7 @@ final class CreditTopUpControllerTest extends TestCase
         $plain = $this->options($session);
         self::assertSame(200, $plain->status());
         self::assertSame(
-            ['enabled' => true, 'currency' => 'NGN', 'credit' => 0, 'minimum' => 100_000, 'maximum' => 50_000_000, 'gateways' => ['paystack'], 'fees' => []],
+            ['enabled' => true, 'currency' => 'NGN', 'credit' => 0, 'on_hold' => false, 'minimum' => 100_000, 'maximum' => 50_000_000, 'gateways' => ['paystack'], 'fees' => []],
             json_decode($plain->body(), true),
         );
         self::assertStringContainsString('"total":1000000', $this->options($session, ['amount' => '1000000'])->body());

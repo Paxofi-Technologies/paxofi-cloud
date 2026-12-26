@@ -3,7 +3,7 @@ import type { Currency } from './money';
 
 /** Paying hosting renewals from account credit (THREAT-MODEL-HOSTING.md HO-46). The server decides when it is tried and whether the credit covers it. */
 export interface HostingCredit {
-  credit: { amount: number; currency: Currency } | null;
+  credit: { amount: number; currency: Currency; onHold: boolean } | null;
   termsVersion: string;
   services: Readonly<Record<string, { enabled: boolean; lastOutcome: string | null }>>;
 }
@@ -17,14 +17,14 @@ export async function fetchHostingCredit(fetchImpl: typeof fetch = fetch): Promi
     if (!response.ok) return null;
     const body = rec(await response.json());
     if (typeof body.terms_version !== 'string' || !Array.isArray(body.services)) return null;
-    const { amount, currency } = rec(body.credit);
+    const { amount, currency, on_hold: onHold } = rec(body.credit);
     const services: Record<string, { enabled: boolean; lastOutcome: string | null }> = {};
     for (const raw of body.services) {
       const s = rec(raw);
       if (typeof s.service_id === 'string') services[s.service_id] = { enabled: s.enabled === true, lastOutcome: typeof s.last_outcome === 'string' ? s.last_outcome : null };
     }
     return {
-      credit: typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && (currency === 'NGN' || currency === 'USD') ? { amount, currency } : null,
+      credit: typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && (currency === 'NGN' || currency === 'USD') ? { amount, currency, onHold: onHold === true } : null,
       termsVersion: body.terms_version,
       services,
     };

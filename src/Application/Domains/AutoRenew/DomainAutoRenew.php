@@ -91,14 +91,16 @@ final readonly class DomainAutoRenew
      * for the current term.
      *
      * @param list<OwnedDomain> $domains the account's own, as listed for it
-     * @return array{credit: array{amount: int, currency: string}|null, terms_version: string, domains: list<array<string, mixed>>}
+     * @return array{credit: array{amount: int, currency: string, on_hold: bool}|null, terms_version: string, domains: list<array<string, mixed>>}
      */
     public function view(string $accountId, array $domains): array
     {
         $billing = $this->billing->find($accountId);
-        $credit = $billing === null ? null : [
-            'amount' => $this->credit->available($accountId, $billing->currency),
+        $standing = $billing === null ? null : $this->credit->standing($accountId, $billing->currency);
+        $credit = $billing === null || $standing === null ? null : [
+            'amount' => $standing->balance,
             'currency' => $billing->currency->value,
+            'on_hold' => $standing->onHold,
         ];
         $own = array_values(array_filter($domains, static fn (OwnedDomain $d): bool => $d->accountId === $accountId));
         $statuses = $own === [] ? [] : $this->store->statuses($accountId, array_map(static fn (OwnedDomain $d): string => $d->id, $own));

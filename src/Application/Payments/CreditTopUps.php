@@ -56,7 +56,7 @@ final readonly class CreditTopUps
      * What the "Top up" window may offer. With an amount, each gateway's
      * fee and total for it (TF-7); they are worked out again at start().
      *
-     * @return array{enabled: bool, currency: string, credit: int, minimum: int, maximum: int, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>}
+     * @return array{enabled: bool, currency: string, credit: int, on_hold: bool, minimum: int, maximum: int, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>}
      * @throws PaymentRefused
      */
     public function options(string $identityId, string $accountId, ?int $amountMinor): array
@@ -80,6 +80,7 @@ final readonly class CreditTopUps
             'enabled' => $enabled,
             'currency' => $currency->value,
             'credit' => $standing->credit,
+            'on_hold' => $standing->onHold,
             'minimum' => $limits->minimum,
             'maximum' => $standing->room,
             'gateways' => array_map(static fn (Gateway $g): string => $g->value, $gateways),

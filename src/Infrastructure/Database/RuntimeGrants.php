@@ -40,6 +40,8 @@ final readonly class RuntimeGrants
         'payment_attempts' => ['SELECT', 'INSERT', 'UPDATE (state, checkout_url, failure_reason, claimed_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency, fee_minor, paid_at, checks, next_check_at)'],
         // Top-ups of account credit (payments TF-4): written once; their state is their payment attempt's.
         'credit_topups' => ['SELECT', 'INSERT'],
+        // Holds on an account's credit (payments TF-11): who placed one and why is written once; only the lifting is added.
+        'credit_holds' => ['SELECT', 'INSERT', 'UPDATE (lifted_at, lifted_by, lift_note)'],
         // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.
         // Seller details on invoices (PD-4, PD-10): one row; values change, the row is never removed.
         'seller_details' => ['SELECT', 'INSERT', 'UPDATE (legal_name, address, rc_number, tin, vat_number, email, updated_by, updated_at)'],

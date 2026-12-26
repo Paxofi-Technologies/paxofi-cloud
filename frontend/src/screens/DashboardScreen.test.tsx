@@ -55,10 +55,10 @@ describe('DashboardScreen', () => {
 
   it('shows the credit balance to those who may see Billing, and only then', async () => {
     const fetchImpl = vi.fn((path: string) =>
-      Promise.resolve(path.startsWith('/api/v1/orders') ? json(200, { orders: [], has_more: false }) : json(200, { details: null, currency: 'NGN', currency_locked: true, tax: null, credit: 1_250_000, countries: [] })),
+      Promise.resolve(path.startsWith('/api/v1/orders') ? json(200, { orders: [], has_more: false }) : json(200, { details: null, currency: 'NGN', currency_locked: true, tax: null, credit: 1_250_000, credit_on_hold: true, countries: [] })),
     ) as unknown as typeof fetch;
     const { unmount } = render(<DashboardScreen fullName="Ada Obi" onBilling={() => {}} fetchImpl={fetchImpl} />);
-    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent('₦12,500.00');
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent('₦12,500.00 On hold');
     unmount();
 
     const viewer = vi.fn(() => Promise.resolve(json(200, { orders: [], has_more: false }))) as unknown as typeof fetch;

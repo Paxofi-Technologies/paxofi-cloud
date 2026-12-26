@@ -60,7 +60,10 @@ export function TopUpsCard({ fetchImpl }: { fetchImpl?: typeof fetch | undefined
                     <Badge tone={state.tone}>{state.label}</Badge>
                   </td>
                   <td role="cell" className="pc-num" data-label="Fee">{formatMoney({ minor: t.fee, currency: t.currency })}</td>
-                  <td role="cell" className="pc-num" data-label="Added to credit">{t.state === 'added' ? formatMoney({ minor: t.credit, currency: t.currency }) : '–'}</td>
+                  <td role="cell" className="pc-num" data-label="Added to credit">
+                    {t.state === 'added' ? formatMoney({ minor: t.credit, currency: t.currency }) : '–'}
+                    {t.refunded > 0 && <span className="pc-muted pc-small pc-block">{formatMoney({ minor: t.refunded, currency: t.currency })} returned to you</span>}
+                  </td>
                 </tr>
               );
             })}

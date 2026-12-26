@@ -76,6 +76,8 @@ export function refundFailure(result: ApiResult): string {
       return 'The amount is more than is left to refund on this payment (failed payouts still count).';
     case 'exceeds_credit':
       return 'This payment went to account credit, and some of that credit has been spent, for example on an automatic renewal. Refund no more than the credit left.';
+    case 'credit_on_hold':
+      return 'This customer’s credit is on hold, so money from it cannot be refunded. Lift the hold on the Customer credit page first.';
     case 'credit_not_allowed':
       return 'This payment went to account credit, not to its invoice, so it can only be refunded back to the card or bank.';
     case 'not_recordable':
@@ -128,7 +130,7 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
   async function cancel(refund: AdminRefund) {
     setCancelError(null);
     const outcome = await cancelRefund(session.csrfToken, refund.id, fetchImpl);
-    if (outcome.kind === 'ok') reload(`The refund of ${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${refund.orderNumber} was cancelled.`);
+    if (outcome.kind === 'ok') reload(`The refund of ${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${subject(refund)} was cancelled.`);
     else setCancelError(refundFailure(outcome));
   }
 
@@ -252,13 +254,16 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
 
 const DECISION_TITLES: Record<Decision['action'], string> = { approve: 'Approve refund', reject: 'Reject refund', retry: 'Send the payout again' };
 
+/** What the refund is for: an order, or a top-up of account credit. */
+const subject = (refund: AdminRefund): string => refund.orderNumber ?? refund.topUpNumber ?? '';
+
 function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; data: AdminRefunds; onDecide: (action: Decision['action']) => void; onCancel: () => void }) {
   const reason = data.reasons.find((r) => r.code === refund.reason)?.label ?? (refund.reason === 'plan_change' ? 'Smaller hosting plan' : refund.reason);
   const pending = refund.state === 'pending_approval';
   const canDecide = pending && data.canApprove && !refund.mine;
   const canCancel = pending && (refund.mine || data.canApprove);
   const canRetry = refund.state === 'failed' && refund.destination === 'gateway' && data.canApprove;
-  const label = `${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${refund.orderNumber}`;
+  const label = `${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${subject(refund)}`;
 
   return (
     <tr role="row">
@@ -268,10 +273,10 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
         <span className="pc-muted">by {refund.mine ? 'you' : refund.requestedByName}</span>
       </td>
       <td role="cell" data-label="Order">
-        <span className="pc-table__primary">{refund.orderNumber}</span>
+        <span className="pc-table__primary">{subject(refund)}</span>
         <br />
         <span className="pc-muted">
-          {refund.invoiceNumber} · {refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}
+          {refund.invoiceNumber ?? 'Account credit top-up'} · {refund.paymentReference === null ? 'Paid from account credit' : <code>{refund.paymentReference}</code>}
         </span>
       </td>
       <td role="cell" data-label="Amount">
@@ -301,6 +306,9 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
             <br />
             <Badge tone="info">Made in the gateway dashboard</Badge>
           </>
+        )}
+        {refund.creditOnHold && refund.state === 'approved' && refund.destination === 'gateway' && !refund.outside && (
+          <span className="pc-small pc-block">Not sent: the customer’s credit is on hold.</span>
         )}
         {refund.approvedByName !== null && (
           <>
@@ -362,6 +370,8 @@ export interface RefundStart {
   reference: string;
   refundableMinor: number;
   currency: 'NGN' | 'USD';
+  /** A top-up's number (payments TF-10): it is credit already, so the money can only go back where it came from. */
+  topUp?: string;
 }
 
 const minorToText = (minor: number): string => `${Math.trunc(minor / 100)}${minor % 100 === 0 ? '' : `.${String(minor % 100).padStart(2, '0')}`}`;
@@ -446,7 +456,7 @@ export function RequestForm({
         <legend>Refund</legend>
         <TextField
           label="Payment reference"
-          hint={start ? 'The payment you chose on the order.' : 'From the order’s payment attempts, like PXC-01J…'}
+          hint={start ? (start.topUp ? `The payment for top-up ${start.topUp}.` : 'The payment you chose on the order.') : 'From the order’s payment attempts, like PXC-01J…'}
           value={reference}
           onChange={(e) => setReference(e.target.value)}
           readOnly={start !== undefined}
@@ -458,7 +468,7 @@ export function RequestForm({
           label={start ? `Amount (${start.currency})` : 'Amount'}
           hint={
             start
-              ? `At most ${formatMoney({ minor: start.refundableMinor, currency: start.currency })}, what is left to refund on this payment. Lower it for a part refund.`
+              ? `At most ${formatMoney({ minor: start.refundableMinor, currency: start.currency })}, ${start.topUp ? 'what is still unspent' : 'what is left to refund on this payment'}. Lower it for a part refund.`
               : 'In the payment’s currency. At most what is left to refund on the payment.'
           }
           inputMode="decimal"
@@ -467,7 +477,7 @@ export function RequestForm({
         />
         <div className="pc-field" role="radiogroup" aria-label="Refund to">
           <span className="pc-field__label">Refund to</span>
-          {(['gateway', 'credit'] as const).map((d) => (
+          {(start?.topUp ? (['gateway'] as const) : (['gateway', 'credit'] as const)).map((d) => (
             <div key={d} className="pc-check">
               <input id={`${destinationId}-${d}`} type="radio" className="pc-check__input" name={destinationId} value={d} checked={destination === d} onChange={() => setDestination(d)} />
               <label className="pc-check__label" htmlFor={`${destinationId}-${d}`}>
@@ -478,7 +488,7 @@ export function RequestForm({
           <span className="pc-field__hint">
             {destination === 'gateway'
               ? 'Paid back through the gateway the customer used. Card and bank refunds can take some days to arrive.'
-              : 'Kept as credit on the customer’s account. Credit cannot be spent on invoices yet.'}
+              : 'Kept as credit on the customer’s account. It pays their invoices and renewals.'}
           </span>
         </div>
         <div className="pc-field">
@@ -554,12 +564,12 @@ function DecisionForm({
     }
     onDone(
       action === 'approve' && refund.outside
-        ? `The outside refund of ${amount} on ${refund.orderNumber} is recorded with its credit note.`
+        ? `The outside refund of ${amount} on ${subject(refund)} is recorded${refund.orderNumber === null ? '' : ' with its credit note'}.`
         : action === 'approve'
-        ? `The refund of ${amount} on ${refund.orderNumber} is approved.`
+        ? `The refund of ${amount} on ${subject(refund)} is approved.`
         : action === 'reject'
-          ? `The refund of ${amount} on ${refund.orderNumber} was rejected.`
-          : `The payout of ${amount} on ${refund.orderNumber} goes to the gateway again within a few minutes.`,
+          ? `The refund of ${amount} on ${subject(refund)} was rejected.`
+          : `The payout of ${amount} on ${subject(refund)} goes to the gateway again within a few minutes.`,
     );
   }
 
@@ -567,8 +577,8 @@ function DecisionForm({
     <form onSubmit={(e) => void submit(e)} aria-label={DECISION_TITLES[action]}>
       <dl className="pc-facts">
         <div>
-          <dt>Order</dt>
-          <dd>{refund.orderNumber}</dd>
+          <dt>{refund.orderNumber === null ? 'Top-up' : 'Order'}</dt>
+          <dd>{subject(refund)}</dd>
         </div>
         <div>
           <dt>Amount</dt>
@@ -583,15 +593,15 @@ function DecisionForm({
           <dd>{refund.requestedByName}</dd>
         </div>
       </dl>
-      {action === 'approve' && refund.outside && <p>This refund was already made in the gateway’s dashboard. Approving records it: it issues the credit note and updates the ledger. Nothing is sent to the gateway and the customer is not emailed.</p>}
-      {action === 'approve' && !refund.outside && <p>Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.</p>}
+      {action === 'approve' && refund.outside && <p>This refund was already made in the gateway’s dashboard. Approving records it: it {refund.orderNumber === null ? 'takes the money out of the customer’s credit in our books' : 'issues the credit note and updates the ledger'}. Nothing is sent to the gateway and the customer is not emailed.</p>}
+      {action === 'approve' && !refund.outside && <p>{refund.orderNumber === null ? 'Approving sends the money back through the gateway.' : 'Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.'}</p>}
       {action === 'reject' && <p>Rejecting closes the request. Nothing is paid and the amount can be requested again.</p>}
       {action === 'retry' && (
         <>
           {refund.failureReason === 'unconfirmed' && (
             <Alert tone="warning">The gateway never confirmed the last payout. Check the gateway dashboard first: if it was paid, do not send it again.</Alert>
           )}
-          <p>The same amount and credit note go to the gateway again. {MAX_PAYOUT_TRIES_NOTE}</p>
+          <p>The same amount{refund.orderNumber === null ? ' goes' : ' and credit note go'} to the gateway again. {MAX_PAYOUT_TRIES_NOTE}</p>
         </>
       )}
       <fieldset className="pc-form-section">

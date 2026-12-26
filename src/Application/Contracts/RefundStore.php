@@ -22,9 +22,9 @@ use PaxofiCloud\Domain\Payments\RefundState;
  * has no payment attempt: its payment reference and gateway are null.
  *
  * @phpstan-type RefundRow array{id: string, state: string, destination: string, reason: string, note: ?string, amount_minor: int, currency: string,
- *     needs_approval: bool, payment_reference: ?string, gateway: ?string, invoice_number: string, order_id: string, order_number: string,
+ *     needs_approval: bool, payment_reference: ?string, gateway: ?string, invoice_number: ?string, order_id: ?string, order_number: ?string, topup_number: ?string,
  *     requested_by: ?string, requested_by_name: string, automatic: bool, requested_at: string, approved_by_name: ?string, approved_at: ?string,
- *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool}
+ *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool, credit_on_hold: bool}
  */
 interface RefundStore
 {
@@ -68,7 +68,7 @@ interface RefundStore
      * For the refund emails: the invoice and order numbers and the account
      * owner's address and name (null address when the owner is not active).
      *
-     * @return array{invoice_number: string, order_number: string, owner_email: ?string, owner_name: string}|null
+     * @return array{invoice_number: string, order_number: ?string, owner_email: ?string, owner_name: string}|null
      */
     public function noticeDetails(string $refundId): ?array;
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Contracts\CreditStanding;
 use PaxofiCloud\Application\Payments\CreditPayment;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -15,13 +16,18 @@ final class FixedAccountCredit implements AccountCredit
     /** @var list<array{account: string, order: string}> */
     public array $asked = [];
 
-    public function __construct(public int $available = 0, public ?Money $total = null)
+    public function __construct(public int $available = 0, public ?Money $total = null, public bool $onHold = false)
     {
     }
 
     public function available(string $accountId, Currency $currency): int
     {
-        return $this->available;
+        return $this->standing($accountId, $currency)->spendable();
+    }
+
+    public function standing(string $accountId, Currency $currency): CreditStanding
+    {
+        return new CreditStanding($this->available, $this->onHold);
     }
 
     public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment

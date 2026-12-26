@@ -30,7 +30,7 @@ export interface PaymentOptions {
    * Paying the whole invoice from account credit (TF-9): offered, not enough
    * credit, or held back because an online payment for it is still open.
    */
-  credit: { available: number; state: 'offered' | 'short' | 'payment_open' };
+  credit: { available: number; state: 'offered' | 'short' | 'payment_open' | 'on_hold' };
 }
 
 export interface Payment {
@@ -53,6 +53,7 @@ const OFFLINE = 'We could not reach PaxofiCloud. Check your connection and try a
 
 export const START_ERRORS: Record<string, string> = {
   invoice_not_payable: 'This invoice can no longer be paid.',
+  credit_on_hold: 'Your credit cannot be used right now. Please pay another way or contact our support team.',
   credit_not_enough: 'Your account credit no longer covers this invoice. Choose another way to pay.',
   payment_in_progress: 'An online payment for this invoice is still open. Finish it, or try again once it has closed.',
   invoice_expired: 'This order has expired. Place it again to see current prices.',
@@ -118,7 +119,7 @@ function creditOption(value: unknown, amount: number): PaymentOptions['credit'] 
   const c = rec(value);
   const available = int(c.available);
   // Offered only when the numbers agree with it.
-  const state = c.state === 'payment_open' ? 'payment_open' : c.state === 'offered' && amount > 0 && available >= amount ? 'offered' : 'short';
+  const state = c.state === 'payment_open' || c.state === 'on_hold' ? c.state : c.state === 'offered' && amount > 0 && available >= amount ? 'offered' : 'short';
   return { available, state };
 }
 

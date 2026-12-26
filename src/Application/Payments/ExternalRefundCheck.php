@@ -17,7 +17,9 @@ final readonly class ExternalRefundCheck
         public ?string $gatewayTransactionId,
         public Currency $currency,
         public string $accountId,
-        public string $invoiceId,
+        /** Null for a top-up (TF-10). */
+        public ?string $invoiceId,
+        /** The invoice's number, or the top-up's. */
         public string $invoiceNumber,
     ) {
     }

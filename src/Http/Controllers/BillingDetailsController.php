@@ -73,12 +73,14 @@ final readonly class BillingDetailsController
         foreach (Countries::all() as $code => $name) {
             $countries[] = ['code' => $code, 'name' => $name];
         }
+        $credit = $billing === null ? null : $this->credit?->standing($accountId, $billing->currency);
         $body = [
             'details' => $billing?->details->toArray(),
             'currency' => $billing?->currency->value,
             'currency_locked' => $billing?->currencyLocked() ?? false,
             'tax' => $tax === null ? null : ['name' => $tax->name, 'rate_bp' => $tax->rate->value],
-            'credit' => $billing === null || $this->credit === null ? null : $this->credit->available($accountId, $billing->currency),
+            'credit' => $credit?->balance,
+            'credit_on_hold' => $credit !== null && $credit->onHold,
             'countries' => $countries,
         ];
 
