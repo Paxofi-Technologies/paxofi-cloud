@@ -20,6 +20,7 @@ use PaxofiCloud\Http\Controllers\BillingDetailsController;
 use PaxofiCloud\Http\Controllers\CartController;
 use PaxofiCloud\Http\Controllers\CustomerHostingController;
 use PaxofiCloud\Http\Controllers\HostingOrderController;
+use PaxofiCloud\Http\Controllers\HostingPlanChangeController;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
 use PaxofiCloud\Http\Controllers\OrdersController;
@@ -157,6 +158,10 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/hosting/domain-proof', static fn (HttpRequest $r): HttpResponse => $hostingOrders()->prove($r));
             $myHosting = static fn (): CustomerHostingController => Resolve::get($c, CustomerHostingController::class);
             $router->get('/api/v1/hosting/services', static fn (HttpRequest $r): HttpResponse => $myHosting()->services($r));
+            $planChanges = static fn (): HostingPlanChangeController => Resolve::get($c, HostingPlanChangeController::class);
+            $router->get('/api/v1/hosting/change', static fn (HttpRequest $r): HttpResponse => $planChanges()->options($r));
+            $router->post('/api/v1/hosting/change', static fn (HttpRequest $r): HttpResponse => $planChanges()->ask($r));
+            $router->post('/api/v1/hosting/change/confirm', static fn (HttpRequest $r): HttpResponse => $planChanges()->confirm($r));
             $router->post('/api/v1/hosting/open', static fn (HttpRequest $r): HttpResponse => $myHosting()->open($r));
             $router->post('/api/v1/hosting/open/result', static fn (HttpRequest $r): HttpResponse => $myHosting()->result($r));
             $router->post('/api/v1/cart/remove', static fn (HttpRequest $r): HttpResponse => $cart()->remove($r));

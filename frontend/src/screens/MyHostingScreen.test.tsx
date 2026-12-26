@@ -85,6 +85,13 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('offers a change of plan to roles that may order, and shows one under way', async () => {
+    setup([service({ change: { plan: 'Business', state: 'ordered' } })], [], { onOrder: vi.fn() });
+    expect(await screen.findByText('Waiting for payment to change to Business.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change plan for shop-test.com' }));
+    expect(await screen.findByRole('dialog', { name: 'Change plan for shop-test.com' })).toBeInTheDocument();
+  });
+
   it('points an empty page to the plans', async () => {
     const onOrder = vi.fn();
     setup([], [], { onOrder });

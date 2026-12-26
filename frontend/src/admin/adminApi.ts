@@ -1297,6 +1297,10 @@ export interface HostingAccount {
   plan: string;
   state: string;
   server: string;
+  /** A change of plan under way, with why it waits (THREAT-MODEL-HOSTING.md HO-43). */
+  change: { plan: string; state: string; code: string | null } | null;
+  /** The credit of a smaller plan could not be booked. */
+  creditStuck: boolean;
   userName: string;
   simulated: boolean;
   createdAt: string;
@@ -1318,6 +1322,8 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       domain: s.domain,
       plan: String(s.plan),
       state: s.state,
+      change: typeof (s.change as { plan?: unknown } | null | undefined)?.plan === 'string' ? (s.change as { plan: string; state: string; code: string | null }) : null,
+      creditStuck: s.credit_stuck === true,
       server: String(s.server),
       userName: String(s.user_name),
       simulated: s.simulated === true,
@@ -1790,7 +1796,7 @@ export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: ty
 
 export interface AdminOrderLine {
   domain: string;
-  /** domain_register, domain_renew, domain_transfer_in or hosting_create. */
+  /** domain_register, domain_renew, domain_transfer_in, hosting_create or hosting_change. */
   kind: string;
   years: number;
   priceMinor: number;

@@ -9,6 +9,7 @@ use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
+use PaxofiCloud\Domain\Hosting\PackageLimits;
 
 /**
  * The account calls to a hosting server (THREAT-MODEL-HOSTING.md HO-12 to
@@ -36,6 +37,12 @@ interface HostingAccounts
 
     /** WHM `accountsummary`, `showbw` and the account's statistics (HO-19). */
     public function usage(HostingServer $server, string $userName): HostingUsage;
+
+    /** WHM `listpkgs` (HO-41): refused when the server has no such package. */
+    public function packageLimits(HostingServer $server, string $package): PackageLimits;
+
+    /** WHM `changepackage`. As with create(), find() decides whether it worked (HO-43). */
+    public function changePackage(HostingServer $server, string $userName, string $package): void;
 
     /** WHM `start_autossl_check_for_one_user` (HO-20): asks the server to get a certificate for the account's names. */
     public function startCertificateCheck(HostingServer $server, string $userName): void;

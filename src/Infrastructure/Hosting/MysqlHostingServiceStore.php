@@ -92,8 +92,13 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
     public function activate(string $id, \DateTimeImmutable $paidUntil, \DateTimeImmutable $at): bool
     {
         return $this->connection->execute(
-            "UPDATE hosting_services SET state = 'active', activated_at = :activated, paid_until = :until, state_changed_at = :at WHERE id = :id AND state = 'creating'",
-            ['id' => $id, 'activated' => self::utc($at), 'until' => self::utc($paidUntil), 'at' => self::utc($at)],
+            // HO-40: the plan and price of this term, as sold.
+            "UPDATE hosting_services s JOIN orders o ON o.id = s.order_id
+             JOIN order_lines l ON l.order_id = s.order_id AND l.line_no = s.line_no JOIN order_line_hosting h ON h.order_id = s.order_id AND h.line_no = s.line_no
+             SET s.state = 'active', s.activated_at = :activated, s.paid_until = :until, s.state_changed_at = :at,
+                 s.plan_name = h.plan_name, s.term_started_at = :started, s.term_price_minor = l.price_minor, s.currency = o.currency
+             WHERE s.id = :id AND s.state = 'creating'",
+            ['id' => $id, 'activated' => self::utc($at), 'until' => self::utc($paidUntil), 'at' => self::utc($at), 'started' => self::utc($at)],
         ) === 1;
     }
 
@@ -122,13 +127,16 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'state' => is_string($row['state'] ?? null) ? $row['state'] : ServiceState::Creating->value,
             'paid_until' => self::time($row, 'paid_until'),
             'simulated' => ($row['simulated'] ?? null) !== null && Row::int($row, 'simulated') === 1,
+            'change' => is_string($row['change_plan'] ?? null) ? ['plan' => $row['change_plan'], 'state' => Row::string($row, 'change_state')] : null,
         ], $this->repository->fetchAll(
             // Everything paid for that did not fail: a customer sees "being set up" from the moment they pay.
-            "SELECT s.id, l.domain, h.plan_name AS plan, h.cycle, s.state, s.paid_until, s.simulated
+            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, c.plan_name AS change_plan, c.state AS change_state
              FROM orders o
              JOIN order_lines l ON l.order_id = o.id AND l.kind = 'hosting_create'
              JOIN order_line_hosting h ON h.order_id = l.order_id AND h.line_no = l.line_no
              LEFT JOIN hosting_services s ON s.order_id = l.order_id AND s.line_no = l.line_no AND s.state <> 'abandoned'
+             LEFT JOIN hosting_plan_changes c ON c.live_service = s.id AND c.state IN ('ordered', 'applying', 'crediting')
+               AND NOT EXISTS (SELECT 1 FROM orders e WHERE e.id = c.order_id AND e.status IN ('cancelled', 'expired', 'failed'))
              WHERE o.account_id = :account AND o.status IN ('paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled')
                AND NOT EXISTS (SELECT 1 FROM provisioning_jobs j WHERE j.order_id = l.order_id AND j.line_no = l.line_no AND j.state = 'failed')
              ORDER BY o.placed_at DESC, l.line_no LIMIT 200",
@@ -153,9 +161,13 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'simulated' => Row::int($row, 'simulated') === 1,
             'created_at' => new \DateTimeImmutable(Row::string($row, 'created_at'), new \DateTimeZone('UTC')),
             'paid_until' => self::time($row, 'paid_until'),
+            'change' => is_string($row['change_plan'] ?? null) ? ['plan' => $row['change_plan'], 'state' => Row::string($row, 'change_state'), 'code' => is_string($row['change_code'] ?? null) ? $row['change_code'] : null] : null,
+            'credit_stuck' => Row::int($row, 'credit_stuck') === 1,
         ], $this->repository->fetchAll(
-            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, h.plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until
-             FROM hosting_services s JOIN orders o ON o.id = s.order_id JOIN order_line_hosting h ON h.order_id = s.order_id AND h.line_no = s.line_no JOIN hosting_servers v ON v.id = s.server_id
+            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until,
+                c.plan_name AS change_plan, c.state AS change_state, c.code AS change_code,
+                EXISTS (SELECT 1 FROM hosting_plan_change_credits k JOIN hosting_plan_changes p ON p.id = k.change_id WHERE p.service_id = s.id AND k.result = \'needs_staff\') AS credit_stuck
+             FROM hosting_services s LEFT JOIN hosting_plan_changes c ON c.live_service = s.id JOIN orders o ON o.id = s.order_id JOIN order_line_hosting h ON h.order_id = s.order_id AND h.line_no = s.line_no JOIN hosting_servers v ON v.id = s.server_id
              WHERE s.domain LIKE :prefix ORDER BY s.created_at DESC, s.id LIMIT ' . max(1, min(200, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.
             ['prefix' => $domain . '%'],

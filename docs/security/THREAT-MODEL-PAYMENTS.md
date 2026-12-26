@@ -448,6 +448,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | RC-3 | **Never more than was paid.** When it is requested and again when it is approved, the invoice row is locked and the amount must be in the invoice currency and no more than the invoice total less its credit notes and other pending credit returns (`exceeds_refundable`, `not_refundable`). Lock order is the refund, then the invoice; credit returns take no attempt or account lock. |
 | RC-4 | **The posting.** Approval issues a credit note in the same transaction, which books DR revenue and tax / CR `customer_credit` (the same postings as any credit note). Nothing else is posted: the `credit_applied` entry stays, and the credit note puts the money back where it came from. The refund settles at once as `completed`; the invoice becomes `refunded` when fully credited. The ledger check (`verify`) still balances. |
 | RC-5 | **Available credit.** A pending credit return adds nothing to available credit until it is approved, and it never holds credit back (AR-2 counts gateway refunds only). Rejecting or cancelling it changes no money. |
+| RC-6 | **A smaller hosting plan** (THREAT-MODEL-HOSTING.md HO-42). `requested_via = 'plan_change'` with the reason `plan_change`: always to credit, never to a gateway, both enforced by the database. It locks the payment, then the invoice, and uses the same limits, approval threshold, credit note and ledger entry as a refund to credit staff ask for. Staff cannot choose this reason themselves. Migration 0082. |
 
 ### 17.2 Threats
 

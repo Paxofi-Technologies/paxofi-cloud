@@ -75,6 +75,10 @@ final class CustomerRoutes
         'POST /api/v1/hosting/domain-proof' => 'orders.place',
         // HO-16, HO-33: every member sees the hosting; owners, admins and technical members open it.
         'GET /api/v1/hosting/services' => 'hosting.view',
+        // HO-41: changing plan also needs orders.place, checked in the service.
+        'GET /api/v1/hosting/change' => 'hosting.manage',
+        'POST /api/v1/hosting/change' => 'hosting.manage',
+        'POST /api/v1/hosting/change/confirm' => 'hosting.manage',
         'POST /api/v1/hosting/open' => 'hosting.manage',
         'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',

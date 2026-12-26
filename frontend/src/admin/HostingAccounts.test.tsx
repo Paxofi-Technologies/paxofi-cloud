@@ -26,6 +26,13 @@ describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
     expect(fetchImpl).toHaveBeenLastCalledWith('/admin-api/v1/hosting-services?domain=nothing', expect.anything());
   });
 
+  it('shows a change of plan that waits, and a credit that could not be booked (HO-43)', async () => {
+    const services = [row({ change: { plan: 'Business', state: 'applying', code: 'hosting_writes_off' }, credit_stuck: true })];
+    render(<HostingAccountsPage fetchImpl={vi.fn(() => reply(200, services)) as unknown as typeof fetch} />);
+    expect(await screen.findByText(/Changing to Business: being applied\. Hosting changes are switched off/)).toBeInTheDocument();
+    expect(screen.getByText(/not booked: refund it by hand/)).toBeInTheDocument();
+  });
+
   it('says when the list cannot be loaded', async () => {
     render(<HostingAccountsPage fetchImpl={vi.fn(() => reply(500, [])) as unknown as typeof fetch} />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();

@@ -252,7 +252,7 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
 const DECISION_TITLES: Record<Decision['action'], string> = { approve: 'Approve refund', reject: 'Reject refund', retry: 'Send the payout again' };
 
 function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; data: AdminRefunds; onDecide: (action: Decision['action']) => void; onCancel: () => void }) {
-  const reason = data.reasons.find((r) => r.code === refund.reason)?.label ?? refund.reason;
+  const reason = data.reasons.find((r) => r.code === refund.reason)?.label ?? (refund.reason === 'plan_change' ? 'Smaller hosting plan' : refund.reason);
   const pending = refund.state === 'pending_approval';
   const canDecide = pending && data.canApprove && !refund.mine;
   const canCancel = pending && (refund.mine || data.canApprove);

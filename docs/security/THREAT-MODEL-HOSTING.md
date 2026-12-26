@@ -109,6 +109,10 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-37 | **As built: the certificate is read from our own server only** (changes HO-20). The check connects to the server's address, on port 443, with the customer's domain as the name, and only once the domain points there. So a domain's owner cannot make the worker connect to an address they choose, and a certificate somewhere else is not judged. Issuer and expiry are kept only from a certificate that passed verification. The AutoSSL request is sent while the domain points here without a valid certificate, at most once a day, and only while "Hosting changes" is on; asking straight after creation would fail, because the domain does not point here yet. |
 | HO-38 | **As built: pointing the domain** (HO-21). When the domain uses our name servers, "Point domain here" shows a plan and applies it through the same steps as the email set-up (PV-368, PV-372): fingerprint of the plan, all or nothing, a tick before anything is removed, the DNS change limit and the audit entry. It replaces A and AAAA records of the domain, and A, AAAA and CNAME records of `www`; every other record stays. Email moves only when the domain has no mail servers, or when the customer ticks it. It needs `domains.manage`. The address comes from the server's reading, never from the browser, and must be one public IPv4 address. Other domains get the two A records to copy. The sender rule (SPF) and signing key wait for part 5, because only a real server can give them. |
 | HO-39 | **As built: test sites.** The simulated server gives made-up usage and an address reserved for documentation. Domain checks there read the records saved in our own DNS pages, so nothing on the internet is asked. The real probe is built and tested, and comes into use with the real server in part 5; until then production reads nothing. |
+| HO-40 | **As built in part 6: the price of a change.** Only to a plan on sale for the same billing period, on a package the service's own server has. The service keeps what its current term was sold for (plan, start, price before tax, currency), set when the account is made. A change costs the new plan's first-term price less that amount, times the whole days left over the days of the term, today included, rounded towards zero, in integers. More than zero: an invoice with the VAT in force. Zero or less: account credit. The new price becomes the term's price, so going up and back again never gains anything. The end of the term does not move. Refused with under 7 days left, because an unpaid invoice could outlive the term. |
+| HO-41 | **As built: ask, check, confirm.** The customer picks a plan; the worker reads the usage afresh and compares disk, traffic, mailboxes and databases with the package's limits on that server; the customer then sees the amount and has 30 minutes to confirm it with the terms. The browser sends the amounts it showed, and a different amount is refused. It needs `hosting.manage` and `orders.place`. The database allows one live change per service; an unconfirmed one, or one whose order was cancelled or ran out, makes room for the next. At most 20 checks an hour per account, and the ordinary order limit. |
+| HO-42 | **As built: credit for a smaller plan.** What it gives back is fixed at confirmation, one amount per paid invoice, newest first, each with that invoice's own VAT and never above what its hosting line or invoice has left. It is booked only after the server has the smaller package, as a refund to account credit with a credit note, under the refund rules (Payments RC-6): above the four-eyes limit it waits for a member of staff. It never goes back to a card or bank. The refund's ID is made from the change and the invoice, so a repeat books nothing twice. |
+| HO-43 | **As built: applying it.** The same order as creating (HO-14): look at the account, change the package only when it still has the old one, look again, and believe only that second look. Another domain or package goes to staff and nothing is sent. "Hosting changes" stops it; it waits and goes on when the switch is on. A larger plan is an order line of the kind `hosting_change` and a job, so a failed one is refunded like any other (PV-33). A smaller one has no order and is tried again, at most hourly, until the server answers. The new limits show at the next reading, which is asked for at once. "Hosting accounts" shows staff each change under way, why it waits, and a credit that could not be booked. |
 
 ### 4.5 The server itself
 
@@ -143,6 +147,10 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | H-20 | E | A member keeps a request and opens cPanel after losing the role or after a suspension | HO-33 | `CustomerHostingTest`: suspended after the press, other member, one minute, second read |
 | H-21 | S | A domain's owner points it to an internal or chosen address, so the worker connects there | HO-37 | `HostingAccountReadingsTest`: no connection unless the domain points to our server; `PublicSiteProbeTest`: addresses that are not public refused |
 | H-22 | T | A hostile server names an address that customers then put in their DNS | HO-38 | `HostingAccountReadingsTest`: only one public IPv4 address accepted; the records are shown before they are written |
+| H-23 | T | A customer sends their own amount, confirms an old one, or gains by moving up and down | HO-40, HO-41 | `PlanChangeRulesTest`; `HostingPlanChangeIntegrationTest`: altered amount, 30 minutes, late term and unpaid order refused; up and back gives the same amount |
+| H-24 | D | A smaller plan is applied to an account that does not fit, so mail and uploads stop | HO-41 | `PlanChangeRulesTest`: each limit; `HostingPlanChangeIntegrationTest`: refused with the reason |
+| H-25 | T, R | A lost answer or a crash changes the plan without payment, or pays twice | HO-42, HO-43 | `HostingPackageSwitchTest`: lost answer, refusal, other package; `HostingPlanChangeIntegrationTest`: nothing before payment, no credit before the change, same refund ID once |
+| H-26 | E | A plan change is used to move large sums to credit without a second person | HO-42 | `HostingPlanChangeIntegrationTest`: waits for approval |
 
 ## 6. Build order
 
@@ -153,7 +161,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | 3 (built) | Create the account; My hosting; open cPanel; mailboxes | No |
 | 4 (built) | Usage, certificate status, DNS hints | No |
 | 5 | The real WHM calls, tried on a test server | **Yes** |
-| 6 | Change plan | For the last test |
+| 6 (built) | Change plan | For the last test |
 | 7 | Renewals, reminders, suspension (Sprint 8), then public sale | For the last test |
 
 ## 7. To confirm on a real server
@@ -164,6 +172,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 - That `whm.<server>` on port 443 has a certificate our client accepts.
 - Whether the usage calls answer for a reseller token, and how they write "unlimited".
 - How long `createacct` takes, against our 60-second limit.
+- How `listpkgs` writes each limit, and what `changepackage` does when extra domains or mailboxes are above the new package's limits. Extra domains are not checked yet (HO-R7).
 
 ## 8. Residual risks
 
@@ -175,6 +184,8 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-R4 | Two orders from different accounts can both be paid for the same domain | Only one becomes an account (HO-9); the other goes to staff to refund; each account must have proven the domain |
 | HO-R5 | A new account cannot be told apart from one made by hand with the same random name, domain and package | Accepted: the name is random and checked as free first |
 | HO-R6 | A domain behind a service such as Cloudflare always shows as pointing somewhere else | The page says it can be ignored; judging the other certificate would mean connecting to an address we do not choose (HO-37) |
+| HO-R7 | An account with more extra domains than the smaller plan allows is not refused | Our usage reading has no count of them yet; to settle in part 5, before public sale |
+| HO-R8 | Usage can grow between the check and the change | Minutes for a smaller plan; the server's own limits still apply and nothing is deleted |
 
 ## 9. Review log
 
@@ -185,3 +196,4 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | 26 Dec 2026 | Part 2 built: HO-7 changed for transfers in; HO-27 to HO-30, H-16 to H-18, HO-R4. |
 | 26 Dec 2026 | Part 3 built: HO-31 to HO-35, H-19, H-20, HO-R4 changed, HO-R5. |
 | 26 Dec 2026 | Part 4 built: HO-36 to HO-39, H-21, H-22, HO-R6. HO-20 narrowed by HO-37. |
+| 26 Dec 2026 | Part 6 built: HO-40 to HO-43, H-23 to H-26, HO-R7, HO-R8. |

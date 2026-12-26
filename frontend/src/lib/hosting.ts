@@ -158,6 +158,8 @@ export interface MyHosting {
   site: HostingSite | null;
   /** Set when we answer the domain's DNS, so its records can be set here (HO-38). */
   dnsDomainId: string | null;
+  /** A change of plan that was confirmed and is not finished (HO-41). */
+  change: { plan: string; state: string } | null;
 }
 
 const SERVICE_STATES: readonly MyHosting['state'][] = ['creating', 'active', 'suspended', 'terminated'];
@@ -183,6 +185,7 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         usage: parseUsage(s.usage),
         site: parseSite(s.site),
         dnsDomainId: typeof s.dns_domain_id === 'string' ? s.dns_domain_id : null,
+        change: typeof rec(s.change).plan === 'string' ? { plan: String(rec(s.change).plan), state: String(rec(s.change).state) } : null,
       });
     }
     return { kind: 'ok', services };

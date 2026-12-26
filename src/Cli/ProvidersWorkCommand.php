@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
+use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
@@ -68,6 +69,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingDomainProofWorker)|null $hostingProofs customers' "Check now" for a domain held elsewhere (HO-8), every loop
      * @param (\Closure(): HostingOpenWorker)|null $hostingOpens customers' "Open cPanel" (HO-16), every loop
      * @param (\Closure(): HostingAccountReadings)|null $hostingAccounts usage, DNS and certificate of hosting accounts (HO-19 to HO-21), one account every 10 seconds at most
+     * @param (\Closure(): HostingPlanChangeWorker)|null $hostingPlanChanges changes of hosting plan (THREAT-MODEL-HOSTING.md HO-41), one step a loop
      * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      */
     public function __construct(
@@ -89,6 +91,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingProofs = null,
         private ?\Closure $hostingOpens = null,
         private ?\Closure $hostingAccounts = null,
+        private ?\Closure $hostingPlanChanges = null,
         private ?\Closure $existingDomains = null,
     ) {
     }
@@ -139,6 +142,7 @@ final readonly class ProvidersWorkCommand implements Command
         $opens = null;
         $accountReadings = null;
         $nextAccountReading = 0;
+        $planChanges = null;
         $existing = null;
         do {
             $handled = $intake->runOnce();
@@ -225,6 +229,15 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The page gives up after a minute and offers the button again (HO-16).
                     $this->console->error('Opening hosting failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingPlanChanges !== null && !$once) {
+                try {
+                    $planChanges ??= ($this->hostingPlanChanges)();
+                    $handled += $planChanges->runOnce();
+                } catch (\Throwable $e) {
+                    // Every step can be repeated (HO-43), so the next loop takes it up where it stopped.
+                    $this->console->error('Hosting plan change failed: ' . $e::class);
                 }
             }
             if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {

@@ -53,7 +53,7 @@ final readonly class NewOrderLine
     public function kind(): string
     {
         return match (true) {
-            $this->hosting !== null => 'hosting_create',
+            $this->hosting !== null => $this->hosting->change ? 'hosting_change' : 'hosting_create',
             $this->renewsDomainId !== null => 'domain_renew',
             $this->sealedAuthCode !== null => 'domain_transfer_in',
             default => 'domain_register',
@@ -69,6 +69,9 @@ final readonly class NewOrderLine
     /** The invoice line text. */
     public function description(): string
     {
+        if ($this->hosting?->change === true) {
+            return 'Change of hosting plan: ' . $this->hosting->planName . ' for ' . $this->domain . ' (rest of the current period)';
+        }
         if ($this->hosting !== null) {
             return 'Web hosting: ' . $this->hosting->planName . ' for ' . $this->domain . ' (' . $this->hosting->period() . ')';
         }

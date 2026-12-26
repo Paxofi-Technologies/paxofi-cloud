@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
 import type { Tone } from '../components/Badge';
 import { fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+import { HostingPlanDialog } from './HostingPlanDialog';
 import { HostingSiteFacts } from './HostingSiteFacts';
 
 export interface MyHostingScreenProps {
@@ -13,6 +14,8 @@ export interface MyHostingScreenProps {
   canPoint: boolean;
   /** Undefined when the role may not order. */
   onOrder?: (() => void) | undefined;
+  /** Opens Billing; undefined when the role may not see it. */
+  onBilling?: (() => void) | undefined;
   pollMs?: number;
 }
 
@@ -30,11 +33,14 @@ const day = (iso: string): string => new Intl.DateTimeFormat('en-GB', { day: 'nu
  * The account's hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). cPanel
  * opens in a new tab through a link that works once, for a minute.
  */
-export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onOrder, pollMs }: MyHostingScreenProps) {
+export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onOrder, onBilling, pollMs }: MyHostingScreenProps) {
   const [services, setServices] = useState<MyHosting[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [opening, setOpening] = useState<{ id: string; app: HostingApp } | null>(null);
   const [answer, setAnswer] = useState<{ id: string; tone: 'info' | 'danger'; text: string; link?: string } | null>(null);
+
+  const [changing, setChanging] = useState<MyHosting | null>(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -46,7 +52,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
     return () => {
       active = false;
     };
-  }, [fetchImpl]);
+  }, [fetchImpl, version]);
 
   async function open(service: MyHosting, app: HostingApp) {
     const id = service.id;
@@ -124,6 +130,11 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                 </div>
               )}
             </dl>
+            {s.change !== null && (
+              <p className="pc-small" role="status">
+                {s.change.state === 'ordered' ? `Waiting for payment to change to ${s.change.plan}.` : s.change.state === 'applying' ? `Being changed to ${s.change.plan}.` : `Now on ${s.change.plan}. Your credit is being worked out.`}
+              </p>
+            )}
             {s.state === 'active' && canManage && (
               <div className="pc-row">
                 <Button onClick={() => void open(s, 'cpanel')} loading={busy('cpanel')} disabled={opening !== null} aria-label={`Open cPanel for ${s.domain}`}>
@@ -132,6 +143,11 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                 <Button variant="secondary" onClick={() => void open(s, 'email')} loading={busy('email')} disabled={opening !== null} aria-label={`Mailboxes for ${s.domain}`}>
                   Mailboxes
                 </Button>
+                {onOrder && (
+                  <Button variant="secondary" onClick={() => setChanging(s)} aria-label={`Change plan for ${s.domain}`}>
+                    Change plan
+                  </Button>
+                )}
               </div>
             )}
             {s.state === 'active' && <HostingSiteFacts service={s} csrfToken={csrfToken} fetchImpl={fetchImpl} canPoint={canPoint} />}
@@ -148,6 +164,17 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
           </Card>
         );
       })}
+      <HostingPlanDialog
+        service={changing}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onBilling={onBilling}
+        onClose={() => {
+          setChanging(null);
+          setVersion((v) => v + 1);
+        }}
+        {...(pollMs === undefined ? {} : { pollMs })}
+      />
     </div>
   );
 }

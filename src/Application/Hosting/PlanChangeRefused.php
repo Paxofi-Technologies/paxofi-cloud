@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Hosting;
+
+/** Why a plan was not changed: a fixed code (THREAT-MODEL-HOSTING.md HO-41). */
+final class PlanChangeRefused extends \RuntimeException
+{
+    public const string MALFORMED = 'malformed_request';
+    public const string NOT_FOUND = 'service_not_found';
+    public const string NOT_ALLOWED = 'not_permitted';
+    public const string UNAVAILABLE = 'plan_change_unavailable';
+    public const string TERM_ENDING = 'term_ending';
+    public const string PENDING = 'plan_change_pending';
+    public const string NOT_READY = 'plan_change_not_ready';
+    public const string PRICE_CHANGED = 'price_changed';
+    public const string TERMS_REQUIRED = 'terms_not_accepted';
+    public const string BUSY = 'plan_change_busy';
+    public const string TOO_MANY = 'too_many_requests';
+
+    /** @param self::* $reason */
+    public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
+    {
+        parent::__construct('Plan not changed: ' . $reason);
+    }
+}

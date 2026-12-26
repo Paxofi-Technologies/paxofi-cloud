@@ -148,7 +148,10 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   account_differs: 'The server has an account with our user name but another domain or package. Nothing was changed. Check it on the server before retrying or refunding.',
   server_paused: 'The hosting server has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt.',
   server_unreachable: 'The hosting server could not be reached in time.',
-  server_refused: 'The hosting server refused the request, so no account was created. Check the server, then retry, or give up and refund.',
+  server_refused: 'The hosting server refused the request, so no account was created or changed. Check the server, then retry, or give up and refund.',
+  change_unconfirmed: 'The hosting server was asked to change the plan but did not confirm it. It is checked again automatically. Before giving up, look at the account\'s package on the server.',
+  change_closed: 'This invoice was paid after its change of plan had ended, so nothing was changed. Give up and refund, or ask the customer to change plan again.',
+  service_not_active: 'The hosting is suspended, ended or past its paid period, so its plan was not changed. Give up and refund, or make it active and retry.',
   server_bad_answer: "The hosting server's reply could not be read.",
   staff_gave_up: 'A staff member gave up on this job.',
 };
@@ -1090,7 +1093,7 @@ function OrderDetailBody({
                     {line.domain}
                     {line.hosting && (
                       <div className="pc-small pc-muted">
-                        {hostingLabel(line.hosting.plan, line.hosting.cycle)} · {HOSTING_DOMAIN[line.hosting.domainSource] ?? line.hosting.domainSource}
+                        {line.kind === 'hosting_change' ? `Change to ${line.hosting.plan} for the rest of the period` : `${hostingLabel(line.hosting.plan, line.hosting.cycle)} · ${HOSTING_DOMAIN[line.hosting.domainSource] ?? line.hosting.domainSource}`}
                       </div>
                     )}
                   </td>

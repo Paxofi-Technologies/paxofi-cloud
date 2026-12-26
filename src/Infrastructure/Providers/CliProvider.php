@@ -26,13 +26,17 @@ use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingDomainProofReader;
 use PaxofiCloud\Application\Hosting\CircuitBreakingHostingAccounts;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
+use PaxofiCloud\Application\Hosting\HostingChangeHandler;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
+use PaxofiCloud\Application\Hosting\HostingPackageSwitch;
+use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
@@ -992,7 +996,7 @@ final readonly class CliProvider implements Provider
                 new SimulatedSiteProbe(Resolve::get($c, Repository::class), new SystemClock(), $appEnv),
                 self::hostingGuard($c, $appEnv),
                 new SystemClock(),
-            ), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
+            ), $appEnv === 'production' ? null : static fn (): HostingPlanChangeWorker => self::planChanges($c, $appEnv), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
                 $audit = Resolve::get($c, AuditTrail::class);
                 // ED-22: all five registrars can read one domain, as the daily sync does (PV-302).
                 $registrars = [];
@@ -1342,7 +1346,7 @@ final readonly class CliProvider implements Provider
      * Creating hosting accounts (THREAT-MODEL-HOSTING.md HO-11). Production has no server adapter until build
      * part 5, so there the job kind has no handler and is never claimed (PV-10).
      *
-     * @return list<HostingCreateHandler>
+     * @return list<HostingChangeHandler|HostingCreateHandler>
      */
     private static function hostingHandlers(Container $c, string $appEnv): array
     {
@@ -1360,7 +1364,42 @@ final readonly class CliProvider implements Provider
             self::hostingGuard($c, $appEnv),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
+        ), new HostingChangeHandler(
+            new MysqlHostingPlanChangeStore($connection, $repository, $transactions),
+            self::packageSwitch($c, $appEnv),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
         )];
+    }
+
+    private static function packageSwitch(Container $c, string $appEnv): HostingPackageSwitch
+    {
+        return new HostingPackageSwitch(
+            new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+            self::hostingAccounts($c, $appEnv),
+            self::hostingGuard($c, $appEnv),
+        );
+    }
+
+    /** HO-41 to HO-43: checks a plan, applies one with nothing to pay and books its credit. */
+    private static function planChanges(Container $c, string $appEnv): HostingPlanChangeWorker
+    {
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+        $refunds = new MysqlRefundStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
+        $logger = Resolve::get($c, Logger::class);
+        $outbox = Resolve::get($c, EmailOutbox::class);
+
+        return new HostingPlanChangeWorker(
+            new MysqlHostingPlanChangeStore($connection, $repository, $transactions),
+            new MysqlHostingServerStore($connection, $repository, $transactions),
+            self::hostingAccounts($c, $appEnv),
+            self::packageSwitch($c, $appEnv),
+            $refunds,
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            new RefundStaffNotices($refunds, Resolve::get($c, StaffDirectory::class), $outbox, $logger),
+            new RefundCustomerNotice($refunds, $outbox, $logger),
+        );
     }
 
     private static function hostingGuard(Container $c, string $appEnv): HostingWriteGuard

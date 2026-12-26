@@ -16,6 +16,8 @@ final readonly class HostingLineChoice
         public string $package,
         public BillingCycle $cycle,
         public DomainSource $source,
+        /** HO-43: this line moves a service to the plan for the rest of its period. */
+        public bool $change = false,
     ) {
     }
 
