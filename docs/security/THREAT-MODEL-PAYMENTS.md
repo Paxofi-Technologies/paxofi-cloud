@@ -462,7 +462,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 
 ## 18. Adding funds to account credit (CEO request 26 Dec 2026)
 
-**Status: design, waiting for the CEO's approval. Nothing here is built.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Nothing here is built yet.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
 
 ### 18.1 Design decisions
 
@@ -510,7 +510,7 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 3. Pay an invoice from credit.
 4. Credit hold and refund of an unspent top-up for staff.
 
-### 18.5 Decisions for the CEO
+### 18.5 Decided by the CEO (26 Dec 2026)
 
 1. The limits in TF-3.
 2. Unspent added money can be refunded to the same card or bank account (TF-10), not only kept as credit.
