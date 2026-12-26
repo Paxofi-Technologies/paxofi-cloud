@@ -193,33 +193,33 @@ export function DomainPriceListView({
         {list.rows.length === 0 ? (
           <p className="pc-muted">{query ? 'No extension matches that search.' : 'Prices will appear here soon.'}</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table pc-pricelist" aria-label="Domain prices">
+          <div className="pc-table-scroll pc-table-scroll--stack pc-table-scroll--stack-narrow">
+            <table className="pc-table pc-pricelist" role="table" aria-label="Domain prices">
               <caption className="pc-visually-hidden">Prices for one year, in naira and US dollars. {list.total} extensions.</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Extension</th>
-                  <th scope="col">Register</th>
-                  <th scope="col">Transfer</th>
-                  <th scope="col">Renew</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Extension</th>
+                  <th scope="col" role="columnheader">Register</th>
+                  <th scope="col" role="columnheader">Transfer</th>
+                  <th scope="col" role="columnheader">Renew</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {list.rows.map((row) => (
-                  <tr key={row.tld}>
-                    <th scope="row">
+                  <tr role="row" key={row.tld}>
+                    <th scope="row" role="rowheader">
                       <button type="button" className="pc-pricelist__tld" onClick={() => onPick(row.tld)}>
                         .{row.tld}
                       </button>{' '}
                       <PromoLabel label={row.label} />
                     </th>
-                    <td>
+                    <td role="cell" data-label="Register">
                       <Price value={row.register} />
                     </td>
-                    <td>
+                    <td role="cell" data-label="Transfer">
                       <Price value={row.transfer} />
                     </td>
-                    <td>
+                    <td role="cell" data-label="Renew">
                       <Price value={row.renew} />
                     </td>
                   </tr>

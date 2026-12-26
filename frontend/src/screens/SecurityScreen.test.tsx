@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { expectLabelledCells } from '../test/stackedTable';
 import { SecurityScreen } from './SecurityScreen';
 
 const CODES = Array.from({ length: 10 }, (_, i) => `AAAA-BBBB-CCCC-DDD${String.fromCharCode(65 + i)}`);
@@ -176,6 +177,7 @@ describe('Recent security activity (§6.14, T-52)', () => {
     const { container } = render(<SecurityScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
 
     expect(await screen.findByText('<b>bold</b>')).toBeInTheDocument();
+    expectLabelledCells(screen.getByRole('table'));
     expect(container.querySelector('img[src="x"]')).toBeNull();
     expect(container.querySelector('b')).toBeNull();
   });

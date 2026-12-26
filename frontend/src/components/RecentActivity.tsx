@@ -34,28 +34,28 @@ export function RecentActivity({ fetchImpl, refreshKey = 0 }: { fetchImpl?: type
         {events === null && <Alert tone="danger">We could not load your recent activity. Please reload the page.</Alert>}
         {Array.isArray(events) && events.length === 0 && <p className="pc-muted">No activity yet.</p>}
         {Array.isArray(events) && events.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">When</th>
-                  <th scope="col">Activity</th>
-                  <th scope="col">Where</th>
-                  <th scope="col">Device</th>
-                  <th scope="col">IP address</th>
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table className="pc-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">When</th>
+                  <th scope="col" role="columnheader">Activity</th>
+                  <th scope="col" role="columnheader">Where</th>
+                  <th scope="col" role="columnheader">Device</th>
+                  <th scope="col" role="columnheader">IP address</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {events.map((event) => (
-                  <tr key={event.id}>
-                    <td>{formatWhen(event.occurredAt)}</td>
-                    <td>
+                  <tr role="row" key={event.id}>
+                    <td role="cell">{formatWhen(event.occurredAt)}</td>
+                    <td role="cell" data-label="Activity">
                       <span className="pc-table__primary">{describe(event)}</span>{' '}
                       {event.outcome === 'failure' && <Badge tone="danger">Failed</Badge>}
                     </td>
-                    <td>{event.location ?? 'Unknown'}</td>
-                    <td>{event.device ?? 'Unknown'}</td>
-                    <td>{event.ip ?? 'Unknown'}</td>
+                    <td role="cell" data-label="Where">{event.location ?? 'Unknown'}</td>
+                    <td role="cell" data-label="Device">{event.device ?? 'Unknown'}</td>
+                    <td role="cell" data-label="IP address">{event.ip ?? 'Unknown'}</td>
                   </tr>
                 ))}
               </tbody>

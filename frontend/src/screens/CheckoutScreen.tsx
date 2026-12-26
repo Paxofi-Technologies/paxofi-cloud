@@ -182,39 +182,39 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
               Checking availability with the registry…
             </p>
           )}
-          <div className="pc-table-scroll">
-          <table className="pc-table">
-            <thead>
-              <tr>
-                <th scope="col">Domain</th>
-                <th scope="col">Status</th>
-                <th scope="col" className="pc-num">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+          <table className="pc-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Domain</th>
+                <th scope="col" role="columnheader">Status</th>
+                <th scope="col" role="columnheader" className="pc-num">
                   1 year
                 </th>
-                <th scope="col" className="pc-num">
+                <th scope="col" role="columnheader" className="pc-num">
                   Renews at
                 </th>
-                <th scope="col">WHOIS privacy</th>
-                <th scope="col">
+                <th scope="col" role="columnheader">WHOIS privacy</th>
+                <th scope="col" role="columnheader">
                   <span className="pc-visually-hidden">Actions</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {review.lines.map((line) => {
                 const s = STATUS[line.status];
                 return (
-                  <tr key={line.domain}>
-                    <td>
+                  <tr role="row" key={line.domain}>
+                    <td role="cell">
                       <strong>{line.domain}</strong>
                       {s.note && <p className="pc-small pc-muted">{s.note}</p>}
                     </td>
-                    <td>
+                    <td role="cell" data-label="Status">
                       <Badge tone={s.tone}>{s.label}</Badge>
                     </td>
-                    <td className="pc-num">{money(line.price)}</td>
-                    <td className="pc-num">{line.renewalPrice === null ? '—' : `${money(line.renewalPrice)}/yr`}</td>
-                    <td>
+                    <td role="cell" className="pc-num" data-label="1 year">{money(line.price)}</td>
+                    <td role="cell" className="pc-num" data-label="Renews at">{line.renewalPrice === null ? '—' : `${money(line.renewalPrice)}/yr`}</td>
+                    <td role="cell" data-label="WHOIS privacy">
                       {line.privacyByRegistry ? (
                         <>
                           <span className="pc-small">Privacy Protection Enabled (by the .ng registry)</span>
@@ -231,7 +231,7 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
                         <span className="pc-small pc-muted">Not available for this extension: your details will be public.</span>
                       )}
                     </td>
-                    <td className="pc-num">
+                    <td role="cell" className="pc-num">
                       {line.status !== 'available' && line.status !== 'checking' && (
                         <Button size="sm" variant="secondary" onClick={() => void remove(line.domain)}>
                           Remove

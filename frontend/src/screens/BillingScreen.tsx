@@ -235,34 +235,34 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
       )}
       {orders?.length === 0 && <p className="pc-muted">No orders yet.</p>}
       {orders && orders.length > 0 && (
-        <div className="pc-table-scroll">
-          <table className="pc-table">
-            <thead>
-              <tr>
-                <th scope="col">Order</th>
-                <th scope="col">Placed</th>
-                <th scope="col">Items</th>
-                <th scope="col">Status</th>
-                <th scope="col">Invoice</th>
-                <th scope="col" className="pc-num">
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table className="pc-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Order</th>
+                <th scope="col" role="columnheader">Placed</th>
+                <th scope="col" role="columnheader">Items</th>
+                <th scope="col" role="columnheader">Status</th>
+                <th scope="col" role="columnheader">Invoice</th>
+                <th scope="col" role="columnheader" className="pc-num">
                   Total
                 </th>
-                <th scope="col">
+                <th scope="col" role="columnheader">
                   <span className="pc-visually-hidden">Invoice</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {orders.map((o) => (
-                <tr key={o.id}>
-                  <td>
+                <tr role="row" key={o.id}>
+                  <td role="cell" className="pc-nowrap">
                     <strong>{o.number}</strong>
                   </td>
-                  <td>{new Date(o.placedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}</td>
-                  <td className="pc-table__items">
+                  <td role="cell" data-label="Placed">{new Date(o.placedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}</td>
+                  <td role="cell" className="pc-table__items" data-label="Items">
                   <OrderItems domains={o.lines.map((l) => l.domain)} publicDomains={o.lines.filter((l) => l.whoisPrivacy === 'public').map((l) => l.domain)} />
                 </td>
-                  <td>
+                  <td role="cell" data-label="Status">
                     <Badge tone={o.status === 'pending_payment' ? 'warning' : o.status === 'fulfilled' ? 'success' : 'neutral'}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
                     {o.simulated && (
                       <>
@@ -271,9 +271,9 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
                       </>
                     )}
                   </td>
-                  <td>{o.invoiceNumber}</td>
-                  <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>
-                  <td>
+                  <td role="cell" className="pc-nowrap" data-label="Invoice">{o.invoiceNumber}</td>
+                  <td role="cell" className="pc-num" data-label="Total">{formatMoney({ minor: o.total, currency: o.currency })}</td>
+                  <td role="cell">
                     <div className="pc-row">
                       <Button variant="secondary" onClick={() => setViewing(o)} aria-haspopup="dialog" aria-label={`View invoice ${o.invoiceNumber}`}>
                         View invoice

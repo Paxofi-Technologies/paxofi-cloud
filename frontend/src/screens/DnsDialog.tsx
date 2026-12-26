@@ -205,27 +205,27 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
 
         {zone && zone.records.length === 0 && <p className="pc-muted">This domain has no DNS records yet.</p>}
         {zone && zone.records.length > 0 && domain && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Value</th>
-                  <th scope="col">TTL</th>
+          <div className="pc-table-scroll pc-table-scroll--stack pc-table-scroll--stack-narrow">
+            <table className="pc-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Name</th>
+                  <th scope="col" role="columnheader">Type</th>
+                  <th scope="col" role="columnheader">Value</th>
+                  <th scope="col" role="columnheader">TTL</th>
                   {editable && (
-                    <th scope="col">
+                    <th scope="col" role="columnheader">
                       <span className="pc-visually-hidden">Change</span>
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {zone.records.map((r) => (
-                  <tr key={r.id}>
-                    <td>{fullName(r.name, domain.name)}</td>
-                    <td>{r.type}</td>
-                    <td className="pc-dns-value">
+                  <tr role="row" key={r.id}>
+                    <td role="cell">{fullName(r.name, domain.name)}</td>
+                    <td role="cell" data-label="Type">{r.type}</td>
+                    <td role="cell" className="pc-dns-value" data-label="Value">
                       {valueText(r)}
                       {r.flagged && (
                         <>
@@ -234,10 +234,10 @@ export function DnsDialog({ domain, csrfToken, canManage, fetchImpl, onClose }: 
                         </>
                       )}
                     </td>
-                    <td>{r.ttl}</td>
+                    <td role="cell" data-label="TTL">{r.ttl}</td>
                     {editable && (
-                      <td>
-                        <div className="pc-row">
+                      <td role="cell">
+                        <div className="pc-row pc-row--tight">
                           <Button
                             variant="ghost"
                             size="sm"

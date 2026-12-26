@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DomainPriceListView, fetchPriceList } from './DomainPriceList';
+import { expectLabelledCells } from '../test/stackedTable';
 
 const row = (tld: string, extra: Record<string, unknown> = {}) => ({
   tld,
@@ -42,6 +43,7 @@ describe('DomainPriceListView', () => {
     const cards = await screen.findByRole('region', { name: 'Featured extensions' });
     expect(within(cards).getAllByRole('button').map((b) => b.textContent)).toEqual([expect.stringContaining('.ng'), expect.stringContaining('.com')]);
     const table = screen.getByRole('table', { name: 'Domain prices' });
+    expectLabelledCells(table);
     expect(within(table).getByText('Not online')).toBeInTheDocument();
     expect(within(table).getAllByText('SALE')).toHaveLength(1);
     await user.click(within(cards).getAllByRole('button')[1] as HTMLElement);

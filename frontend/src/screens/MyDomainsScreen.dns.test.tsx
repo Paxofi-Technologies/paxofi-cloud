@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { expectLabelledCells } from '../test/stackedTable';
 import { MyDomainsScreen } from './MyDomainsScreen';
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -63,6 +64,22 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
     expect(await within(dialog).findByText(/Record added/)).toBeInTheDocument();
     expect(within(dialog).getByText('10 mail.host.net')).toBeInTheDocument();
     expect(within(dialog).getByText(/Sending your latest changes/)).toBeInTheDocument();
+  });
+
+  it('names the column of every value in both tables, for the stacked view on small screens', async () => {
+    const user = userEvent.setup();
+    render(
+      <MyDomainsScreen
+        csrfToken="csrf-1"
+        fetchImpl={server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [DOMAIN] }), [ZONE_PATH]: () => json(200, zone([WWW])) })}
+      />,
+    );
+    await screen.findByText('example.com');
+    expectLabelledCells(screen.getByRole('table'));
+
+    const dialog = await openDns(user);
+    await within(dialog).findByText('www.example.com');
+    expectLabelledCells(within(dialog).getByRole('table'));
   });
 
   it('edits and deletes a record by its id', async () => {

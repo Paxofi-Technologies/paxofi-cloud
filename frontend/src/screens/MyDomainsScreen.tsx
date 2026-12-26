@@ -304,24 +304,24 @@ export function MyDomainsScreen({
           </p>
         )}
         {domains && domains.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Domain</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col">Renewal</th>
-                  <th scope="col">Name servers</th>
-                  <th scope="col">WHOIS privacy</th>
-                  <th scope="col">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table className="pc-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Domain</th>
+                  <th scope="col" role="columnheader">Expires</th>
+                  <th scope="col" role="columnheader">Renewal</th>
+                  <th scope="col" role="columnheader">Name servers</th>
+                  <th scope="col" role="columnheader">WHOIS privacy</th>
+                  <th scope="col" role="columnheader">
                     <span className="pc-visually-hidden">Change</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {domains.map((d) => (
-                  <tr key={d.id}>
-                    <td>
+                  <tr role="row" key={d.id}>
+                    <td role="cell" className="pc-domain-cell">
                       <strong>{d.name}</strong>
                       {renewalState(d) !== 'expired' && (
                         <div>
@@ -361,8 +361,8 @@ export function MyDomainsScreen({
                         </p>
                       )}
                     </td>
-                    <td>{dateText(d.expiresAt)}</td>
-                    <td>
+                    <td role="cell" className="pc-nowrap" data-label="Expires">{dateText(d.expiresAt)}</td>
+                    <td role="cell" data-label="Renewal">
                       <Badge tone={STATE_TONES[renewalState(d)]}>{RENEWAL_STATE_LABELS[renewalState(d)]}</Badge>
                       {renewalState(d) === 'grace' && d.restore.renewsAfterExpiry && <p className="pc-small pc-muted">Renew by {dateText(d.graceEndsAt)} to keep it.</p>}
                       {renewalState(d) === 'grace' && !d.restore.renewsAfterExpiry && (
@@ -461,7 +461,7 @@ export function MyDomainsScreen({
                         );
                       })()}
                     </td>
-                    <td>
+                    <td role="cell" data-label="Name servers">
                       {d.nameServers.current ? (
                         <ul className="pc-plain-list pc-small">
                           {d.nameServers.current.map((host) => (
@@ -491,14 +491,14 @@ export function MyDomainsScreen({
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td role="cell" data-label="WHOIS privacy">
                       <Badge tone={d.privacy === 'private' ? 'success' : 'warning'}>{label(d.privacy)}</Badge>
                       {changeOpen(d) && d.change && <p className="pc-muted">Changing to {label(d.change.privacy)}…</p>}
                       {changeFailed(d) && <p className="pc-muted">We could not change this; our team has been told.</p>}
                       {d.unchangeableReason && <p className="pc-muted">{UNCHANGEABLE_TEXT[d.unchangeableReason]}</p>}
                       {d.unchangeableReason === 'registry' && <p className="pc-small pc-muted">{NG_STILL_PUBLIC}</p>}
                     </td>
-                    <td>
+                    <td role="cell">
                       {canManage && d.changeable && !changesClosed(d) && d.suspended === null && (
                         <Button variant="secondary" disabled={changeOpen(d)} onClick={() => open(d)}>
                           {d.privacy === 'private' ? 'Make public' : 'Make private'}
