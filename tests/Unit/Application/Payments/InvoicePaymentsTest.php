@@ -288,6 +288,7 @@ final class InvoicePaymentsTest extends TestCase
             'payable' => true,
             'gateways' => ['flutterwave', 'paystack'],
             'fees' => [['gateway' => 'flutterwave', 'fee' => 0, 'total' => 1_234_500], ['gateway' => 'paystack', 'fee' => 0, 'total' => 1_234_500]],
+            'credit' => ['available' => 0, 'state' => 'short'],
         ], $this->payments()->options(self::ALICE, self::ORDER));
     }
 

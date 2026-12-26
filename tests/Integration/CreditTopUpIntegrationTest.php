@@ -35,7 +35,7 @@ use PaxofiCloud\Infrastructure\Payments\MysqlCreditTopUpStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 
-/** Migration 0089 and adding funds on MySQL 8.4 (THREAT-MODEL-PAYMENTS.md TF-2 to TF-6; PT-89, PT-90, PT-94, PT-96). */
+/** Migration 0088 and adding funds on MySQL 8.4 (THREAT-MODEL-PAYMENTS.md TF-2 to TF-6; PT-89, PT-90, PT-94, PT-96). */
 final class CreditTopUpIntegrationTest extends IntegrationTestCase
 {
     private const string ALICE = 'd1000000000000000000000000000001';
