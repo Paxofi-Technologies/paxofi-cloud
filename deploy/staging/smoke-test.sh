@@ -254,7 +254,7 @@ if [ "$smoke_env" = production ]; then
   "${compose[@]}" exec -T php sh -c 'grep -qs "$(printf %s "$DB_PASSWORD")" /proc/mounts' && fail "a secret appears in the mount table"
   # The write switches are absent, so registrations and DNS writes stay off (DR-4, ADR-003).
   provider_env="$("${compose[@]}" exec -T provider-worker env)"
-  grep -qE '^(REGISTRAR_WRITES|DNS_WRITES)=' <<<"$provider_env" && fail "a write switch is on without its file"
+  grep -qE '^(REGISTRAR_WRITES|DNS_WRITES|HOSTING_WRITES)=' <<<"$provider_env" && fail "a write switch is on without its file"
   printf 'REGISTRAR_WRITES=enabled\n' > "$env_dir/registrar-writes.env"
   "${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 120 provider-worker >/dev/null
   "${compose[@]}" exec -T provider-worker env | has -x 'REGISTRAR_WRITES=enabled' || fail "the provider worker did not read the registrar switch"

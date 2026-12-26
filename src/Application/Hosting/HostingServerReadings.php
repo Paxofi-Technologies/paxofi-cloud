@@ -18,13 +18,14 @@ final readonly class HostingServerReadings
 {
     public const int EVERY_SECONDS = 600;
 
-    public function __construct(private HostingServerStore $servers, private HostingServerReader $reader, private Clock $clock)
+    public function __construct(private HostingServerStore $servers, private HostingServerReader $reader, private Clock $clock, private ?HostingTokenReminders $tokens = null)
     {
     }
 
     /** @return int servers read, 0 or 1 */
     public function runOnce(): int
     {
+        $this->tokens?->runOnce();
         $now = $this->clock->now();
         $due = null;
         foreach ($this->servers->all() as $server) {

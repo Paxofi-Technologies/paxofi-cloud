@@ -146,7 +146,7 @@ final class ProviderConnectionsIntegrationTest extends IntegrationTestCase
     public function testTheDatabaseRefusesMalformedIntakeRows(): void
     {
         // Migrations 0017, 0018, 0019, 0032 and 0057: Namecheap, Dynadot, Spaceship, go54 and PowerDNS submissions are accepted alongside the original providers.
-        foreach (['namecheap-dev' => 'namecheap', 'dynadot-dev' => 'dynadot', 'spaceship-dev' => 'spaceship', 'go54-dev' => 'go54', 'powerdns-dev' => 'powerdns'] as $credentialId => $provider) {
+        foreach (['namecheap-dev' => 'namecheap', 'dynadot-dev' => 'dynadot', 'spaceship-dev' => 'spaceship', 'go54-dev' => 'go54', 'powerdns-dev' => 'powerdns', 'whm-' . str_repeat('a1', 16) . '-dev' => 'whm'] as $credentialId => $provider) {
             self::pdo()->prepare('INSERT INTO provider_credential_intake (credential_id, provider, sealed, submitted_by, submitted_at) VALUES (?, ?, ?, ?, NOW(6))')
                 ->execute([$credentialId, $provider, str_repeat('A', 80), self::STAFF]);
         }

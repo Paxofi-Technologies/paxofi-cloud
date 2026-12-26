@@ -165,6 +165,20 @@ describe('HostingServersPage', () => {
   it('cannot add a server where no address ending is set', async () => {
     render(<HostingServersPage session={session} fetchImpl={api({ 'GET /admin-api/v1/hosting-servers': servers([], { simulated: false, host_suffix: '' }) })} />);
     expect(await screen.findByRole('button', { name: 'Add a server' })).toBeDisabled();
-    expect(screen.getByText(/Real hosting servers are not connected yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No server address ending is set/)).toBeInTheDocument();
+  });
+
+  it('shows on real servers whether there is a token and when it runs out (HO-78)', async () => {
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    const list = [
+      server({ name: 'Web 1', token_expires_on: '2099-06-30' }),
+      server({ id: 'b'.repeat(32), name: 'Web 2', token_expires_on: soon }),
+      server({ id: 'c'.repeat(32), name: 'Web 3', token_expires_on: null, last_code: 'no_token' }),
+    ];
+    render(<HostingServersPage session={session} fetchImpl={api({ 'GET /admin-api/v1/hosting-servers': servers(list, { simulated: false, host_suffix: 'example.com' }) })} />);
+    expect(await screen.findByText(/Runs out on 30 June 2099/)).toBeInTheDocument();
+    expect(screen.getAllByText('Replace it')).toHaveLength(1);
+    expect(screen.getByText('Not entered yet')).toBeInTheDocument();
+    expect(screen.getByText(/This server has no API token yet/)).toBeInTheDocument();
   });
 });

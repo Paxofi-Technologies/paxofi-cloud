@@ -104,6 +104,41 @@ final class ProviderConnectionCatalogueTest extends TestCase
         }
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-5: one token per server, never root's, and with a real expiry date. */
+    public function testAWhmTokenBelongsToOneServer(): void
+    {
+        $server = str_repeat('a1', 16);
+        self::assertSame(['whm-' . $server, 'whm-' . $server . '-prod'], [ProviderConnection::Whm->connectionName($server), ProviderConnection::Whm->credentialId('prod', $server)]);
+        self::assertSame([ProviderConnection::Whm, $server], ProviderConnection::named('whm-' . $server));
+        self::assertSame([ProviderConnection::Hetzner, null], ProviderConnection::named('hetzner'));
+        self::assertSame([null, null, null], [ProviderConnection::named('whm'), ProviderConnection::named('whm-x'), ProviderConnection::named('hetzner-' . $server)]);
+        foreach ([[ProviderConnection::Whm, null], [ProviderConnection::Whm, 'x'], [ProviderConnection::Hetzner, $server]] as [$provider, $id]) {
+            try {
+                $provider->credentialId('prod', $id);
+                self::fail($provider->value . ' took ' . ($id ?? 'no server'));
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testAWhmTokenNeedsAResellerAndADateWithinAYear(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-26T12:00:00Z');
+        $good = ['username' => 'paxofi', 'token' => str_repeat('a', 32), 'expires_on' => '2027-06-30'];
+        self::assertSame('2027-06-30', ProviderConnection::Whm->expiryOf(ProviderConnection::Whm->secretFrom($good), $now)?->format('Y-m-d'));
+        self::assertNull(ProviderConnection::Hetzner->expiryOf('x', $now));
+
+        foreach ([['username', 'root'], ['username', 'Pax:ofi'], ['token', 'short'], ['token', str_repeat('a', 31) . ':'], ['expires_on', '30/06/2027'], ['expires_on', '2027-02-30'], ['expires_on', '2026-12-26'], ['expires_on', '2028-06-30']] as [$field, $bad]) {
+            try {
+                ProviderConnection::Whm->expiryOf(ProviderConnection::Whm->secretFrom([$field => $bad] + $good), $now);
+                self::fail($field . ' accepted ' . $bad);
+            } catch (InvalidConnectionFields $e) {
+                self::assertSame($field, $e->getMessage());
+            }
+        }
+    }
+
     public function testEveryFieldTellsStaffWhereToFindTheValue(): void
     {
         foreach (ProviderConnection::cases() as $provider) {
@@ -133,7 +168,7 @@ final class ProviderConnectionCatalogueTest extends TestCase
     {
         $lane = array_map(static fn (ProviderConnection $p): bool => $p->isPaymentGateway(), ProviderConnection::cases());
         self::assertSame(['paystack', 'flutterwave'], array_values(array_map(static fn (ProviderConnection $p): string => $p->value, array_filter(ProviderConnection::cases(), static fn (ProviderConnection $p): bool => $p->isPaymentGateway()))));
-        self::assertCount(10, $lane);
+        self::assertCount(11, $lane);
     }
 
     public function testGatewaySecretsAreAlwaysJsonAndOnlySecretKeysAreAccepted(): void

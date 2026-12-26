@@ -28,7 +28,7 @@
 #                      stdin: one EMAIL= line; resets that ACTIVE staff
 #                      member's sign-in and emails them a fresh setup link
 #                      (identity threat model §6.30). Exit 2 when refused
-#   switch <registrar-writes|dns-writes> <on|off>
+#   switch <registrar-writes|dns-writes|hosting-writes> <on|off>
 #                      production only: writes or removes the one-line switch
 #                      file that the provider worker alone reads (DR-4,
 #                      ADR-003), then recreates only the provider worker of
@@ -451,7 +451,7 @@ prune_images() {
   done
 }
 
-# DR-4 / ADR-003: the registrar and DNS write switches. Production only (the
+# DR-4 / ADR-003 / HO-6: the registrar, DNS and hosting write switches. Production only (the
 # app ignores them everywhere else, and refusing here keeps staging honest).
 # The file holds exactly one line, is 0600 in the deploy-owned env directory,
 # and is listed only under the provider worker in the production compose file.
@@ -462,6 +462,7 @@ cmd_switch() {
   case "$which" in
     registrar-writes) line="REGISTRAR_WRITES=enabled" ;;
     dns-writes)       line="DNS_WRITES=enabled" ;;
+    hosting-writes)   line="HOSTING_WRITES=enabled" ;;
     *) die "switch: unknown switch" ;;
   esac
   case "$state" in on|off) ;; *) die "switch: state must be on or off" ;; esac
@@ -523,7 +524,7 @@ cmd_backup_now() {
 cmd_status() {
   printf 'environment=%s\ncurrent=%s\nprevious=%s\n' "$DEPLOY_ENV" "$(cat "$STATE_DIR/current" 2>/dev/null || echo none)" "$(cat "$STATE_DIR/previous" 2>/dev/null || echo none)"
   if [ "$DEPLOY_ENV" = production ]; then
-    printf 'registrar-writes=%s dns-writes=%s\n' "$(switch_state registrar-writes)" "$(switch_state dns-writes)"
+    printf 'registrar-writes=%s dns-writes=%s hosting-writes=%s\n' "$(switch_state registrar-writes)" "$(switch_state dns-writes)" "$(switch_state hosting-writes)"
     # The last backup's result line: object names, size and release only.
     printf 'last backup: %s\n' "$(head -c 300 "$STATE_DIR/backup-last" 2>/dev/null || echo none)"
   fi
@@ -560,5 +561,5 @@ case "${args[0]:-}:${#args[@]}" in
   backup-config:1) install -d -m 0700 "$ENV_DIR"; cmd_backup_config ;;
   backup-now:1) cmd_backup_now ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes> <on|off> | backup-config | backup-now | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes|hosting-writes> <on|off> | backup-config | backup-now | status" >&2; exit 64 ;;
 esac

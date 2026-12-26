@@ -10,6 +10,8 @@ final class HostingServerUnreadable extends \RuntimeException
     public const string UNREACHABLE = 'unreachable';
     public const string REFUSED = 'refused';
     public const string BAD_ANSWER = 'bad_answer';
+    /** No WHM token is saved for this server; nothing was sent. */
+    public const string NO_TOKEN = 'no_token';
 
     /** @param self::* $reason */
     public function __construct(public readonly string $reason)

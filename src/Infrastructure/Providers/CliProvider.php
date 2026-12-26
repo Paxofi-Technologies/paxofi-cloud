@@ -14,8 +14,10 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
+use PaxofiCloud\Application\Hosting\HostingTokenReminders;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainMatchStore;
@@ -55,8 +57,13 @@ use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
 use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
+use PaxofiCloud\Integration\Hosting\PublicSiteProbe;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
+use PaxofiCloud\Integration\Hosting\Whm\WhmClient;
+use PaxofiCloud\Integration\Hosting\Whm\WhmHostingAccounts;
+use PaxofiCloud\Integration\Hosting\Whm\WhmServerReader;
+use PaxofiCloud\Integration\Provider\ProviderCredential;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
@@ -984,31 +991,26 @@ final readonly class CliProvider implements Provider
                 new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
                 new SystemClock(),
                 NameServerAddresses::fromSetting((string) getenv('DNS_SERVER_ADDRESSES')),
-            ), $appEnv === 'production' ? null : static fn (): HostingServerReadings => new HostingServerReadings(
-                // THREAT-MODEL-HOSTING.md HO-6: only the simulated server exists; the WHM adapter comes with build part 5.
-                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
-                new SimulatedHostingServers($appEnv, self::simulatedHosting($c, $appEnv)->count(...)),
-                new SystemClock(),
-            ), static fn (): HostingDomainProofWorker => new HostingDomainProofWorker(
+            ), static fn (): HostingServerReadings => self::hostingServerReadings($c, $appEnv), static fn (): HostingDomainProofWorker => new HostingDomainProofWorker(
                 new MysqlHostingDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 self::domainProofs($appEnv),
                 new SystemClock(),
-            ), $appEnv === 'production' ? null : static fn (): HostingOpenWorker => new HostingOpenWorker(
+            ), static fn (): HostingOpenWorker => new HostingOpenWorker(
                 new MysqlHostingOpeningStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new MysqlHostingServiceStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 self::hostingAccounts($c, $appEnv),
                 new SodiumHostingLinks(),
                 new SystemClock(),
-            ), $appEnv === 'production' ? null : static fn (): HostingAccountReadings => new HostingAccountReadings(
-                // HO-39: test sites look at their own records; PublicSiteProbe comes into use with the real server in build part 5.
+            ), static fn (): HostingAccountReadings => new HostingAccountReadings(
+                // HO-39: test sites look at their own records; production asks the internet and its own servers.
                 new MysqlHostingReadingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 self::hostingAccounts($c, $appEnv),
-                new SimulatedSiteProbe(Resolve::get($c, Repository::class), new SystemClock(), $appEnv),
+                $appEnv === 'production' ? new PublicSiteProbe() : new SimulatedSiteProbe(Resolve::get($c, Repository::class), new SystemClock(), $appEnv),
                 self::hostingGuard($c, $appEnv),
                 new SystemClock(),
-            ), $appEnv === 'production' ? null : static fn (): HostingPlanChangeWorker => self::planChanges($c, $appEnv), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
+            ), static fn (): HostingPlanChangeWorker => self::planChanges($c, $appEnv), static function () use ($c, $appEnv, $calls, $domainNameApi, $registrationHandler): ExistingDomainSync {
                 $audit = Resolve::get($c, AuditTrail::class);
                 // ED-22: all five registrars can read one domain, as the daily sync does (PV-302).
                 $registrars = [];
@@ -1091,7 +1093,7 @@ final readonly class CliProvider implements Provider
                     ],
                     $hash,
                 );
-            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c), hostingCreditRenewals: $appEnv === 'production' ? null : static fn (): HostingCreditRenewalRun => new HostingCreditRenewalRun(
+            }, hostingRenewals: static fn (): HostingRenewalRun => self::hostingRenewals($c), hostingCreditRenewals: static fn (): HostingCreditRenewalRun => new HostingCreditRenewalRun(
                 new MysqlHostingCreditRenewalStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 Resolve::get($c, AccountCredit::class),
                 new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
@@ -1099,7 +1101,7 @@ final readonly class CliProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
-            ), hostingSuspensions: $appEnv === 'production' ? null : static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
+            ), hostingSuspensions: static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1363,16 +1365,12 @@ final readonly class CliProvider implements Provider
     }
 
     /**
-     * Creating hosting accounts (THREAT-MODEL-HOSTING.md HO-11). Production has no server adapter until build
-     * part 5, so there the job kind has no handler and is never claimed (PV-10).
+     * Creating, changing and renewing hosting accounts (THREAT-MODEL-HOSTING.md HO-11, HO-42, HO-47).
      *
      * @return list<HostingChangeHandler|HostingCreateHandler|HostingRenewHandler>
      */
     private static function hostingHandlers(Container $c, string $appEnv): array
     {
-        if ($appEnv === 'production') {
-            return [];
-        }
         [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
 
         return [new HostingCreateHandler(
@@ -1477,11 +1475,48 @@ final readonly class CliProvider implements Provider
         return new SimulatedHostingAccounts(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SystemClock(), $appEnv);
     }
 
+    /** HO-6: production talks to real servers, every other site to the simulated one. */
+    private static function hostingServerReadings(Container $c, string $appEnv): HostingServerReadings
+    {
+        $repository = Resolve::get($c, Repository::class);
+        $servers = new MysqlHostingServerStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class));
+        $clock = new SystemClock();
+        if ($appEnv !== 'production') {
+            return new HostingServerReadings($servers, new SimulatedHostingServers($appEnv, self::simulatedHosting($c, $appEnv)->count(...)), $clock);
+        }
+
+        return new HostingServerReadings($servers, new WhmServerReader(self::whm($c)), $clock, new HostingTokenReminders(
+            $servers,
+            new MysqlProviderCredentialStatus($repository),
+            $clock,
+            self::provisioningAlerts($c)->hostingTokenExpires(...),
+        ));
+    }
+
+    /** HO-4, HO-5: each server at its own address with its own token, opened only at the moment of a call. */
+    private static function whm(Container $c): WhmClient
+    {
+        $suffix = Resolve::get($c, Configuration::class)->get('app.hosting_server_suffix');
+
+        return new WhmClient(
+            static fn (ProviderEndpoint $endpoint, int $seconds): ProviderTransport => new ProviderHttpClient([$endpoint], connectTimeoutMs: 5_000, totalTimeoutMs: $seconds * 1000, maxResponseBytes: WhmClient::MAX_RESPONSE_BYTES),
+            static function (HostingServer $server) use ($c): ?ProviderCredential {
+                $store = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
+                try {
+                    return $store->load(ProviderConnection::Whm->credentialId('prod', $server->id));
+                } catch (\OutOfBoundsException) {
+                    return null;
+                }
+            },
+            is_string($suffix) ? $suffix : '',
+        );
+    }
+
     /** HO-11: one breaker per server. Its email names registrars, so it is not sent; the Hosting servers page and the job show the fault. */
     private static function hostingAccounts(Container $c, string $appEnv): HostingAccounts
     {
         return new CircuitBreakingHostingAccounts(
-            self::simulatedHosting($c, $appEnv),
+            $appEnv === 'production' ? new WhmHostingAccounts(self::whm($c)) : self::simulatedHosting($c, $appEnv),
             new RegistrarCircuit(Resolve::get($c, RedisClient::class), Resolve::get($c, AuditTrail::class), Resolve::get($c, Logger::class)),
         );
     }

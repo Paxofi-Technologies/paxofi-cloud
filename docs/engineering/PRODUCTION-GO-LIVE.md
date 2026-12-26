@@ -102,7 +102,7 @@ and approve *Registrar writes* in the console.
 
 To switch registrations off again, run the workflow with `registrar-writes-off`: the agent
 removes the file and recreates the provider worker. Jobs waiting on it then
-stop at "needs staff" again. `status` prints both switches.
+stop at "needs staff" again. `status` prints every switch.
 
 The same switch covers renewals (PV-156, PV-163, PV-185, PV-193, PV-201).
 Customers can renew domains held at every production registrar (DomainNameAPI,
@@ -173,6 +173,23 @@ are public, so they may sit in the compose file. The worker then checks each
 server once a minute, shows it on Admin → Service status, and emails staff when
 one stops answering, serves old data, or the nightly DNS backup is missed
 (SS-14 to SS-18). Until it is set, the page says "Not checked yet".
+
+## 3b. Connecting a cPanel hosting server (THREAT-MODEL-HOSTING.md HO-4 to HO-6, HO-77)
+
+Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HOSTING.md §7.
+
+1. The server's name must end in `HOSTING_SERVER_SUFFIX` (set in
+   `deploy/production/compose.yaml`), and `whm.<server>` must answer on port 443
+   with a valid certificate.
+2. Add the server under Admin → Hosting servers. It takes no accounts yet.
+3. Enter its token under Admin → API providers → Server providers. The token
+   belongs to a reseller user, is limited to our fixed outbound IPv4 and has an
+   expiry date.
+4. Wait for a good check on the Hosting servers page, then open the server.
+5. **Write switch.** Run **PaxofiCloud Production Deploy** with
+   `hosting-writes-on`, then turn on "Hosting changes" under Admin → Switches.
+   Without either, no account is created, changed or suspended. Run
+   `hosting-writes-off` to stop all of it at once.
 
 ## 4. After the first release
 
@@ -247,3 +264,4 @@ restored successfully.
 | 19 Dec 2026 | §0: the production container set, the environment-aware deploy agent and DP-4 (tmpfs configuration cache). §3, §3a: the write switches are set with the agent's `switch` verb; the earlier "root-owned file" step would have stopped Compose, which runs as the deploy user, from reading it. |
 | 20 Dec 2026 | §3: the admin-console switches under the deploy setting. |
 | 24 Dec 2026 | §3a: the DNS servers are created by the DNS Servers workflow; the API host name is `pdns-api.paxofi.com`; the key is the production secret `DNS_API_KEY`. |
+| 26 Dec 2026 | §3b: connecting a cPanel hosting server and the `HOSTING_WRITES` switch. |

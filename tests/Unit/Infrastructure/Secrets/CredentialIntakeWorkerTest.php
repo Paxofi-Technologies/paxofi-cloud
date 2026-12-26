@@ -135,6 +135,24 @@ final class CredentialIntakeWorkerTest extends TestCase
         self::assertStringNotContainsString(self::SECRET, serialize([$this->audit->events, $this->outbox->queued, $this->logger->records]), 'PC-T6');
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-5, HO-78: stored for its own server, to be replaced by the day it runs out. */
+    public function testAWhmTokenIsStoredForItsServerWithItsOwnExpiry(): void
+    {
+        $id = 'whm-' . str_repeat('a1', 16) . '-staging';
+        $token = ['credential_id' => $id, 'provider' => 'whm', 'secret' => (string) json_encode(['username' => 'paxofi', 'token' => str_repeat('a', 32), 'expires_on' => '2027-06-30'])] + $this->payload();
+        $this->queue($token, $id, 'whm');
+        $this->worker->runOnce();
+        self::assertSame([$id, 'whm', '2027-06-30'], [$this->saved[0][0]->id, $this->saved[0][0]->provider, $this->saved[0][2]]);
+
+        $other = 'whm-' . str_repeat('b2', 16) . '-staging';
+        $this->queue($token, $other, 'whm');
+        $this->queue(['secret' => str_replace('2027', '2025', $token['secret'])] + $token, $id, 'whm');
+        $this->queue(['credential_id' => 'whm-staging'] + $token, 'whm-staging', 'whm');
+        $this->worker->runOnce();
+        self::assertCount(1, $this->saved, 'another server, a past date and no server are all refused');
+        self::assertSame([], $this->intake->rows);
+    }
+
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function forged(): iterable
     {

@@ -972,6 +972,24 @@ final class EmailTemplatesTest extends TestCase
         $templates->render($to, EmailTemplates::HOSTING_SUSPENSIONS_HELD, ['name' => 'Bola', 'wanted' => 'all', 'running' => '20', 'time' => '2027-12-04T12:00:00Z'], 'k');
     }
 
+    /** Hosting HO-78. */
+    public function testAHostingTokenThatRunsOut(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.example');
+        $to = new EmailAddress('staff@example.ng');
+        $texts = [];
+        foreach (['30', '1', '0'] as $days) {
+            $mail = $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => 'Web 1', 'expires_on' => '2027-06-30', 'days' => $days], 'k');
+            self::assertStringContainsString('https://admin.example/api-providers/server-providers', $mail->textBody);
+            $texts[] = $mail->textBody;
+        }
+        self::assertStringContainsString('runs out in 30 days, on 30 June 2027', $texts[0]);
+        self::assertStringContainsString('runs out tomorrow', $texts[1]);
+        self::assertStringContainsString('ran out on 30 June 2027', $texts[2]);
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => '<b>', 'expires_on' => '2027-06-30', 'days' => '3'], 'k');
+    }
+
     /** Provisioning PV-223, PV-T115: fixed My domains link, no token or price, name and stage checked. */
     public function testDomainExpiryReminder(): void
     {

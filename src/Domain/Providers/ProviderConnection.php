@@ -21,6 +21,8 @@ enum ProviderConnection: string
     case Hetzner = 'hetzner';
     case Vultr = 'vultr';
     case PowerDns = 'powerdns';
+    /** One connection per hosting server (THREAT-MODEL-HOSTING.md HO-5): named `whm-<server ID>`, never plain `whm`. */
+    case Whm = 'whm';
     case Paystack = 'paystack';
     case Flutterwave = 'flutterwave';
 
@@ -30,6 +32,10 @@ enum ProviderConnection: string
     /** GO-2: the go54 reseller account email (sent as the `username` header, so no control characters or spaces). */
     public const string GO54_USERNAME_FORMAT = '/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/D';
     public const string GO54_KEY_FORMAT = '/^[\x21-\x7E]{8,256}$/D';
+    /** HO-5: a WHM reseller; root is refused. */
+    public const string WHM_USER_FORMAT = '/^(?!root$)[a-z][a-z0-9]{0,15}$/D';
+    /** A token must run out within this many days. */
+    public const int WHM_TOKEN_MAX_DAYS = 366;
     /** How the admin console groups connections under "API providers", in display order. */
     public const array CATEGORIES = ['domains' => 'Domain registrars', 'servers' => 'Server providers', 'payments' => 'Payment gateways'];
 
@@ -44,6 +50,7 @@ enum ProviderConnection: string
             self::Hetzner => 'Hetzner Cloud (servers)',
             self::Vultr => 'Vultr (servers)',
             self::PowerDns => 'PowerDNS (our DNS servers)',
+            self::Whm => 'cPanel hosting server',
             self::Paystack => 'Paystack (payments)',
             self::Flutterwave => 'Flutterwave (payments)',
         };
@@ -55,7 +62,7 @@ enum ProviderConnection: string
         return match ($this) {
             self::DomainNameApi, self::Namecheap, self::Dynadot, self::Spaceship, self::Go54 => 'domains',
             // Our own DNS servers are servers we run, so they sit with the server providers (ADR-003).
-            self::Hetzner, self::Vultr, self::PowerDns => 'servers',
+            self::Hetzner, self::Vultr, self::PowerDns, self::Whm => 'servers',
             self::Paystack, self::Flutterwave => 'payments',
         };
     }
@@ -94,6 +101,12 @@ enum ProviderConnection: string
             self::Vultr => [new ConnectionField('api_key', 'API key', true, 256, null, 'Vultr: Account → API. Use a sub-user key with only the access PaxofiCloud needs.')],
             // ADR-003 rule 6, domain management DM-17: the key set as api-key on the hidden primary; only the provider worker opens it.
             self::PowerDns => [new ConnectionField('api_key', 'API key', true, 256, self::POWERDNS_KEY_FORMAT, 'The api-key value in the PowerDNS configuration on the hidden primary DNS server (at least 32 characters). Generate it there; it never goes in the repository or deploy files.')],
+            // THREAT-MODEL-HOSTING.md HO-5: a reseller's token, never root's, and with the date it runs out.
+            self::Whm => [
+                new ConnectionField('username', 'Reseller user name', false, 16, self::WHM_USER_FORMAT, 'The reseller user on this server that owns the token. It is never root.'),
+                new ConnectionField('token', 'API token', true, 128, '/^[A-Za-z0-9]{16,128}$/D', 'Shown once when the token is created. WHM, signed in as the reseller user: Development → Manage API Tokens → Generate Token.'),
+                new ConnectionField('expires_on', 'Token expiry date', false, 10, '/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', 'The expiry date you chose for the token in WHM, written like 2027-06-30 and at most a year ahead. We email staff before it runs out.'),
+            ],
             // THREAT-MODEL-PAYMENTS.md PY-2, PY-4: secret keys only (never public keys); the key's test/live mode is checked at intake.
             self::Paystack => [
                 new ConnectionField('secret_key', 'Secret key', true, 160, '/^sk_(test|live)_[A-Za-z0-9]{16,128}$/D', 'Paystack dashboard: Settings → API Keys & Webhooks. Staging takes the TEST secret key (sk_test_…); production takes the live one.'),
@@ -130,10 +143,58 @@ enum ProviderConnection: string
         };
     }
 
-    /** @param 'dev'|'staging'|'prod' $environment */
-    public function credentialId(string $environment): string
+    /**
+     * @param 'dev'|'staging'|'prod' $environment
+     * @param ?string $serverId the hosting server, for WHM only (HO-5: one token per server)
+     */
+    public function credentialId(string $environment, ?string $serverId = null): string
     {
-        return $this->value . '-' . $environment;
+        return $this->connectionName($serverId) . '-' . $environment;
+    }
+
+    /** What the admin console calls this connection: the provider, or for WHM the provider and the server. */
+    public function connectionName(?string $serverId = null): string
+    {
+        if (($this === self::Whm) !== ($serverId !== null) || ($serverId !== null && preg_match('/^[a-z0-9]{32}$/D', $serverId) !== 1)) {
+            throw new \InvalidArgumentException('Only a WHM connection names a hosting server, and it must.');
+        }
+
+        return $serverId === null ? $this->value : $this->value . '-' . $serverId;
+    }
+
+    /**
+     * The provider and hosting server a connection name stands for.
+     *
+     * @return array{0: self, 1: ?string}|null
+     */
+    public static function named(string $name): ?array
+    {
+        if (preg_match('/^whm-([a-z0-9]{32})$/D', $name, $m) === 1) {
+            return [self::Whm, $m[1]];
+        }
+        $provider = self::tryFrom($name);
+
+        return $provider === null || $provider === self::Whm ? null : [$provider, null];
+    }
+
+    /**
+     * The day the credential runs out, for those that say so (WHM, HO-5).
+     *
+     * @throws InvalidConnectionFields when the stored value has no real date within the allowed time
+     */
+    public function expiryOf(#[\SensitiveParameter] string $secret, \DateTimeImmutable $now): ?\DateTimeImmutable
+    {
+        if ($this !== self::Whm) {
+            return null;
+        }
+        $fields = json_decode($secret, true);
+        $text = is_array($fields) && is_string($fields['expires_on'] ?? null) ? $fields['expires_on'] : '';
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $text, new \DateTimeZone('UTC'));
+        if ($date === false || $date->format('Y-m-d') !== $text || $date <= $now || $date > $now->modify('+' . self::WHM_TOKEN_MAX_DAYS . ' days')) {
+            throw new InvalidConnectionFields('expires_on');
+        }
+
+        return $date;
     }
 
     /**

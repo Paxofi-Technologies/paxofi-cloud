@@ -115,6 +115,11 @@ only to the primary's private API address (`POWERDNS_API_URL`), in PowerDNS's ow
 header. Staging never uses it: staging DNS changes go to the simulated DNS provider. Every write
 also needs `DNS_WRITES=enabled`, which is off outside production (PRODUCTION-GO-LIVE.md §3a).
 
+A cPanel hosting server (THREAT-MODEL-HOSTING.md HO-5, HO-78) has an entry of its own under Server
+providers once it is added on the Hosting servers page, in production only. It takes the **reseller
+user name** (never `root`), the **API token** and the **token expiry date**. The credential ID is
+`whm-<server ID>-prod`, and its review date is the expiry date. Staff are emailed before it runs out.
+
 Credential IDs are fixed per environment, for example `domainnameapi-staging` and
 `hetzner-prod`. A credential stored this way gets a review date one year ahead.
 

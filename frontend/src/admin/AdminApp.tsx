@@ -1792,7 +1792,7 @@ type ProviderCategory = 'domains' | 'servers' | 'payments';
 /** The two pages under "API providers" (CEO decision 24 Oct 2026). */
 const PROVIDER_PAGES: Record<ProviderCategory, { title: string; intro: string }> = {
   domains: { title: 'Domain registrars', intro: 'API credentials PaxofiCloud uses to read prices from, and later register domains with, each registrar.' },
-  servers: { title: 'Server providers', intro: 'API credentials PaxofiCloud uses to create and manage servers, including the key for our own DNS servers.' },
+  servers: { title: 'Server providers', intro: 'API credentials PaxofiCloud uses to create and manage servers, including the key for our own DNS servers. Each hosting server added under Hosting servers has its own token here.' },
   payments: {
     title: 'Payment gateways',
     intro: 'Secret keys PaxofiCloud uses to take card and transfer payments. They are locked away for the payments service only; staging accepts test keys only, production live keys only.',
@@ -1864,6 +1864,10 @@ function CredentialForm({
         return;
       }
       const field = Object.keys(result.errors)[0] ?? '';
+      if (field === 'expires_on') {
+        setProblem('Check the token expiry date: write it like 2027-06-30. It must be after today and at most a year ahead.');
+        return;
+      }
       const label = provider.fields.find((f) => f.name === field)?.label;
       setProblem(label ? `Check the ${label.toLowerCase()}: it must not be empty, too long, or contain line breaks.` : 'Check the values and try again.');
       return;

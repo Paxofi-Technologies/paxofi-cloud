@@ -12,11 +12,13 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DuplicateHostingServer;
 use PaxofiCloud\Application\Contracts\HostingPlanStore;
 use PaxofiCloud\Application\Contracts\HostingServerStore;
+use PaxofiCloud\Application\Contracts\ProviderCredentialStatus;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Domain\Catalogue\PlanState;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\ServerHostName;
 use PaxofiCloud\Domain\Hosting\ServerState;
+use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Domain\Staff\Permission;
 
 /**
@@ -36,6 +38,7 @@ final readonly class HostingServersAdmin
         private AuditTrail $audit,
         private string $hostSuffix,
         private bool $simulated,
+        private ?ProviderCredentialStatus $credentials = null,
     ) {
     }
 
@@ -47,11 +50,14 @@ final readonly class HostingServersAdmin
     {
         $this->authorizer->authorize($staffId, Permission::ProviderCredentialsManage, $client);
         $now = $this->clock->now();
+        // Test sites have no tokens (HO-77); whether there is one, never anything about it (PC-2).
+        $tokens = $this->simulated ? [] : ($this->credentials?->configured() ?? []);
 
         return [
             'simulated' => $this->simulated,
             'host_suffix' => $this->hostSuffix,
             'servers' => array_map(static fn (HostingServer $s): array => [
+                'token_expires_on' => ($tokens[ProviderConnection::Whm->credentialId('prod', $s->id)]['review_due_on'] ?? null)?->format('Y-m-d'),
                 'id' => $s->id,
                 'name' => $s->name,
                 'host_name' => $s->hostName,

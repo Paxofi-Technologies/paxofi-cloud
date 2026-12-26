@@ -51,6 +51,7 @@ final class ProvisioningStaffAlerts
     public const string HOSTING_RENEWAL = 'hosting_renewal';
     public const string HOSTING_STATE = 'hosting_state';
     public const string HOSTING_HELD = 'hosting_held';
+    public const string HOSTING_TOKEN = 'hosting_token';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -143,6 +144,25 @@ final class ProvisioningStaffAlerts
             $this->record(['alert' => self::HOSTING_HELD, 'wanted' => $wanted, 'running' => $running, 'members' => $sent]);
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::HOSTING_HELD, 'error' => $e::class]);
+        }
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-78: a hosting server's token runs out soon, or has. */
+    public function hostingTokenExpires(string $serverId, string $serverName, string $expiresOn, int $daysLeft): void
+    {
+        try {
+            $now = $this->utcNow();
+            if (!$this->claim(self::HOSTING_TOKEN, $serverId, $now)) {
+                return;
+            }
+            $sent = $this->send([Permission::ProviderCredentialsManage], EmailTemplates::HOSTING_TOKEN_EXPIRES, [
+                'server' => $serverName,
+                'expires_on' => $expiresOn,
+                'days' => (string) max(0, $daysLeft),
+            ]);
+            $this->record(['alert' => self::HOSTING_TOKEN, 'server' => $serverId, 'days' => $daysLeft, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::HOSTING_TOKEN, 'error' => $e::class]);
         }
     }
 
