@@ -361,7 +361,7 @@ export function MyDomainsScreen({
                         </p>
                       )}
                     </td>
-                    <td role="cell" data-label="Expires">{dateText(d.expiresAt)}</td>
+                    <td role="cell" className="pc-nowrap" data-label="Expires">{dateText(d.expiresAt)}</td>
                     <td role="cell" data-label="Renewal">
                       <Badge tone={STATE_TONES[renewalState(d)]}>{RENEWAL_STATE_LABELS[renewalState(d)]}</Badge>
                       {renewalState(d) === 'grace' && d.restore.renewsAfterExpiry && <p className="pc-small pc-muted">Renew by {dateText(d.graceEndsAt)} to keep it.</p>}

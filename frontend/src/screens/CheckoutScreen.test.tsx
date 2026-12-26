@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { readReview } from '../lib/checkout';
 import { CheckoutScreen } from './CheckoutScreen';
+import { expectLabelledCells } from '../test/stackedTable';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -46,6 +47,7 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} pollMs={5} />);
 
     expect(await screen.findByText('Available')).toBeInTheDocument();
+    expectLabelledCells(screen.getByRole('table'));
     expect(screen.getByText('₦18,150.00/yr')).toBeInTheDocument();
     expect(screen.getByText('VAT (7.5%)')).toBeInTheDocument();
     expect(screen.getByText(/Auto-renew is off/)).toBeInTheDocument();

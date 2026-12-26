@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { expectLabelledCells } from '../test/stackedTable';
 import { MyDomainsScreen } from './MyDomainsScreen';
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -73,14 +74,12 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
         fetchImpl={server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [DOMAIN] }), [ZONE_PATH]: () => json(200, zone([WWW])) })}
       />,
     );
-    const labels = (root: HTMLElement) => within(root).getAllByRole('cell').map((cell) => cell.getAttribute('data-label'));
-    const row = (await screen.findByText('example.com')).closest('tr') as HTMLElement;
-    expect(labels(row)).toEqual([null, 'Expires', 'Renewal', 'Name servers', 'WHOIS privacy', null]);
+    await screen.findByText('example.com');
+    expectLabelledCells(screen.getByRole('table'));
 
     const dialog = await openDns(user);
-    const record = (await within(dialog).findByText('www.example.com')).closest('tr') as HTMLElement;
-    expect(labels(record)).toEqual([null, 'Type', 'Value', 'TTL', null]);
-    expect(within(dialog).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Type', 'Value', 'TTL', 'Change']);
+    await within(dialog).findByText('www.example.com');
+    expectLabelledCells(within(dialog).getByRole('table'));
   });
 
   it('edits and deletes a record by its id', async () => {

@@ -284,29 +284,41 @@
   overflow-wrap: anywhere;
 }
 /* The links under a domain wrap between links, so the last columns stay in view. */
-.pc-table-scroll .pc-table td.pc-domain-cell { white-space: normal; min-width: 11rem; overflow-wrap: anywhere; }
+.pc-table-scroll .pc-table td.pc-domain-cell { min-width: 11rem; overflow-wrap: anywhere; }
 .pc-domain-cell .pc-link-button { white-space: nowrap; }
 .pc-table .pc-row--tight { flex-wrap: nowrap; gap: var(--pc-space-1); }
-/* My domains and DNS records: where the table does not fit, each row becomes a stacked card with its column names. */
-/* The limit is in em, which a container query reads from the wrapper's own font size: 50em is 800px for My domains, 560px for the narrower DNS table. */
-.pc-table-scroll--stack { container-type: inline-size; font-size: 1rem; }
-.pc-table-scroll--stack-narrow { font-size: 0.7rem; }
-.pc-table-scroll--stack-narrow .pc-table td:is(:first-child, .pc-dns-value) { white-space: normal; min-width: 8rem; overflow-wrap: anywhere; }
 .pc-table .pc-row--tight .pc-button { padding-inline: var(--pc-space-2); }
 .pc-table-scroll .pc-table td[data-label='Name servers'] { min-width: 11.5rem; }
+
+/* ---------- Customer tables: cells wrap, and where the table still does not fit each row becomes a stacked card with its column names ---------- */
+/* The limit is in em, which a container query reads from the wrapper's own font size: 50em is 800px, or 560px for the narrow tables. */
+.pc-table-scroll--stack { container-type: inline-size; font-size: 1rem; }
+.pc-table-scroll--stack-narrow { font-size: 0.7rem; }
+.pc-table-scroll--stack .pc-table td { white-space: normal; }
+.pc-table-scroll--stack .pc-table :is(td.pc-num, td.pc-nowrap, .pc-button, .pc-badge) { white-space: nowrap; }
+.pc-table-scroll--stack-narrow .pc-table :is(td, th) { padding-inline: 0.4375rem; }
+.pc-table-scroll--stack-narrow .pc-table td.pc-table__items { min-width: 7rem; overflow-wrap: anywhere; }
+.pc-table-scroll--stack-narrow .pc-table .pc-order-items { overflow-wrap: anywhere; }
+.pc-table-scroll--stack-narrow .pc-table td:is(:first-child, .pc-dns-value):not(.pc-nowrap) { min-width: 8rem; overflow-wrap: anywhere; }
 @container (max-width: 50em) {
-  .pc-table-scroll--stack .pc-table, .pc-table-scroll--stack .pc-table :is(tbody, tr, td) { display: block; }
+  .pc-table-scroll--stack .pc-table, .pc-table-scroll--stack .pc-table :is(tbody, tr, td, tbody th) { display: block; }
   .pc-table-scroll--stack .pc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pc-table-scroll--stack .pc-table tbody tr { padding: var(--pc-space-4) 0; border-bottom: 1px solid var(--pc-semantic-border-default); }
   .pc-table-scroll--stack .pc-table tbody tr:last-child { border-bottom: 0; }
   .pc-table-scroll--stack .pc-table tbody tr:hover { background: transparent; }
-  .pc-table-scroll--stack .pc-table tbody tr td { position: relative; min-width: 0; max-width: none; padding: var(--pc-space-1) 0 var(--pc-space-1) 7.5rem; border-bottom: 0; white-space: normal; }
-  .pc-table-scroll--stack .pc-table tbody tr td:first-child { padding-left: 0; padding-bottom: var(--pc-space-2); font-weight: var(--pc-font-weight-semibold); overflow-wrap: anywhere; }
+  .pc-table-scroll--stack .pc-table tbody tr :is(td, th) { position: relative; min-width: 0; max-width: none; padding: var(--pc-space-1) 0 var(--pc-space-1) 7.5rem; border-bottom: 0; text-align: left; }
+  .pc-table-scroll--stack .pc-table tbody tr :is(td, th):first-child { padding-left: 0; padding-bottom: var(--pc-space-2); font-weight: var(--pc-font-weight-semibold); overflow-wrap: anywhere; }
+  .pc-table-scroll--stack .pc-table tbody tr td:first-child p { font-weight: var(--pc-font-weight-regular); }
   .pc-table-scroll--stack .pc-table tbody tr td:empty { display: none; }
   .pc-table-scroll--stack .pc-table td[data-label]::before {
     content: attr(data-label); position: absolute; left: 0; width: 7rem;
     font-family: var(--pc-font-family-sans); font-size: var(--pc-font-size-xs); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-secondary);
   }
+  /* Price list: the three prices sit side by side under the extension, so the list stays short. */
+  .pc-table-scroll--stack .pc-pricelist tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--pc-space-1); }
+  .pc-table-scroll--stack .pc-pricelist tbody tr th { grid-column: 1 / -1; }
+  .pc-table-scroll--stack .pc-pricelist tbody tr td { padding: 0; }
+  .pc-table-scroll--stack .pc-pricelist td[data-label]::before { display: block; position: static; width: auto; }
 }
 .pc-dns-value { max-width: 28rem; overflow-wrap: anywhere; font-family: var(--pc-font-family-mono); font-size: var(--pc-font-size-xs); }
 .pc-dns-setup h3, .pc-dns-setup h4 { margin: 0; }

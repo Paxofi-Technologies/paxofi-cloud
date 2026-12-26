@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SignedInDevices } from './SignedInDevices';
+import { expectLabelledCells } from '../test/stackedTable';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -55,6 +56,7 @@ describe('SignedInDevices (T-23, §6.21)', () => {
 
     expect(await screen.findByText('Safari 18 on iOS (mobile)')).toBeInTheDocument();
     expect(screen.getByText('This device')).toBeInTheDocument();
+    expectLabelledCells(screen.getByRole('table'));
     expect(screen.getAllByText('Ikeja, Lagos, Nigeria')).toHaveLength(2);
     // Only the other device can be signed out from here.
     expect(screen.getAllByRole('button', { name: 'Sign out' })).toHaveLength(1);

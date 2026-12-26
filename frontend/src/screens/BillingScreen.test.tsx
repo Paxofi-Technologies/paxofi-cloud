@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { formatRate, readBilling } from '../lib/billing';
 import { BillingScreen } from './BillingScreen';
+import { expectLabelledCells } from '../test/stackedTable';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -130,13 +131,16 @@ describe('billing helpers', () => {
     }) as unknown as typeof fetch;
 
     render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
-    await user.click(await screen.findByRole('button', { name: 'View invoice PXC-2026-000001' }));
+    const view = await screen.findByRole('button', { name: 'View invoice PXC-2026-000001' });
+    expectLabelledCells(screen.getByRole('table'));
+    await user.click(view);
 
     const dialog = await screen.findByRole('dialog');
     const invoice = await within(dialog).findByRole('article', { name: 'Invoice PXC-2026-000001' });
     expect(invoice).toHaveTextContent('Ada Test');
     expect(invoice).toHaveTextContent('Domain registration: paxofi-test.com (1 year)');
     expect(invoice).toHaveTextContent('VAT (7.5%, Nigeria)');
+    expectLabelledCells(within(invoice).getByRole('table', { name: 'Invoice lines' }));
     expect(within(invoice).getByText('Unpaid')).toBeInTheDocument();
     expect(within(invoice).getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
     expect(within(invoice).getByRole('button', { name: 'Print' })).toBeInTheDocument();

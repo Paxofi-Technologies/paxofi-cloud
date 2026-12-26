@@ -118,27 +118,27 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                   )}
                 </div>
               ) : (
-                <div className="pc-table-scroll">
-                  <table className="pc-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Order</th>
-                        <th scope="col">Items</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Placed</th>
-                        <th scope="col" className="pc-num">
+                <div className="pc-table-scroll pc-table-scroll--stack pc-table-scroll--stack-narrow">
+                  <table className="pc-table" role="table">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th scope="col" role="columnheader">Order</th>
+                        <th scope="col" role="columnheader">Items</th>
+                        <th scope="col" role="columnheader">Status</th>
+                        <th scope="col" role="columnheader">Placed</th>
+                        <th scope="col" role="columnheader" className="pc-num">
                           Total
                         </th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {orders.slice(0, 5).map((o) => (
-                        <tr key={o.id}>
-                          <td className="pc-table__primary">{o.number}</td>
-                          <td className="pc-table__items">
+                        <tr role="row" key={o.id}>
+                          <td role="cell" className="pc-nowrap pc-table__primary">{o.number}</td>
+                          <td role="cell" className="pc-table__items" data-label="Items">
                   <OrderItems domains={o.lines.map((l) => l.domain)} />
                 </td>
-                          <td>
+                          <td role="cell" data-label="Status">
                             <Badge tone={statusTone(o.status)}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
                             {o.simulated && (
                               <>
@@ -147,8 +147,8 @@ export function DashboardScreen({ onFindDomain, onBilling, fullName, mfaEnabled 
                               </>
                             )}
                           </td>
-                          <td>{formatDate(o.placedAt)}</td>
-                          <td className="pc-num">{formatMoney({ minor: o.total, currency: o.currency })}</td>
+                          <td role="cell" data-label="Placed">{formatDate(o.placedAt)}</td>
+                          <td role="cell" className="pc-num" data-label="Total">{formatMoney({ minor: o.total, currency: o.currency })}</td>
                         </tr>
                       ))}
                     </tbody>

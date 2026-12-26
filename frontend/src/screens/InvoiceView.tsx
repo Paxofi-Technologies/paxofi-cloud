@@ -135,29 +135,29 @@ export function InvoiceView({
         </section>
       </div>
 
-      <div className="pc-table-scroll">
-        <table className="pc-table" aria-label="Invoice lines">
-          <thead>
-            <tr>
-              <th scope="col">Description</th>
-              <th scope="col" className="pc-num">
+      <div className="pc-table-scroll pc-table-scroll--stack pc-table-scroll--stack-narrow">
+        <table className="pc-table" role="table" aria-label="Invoice lines">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Description</th>
+              <th scope="col" role="columnheader" className="pc-num">
                 Amount
               </th>
-              <th scope="col" className="pc-num">
+              <th scope="col" role="columnheader" className="pc-num">
                 {invoice.taxName}
               </th>
-              <th scope="col" className="pc-num">
+              <th scope="col" role="columnheader" className="pc-num">
                 Total
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {invoice.lines.map((l, i) => (
-              <tr key={i}>
-                <td>{l.description}</td>
-                <td className="pc-num">{money(l.amount)}</td>
-                <td className="pc-num">{money(l.tax)}</td>
-                <td className="pc-num">{money(l.total)}</td>
+              <tr role="row" key={i}>
+                <td role="cell">{l.description}</td>
+                <td role="cell" className="pc-num" data-label="Amount">{money(l.amount)}</td>
+                <td role="cell" className="pc-num" data-label={invoice.taxName}>{money(l.tax)}</td>
+                <td role="cell" className="pc-num" data-label="Total">{money(l.total)}</td>
               </tr>
             ))}
           </tbody>

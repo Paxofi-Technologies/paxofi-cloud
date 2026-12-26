@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardScreen } from './DashboardScreen';
+import { expectLabelledCells } from '../test/stackedTable';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -56,6 +57,7 @@ describe('DashboardScreen', () => {
     setup({ orders: [{ ...order(2, 'fulfilled', 700_000, ['abokinh.com']), simulated: true }, order(1, 'fulfilled', 700_000, ['real.ng'])], has_more: false });
 
     const table = await screen.findByRole('table');
+    expectLabelledCells(table);
     const rows = within(table).getAllByRole('row');
     expect(within(rows[1] as HTMLElement).getByText('Simulated')).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).queryByText('Simulated')).not.toBeInTheDocument();

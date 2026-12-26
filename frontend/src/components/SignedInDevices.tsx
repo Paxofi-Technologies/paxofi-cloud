@@ -82,31 +82,31 @@ export function SignedInDevices({
         {sessions === 'loading' && <p role="status">Loading…</p>}
         {sessions === null && <Alert tone="danger">We could not load your signed-in devices. Please reload the page.</Alert>}
         {Array.isArray(sessions) && sessions.length > 0 && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Device</th>
-                  <th scope="col">Where</th>
-                  <th scope="col">IP address</th>
-                  <th scope="col">Signed in</th>
-                  <th scope="col">Last active</th>
-                  <th scope="col">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table className="pc-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Device</th>
+                  <th scope="col" role="columnheader">Where</th>
+                  <th scope="col" role="columnheader">IP address</th>
+                  <th scope="col" role="columnheader">Signed in</th>
+                  <th scope="col" role="columnheader">Last active</th>
+                  <th scope="col" role="columnheader">
                     <span className="pc-visually-hidden">Action</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {sessions.map((session) => (
-                  <tr key={session.id}>
-                    <td>
+                  <tr role="row" key={session.id}>
+                    <td role="cell">
                       <span className="pc-table__primary">{session.device}</span> {session.current && <Badge tone="success">This device</Badge>}
                     </td>
-                    <td>{session.location ?? 'Unknown'}</td>
-                    <td>{session.ip ?? 'Unknown'}</td>
-                    <td>{formatWhen(session.signedInAt)}</td>
-                    <td>{formatWhen(session.lastSeenAt)}</td>
-                    <td>
+                    <td role="cell" data-label="Where">{session.location ?? 'Unknown'}</td>
+                    <td role="cell" data-label="IP address">{session.ip ?? 'Unknown'}</td>
+                    <td role="cell" data-label="Signed in">{formatWhen(session.signedInAt)}</td>
+                    <td role="cell" data-label="Last active">{formatWhen(session.lastSeenAt)}</td>
+                    <td role="cell">
                       {!session.current && (
                         <Button size="sm" variant="secondary" onClick={() => choose({ id: session.id, device: session.device })}>
                           Sign out
