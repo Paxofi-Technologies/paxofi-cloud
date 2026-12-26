@@ -10,6 +10,7 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\InvoiceExpiryStore;
 use PaxofiCloud\Application\Contracts\Ledger;
 use PaxofiCloud\Domain\Ledger\Postings;
+use PaxofiCloud\Infrastructure\Hosting\InvoiceDeadline;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -36,7 +37,7 @@ final readonly class MysqlInvoiceExpiryStore implements InvoiceExpiryStore
         $due = [];
         foreach ($this->repository->fetchAll(
             "SELECT i.id, i.order_id, i.account_id FROM invoices i
-             WHERE i.status = 'unpaid' AND i.expires_at <= :now AND " . self::NO_OPEN_ATTEMPT . '
+             WHERE i.status = 'unpaid' AND " . InvoiceDeadline::INVOICE . ' <= :now AND ' . self::NO_OPEN_ATTEMPT . '
              ORDER BY i.expires_at, i.id LIMIT ' . max(1, min(100, $limit)),
             ['now' => self::utc($now)],
         ) as $row) {
@@ -53,7 +54,7 @@ final readonly class MysqlInvoiceExpiryStore implements InvoiceExpiryStore
         return (bool) $this->transactions->transaction(function () use ($invoiceId, $now, $at): bool {
             $cancelled = $this->connection->execute(
                 "UPDATE invoices i SET i.status = 'cancelled', i.status_changed_at = :at
-                 WHERE i.id = :id AND i.status = 'unpaid' AND i.expires_at <= :now AND " . self::NO_OPEN_ATTEMPT,
+                 WHERE i.id = :id AND i.status = 'unpaid' AND " . InvoiceDeadline::INVOICE . ' <= :now AND ' . self::NO_OPEN_ATTEMPT,
                 ['at' => $at, 'now' => $at, 'id' => $invoiceId],
             ) === 1;
             if (!$cancelled) {

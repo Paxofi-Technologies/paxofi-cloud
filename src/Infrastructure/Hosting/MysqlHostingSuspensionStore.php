@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSync;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Domain\Hosting\ServiceState;
+use PaxofiCloud\Domain\Hosting\StopCause;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
@@ -22,15 +23,15 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
     private const string UNPAID = " FROM hosting_renewals r JOIN invoices i ON i.order_id = r.order_id
         WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = 'invoiced' AND i.status = 'unpaid'";
     /** HO-50, HO-56: due to be stopped. */
-    private const string DUE = "((s.renew = 0 AND s.paid_until <= :over) OR (s.renew = 1 AND s.paid_until <= :late AND EXISTS (
+    private const string DUE = "((s.renew = 0 AND s.paid_until <= :over) OR (s.renew = 1 AND DATE_ADD(s.paid_until, INTERVAL " . HostingTermRow::EXTRA . " DAY) <= :late AND EXISTS (
         SELECT 1 FROM hosting_renewals r JOIN invoices i ON i.order_id = r.order_id
         WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = 'invoiced' AND i.status = 'unpaid'
           AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = i.id AND a.state IN ('initiated', 'pending', 'unknown'))
           AND EXISTS (SELECT 1 FROM hosting_renewal_reminders m WHERE m.renewal_id = r.id AND m.stage IN ('due', 'late', 'last') AND m.emailed = 1 AND m.sent_at <= :told))))";
     private const string OPEN = "EXISTS (SELECT 1 FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason = 'billing')";
     /** HO-55, HO-56: nothing is left that could still be paid. */
-    private const string OVER = "s.state = 'suspended' AND ((s.renew = 0 AND s.paid_until <= :over) OR (s.renew = 1 AND s.paid_until <= :ended))
-        AND EXISTS (SELECT 1 FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason = 'billing' AND x.suspended_at IS NOT NULL)
+    private const string OVER = "s.state = 'suspended' AND ((s.renew = 0 AND s.paid_until <= :over) OR (s.renew = 1 AND DATE_ADD(s.paid_until, INTERVAL " . HostingTermRow::EXTRA . " DAY) <= :ended))
+        AND EXISTS (SELECT 1 FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.suspended_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM hosting_renewals r LEFT JOIN orders o ON o.id = r.order_id
             WHERE r.live_service = s.id AND r.term_start = s.paid_until AND (r.state = 'making' OR (r.state = 'invoiced' AND o.status NOT IN ('cancelled', 'expired', 'failed'))))";
     private const int TOLD_DAYS = 2;
@@ -164,11 +165,12 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
     public function nextSync(\DateTimeImmutable $now): ?HostingSync
     {
         $row = $this->repository->fetchAll(
-            'SELECT ' . HostingTermRow::COLUMNS . ", s.sync_tries, w.reasons, w.server_reason
+            'SELECT ' . HostingTermRow::COLUMNS . ", s.sync_tries, w.reasons, w.server_reason, w.unsaid
              FROM hosting_services s LEFT JOIN (
-                SELECT x.service_id, GROUP_CONCAT(x.reason ORDER BY x.reason) AS reasons, MIN(x.server_reason) AS server_reason
+                SELECT x.service_id, GROUP_CONCAT(x.reason ORDER BY x.reason) AS reasons, MIN(x.server_reason) AS server_reason,
+                    MAX(x.reason <> 'billing') AS by_staff, MAX(x.reason <> 'billing' AND x.suspended_at IS NULL) AS unsaid
                 FROM hosting_suspensions x WHERE x.closed_at IS NULL GROUP BY x.service_id) w ON w.service_id = s.id
-             WHERE s.sync_at <= :now AND " . HostingTermRow::LIVE . ' ORDER BY w.reasons IS NOT NULL, s.sync_at, s.id LIMIT 1',
+             WHERE s.sync_at <= :now AND " . HostingTermRow::LIVE . ' ORDER BY COALESCE(w.by_staff, 0) DESC, w.reasons IS NOT NULL, s.sync_at, s.id LIMIT 1',
             ['now' => self::utc($now)],
         )[0] ?? null;
         if ($row === null) {
@@ -176,23 +178,25 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
         }
         $reasons = is_string($row['reasons'] ?? null) ? explode(',', $row['reasons']) : [];
 
-        return new HostingSync(HostingTermRow::map($row)->service, $reasons, $reasons === [] ? null : Row::string($row, 'server_reason'), Row::int($row, 'sync_tries'));
+        return new HostingSync(HostingTermRow::map($row)->service, $reasons, $reasons === [] ? null : Row::string($row, 'server_reason'), Row::int($row, 'sync_tries'), $reasons !== [] && Row::int($row, 'unsaid') === 1);
     }
 
-    public function settled(string $serviceId, bool $suspended, \DateTimeImmutable $now, ?\Closure $email): bool
+    public function settled(string $serviceId, bool $suspended, \DateTimeImmutable $now, ?\Closure $email, bool $tellsStop = false): bool
     {
-        return $this->transactions->transaction(function () use ($serviceId, $suspended, $now, $email): bool {
+        return $this->transactions->transaction(function () use ($serviceId, $suspended, $now, $email, $tellsStop): bool {
             $state = $this->repository->fetchAll('SELECT s.state FROM hosting_services s WHERE s.id = :id AND ' . HostingTermRow::LIVE . ' FOR UPDATE', ['id' => $serviceId])[0]['state'] ?? null;
             if ($state === null) {
                 return false;
             }
-            $wanted = $this->repository->fetchAll('SELECT id FROM hosting_suspensions WHERE service_id = :id AND closed_at IS NULL FOR UPDATE', ['id' => $serviceId]) !== [];
+            $open = $this->repository->fetchAll("SELECT reason <> 'billing' AND suspended_at IS NULL AS unsaid FROM hosting_suspensions WHERE service_id = :id AND closed_at IS NULL FOR UPDATE", ['id' => $serviceId]);
+            $wanted = $open !== [];
+            $stopped = array_filter($open, static fn (array $row): bool => Row::int($row, 'unsaid') === 1) !== [];
             $new = $suspended ? ServiceState::Suspended->value : ServiceState::Active->value;
             if ($state !== $new) {
                 $this->connection->execute('UPDATE hosting_services SET state = :state, state_changed_at = :at WHERE id = :id', ['state' => $new, 'at' => self::utc($now), 'id' => $serviceId]);
             }
-            if ($wanted !== $suspended) {
-                // Paid, or stopped for another reason, while the server was being told: look again.
+            if ($wanted !== $suspended || $stopped !== $tellsStop) {
+                // Paid, lifted, or stopped by staff, while the server was being told: look again.
                 $this->sync($serviceId, $now);
 
                 return false;
@@ -201,7 +205,7 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
                 $this->connection->execute('UPDATE hosting_suspensions SET suspended_at = :at WHERE service_id = :id AND closed_at IS NULL AND suspended_at IS NULL', ['at' => self::utc($now), 'id' => $serviceId]);
             }
             $this->connection->execute('UPDATE hosting_services SET sync_at = NULL, sync_tries = 0, sync_code = NULL WHERE id = :id', ['id' => $serviceId]);
-            if ($state !== $new && $email !== null) {
+            if (($state !== $new || $tellsStop) && $email !== null) {
                 $email();
             }
 
@@ -274,7 +278,8 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
     {
         $row = $this->repository->fetchAll(
             'SELECT s.id, s.account_id, s.domain, s.plan_name, s.paid_until, s.renew, (SELECT i.number' . self::UNPAID . ' LIMIT 1) AS invoice,
-                (SELECT i.total_minor' . self::UNPAID . ' LIMIT 1) AS total, (SELECT i.currency' . self::UNPAID . " LIMIT 1) AS currency, idn.email, idn.full_name
+                (SELECT i.total_minor' . self::UNPAID . ' LIMIT 1) AS total, (SELECT i.currency' . self::UNPAID . " LIMIT 1) AS currency, idn.email, idn.full_name, " . HostingTermRow::EXTRA . " AS extra_days,
+                (SELECT x.cause FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason <> 'billing' ORDER BY x.opened_at LIMIT 1) AS cause
              FROM hosting_services s LEFT JOIN identities idn ON idn.id = (
                 SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
                 WHERE m.account_id = s.account_id AND m.role = 'owner' AND i2.status = 'active' ORDER BY m.created_at, m.identity_id LIMIT 1)
@@ -294,6 +299,8 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
             is_string($row['currency'] ?? null) ? Currency::from($row['currency']) : null,
             is_string($row['email'] ?? null) ? $row['email'] : null,
             is_string($row['full_name'] ?? null) ? $row['full_name'] : '',
+            Row::int($row, 'extra_days'),
+            is_string($row['cause'] ?? null) ? StopCause::from($row['cause']) : null,
         );
     }
 
@@ -303,6 +310,87 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
             'UPDATE hosting_services s SET s.renew = :renew WHERE s.id = :id AND s.account_id = :account AND s.renew <> :same AND ' . HostingTermRow::LIVE . ' AND s.paid_until > :now',
             ['renew' => $renew ? 1 : 0, 'same' => $renew ? 1 : 0, 'id' => $serviceId, 'account' => $accountId, 'now' => self::utc($now)],
         ) === 1;
+    }
+
+    public function stop(string $serviceId, StopCause $cause, string $note, string $staffId, \DateTimeImmutable $now): string
+    {
+        /** @var self::DONE|self::NOT_FOUND|self::ALREADY */
+        return $this->transactions->transaction(function () use ($serviceId, $cause, $note, $staffId, $now): string {
+            if (!$this->locked($serviceId)) {
+                return self::NOT_FOUND;
+            }
+            if ($this->repository->fetchAll("SELECT id FROM hosting_suspensions WHERE service_id = :id AND closed_at IS NULL AND reason <> 'billing' FOR UPDATE", ['id' => $serviceId]) !== []) {
+                return self::ALREADY;
+            }
+            $this->connection->execute(
+                'INSERT INTO hosting_suspensions (id, service_id, reason, server_reason, opened_at, cause, note, opened_by) VALUES (:id, :service, :reason, :text, :at, :cause, :note, :staff)',
+                ['id' => bin2hex(random_bytes(16)), 'service' => $serviceId, 'reason' => $cause->reason(), 'text' => HostingSuspender::STOPPED, 'at' => self::utc($now), 'cause' => $cause->value, 'note' => $note, 'staff' => $staffId],
+            );
+            $this->sync($serviceId, $now);
+
+            return self::DONE;
+        });
+    }
+
+    public function lift(string $serviceId, string $note, string $staffId, \DateTimeImmutable $now): string
+    {
+        /** @var self::DONE|self::NOT_FOUND|self::ALREADY */
+        return $this->transactions->transaction(function () use ($serviceId, $note, $staffId, $now): string {
+            if (!$this->locked($serviceId)) {
+                return self::NOT_FOUND;
+            }
+            if ($this->connection->execute(
+                "UPDATE hosting_suspensions SET closed_at = :at, close_code = 'lifted', closed_by = :staff, close_note = :note WHERE service_id = :id AND closed_at IS NULL AND reason <> 'billing'",
+                ['at' => self::utc($now), 'staff' => $staffId, 'note' => $note, 'id' => $serviceId],
+            ) === 0) {
+                return self::ALREADY;
+            }
+            $this->sync($serviceId, $now);
+
+            return self::DONE;
+        });
+    }
+
+    public function giveDays(string $serviceId, int $days, string $note, string $staffId, \DateTimeImmutable $now, \Closure $email): string
+    {
+        /** @var self::DONE|self::NOT_FOUND|self::ALREADY|self::NOTHING_DUE */
+        return $this->transactions->transaction(function () use ($serviceId, $days, $note, $staffId, $now, $email): string {
+            if (!$this->locked($serviceId)) {
+                return self::NOT_FOUND;
+            }
+            $row = $this->repository->fetchAll(
+                "SELECT s.paid_until, EXISTS (SELECT 1 FROM hosting_extra_days d WHERE d.service_id = s.id AND d.term_end = s.paid_until) AS given
+                 FROM hosting_services s JOIN hosting_renewals r ON r.live_service = s.id AND r.term_start = s.paid_until AND r.state = 'invoiced'
+                 JOIN invoices i ON i.order_id = r.order_id WHERE s.id = :id AND s.renew = 1 AND i.status = 'unpaid' AND " . InvoiceDeadline::INVOICE . " > :now FOR UPDATE",
+                ['id' => $serviceId, 'now' => self::utc($now)],
+            )[0] ?? null;
+            if ($row === null) {
+                return self::NOTHING_DUE;
+            }
+            if (Row::int($row, 'given') === 1) {
+                return self::ALREADY;
+            }
+            $end = HostingTermRow::time($row, 'paid_until');
+            $this->connection->execute(
+                'INSERT INTO hosting_extra_days (service_id, term_end, days, note, given_by, given_at) VALUES (:id, :end, :days, :note, :staff, :at)',
+                ['id' => $serviceId, 'end' => self::utc($end), 'days' => $days, 'note' => $note, 'staff' => $staffId, 'at' => self::utc($now)],
+            );
+            $runs = $end->modify('+' . (RenewalReminder::SUSPEND_DAYS + $days) . ' days') > $now;
+            if ($runs && $this->connection->execute(
+                "UPDATE hosting_suspensions SET closed_at = :at, close_code = 'withdrawn' WHERE service_id = :id AND reason = 'billing' AND closed_at IS NULL",
+                ['at' => self::utc($now), 'id' => $serviceId],
+            ) === 1) {
+                $this->sync($serviceId, $now);
+            }
+            $email($runs);
+
+            return self::DONE;
+        });
+    }
+
+    private function locked(string $serviceId): bool
+    {
+        return $this->repository->fetchAll('SELECT s.id FROM hosting_services s WHERE s.id = :id AND ' . HostingTermRow::LIVE . ' FOR UPDATE', ['id' => $serviceId]) !== [];
     }
 
     private function sync(string $serviceId, \DateTimeImmutable $now): void

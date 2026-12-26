@@ -24,6 +24,17 @@ final class RenewalReminderTest extends TestCase
         self::assertLessThan(RenewalReminder::SUSPEND_DAYS, RenewalReminder::STAGES[RenewalReminder::LATE]);
     }
 
+    /** HO-72: extra days move the suspension and end warnings only. */
+    public function testExtraDaysMoveTheLastTwoWarningsAndTheEnd(): void
+    {
+        $end = new \DateTimeImmutable('2027-12-01 09:00:00 UTC');
+        $seen = [];
+        foreach ([-7, 0, 8, 9, 29, 30, 36, 37] as $days) {
+            $seen[$days] = RenewalReminder::dueStage($end, $end->modify(sprintf('%+d days', $days)), 7);
+        }
+        self::assertSame([-7 => 'd7', 0 => 'due', 8 => 'due', 9 => 'late', 29 => 'late', 30 => 'last', 36 => 'last', 37 => null], $seen);
+    }
+
     /** H-30: a year of monthly renewals from the 31st neither gains nor loses days. */
     public function testShortMonthsDoNotMoveTheDay(): void
     {

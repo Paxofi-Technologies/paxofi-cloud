@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Orders;
 
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Infrastructure\Hosting\InvoiceDeadline;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Contracts\AdminOrderSearch;
 use PaxofiCloud\Application\Orders\AdminOrderQuery;
@@ -112,8 +113,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
     {
         $order = $this->repository->fetchAll(
             'SELECT id, number, account_id, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
-                    billing_country, visitor_country, flagged_for_review, placed_at, expires_at, status_changed_at
-             FROM orders WHERE id = :id',
+                    billing_country, visitor_country, flagged_for_review, placed_at, ' . InvoiceDeadline::ORDER . ' AS expires_at, status_changed_at
+             FROM orders o WHERE id = :id',
             ['id' => $orderId],
         )[0] ?? null;
         if ($order === null) {
@@ -149,8 +150,8 @@ final readonly class MysqlAdminOrderSearch implements AdminOrderSearch
 
         $invoiceRow = $this->repository->fetchAll(
             'SELECT id, number, status, currency, subtotal_minor, tax_minor, total_minor, bill_to_name, bill_to_company, bill_to_country,
-                    issued_at, due_at, expires_at, status_changed_at
-             FROM invoices WHERE order_id = :id',
+                    issued_at, due_at, ' . InvoiceDeadline::INVOICE . ' AS expires_at, status_changed_at
+             FROM invoices i WHERE order_id = :id',
             ['id' => $orderId],
         )[0] ?? null;
 

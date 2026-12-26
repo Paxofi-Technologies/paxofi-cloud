@@ -93,6 +93,7 @@ final class AdminRoutes
         $switchesView = AdminAccess::permission(Permission::OperationsSwitchesView);
         $switchesManage = AdminAccess::permission(Permission::OperationsSwitchesManage);
         $abuse = AdminAccess::permission(Permission::ServiceSuspendAbuse);
+        $suspendHosting = AdminAccess::permission(Permission::HostingSuspend);
         $suspendBilling = AdminAccess::permission(Permission::ServiceSuspendBilling);
 
         return [
@@ -187,6 +188,10 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/hosting-services', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->services($r, $c)),
             // HO-51: needs a fresh code.
             new AdminRoute('POST', '/admin-api/v1/hosting-suspensions/release', $suspendBilling, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->releaseSuspensions($r, $c)),
+            // HO-54: each needs a fresh code and a note.
+            new AdminRoute('POST', '/admin-api/v1/hosting-services/stop', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->stopService($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-services/lift', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->liftStop($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-services/extra-days', $suspendBilling, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->giveDays($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers/state', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->moveServer($r, $c)),

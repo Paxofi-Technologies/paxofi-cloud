@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use Paxofi\Core\Contracts\Connection;
+use Paxofi\Core\Contracts\Repository;
+use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Hosting\HostingChangeRefused;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewal;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
 use PaxofiCloud\Application\Hosting\HostingRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
@@ -14,13 +20,19 @@ use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
+use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
+use PaxofiCloud\Application\Payments\PaymentOutcome;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
+use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Staff\StaffRole;
+use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\RecordingLock;
@@ -282,25 +294,292 @@ final class HostingSuspensionIntegrationTest extends HostingIntegrationTestCase
         self::assertSame(array_slice($ids, 0, 11), array_values(array_filter($ids, fn (string $id): bool => $this->state($id) === 'suspended')));
     }
 
-    /** H-29: paying does not bring back a site that is also stopped for abuse. */
-    public function testPayingDoesNotLiftAnotherReason(): void
+    /** H-29: paying does not bring back a site that staff stopped as well, and gives no days back. */
+    public function testPayingDoesNotLiftAStopByStaff(): void
     {
         $id = $this->late(3);
         $this->stop();
-        self::pdo()->exec("INSERT INTO hosting_suspensions (id, service_id, reason, server_reason, opened_at) VALUES ('" . str_repeat('e', 32) . "', '{$id}', 'abuse', 'Abuse', NOW(6))");
+        self::assertSame('done', $this->asStaff('stop', ['service_id' => $id, 'cause' => 'spam', 'note' => 'Report 12']));
+        $this->stop();
+        $this->stop();
+        self::assertSame(['suspended', 'stopped'], $this->told(), 'told again, because the reason is another one');
         $this->days(5);
         $this->pay($this->renewalOrder($id));
         $this->work();
         $this->stop();
         self::assertSame(['suspended', '2028-12-01'], [$this->state($id), $this->now($id)[2]]);
-        self::assertSame('other', $this->services->listFor(self::ALICE)[0]['stopped_for']);
-        $this->days(365);
+        $shown = $this->services->listFor(self::ALICE)[0];
+        self::assertSame(['other', 'spam'], [$shown['stopped_for'], $shown['stop_cause']]);
+        self::assertSame('done', $this->asStaff('lift', ['service_id' => $id, 'note' => 'Cleaned up']));
         $this->stop();
-        self::assertSame('suspended', $this->state($id));
-        self::pdo()->exec("UPDATE hosting_suspensions SET closed_at = NOW(6), close_code = 'lifted' WHERE reason = 'abuse'");
-        self::pdo()->prepare('UPDATE hosting_services SET sync_at = ?')->execute([$this->clock->now()->format('Y-m-d H:i:s')]);
+        self::assertSame(['active', null], array_slice($this->now($id), 0, 2));
+        self::assertSame(['suspended', 'stopped', 'back'], $this->told());
+        self::assertSame([], $this->alerts);
+    }
+
+    /** HO-54, H-31: only with the permission, a code, a fixed reason and a note; at once, also at night; one stop at a time. */
+    public function testStaffStopAnAccountAndLiftIt(): void
+    {
+        $id = $this->hosted(self::DOMAIN);
+        $this->clock->advance('+12 hours');
+        $stop = ['service_id' => $id, 'cause' => 'phishing', 'note' => 'Fake bank page, report 7'];
+        $refused = [
+            $this->asStaff('stop', $stop, StaffRole::Billing),
+            $this->asStaff('stop', $stop, StaffRole::Support),
+            $this->asStaff('stop', $stop, code: '000000'),
+            $this->asStaff('stop', ['cause' => 'because'] + $stop),
+            $this->asStaff('stop', ['note' => ' '] + $stop),
+            $this->asStaff('stop', $stop + ['days' => 3]),
+            $this->asStaff('stop', ['service_id' => str_repeat('0', 32)] + $stop),
+            $this->asStaff('lift', ['service_id' => $id, 'note' => 'Nothing to lift']),
+        ];
+        self::assertSame(['denied', 'denied', 'step_up_failed', 'invalid', 'invalid', 'invalid', 'not_found', 'changed_elsewhere'], $refused);
+        self::assertSame([['n' => 0]], self::rows('SELECT COUNT(*) AS n FROM hosting_suspensions'));
+
+        // Another service waits to be brought back; the stop goes first.
+        // A fresh reading of the server, which a new account needs.
+        $this->days(0);
+        $other = $this->hostedCopy(1, false);
+        self::pdo()->prepare('UPDATE hosting_services SET sync_at = ? WHERE id = ?')->execute([$this->clock->now()->modify('-1 hour')->format('Y-m-d H:i:s'), $other]);
+        self::assertSame(['done', 'changed_elsewhere'], [$this->asStaff('stop', $stop), $this->asStaff('stop', $stop)]);
+        self::assertSame($id, $this->suspensions->nextSync($this->clock->now())?->service->id);
+        $this->stop();
+        self::assertSame(['suspended', 'Stopped by PaxofiCloud'], array_slice($this->now($id), 0, 2));
+        self::assertSame(['stopped'], $this->told());
+        $mail = $this->outbox->queued[count($this->outbox->queued) - 1]['parameters'];
+        self::assertSame('phishing', $mail['cause'] ?? null);
+        self::assertStringNotContainsString('report 7', implode(' ', $mail), 'the note is for staff');
+        $row = $this->services->search(self::DOMAIN, 1)[0];
+        self::assertSame(['abuse'], $row['stop_reasons']);
+        self::assertSame(['phishing', 'Fake bank page, report 7'], [$row['stop']['cause'] ?? null, $row['stop']['note'] ?? null]);
+
+        self::assertSame(['denied', 'done'], [$this->asStaff('lift', ['service_id' => $id, 'note' => 'Fixed'], StaffRole::Billing), $this->asStaff('lift', ['service_id' => $id, 'note' => 'Fixed'])]);
         $this->stop();
         self::assertSame('active', $this->state($id));
+        self::assertSame([['close_code' => 'lifted', 'close_note' => 'Fixed', 'reason' => 'abuse']], self::rows('SELECT close_code, close_note, reason FROM hosting_suspensions'));
+        self::assertSame(['stopped', 'back'], $this->told());
+    }
+
+    /** HO-R11: a service nobody could suspend is over as soon as staff stop it. */
+    public function testAServiceLeftRunningEndsWhenStaffStopIt(): void
+    {
+        $id = $this->late(31);
+        $closing = $this->invoices->dueForExpiry($this->clock->now(), 10);
+        self::assertTrue($this->invoices->expire($closing[0]['invoice_id'], $this->clock->now()));
+        $this->stop();
+        self::assertSame('active', $this->state($id));
+        self::assertSame('done', $this->asStaff('stop', ['service_id' => $id, 'cause' => 'other', 'note' => 'Never paid']));
+        $this->stop();
+        self::assertSame('terminated', $this->state($id));
+        self::assertSame(['stopped', 'ended'], $this->told());
+    }
+
+    /** HO-54, HO-72, H-31: more time once per period; it moves the suspension and the end, never the invoice. */
+    public function testExtraDaysForALateCustomer(): void
+    {
+        $id = $this->late(3);
+        $this->stop();
+        $this->days(1);
+        $order = $this->renewalOrder($id);
+        $invoice = self::rows("SELECT total_minor, due_at, expires_at, status FROM invoices WHERE order_id = '{$order}'");
+        $give = ['service_id' => $id, 'days' => 7, 'note' => 'Salary comes on the 8th'];
+        $results = [
+            $this->asStaff('giveDays', $give, StaffRole::Abuse),
+            $this->asStaff('giveDays', ['days' => 15] + $give, StaffRole::Billing),
+            $this->asStaff('giveDays', ['days' => '7'] + $give, StaffRole::Billing),
+            $this->asStaff('giveDays', $give, StaffRole::Billing),
+            $this->asStaff('giveDays', $give, StaffRole::Billing),
+        ];
+        self::assertSame(['denied', 'invalid', 'invalid', 'done', 'changed_elsewhere'], $results);
+        self::assertSame($invoice, self::rows("SELECT total_minor, due_at, expires_at, status FROM invoices WHERE order_id = '{$order}'"));
+        $this->stop();
+        self::assertSame('active', $this->state($id));
+        self::assertSame(['suspended', 'more_time', 'back'], $this->told());
+
+        // Day 9: running. Day 10: suspended again.
+        $this->days(5);
+        $this->renew();
+        $this->stop();
+        self::assertSame('active', $this->state($id));
+        $this->days(1);
+        $this->stop();
+        self::assertSame('suspended', $this->state($id));
+        $end = $this->clock->now()->modify('+27 days')->format('Y-m-d');
+        $open = $this->attempts->payableInvoice(self::ALICE, $order)?->expiresAt;
+        self::assertSame([$end, $end, $end], [$open?->format('Y-m-d'), substr($this->orders->find(self::ALICE, $order)['expires_at'] ?? '', 0, 10), substr($this->orders->invoiceForOrder(self::ALICE, $order)['expires_at'] ?? '', 0, 10)]);
+
+        // Paid on day 12: one day off before the extra time and two after it are given back.
+        $this->days(2);
+        $this->pay($order);
+        $this->work();
+        $this->stop();
+        self::assertSame(['active', null, '2028-12-04'], $this->now($id));
+        self::assertSame('nothing_due', $this->asStaff('giveDays', $give, StaffRole::Billing));
+    }
+
+    /** HO-72: with 14 more days the service ends on day 44, not 30. */
+    public function testExtraDaysMoveTheEnd(): void
+    {
+        $id = $this->late(20);
+        $this->stop();
+        self::assertSame('done', $this->asStaff('giveDays', ['service_id' => $id, 'days' => 14, 'note' => 'In hospital'], StaffRole::Billing));
+        $mail = $this->outbox->queued[count($this->outbox->queued) - 1]['parameters'];
+        self::assertSame(['more_time', '0'], [$mail['stage'], $mail['runs'] ?? null], 'day 17 has passed, so it stays suspended');
+        $this->days(11);
+        $this->renew();
+        $this->stop();
+        self::assertSame([[], 'suspended'], [$this->invoices->dueForExpiry($this->clock->now(), 10), $this->state($id)]);
+        $this->days(13);
+        $closing = $this->invoices->dueForExpiry($this->clock->now(), 10);
+        self::assertTrue($this->invoices->expire($closing[0]['invoice_id'], $this->clock->now()));
+        $this->stop();
+        self::assertSame('terminated', $this->state($id));
+    }
+
+    /** HO-46, HO-74: the whole invoice or nothing, once a day from a week before, while the member who chose it may pay. */
+    public function testRenewalFromAccountCredit(): void
+    {
+        $id = $this->hosted(self::DOMAIN);
+        $choose = ['service_id' => $id, 'enabled' => true, 'accept_terms' => true];
+        $results = [
+            $this->credit(['service_id' => $id, 'enabled' => true]),
+            $this->credit(['enabled' => 'yes'] + $choose),
+            $this->credit($choose, self::BOB),
+            $this->credit($choose, identity: self::STAFF),
+            $this->credit($choose),
+            $this->credit($choose),
+        ];
+        self::assertSame(['terms_not_accepted', 'malformed_request', 'not_permitted', 'not_permitted', 'allowed', 'allowed'], $results);
+        self::assertSame([['enabled' => 1, 'terms_version' => '2026-12-26', 'actor_id' => self::ALICE_ID]], self::rows('SELECT enabled, terms_version, actor_id FROM hosting_credit_renewals'));
+
+        $this->days(355);
+        $this->renew();
+        self::assertSame('1', $this->outbox->queued[count($this->outbox->queued) - 1]['parameters']['from_credit'] ?? null);
+        self::assertSame(0, $this->fromCredit(), 'ten days before');
+        $this->days(3);
+        self::assertSame([1, 0], [$this->fromCredit(), $this->fromCredit()], 'once a day');
+        $this->days(1);
+        self::assertSame(1, $this->fromCredit());
+        self::assertSame(['insufficient_credit'], $this->creditMails(), 'told once');
+
+        // One kobo short, then enough.
+        $order = $this->renewalOrder($id);
+        $this->overpay(2_687_499);
+        $this->days(1);
+        $this->fromCredit();
+        self::assertSame('insufficient_credit', $this->creditView($id)['last_outcome']);
+        $this->overpay(1);
+        // The member who turned it on has left the account.
+        $left = str_repeat('7', 32);
+        self::pdo()->exec("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+            SELECT '{$left}', 'ben@example.test', SHA2('ben@example.test', 256), 'Ben', phone_e164, password_hash, 'active', 'v1', NOW(6), NOW(6) FROM identities LIMIT 1");
+        self::pdo()->exec("UPDATE hosting_credit_renewals SET actor_id = '{$left}'");
+        $this->days(1);
+        $this->fromCredit();
+        self::assertSame(['insufficient_credit', 'consent_lapsed'], $this->creditMails());
+        self::pdo()->exec("UPDATE hosting_credit_renewals SET actor_id = '" . self::ALICE_ID . "'");
+
+        // Stopped by staff: no money is taken for it.
+        self::assertSame('done', $this->asStaff('stop', ['service_id' => $id, 'cause' => 'malware', 'note' => 'Scanner']));
+        $this->days(1);
+        self::assertSame(0, $this->fromCredit());
+        self::assertSame('done', $this->asStaff('lift', ['service_id' => $id, 'note' => 'Clean']));
+
+        self::assertSame(1, $this->fromCredit());
+        self::assertSame([['status' => 'paid']], self::rows("SELECT status FROM invoices WHERE order_id = '{$order}'"));
+        self::assertSame(0, $this->accountCredit()->available(self::ALICE, Currency::NGN));
+        $this->jobs->start($order, $this->clock->now());
+        $this->work();
+        self::assertSame('2028-12-01', $this->now($id)[2]);
+        self::assertSame(['insufficient_credit', 'consent_lapsed', 'renewed'], $this->creditMails());
+        $this->days(1);
+        self::assertSame(0, $this->fromCredit());
+
+        self::assertSame('allowed', $this->credit(['service_id' => $id, 'enabled' => false]));
+        self::assertFalse($this->creditView($id)['enabled']);
+        self::assertSame('allowed', $this->choose($id, false));
+        self::assertSame('renewal_off', $this->credit($choose));
+    }
+
+    private function accountCredit(): AccountCredit
+    {
+        return Resolve::get(AppFactory::create(self::basePath())->container(), AccountCredit::class);
+    }
+
+    private function credits(): MysqlHostingCreditRenewalStore
+    {
+        $container = AppFactory::create(self::basePath())->container();
+
+        return new MysqlHostingCreditRenewalStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class), Resolve::get($container, TransactionManager::class));
+    }
+
+    private function creditChoice(): HostingCreditRenewal
+    {
+        return new HostingCreditRenewal($this->credits(), $this->billing, $this->accountCredit(), new ScriptedRateLimiter(), AuditFixtures::trail(), $this->clock, '2026-12-26');
+    }
+
+    /** @param array<string, mixed> $input */
+    private function credit(array $input, string $account = self::ALICE, string $identity = self::ALICE_ID): string
+    {
+        $choice = $this->creditChoice();
+
+        return self::refusal(static fn (): array => $choice->change($identity, $account, AuditFixtures::client(), $input));
+    }
+
+    /** @return array{service_id: string, enabled: bool, last_outcome: ?string} */
+    private function creditView(string $serviceId): array
+    {
+        $view = $this->creditChoice()->view(self::ALICE);
+        self::assertSame([$serviceId], array_column($view['services'], 'service_id'));
+
+        return $view['services'][0];
+    }
+
+    private function fromCredit(): int
+    {
+        return (new HostingCreditRenewalRun($this->credits(), $this->accountCredit(), $this->billing, $this->outbox, AuditFixtures::trail(), $this->clock))->runOnce();
+    }
+
+    /** A second payment of an invoice that is paid already becomes account credit (PY-12). */
+    private function overpay(int $minor): void
+    {
+        $invoice = self::text("SELECT id FROM invoices WHERE status = 'paid' ORDER BY issued_at LIMIT 1");
+        [$id, $reference, $now] = [bin2hex(random_bytes(16)), PaymentReference::generate($this->clock->now()), $this->clock->now()];
+        self::pdo()->prepare("INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency, idempotency_key, request_hash, created_at, state_changed_at)
+            VALUES (?, ?, ?, ?, ?, 'paystack', 'pending', ?, 'NGN', ?, ?, NOW(6), NOW(6))")
+            ->execute([$id, $reference->value, self::ALICE, $invoice, self::ALICE_ID, $minor, $id, hash('sha256', $id)]);
+        $this->attempts->recordSuccess($id, new GatewayVerification($reference, PaymentOutcome::Succeeded, Money::of($minor, 'NGN'), (string) random_int(1, 1_000_000_000), $now, null), $now);
+    }
+
+    /** @return list<string> */
+    private function creditMails(): array
+    {
+        $outcomes = [];
+        foreach ($this->outbox->queued as $mail) {
+            if ($mail['template'] === EmailTemplates::HOSTING_CREDIT_RENEWAL) {
+                $outcomes[] = $mail['parameters']['outcome'];
+            }
+        }
+
+        return $outcomes;
+    }
+
+    /**
+     * @param 'stop'|'lift'|'giveDays' $action
+     * @param array<string, mixed> $input
+     */
+    private function asStaff(string $action, array $input, StaffRole $role = StaffRole::Abuse, string $code = '123456'): string
+    {
+        $admin = $this->admin($role);
+        $input['code'] = $code;
+
+        return self::staffRefusal(static function () use ($admin, $action, $input): void {
+            match ($action) {
+                'stop' => $admin->stop(self::STAFF, AuditFixtures::client(), $input),
+                'lift' => $admin->lift(self::STAFF, AuditFixtures::client(), $input),
+                'giveDays' => $admin->giveDays(self::STAFF, AuditFixtures::client(), $input),
+            };
+        });
     }
 
     /** HO-55, H-33: over after 30 days; the account stays on the server and the domain stays taken. */
@@ -393,14 +672,14 @@ final class HostingSuspensionIntegrationTest extends HostingIntegrationTestCase
         return $id;
     }
 
-    private function admin(): HostingServicesAdmin
+    private function admin(StaffRole $role = StaffRole::Billing): HostingServicesAdmin
     {
         $staff = new InMemoryStaffDirectory();
-        $staff->add(self::STAFF, 'active', StaffRole::Billing);
+        $staff->add(self::STAFF, 'active', $role);
         $staff->add(str_repeat('8', 32), 'active', StaffRole::Support);
         $stepUp = new HostingStepUp(new ScriptedRateLimiter(), static fn (string $staffId, string $code): bool => $code === '123456', AuditFixtures::trail());
 
-        return new HostingServicesAdmin(new StaffAuthorizer($staff, AuditFixtures::trail()), $this->services, $this->suspensions, $stepUp, $this->clock, AuditFixtures::trail());
+        return new HostingServicesAdmin(new StaffAuthorizer($staff, AuditFixtures::trail()), $this->services, $this->suspensions, $stepUp, $this->clock, AuditFixtures::trail(), $this->outbox);
     }
 
     /** @param \Closure(): void $call */

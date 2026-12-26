@@ -22,6 +22,8 @@ final class PlanChangeRefused extends \RuntimeException
     public const string BUSY = 'plan_change_busy';
     /** HO-56: the paid period is over, so there is nothing left to choose. */
     public const string PERIOD_OVER = 'period_over';
+    /** HO-46: paying from credit needs renewal to be on. */
+    public const string RENEWAL_OFF = 'renewal_off';
     public const string TOO_MANY = 'too_many_requests';
 
     /** @param self::* $reason */

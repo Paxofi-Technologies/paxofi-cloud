@@ -17,6 +17,8 @@ final class HostingTermRow
     /** Whether the current term is a renewal: its price is then a renewal price. */
     public const string RENEWED = "EXISTS (SELECT 1 FROM hosting_renewals rt WHERE rt.service_id = s.id AND rt.state = 'paid' AND rt.term_start = s.term_started_at)";
     public const string LIVE = "s.state IN ('active', 'suspended')";
+    /** HO-72: days staff gave for the present paid period of service `s`. */
+    public const string EXTRA = 'COALESCE((SELECT xd.days FROM hosting_extra_days xd WHERE xd.service_id = s.id AND xd.term_end = s.paid_until), 0)';
     public const string COLUMNS = 's.id, s.account_id, s.order_id, s.line_no, s.domain, s.plan_id, s.package, s.cycle, s.server_id, s.user_name, s.state, s.simulated,
         s.plan_name, s.term_started_at, s.paid_until, s.term_price_minor, s.currency, ' . self::RENEWED . ' AS renewed';
 

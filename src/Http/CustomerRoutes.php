@@ -80,6 +80,9 @@ final class CustomerRoutes
         'POST /api/v1/hosting/change' => 'hosting.manage',
         'POST /api/v1/hosting/change/confirm' => 'hosting.manage',
         'POST /api/v1/hosting/renewal' => 'hosting.manage',
+        // HO-46: it authorises future payments.
+        'GET /api/v1/hosting/renewal-credit' => 'payments.make',
+        'POST /api/v1/hosting/renewal-credit' => 'payments.make',
         'POST /api/v1/hosting/open' => 'hosting.manage',
         'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',

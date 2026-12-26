@@ -9,10 +9,12 @@ use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaims;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewal;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
 use PaxofiCloud\Infrastructure\Identity\MysqlMfaResetStore;
@@ -236,7 +238,15 @@ final class CommerceProvider implements Provider
                 $audit,
                 $clock,
                 is_string($terms) ? $terms : '',
-            ), new HostingRenewalChoice($changes, $renewals, new MysqlHostingSuspensionStore($connection, $repository, $transactions), $invoices, $billing, $lock, $limiter, $audit, $clock), Resolve::get($c, Sessions::class));
+            ), new HostingRenewalChoice($changes, $renewals, new MysqlHostingSuspensionStore($connection, $repository, $transactions), $invoices, $billing, $lock, $limiter, $audit, $clock), new HostingCreditRenewal(
+                new MysqlHostingCreditRenewalStore($connection, $repository, $transactions),
+                $billing,
+                Resolve::get($c, AccountCredit::class),
+                $limiter,
+                $audit,
+                $clock,
+                is_string($terms) ? $terms : '',
+            ), Resolve::get($c, Sessions::class));
         });
         // My hosting (HO-16): the web tier asks and hands over a sealed link; only the worker calls a server.
         $container->singleton(CustomerHostingController::class, static fn (Container $c): CustomerHostingController => new CustomerHostingController(

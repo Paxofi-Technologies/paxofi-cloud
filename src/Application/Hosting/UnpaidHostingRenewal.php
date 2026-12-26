@@ -22,6 +22,9 @@ final readonly class UnpaidHostingRenewal
         public \DateTimeImmutable $paidUntil,
         public ?string $ownerEmail,
         public string $ownerName,
+        public int $extraDays,
+        /** HO-46: the invoice will be paid from account credit when that covers it. */
+        public bool $fromCredit,
     ) {
     }
 }

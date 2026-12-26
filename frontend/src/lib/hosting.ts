@@ -171,6 +171,10 @@ export interface MyHosting {
   canChooseRenewal: boolean;
   /** Why it is suspended: not paid, or something only support can settle. */
   stoppedFor: 'unpaid' | 'other' | null;
+  /** Why staff stopped it; completes "because ..." (HO-70). */
+  stopText: string | null;
+  /** When it is suspended if the renewal stays unpaid (HO-72). */
+  suspendsOn: string | null;
 }
 
 function parseRenewal(v: unknown): MyHosting['renewal'] {
@@ -208,6 +212,8 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         renews: s.renews !== false,
         canChooseRenewal: s.can_choose_renewal === true,
         stoppedFor: s.stopped_for === 'unpaid' || s.stopped_for === 'other' ? s.stopped_for : null,
+        stopText: typeof s.stop_text === 'string' ? s.stop_text : null,
+        suspendsOn: typeof s.suspends_on === 'string' ? s.suspends_on : null,
       });
     }
     return { kind: 'ok', services };

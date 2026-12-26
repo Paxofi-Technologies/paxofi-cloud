@@ -936,7 +936,7 @@ final class IdentityProvider implements Provider
             return new AdminHostingController(
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
                 new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production'),
-                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit),
+                new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit, Resolve::get($c, EmailOutbox::class)),
             );
         });
 

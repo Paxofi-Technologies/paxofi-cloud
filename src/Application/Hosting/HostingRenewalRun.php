@@ -98,7 +98,7 @@ final class HostingRenewalRun
             }
         }
         foreach ($this->renewals->toRemind($now, self::BATCH) as $unpaid) {
-            $stage = RenewalReminder::dueStage($unpaid->paidUntil, $now);
+            $stage = RenewalReminder::dueStage($unpaid->paidUntil, $now, $unpaid->extraDays);
             if ($stage !== null && $this->renewals->reminded($unpaid->renewalId, $stage, $now, $this->email($unpaid, $stage))) {
                 $done++;
             }
@@ -220,6 +220,8 @@ final class HostingRenewalRun
                 'last_price_minor' => (string) $r->lastPriceMinor,
                 'currency' => $r->currency->value,
                 'paid_until' => $r->paidUntil->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
+                'extra_days' => (string) $r->extraDays,
+                'from_credit' => $r->fromCredit ? '1' : '0',
             ]);
         };
     }

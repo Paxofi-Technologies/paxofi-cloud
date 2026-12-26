@@ -64,7 +64,7 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
   it('says why hosting is suspended and how it comes back (HO-52, HO-53)', async () => {
     setup([service({ state: 'suspended', stopped_for: 'unpaid' }), service({ id: 't'.repeat(32), domain: 'other-test.com', state: 'suspended', stopped_for: 'other' }), service({ id: 'u'.repeat(32), domain: 'over-test.com', state: 'terminated' })]);
     expect(await screen.findByText(/comes back by itself, usually within a few minutes/)).toBeInTheDocument();
-    expect(screen.getByText(/Contact support to find out more/)).toBeInTheDocument();
+    expect(screen.getByText(/Contact support and quote the domain name/)).toBeInTheDocument();
     expect(screen.getByText(/has ended and there is nothing to pay/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /renewal|Open cPanel/ })).toBeNull();
   });
@@ -154,5 +154,46 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     setup([], [], { onOrder });
     await userEvent.click(await screen.findByRole('button', { name: 'See hosting plans' }));
     expect(onOrder).toHaveBeenCalledOnce();
+  });
+
+  it('says why staff stopped it, and when an unpaid one is suspended (HO-70, HO-72)', async () => {
+    const renewal = { invoice_number: 'PXC-2027-000042', total: 2_687_500, price: 2_500_000, last_price: 2_500_000, currency: 'NGN', paying: false };
+    setup([
+      service({ state: 'suspended', stopped_for: 'other', stop_text: 'it is sending unwanted email' }),
+      service({ id: 't'.repeat(32), domain: 'late-test.com', renewal, overdue: true, suspends_on: '2027-12-11T12:00:00+00:00' }),
+    ]);
+    expect(await screen.findByText(/We suspended this hosting because it is sending unwanted email\. .*tell us why/)).toBeInTheDocument();
+    expect(screen.getByText(/the hosting is suspended on 11 December 2027/)).toBeInTheDocument();
+  });
+
+  it('turns renewal from account credit on with the terms, and off again (HO-46)', async () => {
+    let enabled = false;
+    const posts: unknown[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/hosting/services') return Promise.resolve(json(200, { services: [service(), service({ id: 't'.repeat(32), domain: 'off-test.com', renews: false })] }));
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { enabled: boolean };
+        posts.push(body);
+        enabled = body.enabled;
+        return Promise.resolve(json(200, { enabled }));
+      }
+      return Promise.resolve(json(200, { credit: { amount: 1_000_000, currency: 'NGN' }, terms_version: '2026-12-26', services: [{ service_id: 's'.repeat(32), enabled, last_outcome: null }, { service_id: 't'.repeat(32), enabled: false, last_outcome: null }] }));
+    });
+    const props = { csrfToken: 'csrf-1', fetchImpl: fetchImpl as unknown as typeof fetch, canManage: true, canPoint: true };
+    const { rerender } = render(<MyHostingScreen {...props} />);
+    await screen.findByText('shop-test.com');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    rerender(<MyHostingScreen {...props} canPay />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Renew shop-test.com from account credit' }));
+    expect(screen.queryByRole('button', { name: 'Renew off-test.com from account credit' })).toBeNull();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('₦10,000.00')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Turn on' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('checkbox', { name: /version 2026-12-26/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop renewing shop-test.com from account credit' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Turn off' }));
+    expect(await screen.findByRole('button', { name: 'Renew shop-test.com from account credit' })).toBeInTheDocument();
+    expect(posts).toEqual([{ service_id: 's'.repeat(32), enabled: true, accept_terms: true }, { service_id: 's'.repeat(32), enabled: false }]);
   });
 });

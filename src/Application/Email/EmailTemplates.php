@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
 use PaxofiCloud\Domain\Domains\ExpiryReminder;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
+use PaxofiCloud\Domain\Hosting\StopCause;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundReason;
@@ -91,6 +92,7 @@ final readonly class EmailTemplates
     /** THREAT-MODEL-HOSTING.md HO-50, HO-52, HO-55, HO-56: suspended, back on, about to end, ended. */
     public const string HOSTING_STATE = 'hosting-state';
     /** HO-51, to staff. */
+    public const string HOSTING_CREDIT_RENEWAL = 'hosting-credit-renewal';
     public const string HOSTING_SUSPENSIONS_HELD = 'hosting-suspensions-held';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
@@ -226,7 +228,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_SUSPENSIONS_HELD, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -261,6 +263,7 @@ final readonly class EmailTemplates
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_RENEWAL => $this->hostingRenewal($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_STATE => $this->hostingState($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_CREDIT_RENEWAL => $this->hostingCreditRenewal($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_SUSPENSIONS_HELD => $this->hostingSuspensionsHeld($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
@@ -1940,8 +1943,9 @@ final readonly class EmailTemplates
         $total = self::money($parameters['total_minor'] ?? '', $currency);
         $price = self::money($parameters['price_minor'] ?? '', $currency);
         $last = self::money($parameters['last_price_minor'] ?? '', $currency);
-        $day = static fn (int $after): string => $until->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->modify('+' . $after . ' days')->format('j M Y');
-        [$end, $suspend, $over] = [$day(0), $day(RenewalReminder::SUSPEND_DAYS), $day(RenewalReminder::END_DAYS)];
+        $day = static fn (int $after): string => $until->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->modify(sprintf('%+d days', $after))->format('j M Y');
+        $extra = self::extraDays($parameters);
+        [$end, $suspend, $over] = [$day(0), $day(RenewalReminder::SUSPEND_DAYS + $extra), $day(RenewalReminder::END_DAYS + $extra)];
         $ask = "Pay invoice {$invoice} ({$total}, tax included) from Billing";
         [$subject, $lead] = match ($parameters['stage'] ?? '') {
             RenewalReminder::INVOICE => ["Your hosting for {$domain} renews on {$end}", "The {$plan} hosting for {$domain} is paid until {$end}. {$ask} to keep it running. Paying early loses you nothing: the next period starts when this one ends."],
@@ -1957,6 +1961,10 @@ final readonly class EmailTemplates
             // HO-45: a different price is said, not left for the customer to notice.
             $lead .= " The price of this period is {$price} before tax; the last one was {$last}.";
             $details += ['Price before tax' => $price, 'Last price before tax' => $last];
+        }
+        if ($parameters['stage'] === RenewalReminder::INVOICE && ($parameters['from_credit'] ?? '0') === '1') {
+            // HO-46: the first try is a week before the period ends.
+            $lead .= ' Renewal from account credit is on, so you need not do anything if your credit covers this invoice: we pay it from there on ' . $day(-7) . '.';
         }
         $link = $this->appUrl . '/billing';
         $footer = "Already paid? You can ignore this email. By paying you accept our current Terms of Service. We never send a payment link or bank account details by email; sign in to {$this->productName} yourself and open Billing.";
@@ -2000,7 +2008,8 @@ final readonly class EmailTemplates
             throw new \InvalidArgumentException('Unreadable hosting email.');
         }
         $day = static fn (int $after): string => $until->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->modify('+' . $after . ' days')->format('j M Y');
-        [$end, $over] = [$day(0), $day(RenewalReminder::END_DAYS)];
+        $extra = self::extraDays($parameters);
+        [$end, $over] = [$day(0), $day(RenewalReminder::END_DAYS + $extra)];
         $details = ['Domain' => $domain, 'Plan' => $plan];
         [$path, $button] = ['/my-hosting', 'Go to My hosting'];
         $kept = 'The files and mailboxes are kept on the server for a short time. If you want this hosting back, contact our support team as soon as you can.';
@@ -2015,8 +2024,24 @@ final readonly class EmailTemplates
                 break;
             case 'back':
                 $subject = "Your hosting for {$domain} is back on";
-                $lead = "The {$plan} hosting for {$domain} is running again: the website and mailboxes work as before. It is paid until {$end}.";
+                $lead = "The {$plan} hosting for {$domain} is running again: the website and mailboxes work as before. " . (($parameters['overdue'] ?? '0') === '1' ? "It was paid until {$end}, so please check Billing for an unpaid renewal invoice." : "It is paid until {$end}.");
                 $details += ['Paid until' => $end];
+                break;
+            case 'stopped':
+                $cause = StopCause::tryFrom($parameters['cause'] ?? '') ?? throw new \InvalidArgumentException('Unreadable hosting email.');
+                $subject = "Your hosting for {$domain} is suspended: contact support";
+                $lead = "We suspended the {$plan} hosting for {$domain} because {$cause->words()}. The website and mailboxes do not work now; nothing has been deleted. Contact our support team and quote the domain name. If you think this is a mistake, tell us why: a person reviews every case.";
+                break;
+            case 'more_time':
+                $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+                $total = self::money($parameters['total_minor'] ?? '', $parameters['currency'] ?? '');
+                $by = $day(RenewalReminder::SUSPEND_DAYS + $extra);
+                $subject = "More time to pay for your hosting for {$domain}";
+                $lead = "We gave you more time to pay invoice {$invoice} ({$total}, tax included) for the {$plan} hosting for {$domain}. " . (($parameters['runs'] ?? '0') === '1'
+                    ? "Pay it before {$by} to keep the hosting running; if it was suspended for this invoice, it comes back by itself, usually within a few minutes. The next period still starts on {$end}, when the last one ended."
+                    : "The hosting stays suspended for now. You can pay the invoice until {$over}; after that the hosting ends.");
+                $details += ['Invoice' => $invoice, 'To pay' => $total];
+                [$path, $button] = ['/billing', 'Go to Billing'];
                 break;
             case 'ending':
                 $subject = "Your hosting for {$domain} ends on {$end}";
@@ -2025,7 +2050,7 @@ final readonly class EmailTemplates
                 break;
             case 'ended':
                 $subject = "Your hosting for {$domain} has ended";
-                $lead = "The {$plan} hosting for {$domain} was paid until {$end} and the renewal was not paid within " . RenewalReminder::END_DAYS . " days, so it has ended. The invoice is closed and there is nothing to pay. {$kept}";
+                $lead = "The {$plan} hosting for {$domain} was paid until {$end} and the renewal was not paid within " . (RenewalReminder::END_DAYS + $extra) . " days, so it has ended. The invoice is closed and there is nothing to pay. {$kept}";
                 break;
             case 'ended_off':
                 $subject = "Your hosting for {$domain} has ended";
@@ -2051,6 +2076,60 @@ final readonly class EmailTemplates
             TXT;
 
         return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $details), self::HOSTING_STATE, $key);
+    }
+
+    /**
+     * How many more days staff gave for this renewal (THREAT-MODEL-HOSTING.md HO-72).
+     *
+     * @param array<string, string> $parameters
+     */
+    private static function extraDays(array $parameters): int
+    {
+        $days = $parameters['extra_days'] ?? '0';
+        if (preg_match('/^\d{1,2}$/D', $days) !== 1 || (int) $days > RenewalReminder::MAX_EXTRA_DAYS) {
+            throw new \InvalidArgumentException('Unreadable hosting email.');
+        }
+
+        return (int) $days;
+    }
+
+    /**
+     * What came of paying a hosting renewal from account credit (THREAT-MODEL-HOSTING.md HO-46).
+     *
+     * @param array<string, string> $parameters domain, plan, outcome, invoice, total_minor, currency
+     */
+    private function hostingCreditRenewal(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $plan = $parameters['plan'] ?? '';
+        if (!DomainNames::isValid($domain) || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $plan) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting credit renewal email.');
+        }
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $total = self::money($parameters['total_minor'] ?? '', $parameters['currency'] ?? '');
+        [$subject, $lead, $path, $button] = match ($parameters['outcome'] ?? '') {
+            'renewed' => ["We renewed your hosting for {$domain} from your account credit", "Renewal from account credit is on for the {$plan} hosting for {$domain}, so we paid invoice {$invoice} ({$total}, tax included) from your {$this->productName} account credit. My hosting shows the new date within a few minutes, and you can turn this off there at any time.", '/my-hosting', 'Go to My hosting'],
+            'insufficient_credit' => ["Your account credit does not cover the hosting for {$domain}", "Renewal from account credit is on for the {$plan} hosting for {$domain}, but your credit does not cover invoice {$invoice} ({$total}, tax included), so nothing was charged. Pay it from Billing to keep the hosting running. We try your credit again each day while the invoice can be paid, but we will not email you about this again for this invoice.", '/billing', 'Go to Billing'],
+            'consent_lapsed' => ["Your hosting for {$domain} was not renewed from account credit", "The person who turned on renewal from account credit for {$domain} can no longer make payments for your account, so nothing was charged. Pay invoice {$invoice} ({$total}, tax included) from Billing. An owner, admin or billing member can turn renewal from account credit on again on My hosting.", '/billing', 'Go to Billing'],
+            default => throw new \InvalidArgumentException('Unreadable hosting credit renewal email.'),
+        };
+        $link = $this->appUrl . $path;
+        $footer = "We never send a payment link or bank account details by email; sign in to {$this->productName} yourself.";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            {$button}:
+
+            {$link}
+
+            {$footer}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, ['Domain' => $domain, 'Plan' => $plan, 'Invoice' => $invoice, 'Total' => $total]), self::HOSTING_CREDIT_RENEWAL, $key);
     }
 
     /**

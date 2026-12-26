@@ -277,7 +277,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
         />
       )}
       {shown === 'my-hosting' && (
-        <MyHostingScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} canManage={can(session, 'hosting.manage')} canPoint={can(session, 'domains.manage')} onOrder={canOrder ? () => go('hosting') : undefined} onBilling={canSeeBilling ? () => go('billing') : undefined} />
+        <MyHostingScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} canManage={can(session, 'hosting.manage')} canPoint={can(session, 'domains.manage')} canPay={can(session, 'payments.make')} onOrder={canOrder ? () => go('hosting') : undefined} onBilling={canSeeBilling ? () => go('billing') : undefined} />
       )}
       {shown === 'checkout' && (
         <CheckoutScreen
