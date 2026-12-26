@@ -202,6 +202,39 @@ exists (part 5).
 Built in three steps: **7a** renewal invoice, reminders, price rules, paying and the new term; **7b** suspension,
 the brake, back on, ending and not renewing; **7c** staff suspension, more time, and renewing from credit.
 
+### 4.7 Deleting ended accounts (part 8, PROPOSED: not approved, no code)
+
+What a customer sees, counted from the day the service ended (day +30 after an unpaid due date,
+or the last paid day when renewal was turned off):
+
+| Day after the end | What happens |
+|---|---|
+| 0 | The service is over. The email gives the exact date until which the files are kept |
+| +11 | Last email: the files are deleted in 3 days, and how to keep the hosting |
+| +14 | The account is on the staff list "Ready to delete" |
+| +14 or later | Staff approve; the account is deleted from the server and the domain is free again |
+| 7 days after deleting | The last backup copy has run out; nothing can be brought back |
+
+| ID | Decision |
+|---|---|
+| HO-82 | **When.** An account may be deleted 14 days after its service ended, never sooner (HST-005; the draft Terms promise "at least 14 more days"). The files stay in place on the server for those days, instead of removing the account on day +30 and keeping only a backup as the SRS wrote: bringing it back is then one step, and works even if a backup does not. |
+| HO-83 | **A person approves.** Nothing is deleted by a timer. "Ready to delete" on Hosting accounts lists each account with its domain, server, end date, last email and last off-server backup. Staff with a new permission `hosting.delete` (Provisioning operator and Super admin) tick accounts and confirm with a fresh code; at most 20 a day for the whole company. The person who ended or stopped a service by hand may not also approve its deletion. |
+| HO-84 | **Keep.** Staff with `hosting.suspend` can put an account on hold with a note, for a dispute, a police or court request, or a customer who is being helped. An account on hold cannot be approved, and an approval given before is void. A hold has no end date; the list shows how old it is. |
+| HO-85 | **Coming back within the 14 days.** The owner, or a member with `payments.make`, chooses "Get this hosting back" on My hosting. This makes one renewal invoice at the current renewal price, to be paid within 3 days. While it is open the account cannot be deleted. When it is paid the site comes back, and the new period starts that day: the days it was off are not charged. When it is not paid the old deletion date applies again, and there is no second try. Not possible while staff have stopped the service. |
+| HO-86 | **Looked at again just before.** Read in one transaction: the service is over, 14 days have passed, no hold, no open invoice or payment under way, no staff stop opened later, and the last email was sent at least 3 days ago. Then the server is asked: the account exists under our user name, has the domain we expect, and is suspended with **our** reason. Anything else goes to staff and nothing is sent. |
+| HO-87 | **No backup, no deletion.** The server must name a backup of this account at a destination that is not the server itself, made after the account was suspended. The backup time on the server goes from 2 to 7 days in the setup guide, so a mistake can be undone for a week. We never copy, open or move customers' files ourselves. |
+| HO-88 | **Its own token.** Deleting uses a second token per server with only the rights for it (`kill-acct`, and reading accounts and backups), entered next to the first one and opened only by the deletion worker. The everyday token still cannot delete (HO-5). A second, separate client holds the one call `removeacct`; `WhmClient` stays without it. |
+| HO-89 | **One call, then look.** The approval is stored before the call. After `removeacct` the server is asked for the account again: only a clear "no such account" (HO-75) means deleted. A lost answer is looked at, not repeated. An account that is still there goes to staff. One at a time, from 09:00 to 17:00 WAT on weekdays, and it all stops for the day at the first surprise. |
+| HO-90 | **Two switches.** The deploy setting `HOSTING_DELETIONS` and a new switch "Hosting deletions", both off at the start. Turning the switch on needs two people like the others; off is at once. |
+| HO-91 | **Afterwards.** The service is marked deleted with who approved it and when, the domain can be ordered again, and the readings of usage and email records are removed. Orders, invoices and the audit trail stay, as the law asks. The user name is never used again. The customer gets one email saying it is done. Records in a domain's DNS are not touched; when they still point here the email says to change them. |
+| HO-92 | **Test sites** delete only on the simulated server. A domain starting `simulate-keeps` is still there after the call, and `simulate-nobackup` has no backup. |
+
+### 4.8 What the CEO decides for part 8
+
+1. **Who starts a deletion:** a member of staff approves a list (proposed), or it happens by itself on day +14.
+2. **"Get this hosting back"** within the 14 days: at the normal renewal price without a late fee (proposed), with a fee, or not at all.
+3. **How long backups are kept:** 7 days (proposed; may need a larger Storage Box later) or 2 days as now.
+
 ## 5. Threats and tests
 
 | ID | STRIDE | Threat | Controls | Test |
@@ -243,6 +276,9 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | H-35 | T, S | A server, or someone in between, answers something false and an account is created twice, or a wrong one is changed | HO-75, HO-76 | `WhmHostingTest`: a refusal is never "no such account"; another user's row, another call's answer, a sign-in page, a redirect and malformed values are refused |
 | H-36 | I, E | A real token is entered on a test site, for a server that does not exist, or outlives its date unnoticed | HO-77, HO-78 | `ProviderConnectionsTest`, `CredentialIntakeWorkerTest`, `HostingTokenRemindersTest` |
 | H-37 | T, I | A false server answer lets strangers send email as the customer's domain, or a private signing key leaves the server | HO-79 | `WhmHostingTest`: another domain's row, extra senders, a private address and a value that is not a key are refused; only four readings are sent, private keys not among them; `DomainDnsTest`: the rule is extended, never widened, and an old key goes only with a tick |
+| H-38 | D | The wrong account is deleted, or one the customer is entitled to | HO-82 to HO-87, HO-89 | Proposed: each condition missing in turn sends nothing; another domain, a foreign reason or no backup goes to staff; paid while approved is kept |
+| H-39 | E, S | A stolen staff session, a stolen token or a compromised web tier deletes customers' sites | HO-83, HO-88, HO-90 | Proposed: fresh code, daily limit, own token and client, two switches; the web tier can only store an approval, and the worker checks everything again |
+| H-40 | R, I | Nobody can say who deleted what, or files that had to be kept or removed are not | HO-84, HO-91 | Proposed: audit entries for approve, hold and delete; a hold wins over an earlier approval; readings are gone afterwards |
 
 ## 6. Build order
 
@@ -255,7 +291,7 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 5 (built, not tried) | The real WHM calls, SPF and DKIM records, and extra websites against a smaller plan, written and tested against made-up answers. Still to do: trying all of it on a real server | **Yes**, for the trial |
 | 6 (built) | Change plan | For the last test |
 | 7 (built) | Renewals, reminders, suspension (§4.6) | For the last test |
-| 8 | Deleting ended accounts, with its own design (HO-55) | **Yes** |
+| 8 (design proposed, §4.7) | Deleting ended accounts (HO-55) | **Yes** |
 | | Public sale, once HO-58 is met | **Yes** |
 
 ## 7. To confirm on a real server
@@ -311,3 +347,4 @@ the brake, back on, ending and not renewing; **7c** staff suspension, more time,
 | 26 Dec 2026 | Part 7, third step built: HO-70 to HO-74, H-31, H-34, HO-R12, HO-R13. HO-R11 closed. |
 | 26 Dec 2026 | Part 5, first step built: HO-75 to HO-78, H-35, H-36. HO-14 changed: `listaccts` instead of `accountsummary`. Not tried on a real server yet. |
 | 26 Dec 2026 | Part 5, second step built: HO-79 to HO-81, H-37; HO-R7 closed. Not tried on a real server yet. |
+| 26 Dec 2026 | Part 8 proposed: §4.7 and §4.8 (HO-82 to HO-92), H-38 to H-40. Not approved yet; no code. |
