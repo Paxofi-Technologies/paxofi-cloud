@@ -6,6 +6,7 @@ namespace PaxofiCloud\Cli;
 
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
@@ -74,6 +75,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingPlanChangeWorker)|null $hostingPlanChanges changes of hosting plan (THREAT-MODEL-HOSTING.md HO-41), one step a loop
      * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
      * @param (\Closure(): HostingRenewalRun)|null $hostingRenewals renewal invoices and reminders (THREAT-MODEL-HOSTING.md HO-44, HO-49), every 15 minutes
+     * @param (\Closure(): HostingCreditRenewalRun)|null $hostingCreditRenewals renewal invoices paid from account credit (THREAT-MODEL-HOSTING.md HO-46), every 15 minutes
      * @param (\Closure(): HostingSuspensionRun)|null $hostingSuspensions stopping unpaid hosting, bringing it back and ending it (THREAT-MODEL-HOSTING.md HO-50 to HO-56), every loop
      */
     public function __construct(
@@ -98,6 +100,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingPlanChanges = null,
         private ?\Closure $existingDomains = null,
         private ?\Closure $hostingRenewals = null,
+        private ?\Closure $hostingCreditRenewals = null,
         private ?\Closure $hostingSuspensions = null,
     ) {
     }
@@ -245,6 +248,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // Every step can be repeated (HO-43), so the next loop takes it up where it stopped.
                     $this->console->error('Hosting plan change failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingCreditRenewals !== null && !$once) {
+                try {
+                    // Before the reminders, so nobody is asked to pay an invoice that credit covers. Built once and kept: it remembers when it last ran.
+                    $creditRenewals ??= ($this->hostingCreditRenewals)();
+                    $creditRenewals->runOnce();
+                } catch (\Throwable $e) {
+                    // Each try is claimed for its day (HO-46), so the next pass never pays twice.
+                    $this->console->error('Hosting renewals from credit failed: ' . $e::class);
                 }
             }
             if ($this->hostingRenewals !== null && !$once) {

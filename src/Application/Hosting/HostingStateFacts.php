@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Hosting;
 
+use PaxofiCloud\Domain\Hosting\StopCause;
 use PaxofiCloud\Domain\Money\Currency;
 
 /** What an email about a service being stopped, back or over says (THREAT-MODEL-HOSTING.md HO-50, HO-52, HO-55, HO-56). */
@@ -23,6 +24,9 @@ final readonly class HostingStateFacts
         public ?Currency $currency,
         public ?string $ownerEmail,
         public string $ownerName,
+        public int $extraDays,
+        /** Why staff stopped it; null when they have not. */
+        public ?StopCause $stopCause,
     ) {
     }
 }

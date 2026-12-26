@@ -13,6 +13,7 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
@@ -38,6 +39,7 @@ use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
@@ -1089,7 +1091,15 @@ final readonly class CliProvider implements Provider
                     ],
                     $hash,
                 );
-            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c), hostingSuspensions: $appEnv === 'production' ? null : static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
+            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c), hostingCreditRenewals: $appEnv === 'production' ? null : static fn (): HostingCreditRenewalRun => new HostingCreditRenewalRun(
+                new MysqlHostingCreditRenewalStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                Resolve::get($c, AccountCredit::class),
+                new MysqlBillingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                Resolve::get($c, EmailOutbox::class),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
+                Resolve::get($c, Logger::class),
+            ), hostingSuspensions: $appEnv === 'production' ? null : static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

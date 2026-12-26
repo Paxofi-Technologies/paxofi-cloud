@@ -118,6 +118,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'service.suspend.billing': 'Suspend services for non-payment',
   'service.suspend.operations': 'Suspend services for operations',
   'service.suspend.abuse': 'Suspend services for abuse',
+  'hosting.suspend': 'Stop hosting accounts for abuse or another reason',
   'service.terminate': 'Terminate services',
   'catalogue.manage': 'Change prices, tax and seller details',
   'catalogue.view': 'See prices and the catalogue',
@@ -1312,6 +1313,11 @@ export interface HostingAccount {
   /** The server does not match yet, and why the last try failed (HO-64). */
   serverWaits: boolean;
   serverCode: string | null;
+  /** The open stop by staff (HO-70). */
+  stop: { cause: string; note: string; by: string | null; at: string } | null;
+  /** More days given for this paid period, and whether they still can be (HO-72). */
+  extraDays: number;
+  canGiveDays: boolean;
   /** Not paid in time, and still running. */
   lateAndRunning: boolean;
   userName: string;
@@ -1333,6 +1339,20 @@ function parseHold(raw: unknown): HostingHold | null {
   if (!h || typeof h.day !== 'string' || typeof h.wanted !== 'number' || typeof h.running !== 'number' || !Array.isArray(h.services)) return null;
   return { day: h.day, wanted: h.wanted, running: h.running, services: h.services.map((x) => ({ domain: String(obj(x)?.domain), paidUntil: String(obj(x)?.paid_until) })) };
 }
+
+function parseStop(value: unknown): HostingAccount['stop'] {
+  const s = obj(value);
+  return s && typeof s.cause === 'string' ? { cause: s.cause, note: String(s.note), by: nullableString(s.by), at: String(s.at) } : null;
+}
+
+export const stopHosting = (csrfToken: string, body: { service_id: string; cause: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-services/stop`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const liftHostingStop = (csrfToken: string, body: { service_id: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-services/lift`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const giveHostingDays = (csrfToken: string, body: { service_id: string; days: number; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-services/extra-days`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const releaseHostingSuspensions = (csrfToken: string, body: { day: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/hosting-suspensions/release`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
@@ -1360,6 +1380,9 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       stopReasons: Array.isArray(s.stop_reasons) ? s.stop_reasons.map(String) : [],
       serverWaits: s.server_waits === true,
       serverCode: nullableString(s.server_code),
+      stop: parseStop(s.stop),
+      extraDays: typeof s.extra_days === 'number' ? s.extra_days : 0,
+      canGiveDays: s.can_give_days === true,
       lateAndRunning: s.late_and_running === true,
       server: String(s.server),
       userName: String(s.user_name),

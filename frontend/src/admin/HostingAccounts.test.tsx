@@ -81,6 +81,74 @@ describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ day: '2027-12-04', code: '123456' });
   });
 
+  it('lets staff stop an account and lift that, with a reason, a note and a code (HO-54)', async () => {
+    let stop: unknown = null;
+    const posts: { path: string; body: unknown }[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        stop = path.endsWith('/stop') ? { cause: 'spam', note: 'Report 12', by: 'Bola Ade', at: '2026-12-26T12:00:00+00:00' } : null;
+        return Promise.resolve(new Response('{"status":"saved"}', { status: 200, headers: { 'content-type': 'application/json' } }));
+      }
+      return reply(200, [row({ stop, stop_reasons: stop === null ? [] : ['abuse', 'billing'], can_give_days: true })]);
+    });
+    const { unmount } = render(<HostingAccountsPage session={session()} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    await screen.findByText('shop-test.com');
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+    unmount();
+
+    render(<HostingAccountsPage session={session(['customer.view', 'hosting.suspend'])} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop the hosting of shop-test.com' }));
+    expect(screen.queryByRole('button', { name: /more time/ })).toBeNull();
+    expectLabelledCells(screen.getByRole('table', { hidden: true }));
+    const dialog = within(screen.getByRole('dialog'));
+    const send = dialog.getByRole('button', { name: 'Stop hosting' });
+    await userEvent.type(dialog.getByRole('textbox', { name: /code/i }), '123456');
+    await userEvent.click(send);
+    expect(dialog.getByText('Choose a reason.')).toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText('Reason the customer is told'), 'spam');
+    await userEvent.click(send);
+    expect(dialog.getByText(/Write a note/)).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText('Note for staff'), 'Report 12');
+    await userEvent.click(send);
+    expect(await screen.findByText(/Sending spam: Report 12 \(Bola Ade/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lift the stop of shop-test.com' }));
+    const lift = within(screen.getByRole('dialog'));
+    expect(lift.getByText(/stays suspended until it is/)).toBeInTheDocument();
+    await userEvent.type(lift.getByLabelText('Note for staff'), 'Cleaned');
+    await userEvent.type(lift.getByRole('textbox', { name: /code/i }), '123456');
+    await userEvent.click(lift.getByRole('button', { name: 'Lift the stop' }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts).toEqual([
+      { path: '/admin-api/v1/hosting-services/stop', body: { service_id: 's'.repeat(32), cause: 'spam', note: 'Report 12', code: '123456' } },
+      { path: '/admin-api/v1/hosting-services/lift', body: { service_id: 's'.repeat(32), note: 'Cleaned', code: '123456' } },
+    ]);
+  });
+
+  it('lets billing staff give a late customer more time (HO-72)', async () => {
+    const posts: unknown[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push([path, JSON.parse(String(init.body))]);
+        return Promise.resolve(new Response('{"title":"x","code":"nothing_due"}', { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+      }
+      return reply(200, [row({ can_give_days: true, renewal_invoice: 'PXC-2027-000042', paid_until: '2027-12-01T12:00:00+00:00' }), row({ id: 't'.repeat(32), domain: 'given-test.com', extra_days: 5 })]);
+    });
+    render(<HostingAccountsPage session={session(['customer.view', 'service.suspend.billing'])} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    expect(await screen.findByText('5 more days given to pay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Stop the hosting/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Give given-test.com more time to pay' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Give shop-test.com more time to pay' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.selectOptions(dialog.getByLabelText('More days'), '10');
+    expect(dialog.getByText(/Suspended if unpaid from .*14 Dec 2027.*Ends .*10 Jan 2028/)).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText('Note for staff'), 'Pays on the 10th');
+    await userEvent.type(dialog.getByRole('textbox', { name: /code/i }), '123456');
+    await userEvent.click(dialog.getByRole('button', { name: 'Give 10 more days' }));
+    await waitFor(() => expect(posts).toEqual([['/admin-api/v1/hosting-services/extra-days', { service_id: 's'.repeat(32), days: 10, note: 'Pays on the 10th', code: '123456' }]]));
+  });
+
   it('says when the list cannot be loaded', async () => {
     render(<HostingAccountsPage session={session()} fetchImpl={vi.fn(() => reply(500, [])) as unknown as typeof fetch} />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();

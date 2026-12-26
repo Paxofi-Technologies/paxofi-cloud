@@ -142,7 +142,14 @@ final class HostingSuspensionRun
         }
         if ($result === HostingSuspender::DONE) {
             $suspended = $sync->reasons !== [];
-            if ($this->store->settled($service->id, $suspended, $now, $this->email($service->id, $suspended ? 'suspended' : 'back'))) {
+            // HO-71: a stop by staff is told in its own words; a service stopped by staff gets no email about money.
+            $stage = match (true) {
+                $sync->newStop => 'stopped',
+                !$suspended => 'back',
+                $sync->reasons === [HostingSuspensionStore::BILLING] => 'suspended',
+                default => null,
+            };
+            if ($this->store->settled($service->id, $suspended, $now, $stage === null ? null : $this->email($service->id, $stage), $sync->newStop)) {
                 $this->audit->record($suspended ? AuditEventType::HOSTING_SUSPENDED : AuditEventType::HOSTING_UNSUSPENDED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $service->accountId, details: [
                     'service' => $service->id, 'reasons' => $suspended ? implode(',', $sync->reasons) : 'none',
                 ]);
@@ -196,7 +203,7 @@ final class HostingSuspensionRun
     {
         $facts = $this->store->facts($serviceId);
         // A service that is not renewed gets one email at its end: that it has ended.
-        if ($facts === null || ($stage === 'suspended' && ($facts->invoiceNumber === null || $facts->totalMinor === null || $facts->currency === null))) {
+        if ($facts === null || ($stage === 'stopped' && $facts->stopCause === null) || ($stage === 'suspended' && ($facts->invoiceNumber === null || $facts->totalMinor === null || $facts->currency === null))) {
             return null;
         }
         try {
@@ -214,7 +221,12 @@ final class HostingSuspensionRun
                 'domain' => $facts->domain,
                 'plan' => $facts->planName,
                 'paid_until' => $facts->paidUntil->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
-            ] + ($stage !== 'suspended' ? [] : ['invoice' => (string) $facts->invoiceNumber, 'total_minor' => (string) $facts->totalMinor, 'currency' => (string) $facts->currency?->value]));
+                'extra_days' => (string) $facts->extraDays,
+            ] + match ($stage) {
+                'stopped' => ['cause' => (string) $facts->stopCause?->value],
+                'back' => ['overdue' => $facts->paidUntil <= $this->clock->now() ? '1' : '0'],
+                default => [],
+            } + ($stage !== 'suspended' ? [] : ['invoice' => (string) $facts->invoiceNumber, 'total_minor' => (string) $facts->totalMinor, 'currency' => (string) $facts->currency?->value]));
         };
     }
 

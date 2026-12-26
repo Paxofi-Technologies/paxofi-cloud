@@ -7,6 +7,7 @@ namespace PaxofiCloud\Http\Controllers;
 use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Response;
+use PaxofiCloud\Application\Hosting\HostingCreditRenewal;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
 use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
 use PaxofiCloud\Application\Hosting\PlanChangeRefused;
@@ -24,10 +25,13 @@ use PaxofiCloud\Http\RequestId;
  *   POST /api/v1/hosting/change/confirm {service_id, change, pay, credit, accept_terms}
  * and choosing whether it renews (HO-56):
  *   POST /api/v1/hosting/renewal {service_id, renew}
+ * and paying the renewal from account credit (HO-46):
+ *   GET  /api/v1/hosting/renewal-credit                credit, terms and which services have it on
+ *   POST /api/v1/hosting/renewal-credit {service_id, enabled, accept_terms}
  */
 final readonly class HostingPlanChangeController
 {
-    public function __construct(private HostingPlanChanges $changes, private HostingRenewalChoice $renewal, private Sessions $sessions)
+    public function __construct(private HostingPlanChanges $changes, private HostingRenewalChoice $renewal, private HostingCreditRenewal $credit, private Sessions $sessions)
     {
     }
 
@@ -78,6 +82,26 @@ final readonly class HostingPlanChangeController
         }
         try {
             return self::json(200, $this->renewal->choose($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
+        } catch (PlanChangeRefused $e) {
+            return self::refused($request, $e);
+        }
+    }
+
+    public function credit(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: false);
+
+        return $session instanceof HttpResponse ? $session : self::json(200, $this->credit->view($session->accountId));
+    }
+
+    public function changeCredit(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        try {
+            return self::json(200, $this->credit->change($session->identityId, $session->accountId, RequestClient::of($request), JsonBody::object($request) ?? []));
         } catch (PlanChangeRefused $e) {
             return self::refused($request, $e);
         }

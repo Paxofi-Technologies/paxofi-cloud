@@ -17,7 +17,9 @@ use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Domain\Hosting\HostingApp;
+use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Domain\Hosting\ServiceState;
+use PaxofiCloud\Domain\Hosting\StopCause;
 
 /**
  * My hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). The caller has
@@ -66,6 +68,10 @@ final readonly class CustomerHosting
             'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
             // HO-49: the paid period is over and the renewal is not paid.
             'overdue' => $s['renewal'] !== null && $s['paid_until'] !== null && $s['paid_until'] <= $now,
+            // HO-72: when it is suspended if the renewal stays unpaid, with any time staff gave.
+            'suspends_on' => $s['renewal'] !== null && $s['renews'] && $s['state'] === ServiceState::Active->value ? $s['paid_until']?->modify('+' . (RenewalReminder::SUSPEND_DAYS + $s['extra_days']) . ' days')->format(\DATE_ATOM) : null,
+            // HO-70: why staff stopped it, in the words of the email.
+            'stop_text' => $s['stop_cause'] === null ? null : StopCause::tryFrom($s['stop_cause'])?->words(),
             // HO-56: renewal can be turned off and on until the period ends.
             'can_choose_renewal' => in_array($s['state'], [ServiceState::Active->value, ServiceState::Suspended->value], true) && $s['paid_until'] !== null && $s['paid_until'] > $now,
             // HO-38: set when we answer the domain's DNS, so its records can be set from here.

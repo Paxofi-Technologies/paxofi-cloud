@@ -21,6 +21,7 @@ use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentAttemptState;
 use PaxofiCloud\Domain\Payments\PaymentReference;
+use PaxofiCloud\Infrastructure\Hosting\InvoiceDeadline;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
@@ -44,7 +45,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
     public function payableInvoice(string $accountId, string $orderId): ?PayableInvoice
     {
         $row = $this->repository->fetchAll(
-            'SELECT id, number, status, currency, total_minor, expires_at FROM invoices WHERE account_id = :account AND order_id = :order',
+            'SELECT i.id, i.number, i.status, i.currency, i.total_minor, ' . InvoiceDeadline::INVOICE . ' AS expires_at FROM invoices i WHERE i.account_id = :account AND i.order_id = :order',
             ['account' => $accountId, 'order' => $orderId],
         )[0] ?? null;
         if ($row === null) {

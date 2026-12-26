@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
+use PaxofiCloud\Domain\Hosting\StopCause;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -869,6 +870,11 @@ final class EmailTemplatesTest extends TestCase
         ], $subjects);
         $same = $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'd7', 'last_price_minor' => '2500000'] + $params, 'k1');
         self::assertStringNotContainsString('the last one was', $same->textBody);
+        // HO-72, HO-46: extra days move the dates; an invoice paid from credit says when.
+        $moved = $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'late', 'extra_days' => '7'] + $params, 'k2');
+        self::assertSame('Your hosting for example.com.ng will be suspended on 12 Dec 2027', $moved->subject);
+        $credit = $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'invoice', 'from_credit' => '1'] + $params, 'k3');
+        self::assertStringContainsString('we pay it from there on 25 Nov 2027', $credit->textBody);
 
         // Every name staff may give a plan (HostingPlanDraft) can be sent.
         self::assertStringContainsString("Shop's 1.5, A/B (new) & +", $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'd7', 'plan' => "Shop's 1.5, A/B (new) & +"] + $params, 'k2')->textBody);
@@ -888,8 +894,8 @@ final class EmailTemplatesTest extends TestCase
         $to = new EmailAddress('ada@example.ng');
         $params = ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'plan' => 'Cloud Start', 'invoice' => 'PXC-2027-000042', 'total_minor' => '2687500', 'currency' => 'NGN', 'paid_until' => '2027-12-01T23:30:00Z'];
         $subjects = [];
-        foreach (['suspended' => '/billing', 'back' => '/my-hosting', 'ending' => '/my-hosting', 'ended' => '/my-hosting', 'ended_off' => '/my-hosting'] as $stage => $path) {
-            $mail = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => $stage] + $params, 'k-' . $stage);
+        foreach (['suspended' => '/billing', 'back' => '/my-hosting', 'ending' => '/my-hosting', 'ended' => '/my-hosting', 'ended_off' => '/my-hosting', 'stopped' => '/my-hosting', 'more_time' => '/billing'] as $stage => $path) {
+            $mail = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => $stage, 'cause' => 'phishing', 'extra_days' => $stage === 'more_time' ? '7' : '0', 'runs' => '1'] + $params, 'k-' . $stage);
             $subjects[$stage] = $mail->subject;
             self::assertSame(1, preg_match_all('/https?:\/\//', $mail->textBody), 'one link only');
             self::assertStringContainsString('https://cloud.paxofi.com' . $path, $mail->textBody);
@@ -900,17 +906,53 @@ final class EmailTemplatesTest extends TestCase
             'ending' => 'Your hosting for example.com.ng ends on 2 Dec 2027',
             'ended' => 'Your hosting for example.com.ng has ended',
             'ended_off' => 'Your hosting for example.com.ng has ended',
+            'stopped' => 'Your hosting for example.com.ng is suspended: contact support',
+            'more_time' => 'More time to pay for your hosting for example.com.ng',
         ], $subjects);
+        // HO-54: each fixed reason in its own words, and how to object.
+        $texts = [];
+        foreach (StopCause::cases() as $cause) {
+            $texts[] = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'stopped', 'cause' => $cause->value] + $params, 'k')->textBody;
+        }
+        self::assertCount(8, array_unique($texts));
+        self::assertStringContainsString('If you think this is a mistake, tell us why', $texts[0]);
+        $more = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'more_time', 'extra_days' => '7', 'runs' => '1'] + $params, 'k')->textBody;
+        self::assertStringContainsString('Pay it before 12 Dec 2027 to keep the hosting running', $more);
+        $late = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'more_time', 'extra_days' => '14', 'runs' => '0'] + $params, 'k')->textBody;
+        self::assertStringContainsString('You can pay the invoice until 15 Jan 2028', $late);
         $suspended = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'suspended'] + $params, 'k')->textBody;
         self::assertStringContainsString('PXC-2027-000042 (NGN 26,875.00, tax included)', $suspended);
         self::assertStringContainsString('before 1 Jan 2028, the hosting ends', $suspended);
-        foreach ([['stage' => 'deleted'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['invoice' => 'pay-here'], ['paid_until' => 'soon']] as $i => $bad) {
+        foreach ([['stage' => 'deleted'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['invoice' => 'pay-here'], ['paid_until' => 'soon'], ['extra_days' => '15'], ['stage' => 'stopped', 'cause' => 'Pay at evil.example']] as $i => $bad) {
             try {
                 $templates->render($to, EmailTemplates::HOSTING_STATE, $bad + ['stage' => 'suspended'] + $params, 'kb' . $i);
                 self::fail('rendered a hosting email it should refuse: ' . json_encode($bad));
             } catch (\InvalidArgumentException) {
             }
         }
+    }
+
+    /** Hosting HO-46: what came of paying from credit, with one link to our own page. */
+    public function testHostingCreditRenewal(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $to = new EmailAddress('ada@example.ng');
+        $params = ['name' => 'Ada Obi', 'domain' => 'example.com.ng', 'plan' => 'Cloud Start', 'invoice' => 'PXC-2027-000042', 'total_minor' => '2687500', 'currency' => 'NGN'];
+        $subjects = [];
+        foreach (['renewed' => '/my-hosting', 'insufficient_credit' => '/billing', 'consent_lapsed' => '/billing'] as $outcome => $path) {
+            $mail = $templates->render($to, EmailTemplates::HOSTING_CREDIT_RENEWAL, ['outcome' => $outcome] + $params, 'k-' . $outcome);
+            $subjects[] = $mail->subject;
+            self::assertSame(1, preg_match_all('/https?:\/\//', $mail->textBody));
+            self::assertStringContainsString('https://cloud.paxofi.com' . $path, $mail->textBody);
+            self::assertStringContainsString('PXC-2027-000042 (NGN 26,875.00, tax included)', $mail->textBody);
+        }
+        self::assertSame([
+            'We renewed your hosting for example.com.ng from your account credit',
+            'Your account credit does not cover the hosting for example.com.ng',
+            'Your hosting for example.com.ng was not renewed from account credit',
+        ], $subjects);
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render($to, EmailTemplates::HOSTING_CREDIT_RENEWAL, ['outcome' => 'failed'] + $params, 'k');
     }
 
     /** Hosting HO-51, HO-64: staff get counts and codes, never a customer. */

@@ -119,9 +119,9 @@ final class StaffRoleMatrixTest extends TestCase
             'Assign existing domains to customers' => [Permission::DomainsLink],
             'Suspend / unsuspend service' => match (true) {
                 $cell === 'W (billing)' => [Permission::ServiceSuspendBilling],
-                $cell === 'W (abuse)' => [Permission::ServiceSuspendAbuse],
-                $role === StaffRole::SuperAdmin => [Permission::ServiceSuspendBilling, Permission::ServiceSuspendOperations, Permission::ServiceSuspendAbuse],
-                default => [Permission::ServiceSuspendOperations],
+                $cell === 'W (abuse)' => [Permission::ServiceSuspendAbuse, Permission::HostingSuspend],
+                $role === StaffRole::SuperAdmin => [Permission::ServiceSuspendBilling, Permission::ServiceSuspendOperations, Permission::ServiceSuspendAbuse, Permission::HostingSuspend],
+                default => [Permission::ServiceSuspendOperations, Permission::HostingSuspend],
             },
             'Terminate service' => [Permission::ServiceTerminate],
             'Manage catalogue & prices' => $cell === 'W' ? [Permission::CatalogueManage, Permission::CatalogueView] : [Permission::CatalogueView],

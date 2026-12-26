@@ -14,6 +14,8 @@ final readonly class HostingSync
         /** What the server is told; null when no reason is open. */
         public ?string $serverReason,
         public int $tries,
+        /** Staff stopped it and the customer was not told yet (HO-71). */
+        public bool $newStop,
     ) {
     }
 }

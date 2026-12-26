@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Modal } from '../components';
 import type { Tone } from '../components/Badge';
 import { chooseHostingRenewal, fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+import { CREDIT_OUTCOMES, fetchHostingCredit, type HostingCredit } from '../lib/hostingCredit';
 import { formatMoney, money } from '../lib/money';
+import { HostingCreditDialog } from './HostingCreditDialog';
 import { HostingPlanDialog } from './HostingPlanDialog';
 import { HostingSiteFacts } from './HostingSiteFacts';
 
@@ -13,6 +15,8 @@ export interface MyHostingScreenProps {
   canManage: boolean;
   /** Whether the role may change DNS records. */
   canPoint: boolean;
+  /** Whether the role may pay, and so spend account credit. */
+  canPay?: boolean;
   /** Undefined when the role may not order. */
   onOrder?: (() => void) | undefined;
   /** Opens Billing; undefined when the role may not see it. */
@@ -34,7 +38,7 @@ const day = (iso: string): string => new Intl.DateTimeFormat('en-GB', { day: 'nu
  * The account's hosting (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33). cPanel
  * opens in a new tab through a link that works once, for a minute.
  */
-export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onOrder, onBilling, pollMs }: MyHostingScreenProps) {
+export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, canPay = false, onOrder, onBilling, pollMs }: MyHostingScreenProps) {
   const [services, setServices] = useState<MyHosting[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [opening, setOpening] = useState<{ id: string; app: HostingApp } | null>(null);
@@ -43,6 +47,8 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
   const [changing, setChanging] = useState<MyHosting | null>(null);
   const [version, setVersion] = useState(0);
   const [renewing, setRenewing] = useState<MyHosting | null>(null);
+  const [credit, setCredit] = useState<HostingCredit | null>(null);
+  const [crediting, setCrediting] = useState<MyHosting | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,10 +57,15 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
       if (r.kind === 'error') setLoadError(r.message);
       else setServices(r.services);
     });
+    if (canPay) {
+      void fetchHostingCredit(fetchImpl).then((view) => {
+        if (active) setCredit(view);
+      });
+    }
     return () => {
       active = false;
     };
-  }, [fetchImpl, version]);
+  }, [fetchImpl, canPay, version]);
 
   async function open(service: MyHosting, app: HostingApp) {
     const id = service.id;
@@ -112,6 +123,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
       )}
       {services.map((s) => {
         const state = STATES[s.state];
+        const fromCredit = s.id !== null && s.renews && (s.state === 'active' || s.state === 'suspended') ? credit?.services[s.id] : undefined;
         const busy = (app: HostingApp) => opening !== null && opening.id === s.id && opening.app === app;
         return (
           <Card key={s.id ?? s.domain} title={s.domain}>
@@ -123,7 +135,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
               <p className="pc-small pc-muted">
                 {s.stoppedFor === 'unpaid'
                   ? 'The website and mailboxes do not work because the renewal is not paid. Nothing has been deleted. Once it is paid, the hosting comes back by itself, usually within a few minutes.'
-                  : 'This hosting is suspended, so it cannot be opened. Contact support to find out more.'}
+                  : `We suspended this hosting${s.stopText === null ? '' : ` because ${s.stopText}`}. The website and mailboxes do not work; nothing has been deleted. Contact support and quote the domain name. If you think this is a mistake, tell us why.`}
               </p>
             )}
             {state.note !== null && <p className="pc-small pc-muted">{state.note}</p>}
@@ -142,6 +154,15 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                 <div>
                   <dt>Renewal</dt>
                   <dd>{s.renews ? 'On. We send an invoice before the period ends' : 'Off'}</dd>
+                </div>
+              )}
+              {fromCredit !== undefined && (
+                <div>
+                  <dt>Renew from account credit</dt>
+                  <dd>
+                    {fromCredit.enabled ? 'On' : 'Off'}
+                    {fromCredit.enabled && s.renewal !== null && fromCredit.lastOutcome !== null && CREDIT_OUTCOMES[fromCredit.lastOutcome] !== undefined && `. ${CREDIT_OUTCOMES[fromCredit.lastOutcome]}`}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -169,8 +190,16 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
                 {s.renewal.paying
                   ? `Your payment for renewal invoice ${s.renewal.invoiceNumber} is being processed.`
                   : `${s.overdue ? 'The paid period is over.' : 'Time to renew.'} Pay invoice ${s.renewal.invoiceNumber}, ${formatMoney(money(s.renewal.total, s.renewal.currency))} with tax, to ${s.state === 'suspended' ? 'bring this hosting back' : 'keep this hosting running'}.`}
+                {!s.renewal.paying && s.overdue && s.suspendsOn !== null && ` If it is not paid, the hosting is suspended on ${day(s.suspendsOn)}.`}
                 {s.renewal.price !== s.renewal.lastPrice && ` The price is ${formatMoney(money(s.renewal.price, s.renewal.currency))} before tax; the last period was ${formatMoney(money(s.renewal.lastPrice, s.renewal.currency))}.`}
               </Alert>
+            )}
+            {fromCredit !== undefined && (
+              <div className="pc-row">
+                <Button variant="secondary" size="sm" onClick={() => setCrediting(s)} aria-haspopup="dialog" aria-label={`${fromCredit.enabled ? 'Stop renewing' : 'Renew'} ${s.domain} from account credit`}>
+                  {fromCredit.enabled ? 'Stop renewing from credit' : 'Renew from account credit'}
+                </Button>
+              </div>
             )}
             {s.state === 'active' && canManage && (
               <div className="pc-row">
@@ -212,6 +241,16 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
         fetchImpl={fetchImpl}
         onClose={(changed) => {
           setRenewing(null);
+          if (changed) setVersion((v) => v + 1);
+        }}
+      />
+      <HostingCreditDialog
+        service={crediting}
+        view={credit}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={(changed) => {
+          setCrediting(null);
           if (changed) setVersion((v) => v + 1);
         }}
       />

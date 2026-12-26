@@ -28,6 +28,7 @@ final readonly class HostingSuspender
     /** How the reasons we give start; an account suspended with any other reason is not ours to bring back. */
     public const string OVERDUE = 'Overdue invoice ';
     public const string NOT_RENEWED = 'Not renewed';
+    public const string STOPPED = 'Stopped by PaxofiCloud';
 
     public function __construct(private HostingServerStore $servers, private HostingAccounts $accounts, private HostingWriteGuard $guard)
     {
@@ -55,7 +56,7 @@ final readonly class HostingSuspender
         if (($found->suspendReason !== null) === ($reason !== null)) {
             return self::DONE;
         }
-        if ($found->suspendReason !== null && !str_starts_with($found->suspendReason, self::OVERDUE) && !str_starts_with($found->suspendReason, self::NOT_RENEWED)) {
+        if ($found->suspendReason !== null && array_filter([self::OVERDUE, self::NOT_RENEWED, self::STOPPED], static fn (string $ours): bool => str_starts_with($found->suspendReason, $ours)) === []) {
             return self::BY_HAND;
         }
         if (!$this->guard->allows()) {

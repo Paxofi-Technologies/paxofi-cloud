@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchHostingAccounts, releaseHostingSuspensions, type HostingAccount, type HostingHold, type StaffSession } from './adminApi';
+import { HostingActionDialog, STOP_CAUSES, type HostingAction } from './HostingAccountActions';
 import { ConfirmForm } from './HostingPlans';
 import { JOB_CODE_TEXT } from './Orders';
 
@@ -37,13 +38,16 @@ const SERVER_CODES: Record<string, string> = {
   suspended_by_hand: 'it was suspended on the server itself for another reason',
 };
 
-/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Staff cannot open a customer's cPanel here; the only change is letting held suspensions go on (HO-51). */
+/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Staff cannot open a customer's cPanel here. They can stop an account, give a late customer more time (HO-54) and let held suspensions go on (HO-51). */
 export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<{ accounts: HostingAccount[]; limit: number; hold: HostingHold | null } | 'loading' | 'failed'>('loading');
   const [version, setVersion] = useState(0);
   const [releasing, setReleasing] = useState<HostingHold | null>(null);
+  const [action, setAction] = useState<HostingAction | null>(null);
+  const mayStop = session.permissions.includes('hosting.suspend');
+  const mayGiveDays = session.permissions.includes('service.suspend.billing');
   const [shownFor, setShownFor] = useState(search);
   if (shownFor !== search) {
     setShownFor(search);
@@ -88,6 +92,15 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
           />
         )}
       </Modal>
+      <HostingActionDialog
+        action={action}
+        session={session}
+        fetchImpl={fetchImpl}
+        onClose={(saved) => {
+          setAction(null);
+          if (saved) setVersion((v) => v + 1);
+        }}
+      />
       <Card title="Find an account">
         <form
           onSubmit={(e: FormEvent) => {
@@ -122,7 +135,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
               <table className="pc-table" role="table">
                 <thead role="rowgroup">
                   <tr role="row">
-                    {['Domain', 'State', 'Plan', 'Server', 'User name', 'Order', 'Created', 'Paid until'].map((h) => (
+                    {['Domain', 'State', 'Plan', 'Server', 'User name', 'Order', 'Created', 'Paid until', ...(mayStop || mayGiveDays ? ['Actions'] : [])].map((h) => (
                       <th key={h} role="columnheader" scope="col">
                         {h}
                       </th>
@@ -140,6 +153,11 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                         <td role="cell" data-label="State">
                           <Badge tone={state.tone}>{state.label}</Badge> {a.simulated && <Badge tone="neutral">Test</Badge>}
                           {a.stopReasons.length > 0 && <div className="pc-small pc-muted">Reason: {a.stopReasons.map((r) => STOP_REASONS[r] ?? r).join(', ')}</div>}
+                          {a.stop !== null && (
+                            <div className="pc-small pc-muted">
+                              {STOP_CAUSES[a.stop.cause] ?? a.stop.cause}: {a.stop.note} ({a.stop.by ?? 'staff'}, {formatWhen(a.stop.at)})
+                            </div>
+                          )}
                           {a.serverWaits && (
                             <div className="pc-small pc-muted">
                               {a.stopReasons.length > 0 ? 'Waiting to be suspended on the server' : 'Waiting to be brought back on the server'}
@@ -177,10 +195,32 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                             {!a.renews && <div className="pc-small pc-muted">The customer turned renewal off</div>}
                             {a.lateAndRunning && <Badge tone="warning">Period over, still running</Badge>}
                             {a.renewalInvoice !== null && <div className="pc-small pc-muted">Renewal invoice {a.renewalInvoice} is not paid</div>}
+                            {a.extraDays > 0 && <div className="pc-small pc-muted">{a.extraDays} more days given to pay</div>}
                             {a.renewalRefunded === 'before_start' && <div className="pc-small pc-muted">The renewal was refunded, so it was taken back. No new invoice is made for that period.</div>}
                             {a.renewalRefunded === 'after_start' && <Badge tone="warning">This period was refunded in full: decide whether to keep it</Badge>}
                           </div>
                         </td>
+                        {(mayStop || mayGiveDays) && (
+                          <td role="cell" data-label="Actions">
+                            <div className="pc-row">
+                              {mayStop && a.stop !== null && a.state !== 'terminated' && (
+                                <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-label={`Lift the stop of ${a.domain}`} onClick={() => setAction({ kind: 'lift', account: a })}>
+                                  Lift stop
+                                </Button>
+                              )}
+                              {mayStop && a.stop === null && (a.state === 'active' || a.state === 'suspended') && (
+                                <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-label={`Stop the hosting of ${a.domain}`} onClick={() => setAction({ kind: 'stop', account: a })}>
+                                  Stop
+                                </Button>
+                              )}
+                              {mayGiveDays && a.canGiveDays && (
+                                <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-label={`Give ${a.domain} more time to pay`} onClick={() => setAction({ kind: 'days', account: a })}>
+                                  More time
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

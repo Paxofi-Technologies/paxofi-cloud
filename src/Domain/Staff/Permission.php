@@ -24,6 +24,8 @@ enum Permission: string
     case ServiceSuspendBilling = 'service.suspend.billing';
     case ServiceSuspendOperations = 'service.suspend.operations';
     case ServiceSuspendAbuse = 'service.suspend.abuse';
+    // THREAT-MODEL-HOSTING.md HO-54: stop a hosting account at once for abuse or another reason, and lift that.
+    case HostingSuspend = 'hosting.suspend';
     case ServiceTerminate = 'service.terminate';
     case CatalogueManage = 'catalogue.manage';
     case CatalogueView = 'catalogue.view';

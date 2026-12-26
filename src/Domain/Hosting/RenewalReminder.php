@@ -18,6 +18,8 @@ final class RenewalReminder
     /** The invoice can be paid until this long after it. */
     public const int END_DAYS = 30;
 
+    /** HO-54: the most extra time staff can give for one paid period. */
+    public const int MAX_EXTRA_DAYS = 14;
     public const string INVOICE = 'invoice';
     public const string D7 = 'd7';
     public const string D1 = 'd1';
@@ -28,13 +30,14 @@ final class RenewalReminder
     /** Latest first: days after the end of the period. */
     public const array STAGES = [self::LAST => 23, self::LATE => 2, self::DUE => 0, self::D1 => -1, self::D7 => -7, self::INVOICE => -self::INVOICE_DAYS];
 
-    public static function dueStage(\DateTimeImmutable $paidUntil, \DateTimeImmutable $now): ?string
+    /** @param int $extraDays given by staff: they move the suspension and the end, and the two warnings before them */
+    public static function dueStage(\DateTimeImmutable $paidUntil, \DateTimeImmutable $now, int $extraDays = 0): ?string
     {
-        if ($now >= $paidUntil->modify('+' . self::END_DAYS . ' days')) {
+        if ($now >= $paidUntil->modify('+' . (self::END_DAYS + $extraDays) . ' days')) {
             return null;
         }
         foreach (self::STAGES as $stage => $days) {
-            if ($now >= $paidUntil->modify(sprintf('%+d days', $days))) {
+            if ($now >= $paidUntil->modify(sprintf('%+d days', $days > 0 ? $days + $extraDays : $days))) {
                 return $stage;
             }
         }

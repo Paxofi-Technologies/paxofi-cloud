@@ -16,6 +16,8 @@ final class HostingChangeRefused extends \RuntimeException
     public const string MOVE_NOT_ALLOWED = 'transition_not_allowed';
     public const string RETIRED = 'retired';
     public const string HOST_NOT_ALLOWED = 'host_not_allowed';
+    /** HO-72: no renewal invoice that can still be paid. */
+    public const string NOTHING_DUE = 'nothing_due';
     public const string NO_FRESH_READING = 'no_fresh_reading';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)

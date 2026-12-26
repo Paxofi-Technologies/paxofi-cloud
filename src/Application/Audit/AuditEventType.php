@@ -318,6 +318,12 @@ final class AuditEventType
     /** HO-51: the brake, and staff letting that day's list go on. */
     public const string HOSTING_SUSPENSIONS_HELD = 'hosting.suspensions_held';
     public const string HOSTING_SUSPENSIONS_RELEASED = 'hosting.suspensions_released';
+    /** HO-54: who, which service, which fixed reason or how many days; the note stays on the row. */
+    public const string HOSTING_STOPPED_BY_STAFF = 'hosting.stopped_by_staff';
+    public const string HOSTING_STOP_LIFTED = 'hosting.stop_lifted';
+    public const string HOSTING_EXTRA_DAYS_GIVEN = 'hosting.extra_days_given';
+    /** HO-46: ids and on or off. */
+    public const string HOSTING_CREDIT_RENEWAL_CHANGED = 'hosting.credit_renewal_changed';
     public const string HOSTING_OPENED = 'hosting.opened';
     public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
 import { formatMoney, type Currency } from '../lib/money';
 import { fetchHostingPlans, moveHostingPlan, saveHostingPlan, type HostingCycle, type HostingPlan, type HostingPlanBody, type HostingPlans, type StaffSession } from './adminApi';
@@ -192,12 +192,17 @@ function PlanCard({ plan, canManage, onEdit, onMove }: { plan: HostingPlan; canM
 export function ConfirmForm({
   label,
   danger = false,
+  problem = null,
+  children,
   send,
   onCancel,
   onSaved,
 }: {
   label: string;
   danger?: boolean;
+  /** What is still missing from the fields given as children. */
+  problem?: string | null;
+  children?: ReactNode;
   send: (code: string) => ReturnType<typeof moveHostingPlan>;
   onCancel: () => void;
   onSaved: () => void;
@@ -208,8 +213,8 @@ export function ConfirmForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!isStepUpCode(code)) {
-      setError(STEP_UP_CODE_MISSING);
+    if (problem !== null || !isStepUpCode(code)) {
+      setError(problem ?? STEP_UP_CODE_MISSING);
       return;
     }
     setSaving(true);
@@ -223,6 +228,7 @@ export function ConfirmForm({
 
   return (
     <form onSubmit={(e) => void submit(e)} aria-label={label}>
+      {children !== undefined && <div className="pc-stack">{children}</div>}
       <StepUpCodeField value={code} onChange={setCode} />
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="pc-modal__actions">

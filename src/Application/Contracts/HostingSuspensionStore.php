@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Hosting\HostingStateFacts;
 use PaxofiCloud\Application\Hosting\HostingSync;
+use PaxofiCloud\Domain\Hosting\StopCause;
 
 /**
  * Why hosting services are off, and which are due to be (THREAT-MODEL-HOSTING.md
@@ -15,6 +16,12 @@ use PaxofiCloud\Application\Hosting\HostingSync;
 interface HostingSuspensionStore
 {
     public const string BILLING = 'billing';
+    public const string DONE = 'done';
+    public const string NOT_FOUND = 'not_found';
+    /** Stopped, lifted or given already. */
+    public const string ALREADY = 'already';
+    /** No renewal invoice that can still be paid. */
+    public const string NOTHING_DUE = 'nothing_due';
 
     /**
      * Running services that are due to be stopped: unpaid for 3 days with no
@@ -56,7 +63,7 @@ interface HostingSuspensionStore
     public function release(string $day, string $staffId, \DateTimeImmutable $now): ?int;
 
     /**
-     * The next service to make the server match, those to bring back first.
+     * The next service to make the server match: those staff stopped first, then those to bring back.
      *
      * @phpstan-impure
      */
@@ -67,8 +74,9 @@ interface HostingSuspensionStore
      * due and nothing is emailed. True when the service changed state and matches.
      *
      * @param (\Closure(): void)|null $email queued in the same transaction
+     * @param bool $tellsStop the email says that staff stopped it, which is sent even when it was suspended already
      */
-    public function settled(string $serviceId, bool $suspended, \DateTimeImmutable $now, ?\Closure $email): bool;
+    public function settled(string $serviceId, bool $suspended, \DateTimeImmutable $now, ?\Closure $email, bool $tellsStop = false): bool;
 
     /** @param string|null $code why it did not work; counted as a try only when $counts */
     public function postpone(string $serviceId, \DateTimeImmutable $until, ?string $code, bool $counts): void;
@@ -90,6 +98,28 @@ interface HostingSuspensionStore
     public function warned(string $serviceId, \DateTimeImmutable $termEnd, \DateTimeImmutable $now, ?\Closure $email): bool;
 
     public function facts(string $serviceId): ?HostingStateFacts;
+
+    /**
+     * HO-54, HO-70: staff stop it, for one reason at a time.
+     *
+     * @return self::DONE|self::NOT_FOUND|self::ALREADY
+     */
+    public function stop(string $serviceId, StopCause $cause, string $note, string $staffId, \DateTimeImmutable $now): string;
+
+    /**
+     * Closes the stop by staff. An unpaid invoice keeps it suspended.
+     *
+     * @return self::DONE|self::NOT_FOUND|self::ALREADY
+     */
+    public function lift(string $serviceId, string $note, string $staffId, \DateTimeImmutable $now): string;
+
+    /**
+     * HO-54, HO-72: more time to pay the renewal, once per paid period.
+     *
+     * @param \Closure(bool): void $email queued in the same transaction; true when the hosting runs in that time
+     * @return self::DONE|self::NOT_FOUND|self::ALREADY|self::NOTHING_DUE
+     */
+    public function giveDays(string $serviceId, int $days, string $note, string $staffId, \DateTimeImmutable $now, \Closure $email): string;
 
     /** HO-56: only while the paid period runs. */
     public function setRenew(string $accountId, string $serviceId, bool $renew, \DateTimeImmutable $now): bool;

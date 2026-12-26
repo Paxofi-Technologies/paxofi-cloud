@@ -140,7 +140,11 @@ final readonly class RuntimeGrants
         'hosting_renewals' => ['SELECT', 'INSERT', 'UPDATE (state, order_id, line_no, price_minor, booked_at, term_end, prior_started_at, prior_price_minor)'],
         'hosting_renewal_reminders' => ['SELECT', 'INSERT'],
         // HO-53: a reason is closed, never removed.
-        'hosting_suspensions' => ['SELECT', 'INSERT', 'UPDATE (suspended_at, closed_at, close_code)'],
+        'hosting_suspensions' => ['SELECT', 'INSERT', 'UPDATE (suspended_at, closed_at, close_code, closed_by, close_note)'],
+        // HO-72: extra time is given once and never edited. HO-46: choices are insert-only.
+        'hosting_extra_days' => ['SELECT', 'INSERT'],
+        'hosting_credit_renewals' => ['SELECT', 'INSERT'],
+        'hosting_credit_renewal_runs' => ['SELECT', 'INSERT', 'UPDATE (outcome, finished_at)'],
         'hosting_ending_notices' => ['SELECT', 'INSERT'],
         // HO-51: the list of a day never changes; it is only released.
         'hosting_suspension_holds' => ['SELECT', 'INSERT', 'UPDATE (released_at, released_by)'],

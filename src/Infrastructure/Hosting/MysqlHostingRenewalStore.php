@@ -28,9 +28,9 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
     private const string OWNER = "FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
         WHERE m.account_id = s.account_id AND m.role = 'owner' AND i2.status = 'active' ORDER BY m.created_at, m.identity_id LIMIT 1";
     /** The latest stage whose time has passed, as RenewalReminder::dueStage. */
-    private const string STAGE = "CASE
-        WHEN :s_last >= DATE_ADD(r.term_start, INTERVAL 23 DAY) THEN 'last'
-        WHEN :s_late >= DATE_ADD(r.term_start, INTERVAL 2 DAY) THEN 'late'
+    private const string STAGE = 'CASE
+        WHEN :s_last >= DATE_ADD(r.term_start, INTERVAL 23 + ' . HostingTermRow::EXTRA . " DAY) THEN 'last'
+        WHEN :s_late >= DATE_ADD(r.term_start, INTERVAL 2 + " . HostingTermRow::EXTRA . " DAY) THEN 'late'
         WHEN :s_due >= r.term_start THEN 'due'
         WHEN :s_d1 >= DATE_SUB(r.term_start, INTERVAL 1 DAY) THEN 'd1'
         WHEN :s_d7 >= DATE_SUB(r.term_start, INTERVAL 7 DAY) THEN 'd7'
@@ -52,7 +52,7 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
                     JOIN identities bi ON bi.id = b.placed_by AND bi.status = 'active' WHERE b.id = s.order_id LIMIT 1),
                     (SELECT m.identity_id " . self::OWNER . ')) AS identity_id
              FROM hosting_services s LEFT JOIN hosting_renewals mk ON mk.live_service = s.id AND mk.term_start = s.paid_until AND mk.state = \'making\'
-             WHERE ' . HostingTermRow::LIVE . ' AND s.renew = 1 AND s.paid_until <= :from AND s.paid_until > :until AND (:any = 1 OR s.id = :service)
+             WHERE ' . HostingTermRow::LIVE . ' AND s.renew = 1 AND s.paid_until <= :from AND DATE_ADD(s.paid_until, INTERVAL ' . HostingTermRow::EXTRA . ' DAY) > :until AND (:any = 1 OR s.id = :service)
                AND NOT EXISTS (SELECT 1 FROM hosting_renewals r JOIN orders o ON o.id = r.order_id
                     WHERE r.live_service = s.id AND r.term_start = s.paid_until AND (r.state <> \'invoiced\' OR o.status NOT IN ' . self::DEAD . '))
                AND NOT EXISTS (SELECT 1 FROM hosting_plan_changes c LEFT JOIN orders co ON co.id = c.order_id
@@ -124,7 +124,7 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
                 ['id' => $renewal->serviceId, 'start' => self::utc($renewal->termStart)],
             )[0] ?? null;
             $stop = $this->repository->fetchAll(
-                "SELECT x.id, x.suspended_at, (SELECT COUNT(*) FROM hosting_suspensions y WHERE y.service_id = x.service_id AND y.closed_at IS NULL AND y.reason <> 'billing') AS others
+                "SELECT x.id, x.suspended_at, (SELECT COUNT(*) FROM hosting_suspensions y WHERE y.service_id = x.service_id AND y.reason <> 'billing' AND (y.closed_at IS NULL OR y.closed_at > x.suspended_at)) AS others
                  FROM hosting_suspensions x WHERE x.service_id = :id AND x.reason = 'billing' AND x.closed_at IS NULL FOR UPDATE",
                 ['id' => $renewal->serviceId],
             )[0] ?? null;
@@ -133,6 +133,13 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
                 // HO-47: the time it was suspended for this invoice is given back.
                 $end = $end->modify('+' . max(0, $now->getTimestamp() - HostingTermRow::time($stop, 'suspended_at')->getTimestamp()) . ' seconds');
             }
+            // HO-72: so is the time before staff gave more days, unless staff had stopped it as well.
+            $end = $end->modify('+' . Row::int($this->repository->fetchAll(
+                "SELECT COALESCE(SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, x.suspended_at, x.closed_at))), 0) AS n FROM hosting_suspensions x
+                 WHERE x.service_id = :id AND x.reason = 'billing' AND x.close_code = 'withdrawn' AND x.suspended_at IS NOT NULL AND x.opened_at >= :start
+                   AND NOT EXISTS (SELECT 1 FROM hosting_suspensions y WHERE y.service_id = x.service_id AND y.reason <> 'billing' AND y.opened_at < x.closed_at AND (y.closed_at IS NULL OR y.closed_at > x.suspended_at))",
+                ['id' => $renewal->serviceId, 'start' => self::utc($renewal->termStart)],
+            )[0] ?? [], 'n') . ' seconds');
             if ($service === null || $this->connection->execute(
                 "UPDATE hosting_renewals SET state = 'paid', booked_at = :at, term_end = :end, prior_started_at = :started, prior_price_minor = :price WHERE id = :id AND state = 'invoiced'",
                 ['at' => self::utc($now), 'end' => self::utc($end), 'started' => Row::string($service, 'term_started_at'), 'price' => Row::int($service, 'term_price_minor'), 'id' => $renewal->id],
@@ -199,11 +206,13 @@ final readonly class MysqlHostingRenewalStore implements HostingRenewalStore
             HostingTermRow::time($row, 'term_start'),
             is_string($row['email'] ?? null) ? $row['email'] : null,
             is_string($row['full_name'] ?? null) ? $row['full_name'] : '',
+            Row::int($row, 'extra_days'),
+            Row::int($row, 'from_credit') === 1,
         ), $this->repository->fetchAll(
-            'SELECT r.id, s.domain, s.plan_name, i.number, i.total_minor, r.price_minor, s.term_price_minor, i.currency, r.term_start, idn.email, idn.full_name
+            'SELECT r.id, s.domain, s.plan_name, i.number, i.total_minor, r.price_minor, s.term_price_minor, i.currency, r.term_start, idn.email, idn.full_name, ' . HostingTermRow::EXTRA . ' AS extra_days, ' . MysqlHostingCreditRenewalStore::ON . ' AS from_credit
              FROM hosting_renewals r JOIN hosting_services s ON s.id = r.service_id JOIN invoices i ON i.order_id = r.order_id
              LEFT JOIN identities idn ON idn.id = (SELECT m.identity_id ' . self::OWNER . ")
-             WHERE r.state = 'invoiced' AND i.status = 'unpaid' AND " . HostingTermRow::LIVE . ' AND s.paid_until = r.term_start AND r.term_start > :until
+             WHERE r.state = 'invoiced' AND i.status = 'unpaid' AND " . HostingTermRow::LIVE . ' AND s.paid_until = r.term_start AND DATE_ADD(r.term_start, INTERVAL ' . HostingTermRow::EXTRA . ' DAY) > :until
                AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = i.id AND a.state IN (\'initiated\', \'pending\', \'unknown\'))
                AND NOT EXISTS (SELECT 1 FROM hosting_renewal_reminders m WHERE m.renewal_id = r.id AND m.stage = ' . self::STAGE . ')
              ORDER BY r.term_start, r.id LIMIT ' . max(1, min(500, $limit)),

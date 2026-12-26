@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Orders;
 
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Infrastructure\Hosting\InvoiceDeadline;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -35,7 +36,7 @@ final readonly class MysqlOrderStore implements OrderStore
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
     /** Newest orders an account can page through; older ones arrive with the billing history page (Sprint 3). */
     public const int LIST_CAP = 200;
-    private const string SELECT = 'SELECT o.id, o.number, o.status, o.currency, o.subtotal_minor, o.tax_minor, o.total_minor, o.tax_name, o.tax_rate_bp, o.placed_at, o.expires_at,
+    private const string SELECT = 'SELECT o.id, o.number, o.status, o.currency, o.subtotal_minor, o.tax_minor, o.total_minor, o.tax_name, o.tax_rate_bp, o.placed_at, ' . InvoiceDeadline::ORDER . ' AS expires_at,
             i.number AS invoice_number, i.status AS invoice_status
         FROM orders o JOIN invoices i ON i.order_id = o.id AND i.account_id = o.account_id';
 
@@ -235,7 +236,7 @@ final readonly class MysqlOrderStore implements OrderStore
         $row = $this->repository->fetchAll(
             'SELECT i.id, i.number, i.status, i.currency, i.subtotal_minor, i.tax_minor, i.total_minor, i.tax_name, i.tax_rate_bp, i.tax_country,
                     i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region, i.bill_to_postcode,
-                    i.bill_to_country, i.bill_to_phone, i.bill_to_tin, i.issued_at, i.due_at, i.expires_at, o.id AS order_id, o.number AS order_number
+                    i.bill_to_country, i.bill_to_phone, i.bill_to_tin, i.issued_at, i.due_at, ' . InvoiceDeadline::INVOICE . ' AS expires_at, o.id AS order_id, o.number AS order_number
              FROM invoices i JOIN orders o ON o.id = i.order_id AND o.account_id = i.account_id
              WHERE i.account_id = :account AND i.order_id = :order',
             ['account' => $accountId, 'order' => $orderId],
