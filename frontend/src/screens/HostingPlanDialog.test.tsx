@@ -6,14 +6,14 @@ import { HostingPlanDialog } from './HostingPlanDialog';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const ID = 's'.repeat(32);
-const service: MyHosting = { id: ID, domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paidUntil: '2027-12-26T12:00:00+00:00', simulated: false, usage: null, site: null, dnsDomainId: null, change: null };
+const service: MyHosting = { id: ID, domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paidUntil: '2027-12-26T12:00:00+00:00', simulated: false, usage: null, site: null, dnsDomainId: null, change: null, renewal: null, overdue: false };
 const BUSINESS = { plan: 'business', name: 'Business', description: 'For shops', price: 5_000_000, pay: 2_341_438, tax: 163_356, credit: 0 };
 const MINI = { plan: 'mini', name: 'Mini', description: '', price: 1_000_000, pay: 0, tax: 0, credit: 500_000 };
 const change = (state: string, over: Record<string, unknown> = {}) => ({ id: 'c'.repeat(32), plan: 'Business', state, code: null, order_id: null, invoice_number: null, credit: null, quote: null, ...over });
 const options = (over: Record<string, unknown> = {}) => ({ plan: 'Starter', cycle: 'annual', currency: 'NGN', price: 2_000_000, paid_until: '2027-12-26T12:00:00+00:00', days_left: 265, problem: null, plans: [BUSINESS, MINI], terms_version: '2026-12-26', change: null, ...over });
 
 /** Each GET takes the next answer and repeats the last one. */
-function setup(answers: unknown[], posts: Response[] = [], onBilling?: () => void) {
+function setup(answers: unknown[], posts: Response[] = [], onBilling?: () => void, hosting: MyHosting = service) {
   const calls: { path: string; body: unknown }[] = [];
   const queue = [...answers];
   const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
@@ -23,7 +23,7 @@ function setup(answers: unknown[], posts: Response[] = [], onBilling?: () => voi
     }
     return Promise.resolve(json(200, queue.length > 1 ? queue.shift() : queue[0]));
   }) as unknown as typeof fetch;
-  render(<HostingPlanDialog service={service} csrfToken="csrf-1" fetchImpl={fetchImpl} onClose={vi.fn()} onBilling={onBilling} pollMs={5} />);
+  render(<HostingPlanDialog service={hosting} csrfToken="csrf-1" fetchImpl={fetchImpl} onClose={vi.fn()} onBilling={onBilling} pollMs={5} />);
   return calls;
 }
 
@@ -51,6 +51,11 @@ describe('HostingPlanDialog (THREAT-MODEL-HOSTING.md HO-40 to HO-43)', () => {
       { path: '/api/v1/hosting/change', body: { service_id: ID, plan: 'business' } },
       { path: '/api/v1/hosting/change/confirm', body: { service_id: ID, change: 'c'.repeat(32), pay: 2_341_438, credit: 0, accept_terms: true } },
     ]);
+  });
+
+  it('says that an unpaid renewal invoice is replaced (HO-48)', async () => {
+    setup([options({ change: change('fits', { quote: { pay: 0, tax: 0, credit: 100 } }) })], [], undefined, { ...service, renewal: { invoiceNumber: 'PXC-2027-000042', total: 2_687_500, price: 2_500_000, lastPrice: 2_000_000, currency: 'NGN', paying: false } });
+    expect(await screen.findByText(/renewal invoice PXC-2027-000042 is for Starter, so it is cancelled\. We send a new one at the price of Business/)).toBeInTheDocument();
   });
 
   it('gives credit for a smaller plan and says when staff still have to check it', async () => {

@@ -175,8 +175,8 @@ final readonly class MysqlOrderStore implements OrderStore
                         'phone' => $b->phone,
                         'tin' => $b->tin,
                         'issued' => $placed,
-                        // BR-10: new-order invoices are due immediately and expire after 72 hours.
-                        'due' => $placed,
+                        // BR-10: new-order invoices are due immediately and expire after 72 hours; a renewal is due when the paid period ends.
+                        'due' => $order->dueAt === null ? $placed : self::utc($order->dueAt),
                         'expires' => $expires,
                         'changed' => $placed,
                     ],
@@ -368,7 +368,7 @@ final readonly class MysqlOrderStore implements OrderStore
                 'renewal_price' => Row::int($row, 'renewal_price_minor'),
                 'simulated' => Row::int($row, 'simulated') === 1,
                 'whois_privacy' => WhoisPrivacy::ofStored(is_string($row['whois_privacy'] ?? null) ? $row['whois_privacy'] : null)->value,
-                'hosting' => is_string($row['plan_name'] ?? null) ? ['plan' => $row['plan_name'], 'cycle' => Row::string($row, 'cycle'), 'change' => Row::string($row, 'kind') === 'hosting_change'] : null,
+                'hosting' => is_string($row['plan_name'] ?? null) ? ['plan' => $row['plan_name'], 'cycle' => Row::string($row, 'cycle'), 'change' => Row::string($row, 'kind') === 'hosting_change', 'renew' => Row::string($row, 'kind') === 'hosting_renew'] : null,
             ];
         }
 

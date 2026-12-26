@@ -7,7 +7,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const URL_ = 'https://web1.hosting.test:2083/cpsess1234567890/login/?session=abc';
 const service = (over: Record<string, unknown> = {}) => ({ id: 's'.repeat(32), domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paid_until: '2027-12-26T12:00:00+00:00', simulated: false, ...over });
 
-function setup(services: unknown[], results: unknown[] = [], props: { canManage?: boolean; onOrder?: () => void } = {}, asked: Response = json(202, { request: 'r'.repeat(32), key: 'the-key' })) {
+function setup(services: unknown[], results: unknown[] = [], props: { canManage?: boolean; onOrder?: () => void; onBilling?: () => void } = {}, asked: Response = json(202, { request: 'r'.repeat(32), key: 'the-key' })) {
   const calls: { path: string; body: unknown }[] = [];
   const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
     if (init?.method === 'POST') calls.push({ path, body: JSON.parse(String(init.body)) });
@@ -15,7 +15,7 @@ function setup(services: unknown[], results: unknown[] = [], props: { canManage?
     if (path === '/api/v1/hosting/open') return Promise.resolve(asked);
     return Promise.resolve(json(200, results.shift() ?? { state: 'failed', url: null, code: 'expired' }));
   }) as unknown as typeof fetch;
-  render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={props.canManage ?? true} canPoint onOrder={props.onOrder} pollMs={1} />);
+  render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage={props.canManage ?? true} canPoint onOrder={props.onOrder} onBilling={props.onBilling} pollMs={1} />);
   return calls;
 }
 
@@ -38,6 +38,27 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     expect(calls[0]).toEqual({ path: '/api/v1/hosting/open', body: { service_id: 's'.repeat(32), app: 'cpanel' } });
     expect(calls[2]).toEqual({ path: '/api/v1/hosting/open/result', body: { request: 'r'.repeat(32), key: 'the-key' } });
     expect(document.body).not.toHaveTextContent('cpsess');
+  });
+
+  it('shows what to pay for a renewal, a changed price, and when it is overdue (HO-45, HO-49)', async () => {
+    const onBilling = vi.fn();
+    const renewal = { invoice_number: 'PXC-2027-000042', total: 2_687_500, price: 2_500_000, last_price: 2_000_000, currency: 'NGN', paying: false };
+    setup(
+      [
+        service({ renewal }),
+        service({ id: 't'.repeat(32), domain: 'late-test.com', renewal: { ...renewal, last_price: 2_500_000 }, overdue: true }),
+        service({ id: 'u'.repeat(32), domain: 'paying-test.com', renewal: { ...renewal, last_price: 2_500_000, paying: true } }),
+        service({ id: 'v'.repeat(32), domain: 'odd-test.com', renewal: { invoice_number: 7 } }),
+      ],
+      [],
+      { onBilling },
+    );
+    expect(await screen.findByText(/Time to renew\. Pay invoice PXC-2027-000042, ₦26,875\.00 with tax.*₦25,000\.00 before tax; the last period was ₦20,000\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/The paid period is over\. Pay invoice/)).not.toHaveTextContent('last period was');
+    expect(screen.getByText('Your payment for renewal invoice PXC-2027-000042 is being processed.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /renewal of (paying|odd)-test/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Pay the renewal of late-test.com in Billing' }));
+    expect(onBilling).toHaveBeenCalledOnce();
   });
 
   it('offers the link when the browser blocks the new tab, and opens mailboxes the same way', async () => {

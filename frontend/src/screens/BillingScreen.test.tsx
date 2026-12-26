@@ -210,6 +210,17 @@ describe('billing helpers', () => {
     expect(await within(await screen.findByRole('dialog')).findByText('This invoice was not found.')).toBeInTheDocument();
   });
 
+  it('names a hosting renewal and offers no cancel for it (HO-48)', async () => {
+    const line = { domain: 'shop-test.com', years: 0, price: 1000, tax: 0, total: 1000, renewal_price: 1000, hosting: { plan: 'Starter', cycle: 'annual', renew: true } };
+    const order = { id: 'e'.repeat(32), number: 'PXO-2027-000005', status: 'pending_payment', currency: 'NGN', subtotal: 1000, tax: 0, total: 1000, tax_name: 'VAT', tax_rate_bp: 0, placed_at: '2027-10-25T12:00:00+00:00', invoice_number: 'PXC-2027-000005', invoice_status: 'unpaid', lines: [line] };
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(json(200, path.startsWith('/api/v1/orders?') ? { orders: [order], has_more: false } : { details: SAVED, currency: 'NGN', currency_locked: true, tax: null, countries: COUNTRIES })),
+    ) as unknown as typeof fetch;
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
+    expect(await screen.findByText(/Renewal of Starter hosting, 1 year \(shop-test\.com\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cancel order/ })).toBeNull();
+  });
+
   it('cancels an unpaid order after confirmation, with the CSRF token (PY-16)', async () => {
     const user = userEvent.setup();
     const orderId = 'c'.repeat(32);

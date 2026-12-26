@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField, OrderItems } from '../components';
-import { cancelOrder, fetchOrders, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
+import { cancelOrder, fetchOrders, isHostingRenewal, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { InvoiceView } from './InvoiceView';
 import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
@@ -278,7 +278,7 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
                       <Button variant="secondary" onClick={() => setViewing(o)} aria-haspopup="dialog" aria-label={`View invoice ${o.invoiceNumber}`}>
                         View invoice
                       </Button>
-                      {canCancel && o.status === 'pending_payment' && (
+                      {canCancel && o.status === 'pending_payment' && !isHostingRenewal(o) && (
                         <Button variant="ghost" onClick={() => setCancelling(o)} aria-haspopup="dialog" aria-label={`Cancel order ${o.number}`}>
                           Cancel order
                         </Button>

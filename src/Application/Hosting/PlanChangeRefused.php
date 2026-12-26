@@ -12,6 +12,9 @@ final class PlanChangeRefused extends \RuntimeException
     public const string NOT_ALLOWED = 'not_permitted';
     public const string UNAVAILABLE = 'plan_change_unavailable';
     public const string TERM_ENDING = 'term_ending';
+    /** HO-48: the next term is paid and has not started. */
+    public const string RENEWED = 'renewal_paid';
+    public const string RENEWAL_PAYING = 'renewal_payment_pending';
     public const string PENDING = 'plan_change_pending';
     public const string NOT_READY = 'plan_change_not_ready';
     public const string PRICE_CHANGED = 'price_changed';

@@ -33,11 +33,13 @@ interface InvoiceExpiryStore
      * The customer cancels one of the account's orders (PY-16). One
      * transaction: the invoice becomes cancelled only while it is unpaid,
      * belongs to the account and has no open attempt; then the order goes
-     * pending_payment → cancelled and the issue entry is reversed.
+     * pending_payment → cancelled and the issue entry is reversed. With
+     * $keepRenewals an invoice for a hosting renewal is not cancellable
+     * (THREAT-MODEL-HOSTING.md HO-48).
      *
      * @return 'cancelled'|'not_found'|'not_cancellable'|'payment_in_progress'
      */
-    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string;
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now, bool $keepRenewals = false): string;
 
     /**
      * Payments SC-1/SC-3: what a staff cancel needs to know about an order: its account (the server finds

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card } from '../components';
 import type { Tone } from '../components/Badge';
 import { fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
+import { formatMoney, money } from '../lib/money';
 import { HostingPlanDialog } from './HostingPlanDialog';
 import { HostingSiteFacts } from './HostingSiteFacts';
 
@@ -134,6 +135,23 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, onO
               <p className="pc-small" role="status">
                 {s.change.state === 'ordered' ? `Waiting for payment to change to ${s.change.plan}.` : s.change.state === 'applying' ? `Being changed to ${s.change.plan}.` : `Now on ${s.change.plan}. Your credit is being worked out.`}
               </p>
+            )}
+            {s.renewal !== null && (
+              <Alert
+                tone={s.overdue ? 'warning' : 'info'}
+                action={
+                  onBilling && !s.renewal.paying ? (
+                    <Button size="sm" onClick={onBilling} aria-label={`Pay the renewal of ${s.domain} in Billing`}>
+                      Pay in Billing
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {s.renewal.paying
+                  ? `Your payment for renewal invoice ${s.renewal.invoiceNumber} is being processed.`
+                  : `${s.overdue ? 'The paid period is over.' : 'Time to renew.'} Pay invoice ${s.renewal.invoiceNumber}, ${formatMoney(money(s.renewal.total, s.renewal.currency))} with tax, to keep this hosting running.`}
+                {s.renewal.price !== s.renewal.lastPrice && ` The price is ${formatMoney(money(s.renewal.price, s.renewal.currency))} before tax; the last period was ${formatMoney(money(s.renewal.lastPrice, s.renewal.currency))}.`}
+              </Alert>
             )}
             {s.state === 'active' && canManage && (
               <div className="pc-row">

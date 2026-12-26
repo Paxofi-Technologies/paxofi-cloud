@@ -49,6 +49,8 @@ export const CHANGE_PROBLEMS: Record<string, string> = {
   not_permitted: 'Your role in this account cannot place orders. Ask the owner.',
   plan_change_unavailable: 'This hosting cannot move to that plan now. Contact support if you need it changed.',
   term_ending: 'This hosting is within 7 days of the end of its paid period, so its plan cannot be changed now.',
+  renewal_paid: 'The next period is already paid, so the plan can be changed once that period starts.',
+  renewal_payment_pending: 'A payment for the renewal of this hosting is still being processed. Try again when it is finished (this can take up to 24 hours).',
   plan_change_pending: 'Another change of plan is under way for this hosting.',
   plan_change_not_ready: 'This check has run out. Choose the plan again.',
   price_changed: 'The amount has changed since you opened this window. Look at the new amount and confirm again.',

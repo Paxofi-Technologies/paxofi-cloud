@@ -56,7 +56,7 @@ final class InMemoryInvoiceExpiryStore implements InvoiceExpiryStore
         return true;
     }
 
-    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now, bool $keepRenewals = false): string
     {
         if ($this->failNext) {
             $this->failNext = false;

@@ -9,18 +9,14 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\HostingPlanChangeStore;
 use PaxofiCloud\Application\Hosting\HostingPlanChange;
-use PaxofiCloud\Application\Hosting\HostingService;
 use PaxofiCloud\Application\Hosting\HostingTerm;
 use PaxofiCloud\Application\Hosting\PaidHostingLine;
-use PaxofiCloud\Domain\Catalogue\BillingCycle;
-use PaxofiCloud\Domain\Hosting\ServiceState;
-use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /** MySQL plan changes (migration 0082; THREAT-MODEL-HOSTING.md HO-40 to HO-43). */
 final readonly class MysqlHostingPlanChangeStore implements HostingPlanChangeStore
 {
-    private const string TERM = "SELECT * FROM hosting_services WHERE state IN ('active', 'suspended') AND id = :id";
+    private const string TERM = 'SELECT ' . HostingTermRow::COLUMNS . ' FROM hosting_services s WHERE ' . HostingTermRow::LIVE . ' AND s.id = :id';
     private const string CHANGE = "SELECT c.*, i.number AS invoice_number, CASE WHEN c.state = 'ordered' AND o.status IN ('cancelled', 'expired', 'failed') THEN 'cancelled' ELSE c.state END AS seen_state
         FROM hosting_plan_changes c LEFT JOIN orders o ON o.id = c.order_id LEFT JOIN invoices i ON i.order_id = c.order_id";
 
@@ -30,7 +26,7 @@ final readonly class MysqlHostingPlanChangeStore implements HostingPlanChangeSto
 
     public function term(string $accountId, string $serviceId): ?HostingTerm
     {
-        return self::mapTerm($this->repository->fetchAll(self::TERM . ' AND account_id = :account', ['id' => $serviceId, 'account' => $accountId])[0] ?? null);
+        return self::mapTerm($this->repository->fetchAll(self::TERM . ' AND s.account_id = :account', ['id' => $serviceId, 'account' => $accountId])[0] ?? null);
     }
 
     public function termOf(string $serviceId): ?HostingTerm
@@ -222,8 +218,11 @@ final readonly class MysqlHostingPlanChangeStore implements HostingPlanChangeSto
                  WHERE k.invoice_id = i.id AND p.service_id = s.id AND p.state <> 'failed') AS used,
                 (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r WHERE r.invoice_id = i.id AND r.state NOT IN ('rejected', 'cancelled')) AS refunded
              FROM hosting_services s
-             JOIN order_lines l ON (l.order_id = s.order_id AND l.line_no = s.line_no)
-                 OR (l.order_id, l.line_no) IN (SELECT c.order_id, c.line_no FROM hosting_plan_changes c WHERE c.service_id = s.id AND c.state = 'done' AND c.order_id IS NOT NULL)
+             -- HO-48: the current term only, so what a renewal gives back comes from the renewal's own invoice.
+             LEFT JOIN hosting_renewals r ON r.service_id = s.id AND r.state = 'paid' AND r.term_start = s.term_started_at
+             JOIN order_lines l ON (l.order_id = COALESCE(r.order_id, s.order_id) AND l.line_no = COALESCE(r.line_no, s.line_no))
+                 OR (l.order_id, l.line_no) IN (SELECT c.order_id, c.line_no FROM hosting_plan_changes c
+                     WHERE c.service_id = s.id AND c.state = 'done' AND c.order_id IS NOT NULL AND c.finished_at >= s.term_started_at)
              JOIN orders o ON o.id = l.order_id
              JOIN invoices i ON i.order_id = l.order_id
              WHERE s.id = :service ORDER BY o.placed_at DESC, o.id",
@@ -234,27 +233,7 @@ final readonly class MysqlHostingPlanChangeStore implements HostingPlanChangeSto
     /** @param array<string, mixed>|null $row */
     private static function mapTerm(?array $row): ?HostingTerm
     {
-        return $row === null ? null : new HostingTerm(
-            new HostingService(
-                Row::string($row, 'id'),
-                Row::string($row, 'account_id'),
-                Row::string($row, 'order_id'),
-                Row::int($row, 'line_no'),
-                Row::string($row, 'domain'),
-                Row::string($row, 'plan_id'),
-                Row::string($row, 'package'),
-                BillingCycle::from(Row::string($row, 'cycle')),
-                Row::string($row, 'server_id'),
-                Row::string($row, 'user_name'),
-                ServiceState::from(Row::string($row, 'state')),
-                Row::int($row, 'simulated') === 1,
-            ),
-            Row::string($row, 'plan_name'),
-            self::time($row, 'term_started_at'),
-            self::time($row, 'paid_until'),
-            Row::int($row, 'term_price_minor'),
-            Currency::from(Row::string($row, 'currency')),
-        );
+        return $row === null ? null : HostingTermRow::map($row);
     }
 
     /** @param array<string, mixed>|null $row */

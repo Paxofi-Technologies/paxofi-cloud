@@ -17,7 +17,9 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DuplicateIdempotencyKey;
 use PaxofiCloud\Application\Contracts\ExclusiveLock;
 use PaxofiCloud\Application\Contracts\HostingPlanChangeStore;
+use PaxofiCloud\Application\Contracts\HostingRenewalStore;
 use PaxofiCloud\Application\Contracts\HostingServerStore;
+use PaxofiCloud\Application\Contracts\InvoiceExpiryStore;
 use PaxofiCloud\Application\Contracts\OrderStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\TaxRateStore;
@@ -44,6 +46,8 @@ final readonly class HostingPlanChanges
     public const int MIN_DAYS_LEFT = 7;
     /** A checked plan can be confirmed for this long. */
     public const int CONFIRM_SECONDS = 1800;
+    /** Held while a change is confirmed or a renewal is invoiced (HO-48). */
+    public const string LOCK = 'hosting-change:';
     private const int ASKS_PER_HOUR = 20;
     private const string ID = '/^[a-f0-9]{32}$/D';
 
@@ -54,6 +58,8 @@ final readonly class HostingPlanChanges
         private BillingStore $billing,
         private TaxRateStore $taxes,
         private OrderStore $orders,
+        private HostingRenewalStore $renewals,
+        private InvoiceExpiryStore $invoices,
         private ExclusiveLock $lock,
         private RateLimiter $limiter,
         private AuditTrail $audit,
@@ -156,7 +162,7 @@ final readonly class HostingPlanChanges
         if (($input['accept_terms'] ?? null) !== true) {
             throw new PlanChangeRefused(PlanChangeRefused::TERMS_REQUIRED);
         }
-        $lock = 'hosting-change:' . $term->service->id;
+        $lock = self::LOCK . $term->service->id;
         if (!$this->lock->acquire($lock)) {
             throw new PlanChangeRefused(PlanChangeRefused::BUSY, 2);
         }
@@ -186,6 +192,13 @@ final readonly class HostingPlanChanges
             throw new PlanChangeRefused(PlanChangeRefused::PRICE_CHANGED);
         }
         $accountId = $term->service->accountId;
+        if ($quote['pay'] > 0) {
+            $retry = $this->limiter->hit('checkout:order:' . hash('sha256', $accountId), Checkout::ORDERS_PER_HOUR, 3600);
+            if ($retry > 0) {
+                throw new PlanChangeRefused(PlanChangeRefused::TOO_MANY, $retry);
+            }
+        }
+        $this->cancelRenewal($term, $client, $identityId, $now);
         if ($quote['pay'] === 0) {
             if (!$this->changes->applying($change->id, $quote['price'], $quote['credits'], $now)) {
                 throw new PlanChangeRefused(PlanChangeRefused::NOT_READY);
@@ -196,10 +209,6 @@ final readonly class HostingPlanChanges
 
             return ['order_id' => null, 'invoice_number' => null];
         }
-        $retry = $this->limiter->hit('checkout:order:' . hash('sha256', $accountId), Checkout::ORDERS_PER_HOUR, 3600);
-        if ($retry > 0) {
-            throw new PlanChangeRefused(PlanChangeRefused::TOO_MANY, $retry);
-        }
         [$orderId, $invoiceNumber] = $this->order($identityId, $term, $billing, $tax, $offer, $quote, $change, $now);
         if (!$this->changes->ordered($change->id, $orderId, 1, $quote['price'])) {
             throw new PlanChangeRefused(PlanChangeRefused::NOT_READY);
@@ -209,6 +218,23 @@ final readonly class HostingPlanChanges
         ]);
 
         return ['order_id' => $orderId, 'invoice_number' => $invoiceNumber];
+    }
+
+    /** HO-48: an unpaid renewal invoice is for the old plan; the renewal run makes a new one at the new plan's price. */
+    private function cancelRenewal(HostingTerm $term, ClientContext $client, string $identityId, \DateTimeImmutable $now): void
+    {
+        $renewal = $this->renewals->open($term->service->id);
+        if ($renewal === null) {
+            return;
+        }
+        if ($renewal->orderId === null) {
+            // The run stopped halfway; its next pass finishes the invoice.
+            throw new PlanChangeRefused(PlanChangeRefused::BUSY, 60);
+        }
+        if ($this->invoices->cancel($term->service->accountId, $renewal->orderId, $now) !== 'cancelled') {
+            throw new PlanChangeRefused(PlanChangeRefused::RENEWAL_PAYING);
+        }
+        $this->audit->record(AuditEventType::ORDER_CANCELLED, AuditEvent::SUCCESS, $client, $identityId, $term->service->accountId, ['order' => $renewal->orderId, 'reason' => 'plan_change']);
     }
 
     /**
@@ -265,7 +291,9 @@ final readonly class HostingPlanChanges
      */
     private function quote(HostingTerm $term, HostingOffer $offer, TaxRate $tax, \DateTimeImmutable $now): ?array
     {
-        $price = $offer->price($term->currency)->firstTerm->minorUnits;
+        $dated = $offer->price($term->currency);
+        // HO-48: like with like. A first-term price against a renewal price could give credit for a larger plan.
+        $price = ($term->renewed ? $dated->renewal : $dated->firstTerm)->minorUnits;
         $net = TermShare::at($term->startedAt, $term->paidUntil, $now)->of($price - $term->priceMinor);
         if ($net > 0) {
             $vat = $tax->on(new Money($net, $term->currency))->minorUnits;
@@ -286,6 +314,9 @@ final readonly class HostingPlanChanges
         $billing = $this->billing->find($term->service->accountId);
         if ($term->service->state !== ServiceState::Active || $billing === null || $billing->currency !== $term->currency) {
             throw new PlanChangeRefused(PlanChangeRefused::UNAVAILABLE);
+        }
+        if ($now < $term->startedAt) {
+            throw new PlanChangeRefused(PlanChangeRefused::RENEWED);
         }
         if ($now->modify('+' . self::MIN_DAYS_LEFT . ' days') > $term->paidUntil) {
             throw new PlanChangeRefused(PlanChangeRefused::TERM_ENDING);

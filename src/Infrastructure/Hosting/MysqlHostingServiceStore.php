@@ -128,15 +128,27 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'paid_until' => self::time($row, 'paid_until'),
             'simulated' => ($row['simulated'] ?? null) !== null && Row::int($row, 'simulated') === 1,
             'change' => is_string($row['change_plan'] ?? null) ? ['plan' => $row['change_plan'], 'state' => Row::string($row, 'change_state')] : null,
+            'renewal' => is_string($row['renewal_invoice'] ?? null) ? [
+                'invoice_number' => $row['renewal_invoice'],
+                'total' => Row::int($row, 'renewal_total'),
+                'price' => Row::int($row, 'renewal_price'),
+                'last_price' => Row::int($row, 'term_price_minor'),
+                'currency' => Row::string($row, 'renewal_currency'),
+                'paying' => Row::int($row, 'renewal_paying') === 1,
+            ] : null,
         ], $this->repository->fetchAll(
             // Everything paid for that did not fail: a customer sees "being set up" from the moment they pay.
-            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, c.plan_name AS change_plan, c.state AS change_state
+            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, c.plan_name AS change_plan, c.state AS change_state,
+                s.term_price_minor, r.price_minor AS renewal_price, ri.number AS renewal_invoice, ri.total_minor AS renewal_total, ri.currency AS renewal_currency,
+                EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = ri.id AND a.state IN ('initiated', 'pending', 'unknown')) AS renewal_paying
              FROM orders o
              JOIN order_lines l ON l.order_id = o.id AND l.kind = 'hosting_create'
              JOIN order_line_hosting h ON h.order_id = l.order_id AND h.line_no = l.line_no
              LEFT JOIN hosting_services s ON s.order_id = l.order_id AND s.line_no = l.line_no AND s.state <> 'abandoned'
              LEFT JOIN hosting_plan_changes c ON c.live_service = s.id AND c.state IN ('ordered', 'applying', 'crediting')
                AND NOT EXISTS (SELECT 1 FROM orders e WHERE e.id = c.order_id AND e.status IN ('cancelled', 'expired', 'failed'))
+             LEFT JOIN hosting_renewals r ON r.live_service = s.id AND r.term_start = s.paid_until AND r.state = 'invoiced'
+             LEFT JOIN invoices ri ON ri.order_id = r.order_id AND ri.status = 'unpaid'
              WHERE o.account_id = :account AND o.status IN ('paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled')
                AND NOT EXISTS (SELECT 1 FROM provisioning_jobs j WHERE j.order_id = l.order_id AND j.line_no = l.line_no AND j.state = 'failed')
              ORDER BY o.placed_at DESC, l.line_no LIMIT 200",
@@ -163,10 +175,19 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'paid_until' => self::time($row, 'paid_until'),
             'change' => is_string($row['change_plan'] ?? null) ? ['plan' => $row['change_plan'], 'state' => Row::string($row, 'change_state'), 'code' => is_string($row['change_code'] ?? null) ? $row['change_code'] : null] : null,
             'credit_stuck' => Row::int($row, 'credit_stuck') === 1,
+            'renewal_invoice' => is_string($row['renewal_invoice'] ?? null) ? $row['renewal_invoice'] : null,
+            'renewal_refunded' => match (true) {
+                Row::int($row, 'taken_back') === 1 => 'before_start',
+                Row::int($row, 'refunded_later') === 1 => 'after_start',
+                default => null,
+            },
         ], $this->repository->fetchAll(
             'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until,
                 c.plan_name AS change_plan, c.state AS change_state, c.code AS change_code,
-                EXISTS (SELECT 1 FROM hosting_plan_change_credits k JOIN hosting_plan_changes p ON p.id = k.change_id WHERE p.service_id = s.id AND k.result = \'needs_staff\') AS credit_stuck
+                EXISTS (SELECT 1 FROM hosting_plan_change_credits k JOIN hosting_plan_changes p ON p.id = k.change_id WHERE p.service_id = s.id AND k.result = \'needs_staff\') AS credit_stuck,
+                (SELECT ri.number FROM hosting_renewals r JOIN invoices ri ON ri.order_id = r.order_id AND ri.status = \'unpaid\' WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = \'invoiced\') AS renewal_invoice,
+                EXISTS (SELECT 1 FROM hosting_renewals r WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = \'taken_back\') AS taken_back,
+                EXISTS (SELECT 1 FROM hosting_renewals r WHERE r.service_id = s.id AND r.term_start = s.term_started_at AND r.state = \'paid\' AND ' . MysqlHostingRenewalStore::REFUNDED . ') AS refunded_later
              FROM hosting_services s LEFT JOIN hosting_plan_changes c ON c.live_service = s.id JOIN orders o ON o.id = s.order_id JOIN order_line_hosting h ON h.order_id = s.order_id AND h.line_no = s.line_no JOIN hosting_servers v ON v.id = s.server_id
              WHERE s.domain LIKE :prefix ORDER BY s.created_at DESC, s.id LIMIT ' . max(1, min(200, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.

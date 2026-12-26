@@ -1,6 +1,7 @@
 import { describeWait, postJson, type ApiResult } from './api';
 import { readCart, type CartResult } from './cart';
 import { parseSite, parseUsage, type HostingSite, type HostingUsage } from './hostingSite';
+import type { Currency } from './money';
 
 /** Choosing a hosting plan (THREAT-MODEL-HOSTING.md HO-7, HO-8). Prices are shown, never sent. */
 export type Cycle = 'monthly' | 'annual' | 'biennial' | 'triennial';
@@ -160,6 +161,16 @@ export interface MyHosting {
   dnsDomainId: string | null;
   /** A change of plan that was confirmed and is not finished (HO-41). */
   change: { plan: string; state: string } | null;
+  /** The unpaid renewal invoice (HO-44); prices are before tax. */
+  renewal: { invoiceNumber: string; total: number; price: number; lastPrice: number; currency: Currency; paying: boolean } | null;
+  /** The paid period is over and the renewal is not paid. */
+  overdue: boolean;
+}
+
+function parseRenewal(v: unknown): MyHosting['renewal'] {
+  const r = rec(v);
+  if (typeof r.invoice_number !== 'string' || typeof r.total !== 'number' || typeof r.price !== 'number' || typeof r.last_price !== 'number' || (r.currency !== 'NGN' && r.currency !== 'USD')) return null;
+  return { invoiceNumber: r.invoice_number, total: r.total, price: r.price, lastPrice: r.last_price, currency: r.currency, paying: r.paying === true };
 }
 
 const SERVICE_STATES: readonly MyHosting['state'][] = ['creating', 'active', 'suspended', 'terminated'];
@@ -186,6 +197,8 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         site: parseSite(s.site),
         dnsDomainId: typeof s.dns_domain_id === 'string' ? s.dns_domain_id : null,
         change: typeof rec(s.change).plan === 'string' ? { plan: String(rec(s.change).plan), state: String(rec(s.change).state) } : null,
+        renewal: parseRenewal(s.renewal),
+        overdue: s.overdue === true,
       });
     }
     return { kind: 'ok', services };

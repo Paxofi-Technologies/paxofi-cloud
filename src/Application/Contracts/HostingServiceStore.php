@@ -39,14 +39,14 @@ interface HostingServiceStore
     /**
      * The account's paid hosting, newest first; one being set up has no ID or a creating state.
      *
-     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null}>
+     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null, renewal: array{invoice_number: string, total: int, price: int, last_price: int, currency: string, paying: bool}|null}>
      */
     public function listFor(string $accountId): array;
 
     /**
      * For staff, newest first; `$domain` narrows to names that start with it.
      *
-     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool}>
+     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool, renewal_invoice: ?string, renewal_refunded: 'before_start'|'after_start'|null}>
      */
     public function search(string $domain, int $limit): array;
 }

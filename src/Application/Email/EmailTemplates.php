@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Monitoring\CallOutcome;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Provisioning\Registration\DomainNames;
 use PaxofiCloud\Domain\Domains\ExpiryReminder;
+use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Domain\Payments\RefundReason;
@@ -85,6 +86,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_EXPIRY_REMINDER = 'domain-expiry-reminder';
     /** Auto-renew from account credit, to the account owner (THREAT-MODEL-PROVISIONING.md PV-238, PV-241, PV-242). */
     public const string DOMAIN_AUTO_RENEW = 'domain-auto-renew';
+    /** THREAT-MODEL-HOSTING.md HO-49: the renewal invoice and its reminders. */
+    public const string HOSTING_RENEWAL = 'hosting-renewal';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
     /** PV-330: look for the registrar's email and confirm the registrant address. */
@@ -157,7 +160,7 @@ final readonly class EmailTemplates
     /** Report sources the delivery alert can name. */
     private const array EMAIL_SOURCES = ['brevo' => 'Brevo', 'postmark' => 'Postmark', 'resend' => 'Resend'];
     /** Provisioning PV-43: job kinds in plain words. */
-    private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in', 'hosting_create' => 'web hosting', 'hosting_change' => 'change of hosting plan'];
+    private const array JOB_KINDS = ['domain_register' => 'domain registration', 'domain_renew' => 'domain renewal', 'domain_transfer_in' => 'domain transfer in', 'hosting_create' => 'web hosting', 'hosting_change' => 'change of hosting plan', 'hosting_renew' => 'renewal of web hosting'];
     /** Provisioning PV-55: registrars that have a circuit breaker. */
     private const array REGISTRARS = ['domainnameapi' => 'DomainNameAPI', 'go54' => 'go54 (Whogohost)', OrderScope::GO54_NIGERIAN => 'go54 (Whogohost), Nigerian extensions', 'namecheap' => 'Namecheap', 'dynadot' => 'Dynadot', 'spaceship' => 'Spaceship'];
 
@@ -219,7 +222,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -252,6 +255,7 @@ final readonly class EmailTemplates
             self::SERVICE_DOWN => $this->serviceDown($to, $name, $parameters, $idempotencyKey),
             self::SERVICE_RECOVERED => $this->serviceRecovered($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_EXPIRY_REMINDER => $this->domainExpiryReminder($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_RENEWAL => $this->hostingRenewal($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
@@ -502,6 +506,12 @@ final readonly class EmailTemplates
             'lock_request' => sprintf('A domain lock or transfer code request for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
             // PV-325, PV-327: the order and the code only; never the contact.
             'contact_change' => sprintf('A change of the owner contact details for a domain on order %s needs staff (code %s). Open the order to see the domain and check it at the registrar; the customer asks again once it is fixed.', $order, $code),
+            // THREAT-MODEL-HOSTING.md HO-45: the order and the code only.
+            'hosting_renewal' => sprintf('The hosting sold on order %s has to be renewed, but no renewal invoice could be made (code %s). %s We try again tomorrow, and the hosting is not suspended for this.', $order, $code, match ($code) {
+                'no_renewal_price' => 'Check that its plan still has a renewal price and a cost for this period on Hosting plans.',
+                'no_billing_details' => 'The account has no billing details in the currency it was sold in.',
+                default => 'The account has no active owner to invoice.',
+            }),
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). In the staff console, open the order, then DNS records beside the domain, to see why and send it again.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
@@ -1896,6 +1906,70 @@ final readonly class EmailTemplates
             $footer,
             $details,
         ), self::DOMAIN_AUTO_RENEW, $key);
+    }
+
+    /**
+     * HO-49: a renewal invoice and its reminders. The only link is our own
+     * Billing page: never a payment link, so a copy that has one is false.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function hostingRenewal(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $plan = $parameters['plan'] ?? '';
+        $until = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $parameters['paid_until'] ?? '', new \DateTimeZone('UTC'));
+        if (!DomainNames::isValid($domain) || $until === false || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $plan) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting renewal email.');
+        }
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $currency = $parameters['currency'] ?? '';
+        $total = self::money($parameters['total_minor'] ?? '', $currency);
+        $price = self::money($parameters['price_minor'] ?? '', $currency);
+        $last = self::money($parameters['last_price_minor'] ?? '', $currency);
+        $day = static fn (int $after): string => $until->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->modify('+' . $after . ' days')->format('j M Y');
+        [$end, $suspend, $over] = [$day(0), $day(RenewalReminder::SUSPEND_DAYS), $day(RenewalReminder::END_DAYS)];
+        $ask = "Pay invoice {$invoice} ({$total}, tax included) from Billing";
+        [$subject, $lead] = match ($parameters['stage'] ?? '') {
+            RenewalReminder::INVOICE => ["Your hosting for {$domain} renews on {$end}", "The {$plan} hosting for {$domain} is paid until {$end}. {$ask} to keep it running. Paying early loses you nothing: the next period starts when this one ends."],
+            RenewalReminder::D7 => ["Your hosting for {$domain} is paid until {$end}", "The {$plan} hosting for {$domain} is paid until {$end}. {$ask} before then to keep it running."],
+            RenewalReminder::D1 => ["Your hosting for {$domain} needs to be paid by {$end}", "The {$plan} hosting for {$domain} is paid until {$end}, and the next period is not paid yet. {$ask} to keep it running."],
+            RenewalReminder::DUE => ["Your hosting for {$domain} is due now", "The paid period of the {$plan} hosting for {$domain} ends on {$end}. {$ask}. If it is not paid, the hosting is suspended on {$suspend}: the website and mailboxes stop working, and nothing is deleted."],
+            RenewalReminder::LATE => ["Your hosting for {$domain} will be suspended on {$suspend}", "The {$plan} hosting for {$domain} was paid until {$end}. {$ask} by {$suspend}. After that it is suspended: the website and mailboxes stop working, and nothing is deleted."],
+            RenewalReminder::LAST => ["Last reminder: your hosting for {$domain} ends on {$over}", "The {$plan} hosting for {$domain} was paid until {$end}. {$ask} before {$over} to keep it. On that day the hosting ends and the invoice can no longer be paid."],
+            default => throw new \InvalidArgumentException('Unreadable hosting renewal email.'),
+        };
+        $details = ['Domain' => $domain, 'Plan' => $plan, 'Invoice' => $invoice, 'To pay' => $total, 'Paid until' => $end];
+        if ($price !== $last) {
+            // HO-45: a different price is said, not left for the customer to notice.
+            $lead .= " The price of this period is {$price} before tax; the last one was {$last}.";
+            $details += ['Price before tax' => $price, 'Last price before tax' => $last];
+        }
+        $link = $this->appUrl . '/billing';
+        $footer = "Already paid? You can ignore this email. By paying you accept our current Terms of Service. We never send a payment link or bank account details by email; sign in to {$this->productName} yourself and open Billing.";
+        $text = <<<TXT
+            Hi {$name},
+
+            {$lead}
+
+            Billing:
+
+            {$link}
+
+            {$footer}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Go to Billing',
+            $link,
+            $footer,
+            $details,
+        ), self::HOSTING_RENEWAL, $key);
     }
 
     /**

@@ -9,6 +9,7 @@ use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
+use PaxofiCloud\Application\Hosting\HostingRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
@@ -71,6 +72,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingAccountReadings)|null $hostingAccounts usage, DNS and certificate of hosting accounts (HO-19 to HO-21), one account every 10 seconds at most
      * @param (\Closure(): HostingPlanChangeWorker)|null $hostingPlanChanges changes of hosting plan (THREAT-MODEL-HOSTING.md HO-41), one step a loop
      * @param (\Closure(): ExistingDomainSync)|null $existingDomains the domains in our registrar accounts (THREAT-MODEL-EXISTING-DOMAINS.md ED-2), a little every loop
+     * @param (\Closure(): HostingRenewalRun)|null $hostingRenewals renewal invoices and reminders (THREAT-MODEL-HOSTING.md HO-44, HO-49), every 15 minutes
      */
     public function __construct(
         private \Closure $intake,
@@ -93,6 +95,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingAccounts = null,
         private ?\Closure $hostingPlanChanges = null,
         private ?\Closure $existingDomains = null,
+        private ?\Closure $hostingRenewals = null,
     ) {
     }
 
@@ -143,6 +146,7 @@ final readonly class ProvidersWorkCommand implements Command
         $accountReadings = null;
         $nextAccountReading = 0;
         $planChanges = null;
+        $renewals = null;
         $existing = null;
         do {
             $handled = $intake->runOnce();
@@ -238,6 +242,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // Every step can be repeated (HO-43), so the next loop takes it up where it stopped.
                     $this->console->error('Hosting plan change failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingRenewals !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers when it last ran and what it already told staff about.
+                    $renewals ??= ($this->hostingRenewals)();
+                    $renewals->runOnce();
+                } catch (\Throwable $e) {
+                    // Each invoice and reminder is made once (HO-44, HO-49), so the next pass can start again.
+                    $this->console->error('Hosting renewals failed: ' . $e::class);
                 }
             }
             if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {

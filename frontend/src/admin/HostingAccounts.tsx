@@ -128,7 +128,12 @@ export function HostingAccountsPage({ fetchImpl }: { fetchImpl?: typeof fetch | 
                           {formatWhen(a.createdAt)}
                         </td>
                         <td role="cell" data-label="Paid until">
-                          {a.paidUntil === null ? 'Not started' : formatWhen(a.paidUntil)}
+                          <div>
+                            {a.paidUntil === null ? 'Not started' : formatWhen(a.paidUntil)}
+                            {a.renewalInvoice !== null && <div className="pc-small pc-muted">Renewal invoice {a.renewalInvoice} is not paid</div>}
+                            {a.renewalRefunded === 'before_start' && <div className="pc-small pc-muted">The renewal was refunded, so it was taken back. No new invoice is made for that period.</div>}
+                            {a.renewalRefunded === 'after_start' && <Badge tone="warning">This period was refunded in full: decide whether to keep it</Badge>}
+                          </div>
                         </td>
                       </tr>
                     );

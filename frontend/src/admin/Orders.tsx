@@ -86,6 +86,9 @@ const JOB_TONES: Record<AdminProvisioningJob['state'], 'neutral' | 'warning' | '
 };
 /** PV-32: each job code as a sentence a member can act on; the code stays beside it. */
 export const JOB_CODE_TEXT: Record<string, string> = {
+  renewal_not_ready: 'The renewal is still being recorded. It tries again by itself.',
+  renewal_closed: 'This renewal had already ended when it was paid. Refund it.',
+  term_moved: 'The hosting no longer ends on the day this renewal starts from, so no new period was given. Check its dates on Hosting accounts, then refund it.',
   writes_disabled: 'Real registrations are switched off on this server. Turn them on (go-live checklist §3), then retry.',
   circuit_open: 'The registrar has been failing, so calls to it are paused for a few minutes. The job will try again by itself and has not used up an attempt.',
   registrar_paused: 'New orders at this registrar are paused on the Switches page. The order waits and goes ahead by itself once the pause ends. It has not used up an attempt.',
@@ -1093,7 +1096,7 @@ function OrderDetailBody({
                     {line.domain}
                     {line.hosting && (
                       <div className="pc-small pc-muted">
-                        {line.kind === 'hosting_change' ? `Change to ${line.hosting.plan} for the rest of the period` : `${hostingLabel(line.hosting.plan, line.hosting.cycle)} · ${HOSTING_DOMAIN[line.hosting.domainSource] ?? line.hosting.domainSource}`}
+                        {line.kind === 'hosting_change' ? `Change to ${line.hosting.plan} for the rest of the period` : line.kind === 'hosting_renew' ? `Renewal of ${hostingLabel(line.hosting.plan, line.hosting.cycle)}` : `${hostingLabel(line.hosting.plan, line.hosting.cycle)} · ${HOSTING_DOMAIN[line.hosting.domainSource] ?? line.hosting.domainSource}`}
                       </div>
                     )}
                   </td>

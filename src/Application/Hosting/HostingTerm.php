@@ -16,6 +16,8 @@ final readonly class HostingTerm
         public \DateTimeImmutable $paidUntil,
         public int $priceMinor,
         public Currency $currency,
+        /** HO-48: this term is a renewal, so its price is a renewal price. */
+        public bool $renewed = false,
     ) {
     }
 }
