@@ -270,7 +270,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-15 | PY-27 refinement after the Gate G3 demo, where a refund was refused and nobody could tell why. A refused refund (4xx) now fails with one **fixed** reason code instead of only `gateway_refused`: `refused_already_refunded`, `refused_low_balance`, `refused_not_settled`, `refused_currency`, `refused_amount`, `refused_unknown_payment` or `refused_not_allowed`; `gateway_refused` stays for anything unrecognised. The gateway's `message`, `code` and `type` are read only to pick the code (`GatewayResponses::refundRefusal`) and are never stored, logged or audited (PY-19, PT-54 unchanged). The log line and `REFUND_FAILED` audit event add the HTTP status. The admin Orders list marks orders with a failed refund ("Refund failed") and counts them under "Needs attention", because the invoice can read "Refunded" (credit note) while no money went back. | Claude (security engineering) |
 | 2026-12-15 | Section 16 (paying a renewal from account credit, AR-1 to AR-5, PT-84, PT-85), written before the code. The first path that spends credit; gateway refunds of credited money are limited to the available credit under the account row lock. | Claude (security engineering) |
 | 2026-12-16 | Section 17 (returning credit when a renewal paid from credit fails, RC-1 to RC-5, PT-86 to PT-88), written with the code. Migration 0059 lets a refund have no payment attempt only as a compensation credit return; closes provisioning R-45. | Claude (security engineering) |
-| 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-46, R-47), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
+| 2026-12-26 | Section 18 (adding funds to account credit and paying any invoice from credit, TF-1 to TF-12, PT-89 to PT-96, R-13, R-14), written before the code. Waiting for the CEO's approval; nothing is built. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -489,7 +489,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | PT-90 | T | A small or other-currency payment is credited as the full amount | 2 | 3 | TF-5 exact amount and currency | `CreditTopUpIntegrationTest` |
 | PT-91 | E | A member without the right, or of another account, adds to or spends someone's credit | 2 | 3 | TF-2, TF-9 | `CreditTopUpControllerTest` |
 | PT-92 | S | Stolen cards are tested with many small top-ups | 3 | 2 | TF-2, TF-3; the gateway's own card checks; staff alert at the limit | `CreditTopUpRulesTest` |
-| PT-93 | S/R | A stolen card fills the balance, which buys domains that cannot be returned, and the bank later takes the money back | 2 | 3 | TF-3 ceilings, TF-9 keeps the review of flagged orders, TF-11; R-46 | `CreditHoldIntegrationTest` |
+| PT-93 | S/R | A stolen card fills the balance, which buys domains that cannot be returned, and the bank later takes the money back | 2 | 3 | TF-3 ceilings, TF-9 keeps the review of flagged orders, TF-11; R-13 | `CreditHoldIntegrationTest` |
 | PT-94 | T | Two payments at once pay twice, or spend the same credit twice | 2 | 3 | AR-3 one lock; TF-9 | `CreditTopUpIntegrationTest` |
 | PT-95 | T | The account is used to move money: paid in with one card, out to another | 2 | 3 | TF-1, TF-10 back to the same payment only | `RefundsIntegrationTest` |
 | PT-96 | D | The switch is turned off and money already paid is lost | 2 | 2 | TF-12 started payments still settle | `CreditTopUpIntegrationTest` |
@@ -498,10 +498,10 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 
 | ID | Item |
 |---|---|
-| R-46 | We do not receive dispute notices from the gateways automatically yet. Until then staff see disputes in the Paystack and Flutterwave dashboards and place the hold by hand. |
-| R-47 | Prepaid credit of a closed kind (only our own services) is understood not to be a stored-value or e-money product. Counsel must confirm this for Nigeria before the switch is turned on in production. |
+| R-13 | We do not receive dispute notices from the gateways automatically yet. Until then staff see disputes in the Paystack and Flutterwave dashboards and place the hold by hand. |
+| R-14 | Prepaid credit of a closed kind (only our own services) is understood not to be a stored-value or e-money product. Counsel must confirm this for Nigeria before the switch is turned on in production. |
 
-Before the switch is on in production: the accountant on TF-7, counsel on TF-10 and R-47, the text in the Terms and Refund Policy, and one small live top-up and refund at each gateway.
+Before the switch is on in production: the accountant on TF-7, counsel on TF-10 and R-14, the text in the Terms and Refund Policy, and one small live top-up and refund at each gateway.
 
 ### 18.4 Build order
 
