@@ -898,6 +898,162 @@ export const saveTaxRate = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/tax-rates`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** One billing period of a hosting plan; amounts in kobo and cents (THREAT-MODEL-HOSTING.md HO-1). */
+export interface HostingCycle {
+  cycle: string;
+  ngnFirst: number | null;
+  ngnRenewal: number | null;
+  usdFirst: number | null;
+  usdRenewal: number | null;
+  cost: number | null;
+  costCurrency: 'NGN' | 'USD' | null;
+}
+
+export interface HostingPlan {
+  id: string;
+  version: string;
+  slug: string;
+  name: string;
+  description: string;
+  state: string;
+  nextStates: string[];
+  packageName: string;
+  cycles: HostingCycle[];
+  missing: string[];
+}
+
+export interface HostingPlans {
+  canManage: boolean;
+  openServers: number;
+  packages: string[];
+  plans: HostingPlan[];
+}
+
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+export async function fetchHostingPlans(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: HostingPlans } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/hosting-plans`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.plans)) return { kind: 'failed' };
+  const plans: HostingPlan[] = [];
+  for (const raw of body.plans) {
+    const p = obj(raw);
+    if (!p || typeof p.id !== 'string' || typeof p.version !== 'string' || typeof p.name !== 'string' || typeof p.state !== 'string') return { kind: 'failed' };
+    const cycles: HostingCycle[] = [];
+    for (const rawCycle of Array.isArray(p.cycles) ? p.cycles : []) {
+      const c = obj(rawCycle);
+      if (!c || typeof c.cycle !== 'string') return { kind: 'failed' };
+      cycles.push({
+        cycle: c.cycle,
+        ngnFirst: minor(c.ngn_first_minor),
+        ngnRenewal: minor(c.ngn_renewal_minor),
+        usdFirst: minor(c.usd_first_minor),
+        usdRenewal: minor(c.usd_renewal_minor),
+        cost: minor(c.cost_minor),
+        costCurrency: c.cost_currency === 'NGN' || c.cost_currency === 'USD' ? c.cost_currency : null,
+      });
+    }
+    plans.push({
+      id: p.id,
+      version: p.version,
+      slug: typeof p.slug === 'string' ? p.slug : '',
+      name: p.name,
+      description: typeof p.description === 'string' ? p.description : '',
+      state: p.state,
+      nextStates: texts(p.next_states),
+      packageName: typeof p.package === 'string' ? p.package : '',
+      cycles,
+      missing: texts(p.missing),
+    });
+  }
+  return { kind: 'ok', data: { canManage: body.can_manage === true, openServers: minor(body.open_servers) ?? 0, packages: texts(body.packages), plans } };
+}
+
+export interface HostingPlanBody {
+  id: string | null;
+  version: string | null;
+  name: string;
+  description: string;
+  package: string;
+  cycles: {
+    cycle: string;
+    ngn_first_minor: number;
+    ngn_renewal_minor: number;
+    usd_first_minor: number;
+    usd_renewal_minor: number;
+    cost_minor: number;
+    cost_currency: string;
+  }[];
+  code: string;
+}
+
+export const saveHostingPlan = (csrfToken: string, body: HostingPlanBody, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-plans`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const moveHostingPlan = (csrfToken: string, body: { id: string; version: string; state: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-plans/state`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One hosting server and what it last said about itself (THREAT-MODEL-HOSTING.md HO-2). */
+export interface HostingServer {
+  id: string;
+  name: string;
+  hostName: string;
+  state: string;
+  maxAccounts: number;
+  maxDiskPercent: number;
+  accounts: number | null;
+  diskPercent: number | null;
+  packages: string[];
+  readAt: string | null;
+  readingFresh: boolean;
+  lastCode: string | null;
+  hasRoom: boolean;
+}
+
+export interface HostingServers {
+  simulated: boolean;
+  hostSuffix: string;
+  servers: HostingServer[];
+}
+
+export async function fetchHostingServers(fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; data: HostingServers } | { kind: 'failed' }> {
+  const result = await getJson(`${ADMIN_API}/hosting-servers`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.servers)) return { kind: 'failed' };
+  const servers: HostingServer[] = [];
+  for (const raw of body.servers) {
+    const s = obj(raw);
+    const maxAccounts = minor(s?.max_accounts);
+    const maxDiskPercent = minor(s?.max_disk_percent);
+    if (!s || typeof s.id !== 'string' || typeof s.name !== 'string' || typeof s.state !== 'string' || maxAccounts === null || maxDiskPercent === null) return { kind: 'failed' };
+    servers.push({
+      id: s.id,
+      name: s.name,
+      hostName: typeof s.host_name === 'string' ? s.host_name : '',
+      state: s.state,
+      maxAccounts,
+      maxDiskPercent,
+      accounts: minor(s.accounts),
+      diskPercent: minor(s.disk_percent),
+      packages: texts(s.packages),
+      readAt: typeof s.read_at === 'string' ? s.read_at : null,
+      readingFresh: s.reading_fresh === true,
+      lastCode: typeof s.last_code === 'string' ? s.last_code : null,
+      hasRoom: s.has_room === true,
+    });
+  }
+  return { kind: 'ok', data: { simulated: body.simulated === true, hostSuffix: typeof body.host_suffix === 'string' ? body.host_suffix : '', servers } };
+}
+
+export const saveHostingServer = (
+  csrfToken: string,
+  body: { id: string | null; name: string; host_name?: string; max_accounts: number; max_disk_percent: number; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/hosting-servers`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const moveHostingServer = (csrfToken: string, body: { id: string; state: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-servers/state`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** One gateway and currency on the Payment fees page (THREAT-MODEL-PAYMENTS.md PY-20). */
 export interface PaymentFeeSetting {
   gateway: string;

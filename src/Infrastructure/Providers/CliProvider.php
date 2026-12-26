@@ -8,7 +8,10 @@ use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Infrastructure\Domains\MysqlZoneCleanupStore;
+use PaxofiCloud\Application\Hosting\HostingServerReadings;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
+use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationReminders;
@@ -926,6 +929,11 @@ final readonly class CliProvider implements Provider
                 new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
                 new SystemClock(),
                 NameServerAddresses::fromSetting((string) getenv('DNS_SERVER_ADDRESSES')),
+            ), $appEnv === 'production' ? null : static fn (): HostingServerReadings => new HostingServerReadings(
+                // THREAT-MODEL-HOSTING.md HO-6: only the simulated server exists; the WHM adapter comes with build part 5.
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new SimulatedHostingServers($appEnv),
+                new SystemClock(),
             )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.

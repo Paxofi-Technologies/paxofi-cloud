@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PaxofiCloud\Application\Contracts;
+
+/** The server gave no usable reading; the code is fixed and never the server's own text (HO-15). */
+final class HostingServerUnreadable extends \RuntimeException
+{
+    public const string UNREACHABLE = 'unreachable';
+    public const string REFUSED = 'refused';
+    public const string BAD_ANSWER = 'bad_answer';
+
+    /** @param self::* $reason */
+    public function __construct(public readonly string $reason)
+    {
+        parent::__construct('Hosting server unreadable: ' . $reason);
+    }
+}

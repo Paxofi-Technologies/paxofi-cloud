@@ -1,0 +1,158 @@
+# Threat Model — Shared hosting (cPanel & WHM)
+
+| | |
+|---|---|
+| Epics | INT-03 Hosting/cPanel, FE-03, BE-01 cart |
+| Method | STRIDE per element of the data-flow diagram |
+| Requirements | CRT-004, HST-001, HST-002, HST-003, HST-006, HST-007, HST-008, SSL-001, SSL-002 (Sprint 6); HST-004, HST-005 (Sprint 8) and HST-009 (Sprint 9) are designed here where they shape the data |
+| Standard | OWASP ASVS 5.0 — Level 2; **Level 3** for the WHM token |
+| Status | Written **before** its code and approved by the CEO in chat, 26 Dec 2026. Part 1 is built; the rest is not. |
+
+Facts about WHM come from cPanel's own reference (api.docs.cpanel.net, API version 11.140, read
+26 Dec 2026). What the reference does not say is listed in §7 and must be tried on a real server.
+
+## 1. Scope
+
+In scope: hosting plans in the catalogue, a hosting plan with its domain at checkout, creating the cPanel
+account, opening cPanel from the portal, usage, certificate status, changing plan, and the pool of WHM servers.
+
+Out of scope: renewals, reminders and automatic suspension of hosting (Sprint 8, LIF), support tickets, website
+builders, paid certificates (SSL-003), moving a customer's old website to us, reseller hosting for customers.
+
+**Hosting is not sold to the public before renewals and suspension exist**, because a plan that cannot be renewed
+or stopped would run for free for ever. It can be built, shown on staging and used by invited customers before that.
+
+## 2. Assets
+
+| Asset | Why it matters | Class |
+|---|---|---|
+| WHM API token of each server | Creates, suspends and opens every customer account on that server | Restricted (L3) |
+| cPanel session links | Whoever holds one is inside the customer's files, databases and mail | Restricted; transient |
+| Customers' websites, databases and mail | Customer content and personal data (NDPA 2023) | Confidential, on the server |
+| The link between a service, a server and a cPanel user name | Tenant isolation rests on it | Integrity-critical |
+| Which domain an account may use | A wrong one lets a customer receive another person's mail | Integrity-critical |
+| The server's IP reputation | One spammer blocks mail for every customer on it | Availability |
+
+## 3. Data flow and trust boundaries
+
+```
+Customer browser ──▶ web tier ──▶ MySQL (hosting_services, order lines, jobs)
+                        │                 ▲
+                        │ sealed request  │ outcome codes only
+                        ▼                 │
+                  provider worker ──────▶ WHM server(s): https, port 443, whm.<server>
+                  (WHM token, egress)      token limited by privilege and by our fixed address
+Customer browser ───────────────────────▶ cPanel on the server, with a short-lived session link
+```
+
+Boundaries: the internet and the web tier; the web tier and the worker (the web tier never holds a WHM token);
+our platform and the WHM server (it runs customers' code, so **its answers are untrusted input**).
+
+## 4. Design decisions
+
+### 4.1 Plans and servers
+
+| ID | Decision |
+|---|---|
+| HO-1 | **Plans live in our catalogue.** The existing catalogue tables hold the plan, cycles, NGN and USD prices and the WHM package name (`catalogue_provider_mappings`, adapter `whm`). A new admin page, Hosting plans (`catalogue.manage`, fresh step-up, audited), creates and prices them. Prices are entered by hand (commerce model), with first-term and renewal price side by side. A plan is for sale only when it has both prices, a cost and a package that every open server offers (`listpkgs`). |
+| HO-2 | **A pool of servers.** `hosting_servers` holds each server: name, host name, state (`open`, `full`, `draining`, `off`), limits (accounts, disk percentage) and the last reading. No address or host name of a server is in this public repository. |
+| HO-3 | **Placement (HST-002).** A new account goes to the `open` server with the lowest disk use that is under both limits and whose reading is less than 30 minutes old. The server is chosen and written on the service row **before** the first call, so a retry never lands on another server. No server fits: the job needs staff, and staff are alerted. |
+| HO-4 | **Only our own server names.** The worker talks only to `whm.<server>` where the server's name ends in one suffix fixed in the deploy settings. So a stolen staff session cannot add a server that collects the token. The reference allows port 443 through that service name, so `ProviderHttpClient` keeps all its rules: https, verified certificate, public address, no redirects, no unusual port. |
+| HO-5 | **The token.** One token per server, entered in API providers, sealed and encrypted like every provider credential. It belongs to a reseller user, never `root`; has only the privileges the built calls need; is limited to our fixed outbound IPv4 (`whitelist_ip`); and has an expiry date that staff are warned about. The privilege to delete accounts (`kill-acct`) is not granted until termination is built, and is then a separate token. |
+| HO-6 | **Switches.** New `hosting.writes` (create, change, suspend) follows the operating switches model: off by default, two people to turn on, one to turn off, under a deploy ceiling. Staging uses a **simulated server** that keeps accounts in our database, so everything can be built and shown before a cPanel licence is bought. |
+
+| HO-26 | **As built in part 1.** A plan is saved whole: every billing period offered has first-term and renewal prices in both currencies and a cost, all above zero. A changed amount adds a row from now; nothing is overwritten, and a period no longer sold is marked, not deleted. A form opened before someone else's change is refused. **Active is not public:** `PublicCatalogue` leaves hosting out until part 7. Servers need `provider_credentials.manage` (plans need `catalogue.manage`), because a server receives a token. A new server starts with no new accounts; opening it needs a reading under 30 minutes old and the package of every active plan. A server's host name never changes and servers are never deleted. Staff get 10 code tries per 15 minutes on these pages, not 5, because setting up a few plans takes more than 5 saves. The simulated server answers readings only; it keeps accounts from part 3, and `hosting.writes` comes with the first write call there. Production has no reader yet, so no server can be opened there. |
+
+### 4.2 Ordering
+
+| ID | Decision |
+|---|---|
+| HO-7 | **A plan needs a domain (CRT-004).** The customer picks one: a new registration or a transfer in the same cart, a domain they already have with us, or a domain held elsewhere. Without one, checkout is refused. The plan, cycle, prices and domain are locked on the order line; the server recalculates every price. |
+| HO-8 | **A domain held elsewhere must be proven.** Mail between accounts on one server is delivered on that server, so an account for a domain the customer does not own could receive other people's mail. The customer adds a TXT record with a random value to the domain, and we read it from several resolvers before the order can be placed. It is checked again just before the account is created. Public suffixes, our own domains and names already hosted here are refused. |
+| HO-9 | **One live service per domain**, enforced by a unique key in the database. |
+| HO-10 | **Order of work.** With a new domain in the same order, the hosting job waits for the registration to succeed. If the registration fails, the hosting line is not started and is refunded with it (PV-33). If the hosting fails, the domain stays the customer's and only the hosting line is refunded. |
+
+### 4.3 Creating the account
+
+| ID | Decision |
+|---|---|
+| HO-11 | **New job kind `hosting_create`** in the existing engine, with its leases, retries, circuit breaker (per server), staff actions and refunds. |
+| HO-12 | **User name.** Eight characters: a letter, then seven random letters or digits; never starting with `test`. It is random, so it says nothing about the customer. It is stored before the call, checked with `verify_new_username`, and unique in our database. |
+| HO-13 | **No password exists on our side.** HST-001 asks for a random password that is never shown. The reference says the server generates one when none is sent, and every WHM parameter travels in the address of the request, where server logs keep it. So we send none, ask for `showpass=n`, and customers enter through HO-16. |
+| HO-14 | **Safe to repeat.** After an unclear answer the worker calls `accountsummary` for the stored user name. The account exists with the same domain and package: success. It does not exist: create it. It exists with anything else: staff. Success is recorded only after that check, never from the raw text. |
+| HO-15 | **What we send.** Domain, user name, plan, contact email. Never: reseller rights, shell access, a forced DNS overwrite (`forcedns=0`), or owner. `metadata.output.raw` may contain HTML; it is never stored, logged or shown. |
+
+### 4.4 Using the service
+
+| ID | Decision |
+|---|---|
+| HO-16 | **Open cPanel (HST-003).** The web tier checks the account, the service state and the member's role, then leaves a request with a one-use public key. The worker calls `create_user_session` for the **user name on our service row** (`cpaneld` only), seals the link to that key and stores it for at most 60 seconds; the first read deletes it. The browser goes there with `no-referrer`. The link is never logged, audited or emailed; the audit says who opened which service. At most 10 a minute per member. |
+| HO-17 | **The link is checked before use:** https, the exact host name of that service's server, the cPanel port, the expected path. Anything else is an error, so a hostile answer cannot send the customer elsewhere. |
+| HO-18 | **Mailboxes (HST-008)** open the same way with `app=Email_Accounts`. |
+| HO-19 | **Usage (HST-007).** The worker reads disk and bandwidth from the account summary, and mailbox and database counts through the statistics call, every 6 hours. The page shows the time of the last reading, and says so when it is old. |
+| HO-20 | **Certificate status (SSL-001).** The status comes from an ordinary TLS connection to the domain: valid or not, issuer, expiry. **`fetch_vhost_ssl_components` is never called: it returns every customer's private key.** After creation the worker starts one AutoSSL check. |
+| HO-21 | **DNS hints (SSL-002).** We resolve the domain ourselves and compare it with the server's address. When they differ, the page shows the A record to set. For a domain on our own name servers, the A and MX records are proposed at creation and are written only when the customer agrees and the DNS switch is on. Records already there are never replaced silently. |
+| HO-22 | **Changing plan (HST-006).** Up: a prorated invoice, then `changepackage` after payment. Down: refused while usage is above the new plan's limits; the difference becomes account credit. A fresh usage reading is taken first. One change at a time per service. |
+| HO-23 | **Suspend, unsuspend, terminate (Sprint 8 and 9).** The states `active`, `suspended`, `terminated` exist from the first migration. A suspended service cannot open cPanel. Deleting an account is irreversible, so it waits for its own section, with the final backup and the 14 days of HST-005. |
+
+### 4.5 The server itself
+
+| ID | Decision |
+|---|---|
+| HO-24 | **Separate project and network.** WHM servers run customers' code. They have their own provider project, no route to PaxofiCloud's servers, and none of our keys. |
+| HO-25 | **A written server checklist** before a server becomes `open`: automatic updates; two-step sign-in for WHM; WHM reachable only from our address and staff; account isolation (each customer in a separate environment); no shell by default; hourly mail limits per account; customers cannot add common or other people's domains; malware scan; daily backups off the server with a proven restore. It becomes a PDF setup guide. |
+
+## 5. Threats and tests
+
+| ID | STRIDE | Threat | Controls | Test |
+|---|---|---|---|---|
+| H-01 | E | A customer opens or changes another customer's hosting | HO-16; account id in every query | Tenant isolation test on every new route |
+| H-02 | I | The WHM token leaks from the web tier, logs or a wrong server | HO-4, HO-5 | Web tier has no token; a server outside the suffix is refused; the token is not in errors |
+| H-03 | I | A cPanel link is stolen from logs, storage or a referrer | HO-16 | Second read is empty; expired link is gone; log and audit contain no link |
+| H-04 | S | A hostile or broken server answers with a link to another site | HO-17 | Other host, http, user-info and odd ports refused |
+| H-05 | S, I | An account is created for a domain the customer does not own, and receives its mail | HO-8, HO-9, HO-25 | No proof, stale proof, public suffix, own domain and duplicate all refused |
+| H-06 | T | Two accounts are created for one order after a lost answer | HO-3, HO-12, HO-14 | Worker killed after the call: one account; mismatch goes to staff |
+| H-07 | T | The price or plan is changed in the browser | HO-7 | Tampered price ignored; retired plan refused |
+| H-08 | R | Nobody can tell who opened or changed a service | HO-16, HO-1 | Audit rows exist for each |
+| H-09 | D | One server is down and blocks the rest | HO-11, HO-3 | Breaker opens for that server only |
+| H-10 | D | One customer fills the server or gets it blocked for spam | HO-3, HO-25 | Placement refuses a full server; the rest is the checklist |
+| H-11 | I | Customers' private keys pass through our systems | HO-20 | Architecture test: the function name appears in no call |
+| H-12 | T | HTML in a server answer runs in the staff console | HO-15 | Raw output is dropped at the adapter |
+| H-13 | E | A customer escapes to the server and reaches our platform | HO-24 | Checked at set-up; no key of ours on the server |
+| H-14 | T | Creating hosting overwrites the customer's DNS | HO-15, HO-21 | Existing records unchanged without consent |
+| H-15 | T | A half-priced plan, or a price typed as 0, is sold | HO-26 | `HostingAdminTest`: each missing or zero amount refused, nothing saved |
+
+## 6. Build order
+
+| Part | What | Needs a real server |
+|---|---|---|
+| 1 (built) | Plans, prices and servers in the admin site; simulated server | No |
+| 2 | Hosting plan with a domain at checkout; proof for outside domains | No |
+| 3 | Create the account; My hosting; open cPanel; mailboxes | No |
+| 4 | Usage, certificate status, DNS hints | No |
+| 5 | The real WHM calls, tried on a test server | **Yes** |
+| 6 | Change plan | For the last test |
+| 7 | Renewals, reminders, suspension (Sprint 8), then public sale | For the last test |
+
+## 7. To confirm on a real server
+
+- Whether a session link works once only. The reference gives an expiry and a 15-minute idle limit, but does not say single use, which HST-003 asks for.
+- The exact privilege names each call needs; the reference names only some.
+- What `createacct` answers for a user name or domain that already exists.
+- That `whm.<server>` on port 443 has a certificate our client accepts.
+- How long `createacct` takes, against our 60-second limit.
+
+## 8. Residual risks
+
+| ID | Risk | Why it is accepted for now |
+|---|---|---|
+| HO-R1 | cPanel links may be usable more than once until they expire | Sealed, 60 seconds in our store, sent only to the signed-in member; confirmed in part 5 |
+| HO-R2 | A customer who takes over their own cPanel can add other domains there | Server setting in HO-25; daily check in Sprint 9 |
+| HO-R3 | One data centre per server | Off-server backups; a second server when the first is half full |
+
+## 9. Review log
+
+| Date | Change |
+|---|---|
+| 26 Dec 2026 | First version, before any code. Approved by the CEO in chat the same day. |
+| 26 Dec 2026 | Part 1 built: HO-26, H-15. |

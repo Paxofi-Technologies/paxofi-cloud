@@ -114,6 +114,9 @@ final readonly class RuntimeGrants
         'catalogue_plans' => self::CRUD,
         'catalogue_prices' => ['SELECT', 'INSERT'],
         'catalogue_products' => self::CRUD,
+        // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
+        'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
+        'hosting_server_packages' => ['SELECT', 'INSERT', 'DELETE'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.

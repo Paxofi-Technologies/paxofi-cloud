@@ -70,6 +70,8 @@ import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
 import { GatewayWebhooks } from './GatewayWebhooks';
 import { PaymentFeesPage } from './PaymentFees';
+import { HostingPlansPage } from './HostingPlans';
+import { HostingServersPage } from './HostingServers';
 import { SellerDetailsPage } from './SellerDetails';
 import { CustomerDnsPage } from './CustomerDns';
 import { OrdersPage } from './Orders';
@@ -624,7 +626,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -696,9 +698,11 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
     section: 'Platform',
     about: 'Credentials for the payment gateways.',
   },
+  { id: 'hosting-servers', path: '/hosting-servers', label: 'Hosting servers', icon: <ServerIcon />, permission: 'provider_credentials.manage', section: 'Platform', about: 'The servers web hosting accounts live on.' },
   { id: 'domain-extensions', path: '/domain-extensions', label: 'Domain extensions', icon: <GlobeIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'Selling prices and settings for each extension.' },
   { id: 'domain-search', path: '/domain-search', label: 'Domain search', icon: <SearchIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'How the domain search behaves, and lookup tests.' },
   { id: 'domain-costs', path: '/domain-costs', label: 'Domain costs', icon: <TagIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'What the registrars charge us.' },
+  { id: 'hosting-plans', path: '/hosting-plans', label: 'Hosting plans', icon: <TagIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'Web hosting plans and their prices.' },
   { id: 'tax-rates', path: '/tax-rates', label: 'Tax rates', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'The tax added at checkout, by country.' },
   { id: 'payment-fees', path: '/payment-fees', label: 'Payment fees', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'The processing fee added to a payment.' },
   { id: 'seller-details', path: '/seller-details', label: 'Seller details', icon: <ReceiptIcon />, permission: 'catalogue.view', section: 'Catalogue and pricing', about: 'Our company details on invoice PDFs.' },
@@ -835,6 +839,8 @@ function Dashboard({
               <DomainCostsCard session={session} fetchImpl={fetchImpl} />
             </>
           )}
+          {page === 'hosting-plans' && <HostingPlansPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'hosting-servers' && <HostingServersPage session={session} fetchImpl={fetchImpl} />}
           {page === 'tax-rates' && <TaxRatesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}

@@ -277,6 +277,7 @@
 .pc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pc-space-4); }
 .pc-form-grid .pc-field { margin: 0; }
 .pc-form-grid__wide { grid-column: 1 / -1; }
+.pc-check + .pc-form-grid { margin-top: var(--pc-space-3); }
 @media (max-width: 560px) { .pc-form-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Motion for admin and portal surfaces ---------- */

@@ -35,6 +35,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOrdersController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminRefundsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
+use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
@@ -116,6 +117,12 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/catalogue-settings/import' => 'catalogue.manage',
         'GET /admin-api/v1/tax-rates' => 'catalogue.view',
         'POST /admin-api/v1/tax-rates' => 'catalogue.manage',
+        'GET /admin-api/v1/hosting-plans' => 'catalogue.view',
+        'POST /admin-api/v1/hosting-plans' => 'catalogue.manage',
+        'POST /admin-api/v1/hosting-plans/state' => 'catalogue.manage',
+        'GET /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
+        'POST /admin-api/v1/hosting-servers' => 'provider_credentials.manage',
+        'POST /admin-api/v1/hosting-servers/state' => 'provider_credentials.manage',
         'GET /admin-api/v1/payment-fees' => 'catalogue.view',
         'POST /admin-api/v1/payment-fees' => 'catalogue.manage',
         'GET /admin-api/v1/seller-details' => 'catalogue.view',
@@ -357,6 +364,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminMfaResetsController => throw new ReachedController(),
             static fn (): AdminOperatingSwitchesController => throw new ReachedController(),
             static fn (): AdminCustomerDnsController => throw new ReachedController(),
+            static fn (): AdminHostingController => throw new ReachedController(),
         );
     }
 }
