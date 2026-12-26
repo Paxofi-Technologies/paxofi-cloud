@@ -18,6 +18,7 @@ use PaxofiCloud\Application\Contracts\DuplicateIdempotencyKey;
 use PaxofiCloud\Application\Contracts\OrderStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\TaxRateStore;
+use PaxofiCloud\Application\Domains\CheckoutNameCheck;
 use PaxofiCloud\Application\Domains\DomainSearchRefused;
 use PaxofiCloud\Application\Domains\RegistrarCheck;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
@@ -87,7 +88,7 @@ final readonly class Checkout
             $lines[] = ['domain' => $domain, 'line' => $line];
         }
         try {
-            $jobs = $sellable === [] ? [] : $this->registrar->queueForCheckout($sellable);
+            $jobs = $sellable === [] ? [] : $this->registrar->queueForCheckout($sellable, $billing->currency);
         } catch (DomainSearchRefused $e) {
             throw new CheckoutRefused(CheckoutRefused::BUSY, $e->retryAfter);
         }
@@ -448,7 +449,7 @@ final readonly class Checkout
                 $checked === null => 'checking',
                 $answer === null => 'unknown',
                 $answer['premium'] === true => 'premium',
-                default => in_array($answer['status'], ['available', 'taken', 'unknown'], true) ? $answer['status'] : 'taken',
+                default => in_array($answer['status'], ['available', 'taken', 'unknown', CheckoutNameCheck::TRY_LATER], true) ? $answer['status'] : 'taken',
             };
             if ($status !== 'available' && $status !== 'checking') {
                 $blocked = true;

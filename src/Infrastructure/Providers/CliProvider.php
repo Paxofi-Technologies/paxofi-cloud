@@ -57,6 +57,7 @@ use PaxofiCloud\Integration\Email\BrevoEmailSender;
 use PaxofiCloud\Integration\Payments\Flutterwave\FlutterwaveClient;
 use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
 use PaxofiCloud\Integration\Provider\Http\ProviderEndpoint;
+use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
 use PaxofiCloud\Integration\Provider\Http\TlsReachability;
 use PaxofiCloud\Application\Monitoring\ServiceCheckWorker;
 use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
@@ -66,6 +67,7 @@ use PaxofiCloud\Application\Monitoring\NameServerChecks;
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Infrastructure\Extensions\MysqlExtensionSettingsStore;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
+use PaxofiCloud\Application\Domains\CheckoutNameCheck;
 use PaxofiCloud\Application\Domains\RegistrarCheckHealth;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
 use PaxofiCloud\Application\Domains\LookupHealth;
@@ -125,6 +127,7 @@ use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
+use PaxofiCloud\Application\Provisioning\Registration\FailoverRules;
 use PaxofiCloud\Application\Provisioning\Registration\RegistrarFailover;
 use PaxofiCloud\Application\Provisioning\Renewal\CircuitBreakingRenewer;
 use PaxofiCloud\Application\Provisioning\Renewal\DomainRenewHandler;
@@ -146,6 +149,7 @@ use PaxofiCloud\Infrastructure\Secrets\SealedTransferCodes;
 use PaxofiCloud\Integration\Registrar\DomainNameApi\DomainNameApiRegistrar;
 use PaxofiCloud\Integration\Registrar\Go54\Go54Registrar;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedCheckoutOutage;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedRegistrar;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
 use PaxofiCloud\Application\Registrar\DomainCostSync;
@@ -313,11 +317,11 @@ final readonly class CliProvider implements Provider
             $costStore = new MysqlDomainCostStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
             // Domain cost sync (THREAT-MODEL-DOMAIN-REGISTRAR.md, NC-9): built only when it runs, in the
             // provider worker, because it needs the KEK to open the registrar credential.
-            $domainNameApi = static function (MysqlProviderCredentialStore $credentials, RegistrarWriteGuard $guard) use ($calls, $appEnv): DomainNameApiClient {
+            $domainNameApi = static function (MysqlProviderCredentialStore $credentials, RegistrarWriteGuard $guard, int $totalTimeoutMs = 30_000) use ($calls, $appEnv): DomainNameApiClient {
                 $gateway = DomainNameApiEnvironment::fromSetting((string) getenv('DOMAINNAMEAPI_ENVIRONMENT'), $appEnv);
 
                 return new DomainNameApiClient(
-                    $calls->watch(new ProviderHttpClient([DomainNameApiClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: 30_000, maxResponseBytes: 1_048_576), [[DomainNameApiClient::endpoint($gateway), MonitoredService::DomainNameApi]]),
+                    $calls->watch(new ProviderHttpClient([DomainNameApiClient::endpoint($gateway)], connectTimeoutMs: 5_000, totalTimeoutMs: $totalTimeoutMs, maxResponseBytes: 1_048_576), [[DomainNameApiClient::endpoint($gateway), MonitoredService::DomainNameApi]]),
                     $credentials,
                     ProviderConnection::DomainNameApi->credentialId(ProviderConnection::environmentFor($appEnv)),
                     $gateway,
@@ -436,7 +440,7 @@ final readonly class CliProvider implements Provider
             // GO-16: each zone is checked by the registrar named in RoutedAvailabilityChecker::LOOKUP_VIA,
             // else by DomainNameAPI (today every zone, Nigerian ones included: go54 has no approved lookup).
             // go54's lookup stays wired but is asked only for zones the table gives it. Null while neither is connected. Worker only.
-            $availabilityChecker = static function () use ($calls, $c, $appEnv, $domainNameApi): ?AvailabilityChecker {
+            $availabilityChecker = static function (int $totalTimeoutMs = 30_000) use ($calls, $c, $appEnv, $domainNameApi): ?AvailabilityChecker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
                 $configured = (new MysqlProviderCredentialStatus($repository))->configured();
@@ -450,7 +454,7 @@ final readonly class CliProvider implements Provider
                 $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), Resolve::get($c, AuditTrail::class), Resolve::get($c, SwitchReader::class));
 
                 return new RoutedAvailabilityChecker(
-                    $hasDna ? $domainNameApi($credentials, $guard) : null,
+                    $hasDna ? $domainNameApi($credentials, $guard, $totalTimeoutMs) : null,
                     $hasGo54 ? [Go54Client::PROVIDER => new Go54Availability(new Go54Client(
                         // GO-14 (4): inside the 14-second job budget.
                         $calls->watch(new ProviderHttpClient([Go54Client::endpoint()], connectTimeoutMs: 3_000, totalTimeoutMs: 10_000, maxResponseBytes: 262_144), [[Go54Client::endpoint(), MonitoredService::Go54]]),
@@ -461,7 +465,69 @@ final readonly class CliProvider implements Provider
                     ))] : [],
                 );
             };
-            $registrarCheck = static function () use ($c, $availabilityChecker): RegistrarCheckWorker {
+            // CD-31: checkout's names, also while DomainNameAPI is down. Only connected registrars are backups. Worker only (PC-6).
+            $checkoutNameCheck = static function () use ($calls, $c, $appEnv, $costStore, $availabilityChecker): CheckoutNameCheck {
+                $connection = Resolve::get($c, Connection::class);
+                $repository = Resolve::get($c, Repository::class);
+                $redis = Resolve::get($c, RedisClient::class);
+                $audit = Resolve::get($c, AuditTrail::class);
+                $configured = (new MysqlProviderCredentialStatus($repository))->configured();
+                $environment = ProviderConnection::environmentFor($appEnv);
+                $connected = static fn (ProviderConnection $provider): bool => isset($configured[$provider->credentialId($environment)]);
+                $credentials = new MysqlProviderCredentialStore($connection, $repository, new SecretCipher(KeyRing::fromProcessEnvironment()));
+                $guard = new RegistrarWriteGuard(RegistrarWriteGuard::writesEnabled((string) getenv('REGISTRAR_WRITES'), $appEnv), $audit, Resolve::get($c, SwitchReader::class));
+                $http = static fn (ProviderEndpoint $endpoint, MonitoredService $service, int $maxBytes): ProviderTransport => $calls->watch(
+                    new ProviderHttpClient([$endpoint], connectTimeoutMs: 3_000, totalTimeoutMs: 5_000, maxResponseBytes: $maxBytes),
+                    [[$endpoint, $service]],
+                );
+                $backups = [];
+                if ($appEnv !== 'production') {
+                    $backups = array_fill_keys([NamecheapClient::PROVIDER, DynadotClient::PROVIDER, SpaceshipClient::PROVIDER], new SimulatedAvailability(null, $appEnv, false));
+                } else {
+                    if ($connected(ProviderConnection::Namecheap)) {
+                        $backups[NamecheapClient::PROVIDER] = new NamecheapAvailability(new NamecheapClient($http(NamecheapClient::endpoint(NamecheapEnvironment::Live), MonitoredService::Namecheap, 1_048_576), $credentials, ProviderConnection::Namecheap->credentialId($environment), NamecheapEnvironment::Live, $guard));
+                    }
+                    if ($connected(ProviderConnection::Dynadot)) {
+                        $backups[DynadotClient::PROVIDER] = new DynadotAvailability(new DynadotClient(
+                            $http(DynadotClient::endpoint(DynadotEnvironment::Live), MonitoredService::Dynadot, 1_048_576),
+                            $credentials,
+                            ProviderConnection::Dynadot->credentialId($environment),
+                            DynadotEnvironment::Live,
+                            $guard,
+                            static function (int $milliseconds): void {
+                                usleep($milliseconds * 1000);
+                            },
+                            DynadotSignature::requestId(...),
+                        ));
+                    }
+                    if ($connected(ProviderConnection::Spaceship)) {
+                        $backups[SpaceshipClient::PROVIDER] = new SpaceshipAvailability(new SpaceshipClient($http(SpaceshipClient::endpoint(), MonitoredService::Spaceship, SpaceshipClient::MAX_RESPONSE_BYTES), $credentials, ProviderConnection::Spaceship->credentialId($environment), $guard));
+                    }
+                }
+                // CD-31 (3b): Nigerian names only, and the real lookup on staging too; go54 refuses it until it enables the action (GO-15).
+                if ($connected(ProviderConnection::Go54)) {
+                    $backups[Go54Client::PROVIDER] = new Go54Availability(new Go54Client($http(Go54Client::endpoint(), MonitoredService::Go54, 262_144), $credentials, ProviderConnection::Go54->credentialId($environment), $guard, new SystemClock()));
+                }
+                // CD-31 (2): 8 s, not the 30 s of other calls, so a hung registrar leaves time for a backup.
+                $default = $availabilityChecker(8_000);
+                $circuit = new RegistrarCircuit($redis, $audit, Resolve::get($c, Logger::class), self::provisioningAlerts($c));
+
+                return new CheckoutNameCheck(
+                    $appEnv === 'production' ? $default : new SimulatedCheckoutOutage($default, $appEnv),
+                    $backups,
+                    CommerceProvider::extensionQuotes($c),
+                    new FailoverRules($circuit, $costStore, self::costEnvironments(), Resolve::get($c, FxRateStore::class), new SystemClock(), Resolve::get($c, OrderLevels::class)),
+                    $circuit,
+                    $redis,
+                    new SystemClock(),
+                    new SystemDnsProbe(),
+                    CommerceProvider::rdapAvailability($redis),
+                    self::whoisAvailability($c),
+                    new MysqlDomainSearchSettingsStore($connection, $repository),
+                    new RegistrarCheckHealth($redis),
+                );
+            };
+            $registrarCheck = static function () use ($c, $availabilityChecker, $checkoutNameCheck): RegistrarCheckWorker {
                 $connection = Resolve::get($c, Connection::class);
                 $repository = Resolve::get($c, Repository::class);
                 $redis = Resolve::get($c, RedisClient::class);
@@ -479,6 +545,7 @@ final readonly class CliProvider implements Provider
                     new MysqlDomainSearchSettingsStore($connection, $repository),
                     new LookupHealth($redis),
                     new RedisRateLimiter($redis),
+                    $checkoutNameCheck,
                 );
             };
             // Staff "Test a lookup" and the daily nic.<extension> self-test (DS-28, DS-31): every source, worker only.
@@ -506,14 +573,7 @@ final readonly class CliProvider implements Provider
                 new SystemClock(),
             );
             $registry->register(new PricesSyncCommand($syncFor, $console));
-            $costEnvironments = [
-                DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
-                NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
-                Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
-                // SP-10: the Spaceship price list has no sandbox.
-                SpaceshipClient::PROVIDER => SpaceshipClient::ENVIRONMENT,
-            ];
+            $costEnvironments = self::costEnvironments();
             $registry->register(new PricesStatusCommand($costStore, $console, $costEnvironments));
             // Domain registration (THREAT-MODEL-PROVISIONING.md §4.1). PV-16: outside production every
             // registrar that can register is simulated; production uses the real adapters behind DR-4.
@@ -932,6 +992,19 @@ final readonly class CliProvider implements Provider
 
             return $registry;
         });
+    }
+
+    /** @return non-empty-array<string, string> provider => cost snapshot environment */
+    private static function costEnvironments(): array
+    {
+        return [
+            DomainNameApiClient::PROVIDER => getenv('DOMAINNAMEAPI_ENVIRONMENT') === 'ote' ? 'ote' : 'live',
+            NamecheapClient::PROVIDER => getenv('NAMECHEAP_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+            DynadotClient::PROVIDER => getenv('DYNADOT_ENVIRONMENT') === 'sandbox' ? 'sandbox' : 'live',
+            Go54Client::PROVIDER => Go54Client::ENVIRONMENT,
+            // SP-10: the Spaceship price list has no sandbox.
+            SpaceshipClient::PROVIDER => SpaceshipClient::ENVIRONMENT,
+        ];
     }
 
     /** Port-43 WHOIS for the availability check (DS-15 to DS-19); provider worker only. */

@@ -7,6 +7,7 @@ namespace PaxofiCloud\Application\Domains;
 use Paxofi\Core\Contracts\RedisClient;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Extensions\ExtensionQuotes;
+use PaxofiCloud\Domain\Money\Currency;
 
 /**
  * The web side of the registrar availability check (THREAT-MODEL-DOMAIN-SEARCH.md
@@ -102,12 +103,13 @@ final readonly class RegistrarCheck
     /**
      * Queues names that checkout already validated from the cart (CD-23), in
      * jobs of at most MAX_DOMAINS. Checkout limits per account, so no IP limit here.
+     * The job says it is for checkout and names the currency, never a price (CD-31).
      *
      * @param list<string> $domains
      * @return list<string> job IDs
      * @throws DomainSearchRefused when the shared queue is full
      */
-    public function queueForCheckout(array $domains): array
+    public function queueForCheckout(array $domains, Currency $currency): array
     {
         if ($this->redis->length(self::QUEUE) >= self::MAX_QUEUE) {
             throw new DomainSearchRefused(DomainSearchRefused::TOO_MANY, 30);
@@ -115,7 +117,7 @@ final readonly class RegistrarCheck
         $ids = [];
         foreach (array_chunk(array_values(array_unique($domains)), self::MAX_DOMAINS) as $chunk) {
             $id = bin2hex(random_bytes(16));
-            $this->redis->setEx(self::jobKey($id), self::TTL_SECONDS, json_encode($chunk, JSON_THROW_ON_ERROR));
+            $this->redis->setEx(self::jobKey($id), self::TTL_SECONDS, json_encode(['checkout' => $chunk, 'currency' => $currency->value], JSON_THROW_ON_ERROR));
             $this->redis->setEx(self::resultKey($id), self::TTL_SECONDS, 'pending');
             $this->redis->pushLeft(self::QUEUE, $id);
             $ids[] = $id;

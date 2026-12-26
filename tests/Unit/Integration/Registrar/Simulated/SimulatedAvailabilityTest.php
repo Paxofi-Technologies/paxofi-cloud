@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
 use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Integration\Registrar\Simulated\SimulatedAvailability;
+use PaxofiCloud\Integration\Registrar\Simulated\SimulatedCheckoutOutage;
 use PHPUnit\Framework\TestCase;
 
 /** THREAT-MODEL-PROVISIONING.md PV-76, PV-T51. */
@@ -56,5 +57,25 @@ final class SimulatedAvailabilityTest extends TestCase
         self::assertSame('available', (new SimulatedAvailability(null, 'staging', false))->checkAvailability(['simulate-check-down-a.com'])['simulate-check-down-a.com']->status);
         $this->expectException(RegistrarUnavailable::class);
         (new SimulatedAvailability(null, 'staging'))->checkAvailability(['simulate-check-down-a.com']);
+    }
+
+    public function testTheCheckoutOutageFailsOnlyForItsOwnNames(): void
+    {
+        $outage = new SimulatedCheckoutOutage(new SimulatedAvailability(null, 'staging', false), 'staging');
+        self::assertSame('available', $outage->checkAvailability(['example.com'])['example.com']->status);
+        try {
+            $outage->checkAvailability(['example.com', 'simulate-check-down-a.com']);
+            self::fail('expected an outage');
+        } catch (RegistrarUnavailable $e) {
+            self::assertSame('transport', $e->reason);
+        }
+        try {
+            (new SimulatedCheckoutOutage(null, 'staging'))->checkAvailability(['example.com']);
+            self::fail('expected a refusal without a connected registrar');
+        } catch (RegistrarUnavailable $e) {
+            self::assertSame('credential_missing', $e->reason);
+        }
+        $this->expectException(\LogicException::class);
+        new SimulatedCheckoutOutage(null, 'production');
     }
 }

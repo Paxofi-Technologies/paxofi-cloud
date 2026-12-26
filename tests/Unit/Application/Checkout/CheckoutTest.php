@@ -135,7 +135,8 @@ final class CheckoutTest extends TestCase
     private function registrarAnswers(array $answers): void
     {
         while (($id = $this->redis->popRight(RegistrarCheck::QUEUE)) !== null) {
-            $names = json_decode((string) $this->redis->get(RegistrarCheck::jobKey($id)), true);
+            $job = json_decode((string) $this->redis->get(RegistrarCheck::jobKey($id)), true);
+            $names = is_array($job) ? ($job['checkout'] ?? null) : null;
             $results = [];
             foreach (is_array($names) ? array_filter($names, 'is_string') : [] as $name) {
                 $answer = $answers[$name] ?? ['unknown'];
@@ -181,13 +182,13 @@ final class CheckoutTest extends TestCase
 
     public function testTakenUnknownAndPremiumNamesBlockTheOrder(): void
     {
-        $this->cart(self::ALICE, 'taken-test.com', 'unsure-test.com', 'premium-test.com', 'free-test.com');
+        $this->cart(self::ALICE, 'taken-test.com', 'unsure-test.com', 'premium-test.com', 'free-test.com', 'later-test.com');
         $id = $this->checkout()->startReview(self::ALICE, 'NG');
-        $this->registrarAnswers(['taken-test.com' => ['taken'], 'premium-test.com' => ['available', true], 'free-test.com' => ['available']]);
+        $this->registrarAnswers(['later-test.com' => ['try_later'], 'taken-test.com' => ['taken'], 'premium-test.com' => ['available', true], 'free-test.com' => ['available']]);
 
         $review = $this->checkout()->review(self::ALICE, $id);
         self::assertTrue($review['blocked']);
-        self::assertSame(['taken', 'unknown', 'premium', 'available'], array_column($review['lines'], 'status'));
+        self::assertSame(['taken', 'unknown', 'premium', 'available', 'try_later'], array_column($review['lines'], 'status'));
         self::assertSame(1_650_000, $review['subtotal'], 'only available lines count');
 
         $this->expectExceptionObject(new CheckoutRefused(CheckoutRefused::REVIEW_BLOCKED));
