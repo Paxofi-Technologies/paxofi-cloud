@@ -11,6 +11,8 @@ use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationRefused;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationCanceller;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitationResender;
 use PaxofiCloud\Application\Staff\Passkeys\StaffInvitations;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInResetByAdmin;
+use PaxofiCloud\Application\Staff\Setup\StaffSignInResetRefused;
 use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Application\Staff\StaffRoleChangeRefused;
 use PaxofiCloud\Application\Staff\StaffRoleChanges;
@@ -21,22 +23,24 @@ use PaxofiCloud\Http\ProblemDetails;
 use PaxofiCloud\Http\RequestClient;
 use PaxofiCloud\Http\RequestId;
 
-/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend or cancel an invitation, grant, approve, revoke. */
+/** Staff management for staff managers (ACC-005, SEC-017, D-11): list, invite, resend or cancel an invitation, grant, approve, revoke, reset a sign-in. */
 final readonly class AdminStaffController
 {
-    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoleChanges $roles, private StaffInvitationResender $resender, private StaffInvitationCanceller $canceller)
+    public function __construct(private StaffDirectory $directory, private StaffInvitations $invitations, private StaffRoleChanges $roles, private StaffInvitationResender $resender, private StaffInvitationCanceller $canceller, private StaffSignInResetByAdmin $signInReset)
     {
     }
 
     public function list(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return AdminJson::ok([
-            'staff' => array_map(static fn (array $m): array => [
+            'staff' => array_map(fn (array $m): array => [
                 'id' => $m['id'],
                 'full_name' => $m['full_name'],
                 'email' => $m['email'],
                 'status' => $m['status'],
                 'roles' => array_map(static fn (StaffRole $r): string => $r->value, $m['roles']),
+                // §6.36: admins and the member themselves are never offered it.
+                'sign_in_resettable' => $m['status'] === 'active' && $m['id'] !== $context->staffId() && StaffSignInResetByAdmin::allowed($this->directory, $m['id']),
             ], $this->directory->members()),
             'role_catalogue' => StaffRoleChanges::catalogue(),
             'pending_grants' => array_map(static fn (array $g): array => [
@@ -99,6 +103,30 @@ final readonly class AdminStaffController
         }
 
         return AdminJson::ok(['status' => $done]);
+    }
+
+    /** §6.36: password, authenticator, codes and passkeys removed; a setup link goes to the member's stored address. */
+    public function resetSignIn(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        $data = JsonBody::object($request);
+        $staffId = $data === null ? null : AdminJson::string($data, 'staff_id', 64);
+        $code = $data === null ? null : AdminJson::string($data, 'code', 64);
+        if ($staffId === null || $code === null) {
+            return ProblemDetails::response(422, 'validation_failed', RequestId::of($request));
+        }
+        try {
+            $this->signInReset->reset($context->staffId(), $staffId, $code, RequestClient::of($request));
+        } catch (StaffSignInResetRefused $e) {
+            return match ($e->reason) {
+                StaffSignInResetByAdmin::THROTTLED => ProblemDetails::response(429, $e->reason, RequestId::of($request), headers: ['retry-after' => (string) max(1, $e->retryAfter)]),
+                StaffSignInResetByAdmin::STEP_UP => ProblemDetails::response(401, $e->reason, RequestId::of($request)),
+                default => ProblemDetails::response(409, $e->reason, RequestId::of($request)),
+            };
+        } catch (StaffPermissionDenied) {
+            return ProblemDetails::response(403, 'permission_denied', RequestId::of($request));
+        }
+
+        return AdminJson::ok(['status' => 'reset']);
     }
 
     public function grant(HttpRequest $request, AdminContext $context): HttpResponse

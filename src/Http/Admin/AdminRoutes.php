@@ -131,6 +131,8 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/staff/roles/approve', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->approve($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/roles/revoke', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->revoke($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/staff/sessions/end', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->endForMember($r, $c)),
+            // §6.36: back to set up, for a member who lost their phone; never for admins.
+            new AdminRoute('POST', '/admin-api/v1/staff/sign-in/reset', $manage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $staff()->resetSignIn($r, $c)),
 
             // Provider connections: status out, secrets in, never back out (PC-2, PC-3).
             new AdminRoute('GET', '/admin-api/v1/provider-connections', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $providers()->list($r, $c)),
