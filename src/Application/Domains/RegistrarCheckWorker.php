@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Extensions\ExtensionPrices;
 use PaxofiCloud\Application\Registrar\RegistrarUnavailable;
+use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Registrar\AvailabilityAnswer;
 use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldName;
@@ -31,8 +32,8 @@ use PaxofiCloud\Domain\Registrar\TldName;
  * Staff may limit an extension to one source (DS-14); DNS still runs for
  * every name because it can only ever say taken.
  * Each job has a 14 s budget (the page waits 20 s) and a run stops taking
- * jobs after 15 s, so other worker tasks never wait long. Checkout confirms
- * a chosen idea with the registrar like any other name.
+ * jobs after 15 s, so other worker tasks never wait long. Checkout jobs have
+ * their own, stricter rules: CheckoutNameCheck (commerce CD-31).
  * A premium name with a price gets our selling price from the same markup,
  * rounding and floor as everything else. Any failure answers `unknown`,
  * never available. Names are not logged.
@@ -54,7 +55,10 @@ final readonly class RegistrarCheckWorker
     public const int IDEA_BATCHES_PER_HOUR = 300;
     public const string IDEA_LIMIT_KEY = 'regcheck:ideas:hour';
 
-    /** @param \Closure(): ?AvailabilityChecker $checker null while the registrar is not connected */
+    /**
+     * @param \Closure(): ?AvailabilityChecker $checker null while the registrar is not connected
+     * @param (\Closure(): CheckoutNameCheck)|null $checkout answers checkout jobs (CD-31); without it they are unknown
+     */
     public function __construct(
         private RedisClient $redis,
         private \Closure $checker,
@@ -68,6 +72,7 @@ final readonly class RegistrarCheckWorker
         private ?DomainSearchSettingsStore $lookups = null,
         private ?LookupHealth $lookupHealth = null,
         private ?RateLimiter $ideaLimiter = null,
+        private ?\Closure $checkout = null,
     ) {
     }
 
@@ -77,6 +82,7 @@ final readonly class RegistrarCheckWorker
         $handled = 0;
         $checker = null;
         $loaded = false;
+        $checkout = null;
         $runDeadline = hrtime(true) + self::RUN_BUDGET_MS * 1_000_000;
         while ($handled < self::MAX_JOBS_PER_RUN && hrtime(true) < $runDeadline) {
             $id = $this->redis->popRight(RegistrarCheck::QUEUE);
@@ -88,6 +94,17 @@ final readonly class RegistrarCheckWorker
             }
             $raw = $this->redis->get(RegistrarCheck::jobKey($id));
             $this->redis->delete(RegistrarCheck::jobKey($id));
+            $order = self::decodeCheckout($raw);
+            if ($order !== null) {
+                $checkout ??= $this->checkout === null ? null : ($this->checkout)();
+                $rows = [];
+                foreach ($checkout?->check($order[0], $order[1]) ?? array_fill_keys($order[0], ['status' => 'unknown', 'premium' => false]) as $domain => $answer) {
+                    $rows[] = ['domain' => (string) $domain, 'status' => $answer['status'], 'premium' => $answer['premium'], 'register' => null];
+                }
+                $this->redis->setEx(RegistrarCheck::resultKey($id), RegistrarCheck::TTL_SECONDS, json_encode($rows, JSON_THROW_ON_ERROR));
+                $handled++;
+                continue;
+            }
             [$domains, $ideas] = self::decodeJob($raw);
             if ($domains === []) {
                 continue;
@@ -245,16 +262,31 @@ final readonly class RegistrarCheckWorker
     }
 
     /**
-     * A job is {"domains": [...], "ideas": [...]}, or a plain list from checkout (CD-23).
+     * CD-31: a checkout job is {"checkout": [...], "currency": "NGN"}; null for any other job.
+     *
+     * @return array{0: list<string>, 1: Currency}|null
+     */
+    private static function decodeCheckout(?string $raw): ?array
+    {
+        $job = is_string($raw) ? json_decode($raw, true) : null;
+        $names = is_array($job) ? ($job['checkout'] ?? null) : null;
+        $currency = is_array($job) && is_string($job['currency'] ?? null) ? Currency::tryFrom($job['currency']) : null;
+        if (!is_array($names) || $currency === null || count($names) > RegistrarCheck::MAX_DOMAINS) {
+            return null;
+        }
+        $names = array_values(array_filter($names, 'is_string'));
+
+        return $names === [] ? null : [$names, $currency];
+    }
+
+    /**
+     * A job is {"domains": [...], "ideas": [...]}.
      *
      * @return array{0: list<string>, 1: list<string>} empty names when the job is malformed
      */
     private static function decodeJob(?string $raw): array
     {
         $job = is_string($raw) ? json_decode($raw, true) : null;
-        if (is_array($job) && array_is_list($job)) {
-            $job = ['domains' => $job, 'ideas' => []];
-        }
         $domains = is_array($job) ? ($job['domains'] ?? null) : null;
         $ideas = is_array($job) ? ($job['ideas'] ?? []) : null;
         if (!is_array($domains) || !array_is_list($domains) || $domains === [] || count($domains) > RegistrarCheck::MAX_DOMAINS

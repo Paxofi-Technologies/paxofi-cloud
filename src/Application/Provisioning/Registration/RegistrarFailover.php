@@ -15,9 +15,7 @@ use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
 use PaxofiCloud\Application\Extensions\RegistrarChoice;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
-use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
-use PaxofiCloud\Domain\Registrar\CostAmount;
 
 /**
  * Moves a paid registration away from a registrar that is down
@@ -75,36 +73,21 @@ final readonly class RegistrarFailover
         if (RegistrarChoice::onlyRegistrar($tld) !== null) {
             return null;
         }
-        $rates = $this->rates->latestAccepted();
-        if ($rates === null) {
-            return null;
-        }
         $now = $this->clock->now();
+        $rules = new FailoverRules($this->circuit, $this->costs, $this->costEnvironments, $this->rates, $this->clock, $this->levels);
         $left = [...$this->store->failedOverFrom($line->orderId, $line->lineNo), $line->registrar];
         foreach (RegistrarChoice::RANKING as $candidate) {
             $adapter = $registrars[$candidate] ?? null;
             if (
                 $adapter === null
                 || in_array($candidate, $left, true)
-                || !RegistrarChoice::canRegister($candidate)
-                || !$this->levels->level($candidate, $tld)->takesFailover()
                 || $adapter->simulated() !== $current->simulated()
-                || ($line->privacy === WhoisPrivacy::Private && !in_array($candidate, WhoisPrivacy::FREE_PRIVACY, true))
-                || $circuit->state($candidate) !== CircuitState::Closed
                 || $nameCheck($candidate) !== CircuitState::Closed
             ) {
                 continue;
             }
-            $cost = $this->cost($candidate, $tld, $now);
-            if ($cost === null) {
-                continue;
-            }
-            try {
-                $converted = Decimal::ceilToInt($rates->rates->convert($cost->minor, $cost->currency, $line->currency));
-            } catch (\Throwable) {
-                continue;
-            }
-            if ($converted > $line->priceMinor) {
+            $converted = $rules->costAt($candidate, $tld, $line->privacy === WhoisPrivacy::Private, $line->currency, $line->priceMinor);
+            if ($converted === null) {
                 continue;
             }
             if (!$this->store->recordFailover($line->orderId, $line->lineNo, $line->registrar, $candidate, $converted, $now)) {
@@ -128,16 +111,5 @@ final readonly class RegistrarFailover
         }
 
         return null;
-    }
-
-    /** DX-2: the register cost from an accepted snapshot under 72 hours old, or null. */
-    private function cost(string $registrar, string $tld, \DateTimeImmutable $now): ?CostAmount
-    {
-        $snapshot = $this->costs->latestSnapshot($registrar, $this->costEnvironments[$registrar] ?? 'live', true);
-        if ($snapshot === null || $snapshot->fetchedAt <= $now->modify('-' . RegistrarChoice::HEALTHY_HOURS . ' hours')) {
-            return null;
-        }
-
-        return ($this->costs->items($snapshot->id)[$tld] ?? null)?->register;
     }
 }

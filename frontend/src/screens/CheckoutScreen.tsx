@@ -23,6 +23,7 @@ const STATUS: Record<LineStatus, { tone: Tone; label: string; note?: string }> =
   available: { tone: 'success', label: 'Available' },
   taken: { tone: 'danger', label: 'Taken', note: 'Someone registered this name. Remove it to continue.' },
   unknown: { tone: 'warning', label: "Couldn't confirm", note: "The registry didn't answer. Remove it or try again in a few minutes." },
+  try_later: { tone: 'warning', label: 'Temporarily unavailable', note: "We can't register this name right now. Remove it, or try again later." },
   premium: { tone: 'warning', label: 'Premium', note: 'Premium names are not sold yet. Remove it to continue.' },
   not_for_sale: { tone: 'neutral', label: 'Not for sale', note: "We don't sell this extension right now. Remove it to continue." },
 };

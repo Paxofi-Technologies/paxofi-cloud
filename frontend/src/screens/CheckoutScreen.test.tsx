@@ -75,6 +75,15 @@ describe('CheckoutScreen (CRT-003, CRT-005, CMP-010)', () => {
     expect(screen.queryByRole('button', { name: /Place order/ })).toBeNull();
   });
 
+  it('says when a name cannot be registered for now, and takes no order', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(json(201, review('ready', [{ ...LINE, status: 'try_later' }], { blocked: true })))) as unknown as typeof fetch;
+    render(<CheckoutScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onBack={vi.fn()} onBilling={vi.fn()} />);
+
+    expect(await screen.findByText('Temporarily unavailable')).toBeInTheDocument();
+    expect(screen.getByText("We can't register this name right now. Remove it, or try again later.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Place order/ })).toBeNull();
+  });
+
   it('sends people without billing details to the billing page', async () => {
     const user = userEvent.setup();
     const onBilling = vi.fn();

@@ -2,7 +2,7 @@ import { describeWait, postJson } from './api';
 import type { Currency } from './money';
 
 /** Checkout and orders (THREAT-MODEL-COMMERCE.md CD-23…CD-26). Only server figures are shown; nothing here sends a price. */
-export type LineStatus = 'checking' | 'available' | 'taken' | 'unknown' | 'premium' | 'not_for_sale';
+export type LineStatus = 'checking' | 'available' | 'taken' | 'unknown' | 'premium' | 'try_later' | 'not_for_sale';
 
 export interface ReviewLine {
   domain: string;
@@ -64,7 +64,7 @@ export interface Order {
 export type ReviewResult = { kind: 'ok'; review: Review } | { kind: 'error'; code: string; message: string };
 export type PlaceResult = { kind: 'ok'; orderId: string; orderNumber: string; invoiceNumber: string } | { kind: 'error'; code: string; message: string };
 
-const STATUSES: readonly LineStatus[] = ['checking', 'available', 'taken', 'unknown', 'premium', 'not_for_sale'];
+const STATUSES: readonly LineStatus[] = ['checking', 'available', 'taken', 'unknown', 'premium', 'try_later', 'not_for_sale'];
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
