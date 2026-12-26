@@ -18,7 +18,7 @@ final readonly class SimulatedHostingServers implements HostingServerReader
 {
     public const string DOWN = 'simulate-down';
     public const string FULL = 'simulate-full';
-    public const array PACKAGES = ['paxofi_starter', 'paxofi_business', 'paxofi_pro'];
+    public const array PACKAGES = ['cloud_start', 'cloud_grow', 'cloud_business', 'cloud_max', 'paxofi_starter', 'paxofi_business', 'paxofi_pro'];
 
     /** @param (\Closure(HostingServer): int)|null $accounts how many simulated accounts are on the server */
     public function __construct(string $appEnv, private ?\Closure $accounts = null)

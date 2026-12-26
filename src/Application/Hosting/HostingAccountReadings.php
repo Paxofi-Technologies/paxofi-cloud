@@ -70,6 +70,16 @@ final readonly class HostingAccountReadings
                 $code = HostingServerUnreadable::BAD_ANSWER;
             }
         }
+        $new = self::age($due->activatedAt, $now) < self::SETTLING_SECONDS;
+        $mail = $last?->mail;
+        // HO-79: with each new usage; a new account's key is asked for again until the server has made one.
+        if ($server !== null && $code === null && $usage !== null && ($readAt === $now || ($new && $mail?->key === null))) {
+            try {
+                $mail = $this->accounts->mail($server, $due->userName, $due->domain);
+            } catch (HostingServerPaused|HostingServerUnreadable) {
+                // What was read before stays; the usage is good without it.
+            }
+        }
         [$dns, $dnsAt, $certificate, $certificateAt, $askedAt] = [$last?->dns, $last?->dnsCheckedAt, $last?->certificate, $last?->certificateCheckedAt, $last?->certificateAskedAt];
         $found = $usage === null ? null : $this->probe->addresses($due->domain);
         if ($usage !== null && $found !== null) {
@@ -87,7 +97,7 @@ final readonly class HostingAccountReadings
             }
         }
         $ready = $dns === SiteDns::Here && $certificate?->state === SiteCertificate::VALID;
-        $soon = $code !== null || (!$ready && self::age($due->activatedAt, $now) < self::SETTLING_SECONDS);
+        $soon = $code !== null || ($new && (!$ready || $mail?->key === null));
 
         return new HostingReading(
             $now->modify('+' . ($soon ? self::SOON_SECONDS : self::EVERY_SECONDS) . ' seconds'),
@@ -100,6 +110,7 @@ final readonly class HostingAccountReadings
             $certificate,
             $certificateAt,
             $askedAt,
+            $mail,
         );
     }
 

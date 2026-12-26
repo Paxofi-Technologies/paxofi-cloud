@@ -12,6 +12,7 @@ use PaxofiCloud\Application\Domains\Dns\DomainDns;
 use PaxofiCloud\Application\Domains\Dns\DomainDnsRefused;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
@@ -410,7 +411,7 @@ final class DomainDnsTest extends TestCase
         self::assertSame([['example.com', '09:02']], $this->hosting->soon);
         $event = $this->audit->events[0];
         self::assertSame(AuditEventType::DOMAIN_DNS_HOSTING_SET_UP, $event->type);
-        self::assertSame(['actor' => self::ME, 'domain' => self::DOMAIN, 'mail' => true, 'added' => 3, 'removed' => 0, 'changes' => 3], $event->details);
+        self::assertSame(['actor' => self::ME, 'domain' => self::DOMAIN, 'mail' => true, 'added' => 3, 'changed' => 0, 'removed' => 0, 'changes' => 3], $event->details);
         $again = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
         self::assertSame([true, true, false], [$again['up_to_date'], $again['mail'], $again['mail_elsewhere']]);
     }
@@ -442,6 +443,49 @@ final class DomainDnsTest extends TestCase
         $this->point(['plan' => $mail['plan'], 'replace' => true]);
         self::assertContains('@ MX 0 example.com', $this->lines());
         self::assertNotContains('@ MX 1 smtp.google.com', $this->lines());
+    }
+
+    private const string KEY = 'v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA;';
+
+    /** HO-79: a sender rule and a signing key come with the email, and only with it. */
+    public function testTheEmailRecordsComeWithTheEmail(): void
+    {
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        $this->hosting->mail = new HostedMail('203.0.113.25', self::KEY);
+        $site = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN, 'mail' => false]);
+        self::assertIsArray($site['added']);
+        self::assertSame([['name' => '@', 'type' => 'A', 'ttl' => 3600, 'value' => '203.0.113.10'], ['name' => 'www', 'type' => 'A', 'ttl' => 3600, 'value' => '203.0.113.10']], $site['added']);
+        $preview = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        $this->point(['plan' => $preview['plan']]);
+        self::assertSame(['@ A 203.0.113.10', '@ MX 0 example.com', '@ TXT v=spf1 ip4:203.0.113.25 ~all', 'default._domainkey TXT ' . self::KEY, 'www A 203.0.113.10'], $this->lines());
+        self::assertTrue($this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN])['up_to_date']);
+
+        // The server makes a new key: the old one goes only with a tick.
+        $this->hosting->mail = new HostedMail('203.0.113.25', str_replace('AAAA;', 'BBBB;', self::KEY));
+        $again = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        self::assertSame(DomainDnsRefused::CONFIRM_REMOVAL, self::refusal(fn () => $this->point(['plan' => $again['plan']]))->reason);
+        $this->point(['plan' => $again['plan'], 'replace' => true]);
+        self::assertContains('default._domainkey TXT ' . str_replace('AAAA;', 'BBBB;', self::KEY), $this->lines());
+        self::assertNotContains('default._domainkey TXT ' . self::KEY, $this->lines());
+    }
+
+    /** HO-79, PV-370: the customer's other senders stay, and two rules are theirs to sort out. */
+    public function testTheSenderRuleIsExtendedAndTwoRulesDoNotStopTheWebsite(): void
+    {
+        $this->hosting->addresses[self::ACCOUNT . ':example.com'] = '203.0.113.10';
+        $this->hosting->mail = new HostedMail('203.0.113.25', null);
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 include:shop.example -all']);
+        $preview = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        $this->point(['plan' => $preview['plan']]);
+        self::assertContains('@ TXT v=spf1 include:shop.example ip4:203.0.113.25 -all', $this->lines());
+        self::assertSame(1, $this->audit->events[count($this->audit->events) - 1]->details['changed'] ?? null);
+
+        $this->store->records = [];
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 a ~all']);
+        $this->add(['type' => 'TXT', 'value' => 'v=spf1 mx ~all']);
+        $site = $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN]);
+        self::assertSame([false, false, null], [$site['mail'], $site['mail_elsewhere'], $site['changed']]);
+        self::assertSame(DomainDnsRefused::SPF_MULTIPLE, self::refusal(fn () => $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::DOMAIN, 'mail' => true]))->reason);
     }
 
     /** HO-38: www that follows the domain is left alone. */

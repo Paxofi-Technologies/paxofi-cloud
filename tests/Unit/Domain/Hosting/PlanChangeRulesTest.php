@@ -41,12 +41,14 @@ final class PlanChangeRulesTest extends TestCase
 
     public function testALimitIsReachedOnlyAboveIt(): void
     {
-        $usage = new HostingUsage(100, null, 200, null, 3, 2, '203.0.113.10');
+        $usage = new HostingUsage(100, null, 200, null, 3, 2, '203.0.113.10', 1);
         $answers = [];
-        foreach ([[100, 200, 3, 2], [99, 200, 3, 2], [100, 199, 3, 2], [100, 200, 2, 2], [100, 200, 3, 1], [null, null, null, null], [0, 0, 0, 0]] as $limits) {
+        foreach ([[100, 200, 3, 2, 1], [99, 200, 3, 2, 1], [100, 199, 3, 2, 1], [100, 200, 2, 2, 1], [100, 200, 3, 1, 1], [100, 200, 3, 2, 0], [null, null, null, null, null], [0, 0, 0, 0, 0]] as $limits) {
             $answers[] = (new PackageLimits(...$limits))->exceededBy($usage);
         }
-        self::assertSame([null, 'over_disk', 'over_traffic', 'over_mailboxes', 'over_databases', null, 'over_disk'], $answers);
+        self::assertSame([null, 'over_disk', 'over_traffic', 'over_mailboxes', 'over_databases', 'over_websites', null, 'over_disk'], $answers);
+        $uncounted = new HostingUsage(100, null, 200, null, 3, 2, '203.0.113.10');
+        self::assertSame(['over_websites', null], [(new PackageLimits(null, null, null, null, 24))->exceededBy($uncounted), (new PackageLimits(null, null, null, null, null))->exceededBy($uncounted)], 'not counted is not the same as none');
     }
 
     /** HO-42: newest payment first, each with its own VAT, never above what it has left. */

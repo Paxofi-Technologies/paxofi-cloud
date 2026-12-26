@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\HostingAccounts;
 use PaxofiCloud\Application\Contracts\HostingServerPaused;
 use PaxofiCloud\Application\Contracts\HostingServerUnreadable;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
@@ -54,6 +55,11 @@ final readonly class CircuitBreakingHostingAccounts implements HostingAccounts
     public function usage(HostingServer $server, string $userName): HostingUsage
     {
         return $this->call($server, fn (): HostingUsage => $this->accounts->usage($server, $userName));
+    }
+
+    public function mail(HostingServer $server, string $userName, string $domain): HostedMail
+    {
+        return $this->call($server, fn (): HostedMail => $this->accounts->mail($server, $userName, $domain));
     }
 
     public function packageLimits(HostingServer $server, string $package): PackageLimits

@@ -148,13 +148,16 @@ final class WhmHostingTest extends TestCase
         self::assertSame(HostingServerUnreadable::UNREACHABLE, $this->reason(fn () => $this->accounts->userNameIsFree($this->server(), self::USER)));
     }
 
-    public function testUsageIsPutTogetherFromThreeAnswers(): void
+    public function testUsageIsPutTogetherFromFourAnswers(): void
     {
         $this->answer('listaccts', ['acct' => [self::account()]]);
         $this->answer('showbw', ['acct' => [['user' => self::USER, 'totalbytes' => 1_048_577, 'limit' => 53_687_091_200]]], ['api.version' => 1, 'searchtype' => 'user', 'search' => '^' . self::USER . '$']);
         $this->answer('uapi_cpanel', self::stats('3', '1'), ['api.version' => 1, 'cpanel.user' => self::USER, 'cpanel.module' => 'StatsBar', 'cpanel.function' => 'get_stats', 'display' => 'emailaccounts|mysqldatabases']);
 
+        $this->answer('uapi_cpanel', self::domains(['two.example.ng', 'three.example.ng']), ['api.version' => 1, 'cpanel.user' => self::USER, 'cpanel.module' => 'DomainInfo', 'cpanel.function' => 'list_domains', 'hide_temporary_domains' => 0]);
+
         $usage = $this->accounts->usage($this->server(), self::USER);
+        self::assertSame(2, $usage->extraDomains);
         self::assertSame([14, 10240, 2, 51200, 3, 1, '8.8.8.8'], [$usage->diskMb, $usage->diskLimitMb, $usage->bandwidthMb, $usage->bandwidthLimitMb, $usage->mailboxes, $usage->databases, $usage->address]);
     }
 
@@ -163,6 +166,7 @@ final class WhmHostingTest extends TestCase
         $this->answer('listaccts', ['acct' => [['disklimit' => 'unlimited', 'diskused' => '0M'] + self::account()]]);
         $this->answer('showbw', ['acct' => []]);
         $this->answer('uapi_cpanel', self::stats('0', '0'));
+        $this->answer('uapi_cpanel', self::domains([]));
 
         $usage = $this->accounts->usage($this->server(), self::USER);
         self::assertSame([0, null, 0, null], [$usage->diskMb, $usage->diskLimitMb, $usage->bandwidthMb, $usage->bandwidthLimitMb]);
@@ -185,20 +189,95 @@ final class WhmHostingTest extends TestCase
         $this->answer('listaccts', ['acct' => [$bad + self::account()]]);
         $this->answer('showbw', ['acct' => []]);
         $this->answer('uapi_cpanel', self::stats('0', '0'));
+        $this->answer('uapi_cpanel', self::domains([]));
         self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->accounts->usage($this->server(), self::USER)));
+    }
+
+    /** HO-80: cPanel can answer this call with blanks and no error, which must not count as "no extra websites". */
+    public function testBlankDomainsAreNotReadAsNone(): void
+    {
+        foreach ([['addon_domains' => [], 'main_domain' => null], ['addon_domains' => [], 'main_domain' => 'other.example.ng'], ['main_domain' => 'shop.example.ng']] as $blank) {
+            $this->answer('listaccts', ['acct' => [self::account()]]);
+            $this->answer('showbw', ['acct' => []]);
+            $this->answer('uapi_cpanel', self::stats('0', '0'));
+            $this->answer('uapi_cpanel', ['uapi' => ['status' => 1, 'data' => $blank]]);
+            self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->accounts->usage($this->server(), self::USER)));
+        }
+    }
+
+    private const string KEY = 'v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA;';
+
+    /**
+     * @param array<string, mixed> $spf
+     * @param array<string, mixed> $dkim
+     */
+    private function mailAnswers(array $spf = [], array $dkim = []): void
+    {
+        $rows = [['domain' => 'shop.example.ng', 'ip_version' => 6, 'expected' => 'ip6:2001:db8:0:0:0:0:0:1'], $spf + ['domain' => 'shop.example.ng', 'ip_version' => 4, 'expected' => 'ip4:8.8.4.4', 'state' => 'MISSING']];
+        $this->answer('uapi_cpanel', ['uapi' => ['status' => 1, 'data' => $rows]], ['api.version' => 1, 'cpanel.user' => self::USER, 'cpanel.module' => 'EmailAuth', 'cpanel.function' => 'validate_current_spfs', 'domain' => 'shop.example.ng']);
+        $this->answer('uapi_cpanel', ['uapi' => ['status' => 1, 'data' => [$dkim + ['domain' => 'default._domainkey.shop.example.ng', 'state' => 'MISSING', 'expected' => self::KEY]]]], ['api.version' => 1, 'cpanel.user' => self::USER, 'cpanel.module' => 'EmailAuth', 'cpanel.function' => 'validate_current_dkims', 'domain' => 'shop.example.ng']);
+    }
+
+    /** HO-79. */
+    public function testTheEmailRecordsComeFromTheServer(): void
+    {
+        $this->mailAnswers();
+        $this->mailAnswers(dkim: ['state' => 'NOPUB', 'expected' => '']);
+        $mail = $this->accounts->mail($this->server(), self::USER, 'shop.example.ng');
+        self::assertSame(['8.8.4.4', self::KEY], [$mail->sender, $mail->key]);
+        self::assertNull($this->accounts->mail($this->server(), self::USER, 'shop.example.ng')->key);
+        $this->transport->assertScriptConsumed();
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>}> */
+    public static function badMail(): iterable
+    {
+        yield 'another domain sends' => [['domain' => 'other.example.ng'], []];
+        yield 'more than an address' => [['expected' => 'ip4:8.8.4.4 include:evil.test'], []];
+        yield 'a private address' => [['expected' => 'ip4:10.0.0.5'], []];
+        yield 'another domain signs' => [[], ['domain' => 'default._domainkey.other.example.ng']];
+        yield 'not a key' => [[], ['expected' => 'v=spf1 +all']];
+        yield 'no key and no reason' => [[], ['expected' => null]];
+    }
+
+    /**
+     * H-37.
+     *
+     * @param array<string, mixed> $spf
+     * @param array<string, mixed> $dkim
+     */
+    #[DataProvider('badMail')]
+    public function testEmailRecordsOutsideTheDocumentedFormAreRefused(array $spf, array $dkim): void
+    {
+        $this->mailAnswers($spf, $dkim);
+        self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->accounts->mail($this->server(), self::USER, 'shop.example.ng')));
+    }
+
+    /** H-37: the same cPanel module hands out private keys. */
+    public function testOnlyTheListedCpanelCallsAreSent(): void
+    {
+        $client = new WhmClient(fn (): FakeProviderTransport => $this->transport, static fn (): ?ProviderCredential => null, 'example.com');
+        foreach (['EmailAuth' => 'fetch_dkim_private_keys', 'Email' => 'add_pop', '' => ''] as $module => $function) {
+            try {
+                $client->call($this->server(), 'uapi_cpanel', ['cpanel.user' => self::USER, 'cpanel.module' => $module, 'cpanel.function' => $function]);
+                self::fail($function . ' was let through');
+            } catch (\LogicException) {
+                self::assertSame([], $this->transport->sent);
+            }
+        }
     }
 
     public function testPackageLimitsComeFromTheServer(): void
     {
         $packages = ['pkg' => [
             ['name' => 'other', 'QUOTA' => 'unlimited'],
-            ['name' => 'cloud_start', 'QUOTA' => '10240', 'BWLIMIT' => 51200, 'MAXPOP' => '10', 'MAXSQL' => 'unlimited'],
+            ['name' => 'cloud_start', 'QUOTA' => '10240', 'BWLIMIT' => 51200, 'MAXPOP' => '10', 'MAXSQL' => 'unlimited', 'MAXADDON' => '0'],
         ]];
         $this->answer('listpkgs', $packages, ['api.version' => 1, 'want' => 'creatable']);
         $this->answer('listpkgs', $packages);
 
         $limits = $this->accounts->packageLimits($this->server(), 'cloud_start');
-        self::assertSame([10240, 51200, 10, null], [$limits->diskMb, $limits->bandwidthMb, $limits->mailboxes, $limits->databases]);
+        self::assertSame([10240, 51200, 10, null, 0], [$limits->diskMb, $limits->bandwidthMb, $limits->mailboxes, $limits->databases, $limits->extraDomains]);
         self::assertSame(HostingServerUnreadable::REFUSED, $this->reason(fn () => $this->accounts->packageLimits($this->server(), 'missing')));
     }
 
@@ -315,6 +394,15 @@ final class WhmHostingTest extends TestCase
     private static function account(): array
     {
         return ['user' => self::USER, 'domain' => 'shop.example.ng', 'plan' => 'cloud_start', 'suspended' => 0, 'suspendreason' => 'not suspended', 'disklimit' => '10240M', 'diskused' => '14M', 'ip' => '8.8.8.8'];
+    }
+
+    /**
+     * @param list<string> $extra
+     * @return array<string, mixed>
+     */
+    private static function domains(array $extra): array
+    {
+        return ['uapi' => ['status' => 1, 'data' => ['main_domain' => 'shop.example.ng', 'addon_domains' => $extra, 'parked_domains' => [], 'sub_domains' => []]]];
     }
 
     /** @return array<string, mixed> */

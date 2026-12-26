@@ -104,7 +104,7 @@ final class HostingSuspenderTest extends TestCase
     public function testNoCallToAServerDeletesAnything(): void
     {
         $methods = array_map(static fn (\ReflectionMethod $m): string => $m->getName(), (new \ReflectionClass(HostingAccounts::class))->getMethods());
-        self::assertSame(['changePackage', 'create', 'find', 'openLink', 'packageLimits', 'simulated', 'startCertificateCheck', 'suspend', 'unsuspend', 'usage', 'userNameIsFree'], self::sorted($methods));
+        self::assertSame(['changePackage', 'create', 'find', 'mail', 'openLink', 'packageLimits', 'simulated', 'startCertificateCheck', 'suspend', 'unsuspend', 'usage', 'userNameIsFree'], self::sorted($methods));
     }
 
     /**

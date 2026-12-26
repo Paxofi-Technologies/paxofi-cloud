@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Hosting;
 
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
 use PaxofiCloud\Domain\Hosting\SiteCertificate;
 use PaxofiCloud\Domain\Hosting\SiteDns;
@@ -25,10 +26,12 @@ final readonly class HostingReading
         public ?SiteCertificate $certificate = null,
         public ?\DateTimeImmutable $certificateCheckedAt = null,
         public ?\DateTimeImmutable $certificateAskedAt = null,
+        /** What the domain's email needs in its DNS (HO-79). */
+        public ?HostedMail $mail = null,
     ) {
     }
 
-    /** @return array{usage: ?array<string, int|string|bool|null>, site: ?array<string, string|null>} as the customer sees it; never a fault code */
+    /** @return array{usage: ?array<string, int|string|bool|null>, site: ?array<string, string|array{spf: string, dkim: ?string}|null>} as the customer sees it; never a fault code */
     public function toArray(\DateTimeImmutable $now): array
     {
         $usage = $this->usage;
@@ -41,11 +44,13 @@ final readonly class HostingReading
                 'bandwidth_limit_mb' => $usage->bandwidthLimitMb,
                 'mailboxes' => $usage->mailboxes,
                 'databases' => $usage->databases,
+                'websites' => $usage->extraDomains === null ? null : 1 + $usage->extraDomains,
                 'read_at' => $this->usageReadAt->format(\DATE_ATOM),
                 'old' => $now->getTimestamp() - $this->usageReadAt->getTimestamp() > self::OLD_SECONDS,
             ],
             'site' => $usage === null || $this->dns === null ? null : [
                 'address' => $usage->address,
+                'mail' => $this->mail === null ? null : ['spf' => $this->mail->senderRule(), 'dkim' => $this->mail->key],
                 'dns' => $this->dns->value,
                 'checked_at' => $this->dnsCheckedAt?->format(\DATE_ATOM),
                 'certificate' => $this->certificate?->state,

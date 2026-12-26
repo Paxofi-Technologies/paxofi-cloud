@@ -3,7 +3,7 @@ import { Alert, Badge, Button } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import type { MyHosting } from '../lib/hosting';
-import { used, type HostingSite } from '../lib/hostingSite';
+import { DKIM_NAME, used, type HostingSite } from '../lib/hostingSite';
 import { HostingDnsPanel } from './HostingDnsPanel';
 
 const DNS: Record<HostingSite['dns'], { tone: Tone; label: string }> = {
@@ -28,7 +28,7 @@ export interface HostingSiteFactsProps {
   canPoint: boolean;
 }
 
-/** What an active hosting uses, where its domain points and its certificate (THREAT-MODEL-HOSTING.md HO-19 to HO-21, HO-38). */
+/** What an active hosting uses, where its domain points and its certificate (THREAT-MODEL-HOSTING.md HO-19 to HO-21, HO-38, HO-79, HO-80). */
 export function HostingSiteFacts({ service, csrfToken, fetchImpl, canPoint }: HostingSiteFactsProps) {
   const [pointing, setPointing] = useState(false);
   const [done, setDone] = useState(false);
@@ -49,6 +49,12 @@ export function HostingSiteFacts({ service, csrfToken, fetchImpl, canPoint }: Ho
           <dt>Traffic this month</dt>
           <dd>{used(usage.bandwidthMb, usage.bandwidthLimitMb)}</dd>
         </div>
+        {usage.websites !== null && (
+          <div>
+            <dt>Websites</dt>
+            <dd>{usage.websites}</dd>
+          </div>
+        )}
         <div>
           <dt>Mailboxes</dt>
           <dd>{usage.mailboxes}</dd>
@@ -103,6 +109,38 @@ export function HostingSiteFacts({ service, csrfToken, fetchImpl, canPoint }: Ho
                 </>
               )}
             </>
+          )}
+          {site.dns === 'here' && oursToPoint && !done && !pointing && (
+            <div className="pc-row">
+              <Button variant="secondary" onClick={() => setPointing(true)} aria-label={`Check the records of ${domain}`}>
+                Check domain and email records
+              </Button>
+            </div>
+          )}
+          {!oursToPoint && site.mail !== null && (
+            <details>
+              <summary>Email records for {domain}</summary>
+              <div className="pc-stack pc-stack--sm">
+                <p>Using the mailboxes of this hosting? Set these where the domain’s DNS is managed, so that your emails reach people and are less likely to be marked as spam. If your email is with another service, leave its records as they are.</p>
+                <ul className="pc-dns-plan" aria-label={`Email records for ${domain}`}>
+                  <li>
+                    <strong>MX</strong> {domain}
+                    <span className="pc-dns-value">{domain} (priority 0)</span>
+                  </li>
+                  <li>
+                    <strong>TXT</strong> {domain}
+                    <span className="pc-dns-value">{site.mail.spf}</span>
+                  </li>
+                  {site.mail.dkim !== null && (
+                    <li>
+                      <strong>TXT</strong> {DKIM_NAME}.{domain}
+                      <span className="pc-dns-value">{site.mail.dkim}</span>
+                    </li>
+                  )}
+                </ul>
+                <p className="pc-small pc-muted">A domain may have only one record that starts v=spf1. If there is one already, add {site.mail.spf.split(' ')[1]} to it instead of making a second.</p>
+              </div>
+            </details>
           )}
           {pointing && dnsDomainId !== null && (
             <HostingDnsPanel

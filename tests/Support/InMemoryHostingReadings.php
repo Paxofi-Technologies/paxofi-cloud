@@ -7,6 +7,8 @@ namespace PaxofiCloud\Tests\Support;
 use PaxofiCloud\Application\Contracts\HostingReadingStore;
 use PaxofiCloud\Application\Hosting\DueHostingReading;
 use PaxofiCloud\Application\Hosting\HostingReading;
+use PaxofiCloud\Domain\Hosting\HostedMail;
+use PaxofiCloud\Domain\Hosting\HostedSite;
 use PaxofiCloud\Domain\Hosting\ServiceState;
 
 /** MysqlHostingReadingStore is checked against MySQL in HostingServiceIntegrationTest. */
@@ -16,6 +18,7 @@ final class InMemoryHostingReadings implements HostingReadingStore
     public array $readings = [];
     /** @var array<string, string> "account:domain" => address */
     public array $addresses = [];
+    public ?HostedMail $mail = null;
     /** @var list<array{string, string}> */
     public array $soon = [];
 
@@ -45,9 +48,11 @@ final class InMemoryHostingReadings implements HostingReadingStore
         return array_filter($this->readings, fn (string $id): bool => $this->services->services[$id]->accountId === $accountId, ARRAY_FILTER_USE_KEY);
     }
 
-    public function address(string $accountId, string $domain): ?string
+    public function site(string $accountId, string $domain): ?HostedSite
     {
-        return $this->addresses[$accountId . ':' . $domain] ?? null;
+        $address = $this->addresses[$accountId . ':' . $domain] ?? null;
+
+        return $address === null ? null : new HostedSite($address, $this->mail);
     }
 
     public function checkBy(string $accountId, string $domain, \DateTimeImmutable $at): void

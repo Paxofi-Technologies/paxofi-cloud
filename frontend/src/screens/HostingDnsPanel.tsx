@@ -12,7 +12,7 @@ export interface HostingDnsPanelProps {
   onDone: () => void;
 }
 
-/** Points a domain that uses our name servers to its hosting: see the changes, then apply (THREAT-MODEL-HOSTING.md HO-38). */
+/** Points a domain that uses our name servers to its hosting: see the changes, then apply (THREAT-MODEL-HOSTING.md HO-38, HO-79). */
 export function HostingDnsPanel({ domain, csrfToken, fetchImpl, onCancel, onDone }: HostingDnsPanelProps) {
   const [plan, setPlan] = useState<HostingDnsPlan | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -61,6 +61,7 @@ export function HostingDnsPanel({ domain, csrfToken, fetchImpl, onCancel, onDone
     }
   }
 
+  const movesSite = plan?.removed.some((r) => r.type !== 'MX' && r.type !== 'TXT') ?? false;
   const movesMail = plan?.removed.some((r) => r.type === 'MX') ?? false;
   return (
     <section className="pc-stack pc-dns-setup" aria-label={`Point ${domain.name} to this hosting`}>
@@ -77,12 +78,20 @@ export function HostingDnsPanel({ domain, csrfToken, fetchImpl, onCancel, onDone
             <p className="pc-small pc-muted">Nothing has been changed yet. Records not listed here stay as they are.</p>
           )}
           <RecordList title="Will be added" records={plan.added} domain={domain.name} />
+          {plan.changed && (
+            <>
+              <RecordList title="SPF record now" records={[plan.changed.before]} domain={domain.name} />
+              <RecordList title="SPF record after" records={[plan.changed.after]} domain={domain.name} />
+              <p className="pc-small pc-muted">This record lists who may send email for you. Your current senders stay on it.</p>
+            </>
+          )}
           <RecordList title="Will be removed" records={plan.removed} domain={domain.name} />
           {plan.removed.length > 0 && (
             <>
               <Alert tone="warning">
-                Visitors will see the website on this hosting instead of the one they see now.
-                {movesMail && ' New email will stop arriving at your old email service, so create your mailboxes here first.'}
+                {movesSite && 'Visitors will see the website on this hosting instead of the one they see now. '}
+                {movesMail && 'New email will stop arriving at your old email service, so create your mailboxes here first. '}
+                {!movesSite && !movesMail && 'Only remove a record if no other service still needs it.'}
               </Alert>
               <Checkbox label="I understand. Remove these records." checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={busy} />
             </>

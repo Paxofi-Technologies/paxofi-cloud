@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Hosting\FoundHostingAccount;
 use PaxofiCloud\Application\Hosting\NewHostingAccount;
+use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\HostingUsage;
@@ -26,7 +27,7 @@ interface HostingAccounts
     public function userNameIsFree(HostingServer $server, string $userName): bool;
 
     /**
-     * WHM `accountsummary`: null when the server has no such user.
+     * WHM `listaccts`: null when the server has no such user.
      *
      * @phpstan-impure
      */
@@ -35,8 +36,11 @@ interface HostingAccounts
     /** WHM `createacct`. Returning says only that the call ended; find() decides whether it worked (HO-14). */
     public function create(HostingServer $server, NewHostingAccount $account): void;
 
-    /** WHM `accountsummary`, `showbw` and the account's statistics (HO-19). */
+    /** WHM `listaccts`, `showbw`, and the account's statistics and domains (HO-19, HO-80). */
     public function usage(HostingServer $server, string $userName): HostingUsage;
+
+    /** cPanel's `EmailAuth` checks (HO-79): the address the server sends the domain's email from and its public signing key. Changes nothing in the DNS. */
+    public function mail(HostingServer $server, string $userName, string $domain): HostedMail;
 
     /** WHM `listpkgs` (HO-41): refused when the server has no such package. */
     public function packageLimits(HostingServer $server, string $package): PackageLimits;

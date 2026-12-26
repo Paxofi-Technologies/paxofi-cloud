@@ -6,7 +6,7 @@ import { MyHostingScreen } from './MyHostingScreen';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const ID = 'd'.repeat(32);
-const usage = { disk_mb: 1536, disk_limit_mb: 10_240, bandwidth_mb: 700, bandwidth_limit_mb: null, mailboxes: 3, databases: 1, read_at: '2026-12-26T09:00:00+00:00', old: false };
+const usage = { disk_mb: 1536, disk_limit_mb: 10_240, bandwidth_mb: 700, bandwidth_limit_mb: null, mailboxes: 3, databases: 1, websites: 2, read_at: '2026-12-26T09:00:00+00:00', old: false };
 const site = { address: '203.0.113.10', dns: 'elsewhere', checked_at: '2026-12-26T09:00:00+00:00', certificate: null, certificate_issuer: null, certificate_expires_at: null };
 const service = (over: Record<string, unknown> = {}) => ({ id: 's'.repeat(32), domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paid_until: '2027-12-26T12:00:00+00:00', simulated: false, usage, site, dns_domain_id: null, ...over });
 const a = (name: string, value: string) => ({ name, type: 'A', ttl: 3600, value });
@@ -110,5 +110,37 @@ describe('What an active hosting uses and where its domain points (THREAT-MODEL-
     setup(service({ dns_domain_id: ID }), [], false);
     expect(await screen.findByRole('list', { name: 'Records to set for shop-test.com' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Point/ })).toBeNull();
+  });
+
+  const mail = { spf: 'v=spf1 ip4:203.0.113.10 ~all', dkim: 'v=DKIM1; k=rsa; p=abc' };
+
+  it('counts websites, and says nothing before they are counted', async () => {
+    setup(service());
+    expect((await screen.findByText('Websites')).nextSibling).toHaveTextContent('2');
+  });
+
+  it('gives the email records to copy when the DNS is somewhere else', async () => {
+    setup(service({ site: { ...site, dns: 'here', mail } }));
+    const rows = within(await screen.findByRole('list', { name: 'Email records for shop-test.com', hidden: true })).getAllByRole('listitem', { hidden: true });
+    expect(rows.map((r) => r.textContent)).toEqual(['MX shop-test.comshop-test.com (priority 0)', `TXT shop-test.com${mail.spf}`, `TXT default._domainkey.shop-test.com${mail.dkim}`]);
+    expect(screen.getByText(/add ip4:203.0.113.10 to it/)).toBeInTheDocument();
+  });
+
+  it('shows no signing key the server has not made', async () => {
+    setup(service({ site: { ...site, mail: { ...mail, dkim: null } } }));
+    expect(within(await screen.findByRole('list', { name: 'Email records for shop-test.com', hidden: true })).getAllByRole('listitem', { hidden: true })).toHaveLength(2);
+  });
+
+  it('checks the records of a domain that already points here, and shows the sender rule before and after', async () => {
+    const txt = (value: string) => ({ name: '@', type: 'TXT', ttl: 3600, value });
+    const changed = { before: txt('v=spf1 include:zoho.com ~all'), after: txt('v=spf1 include:zoho.com ip4:203.0.113.10 ~all') };
+    const removed = [{ name: 'default._domainkey', type: 'TXT', ttl: 3600, value: 'v=DKIM1; p=old' }];
+    setup(service({ dns_domain_id: ID, site: { ...site, dns: 'here', mail } }), [json(200, plan({ added: [], removed, changed }))]);
+    expect(screen.queryByText(/Email records for/)).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check the records of shop-test.com' }));
+    expect(await screen.findByRole('list', { name: 'SPF record now' })).toHaveTextContent('v=spf1 include:zoho.com ~all');
+    expect(screen.getByRole('list', { name: 'SPF record after' })).toHaveTextContent('ip4:203.0.113.10');
+    expect(screen.getByText(/no other service still needs it/)).toBeInTheDocument();
+    expect(screen.queryByText(/Visitors will see/)).toBeNull();
   });
 });

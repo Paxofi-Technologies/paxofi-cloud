@@ -123,6 +123,11 @@ final class EmailSetupTest extends TestCase
 
     public function testTheSenderJoinsTheExistingRule(): void
     {
+        self::assertSame(['v=spf1 a ip4:8.8.8.8 -all', 'v=spf1 +ip4:8.8.8.8/32 ~all', 'v=spf1 ip4:8.8.8.80 ip4:8.8.8.8 ~all'], [
+            SpfRule::allowingAddress('v=spf1 a -all', '8.8.8.8'),
+            SpfRule::allowingAddress('v=spf1 +ip4:8.8.8.8/32 ~all', '8.8.8.8'),
+            SpfRule::allowingAddress('v=spf1 ip4:8.8.8.80 ~all', '8.8.8.8'),
+        ]);
         self::assertSame('v=spf1 a include:_spf.google.com -all', SpfRule::allowing('v=spf1 a -all', '_spf.google.com'));
         self::assertSame('v=spf1 include:_spf.google.com redirect=x.example', SpfRule::allowing('v=spf1 redirect=x.example', '_spf.google.com'));
         self::assertSame('v=spf1 mx include:_spf.google.com', SpfRule::allowing('v=spf1 mx', '_spf.google.com'));
