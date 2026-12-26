@@ -38,6 +38,6 @@ When a registrar's terms are confirmed, replace "To confirm" with the document's
 
 - [ ] Counsel confirms the countries, the lawful basis and the Part VIII basis above.
 - [x] Counsel approves Privacy Policy version 2026-12-22; the CEO records it on the pull request and sets `LEGAL_TEXT_APPROVED` back to true. (CEO confirmed counsel's approval in chat, 23 Dec 2026; PR #305.)
-- [ ] Counsel approves Privacy Policy version 2026-12-26 (the agreement tick, ICANN and data escrow, United Kingdom; PV-384) and confirms the tick's wording; the CEO records it and `LEGAL_TEXT_APPROVED` goes back to true.
+- [x] Counsel approves Privacy Policy version 2026-12-26 (the agreement tick, ICANN and data escrow, United Kingdom; PV-384) and confirms the tick's wording; the CEO records it and `LEGAL_TEXT_APPROVED` goes back to true. (CEO in chat, 26 Dec 2026: "The lawyer has approved".)
 - [ ] Data-processing terms recorded for every registrar above.
 - [ ] Only then: the transfer-in and "Owner contact changes" switches may be turned on in production.

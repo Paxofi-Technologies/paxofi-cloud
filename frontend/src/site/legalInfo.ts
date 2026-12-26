@@ -15,9 +15,10 @@
  *
  * 26 Dec 2026: version 2026-12-26 changes Privacy Policy section 5: the
  * customer's agreement to the sharing, ICANN and data escrow, and the United
- * Kingdom for DomainNameAPI (provisioning PV-384). Draft until counsel approves.
+ * Kingdom for DomainNameAPI (provisioning PV-384). The CEO confirmed in chat the
+ * same day that counsel approves it (recorded on its pull request).
  */
-export const LEGAL_TEXT_APPROVED = false;
+export const LEGAL_TEXT_APPROVED = true;
 
 /**
  * The version of the Terms of Service and Privacy Policy. It must equal the

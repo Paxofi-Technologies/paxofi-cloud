@@ -20,15 +20,15 @@ function calls(fetchImpl: ReturnType<typeof vi.fn>): string[] {
 afterEach(() => window.localStorage.clear());
 
 describe('public pages need no session (PW-4)', () => {
-  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and the draft notice while unapproved', (path, title) => {
+  it.each(LEGAL_PAGES.map((p) => [p.path, p.title] as const))('%s renders without any API call, with its version and no draft notice once approved', (path, title) => {
     const fetchImpl = vi.fn();
     render(<App path={path} fetchImpl={fetchImpl as unknown as typeof fetch} navigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: version 2026-12-26 waits for counsel, so every legal page says it is a draft.
-    expect(LEGAL_TEXT_APPROVED).toBe(false);
-    expect(screen.getByText(/Draft: under legal review/)).toBeInTheDocument();
+    // PW-8: counsel approved version 2026-12-26 (CEO, 26 Dec 2026), so no page says it is a draft.
+    expect(LEGAL_TEXT_APPROVED).toBe(true);
+    expect(screen.queryByText(/Draft: under legal review/)).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
     // Every page links to every legal page and the security contact.
     const legalNav = screen.getByRole('navigation', { name: 'Legal' });
