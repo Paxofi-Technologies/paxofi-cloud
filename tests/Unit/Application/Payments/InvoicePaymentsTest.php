@@ -14,6 +14,7 @@ use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\FixedAccountCredit;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryPaymentAttemptStore;
@@ -44,6 +45,7 @@ final class InvoicePaymentsTest extends TestCase
     private ScriptedRateLimiter $limiter;
     private MutableClock $clock;
     private InMemoryPaymentFeeSettingsStore $fees;
+    private FixedAccountCredit $credit;
 
     protected function setUp(): void
     {
@@ -55,6 +57,7 @@ final class InvoicePaymentsTest extends TestCase
         $this->limiter = new ScriptedRateLimiter();
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-10-31T10:00:00Z'));
         $this->fees = new InMemoryPaymentFeeSettingsStore();
+        $this->credit = new FixedAccountCredit();
         $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'));
     }
 
@@ -65,7 +68,7 @@ final class InvoicePaymentsTest extends TestCase
 
     private function payments(): InvoicePayments
     {
-        return new InvoicePayments($this->attempts, $this->billing, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, 'staging', $this->fees);
+        return new InvoicePayments($this->attempts, $this->billing, $this->limiter, AuditFixtures::trail($this->audit), $this->clock, 'staging', $this->fees, $this->credit);
     }
 
     /** @return array{payment_id: string, replayed: bool} */
@@ -100,6 +103,54 @@ final class InvoicePaymentsTest extends TestCase
         self::assertSame([AuditEventType::PAYMENT_STARTED], $this->audit->types());
         self::assertSame('paystack', $this->audit->events[0]->details['gateway']);
         self::assertSame(1_234_500, $this->audit->events[0]->details['amount_minor']);
+    }
+
+    /** TF-9: the whole invoice, once the credit covers it and no online payment is open. */
+    public function testCreditPaysTheWholeInvoice(): void
+    {
+        $pay = fn (string $account = self::ALICE, string $identity = self::ALICE_ID) => $this->payments()->payFromCredit($identity, $account, self::ORDER, ClientContext::ip('192.0.2.10'));
+        $state = fn (): array => $this->payments()->options(self::ALICE, self::ORDER)['credit'];
+
+        $this->credit->available = 1_234_499;
+        self::assertSame(['available' => 1_234_499, 'state' => 'short'], $state());
+        self::assertSame(PaymentRefused::CREDIT_NOT_ENOUGH, $this->refusal($pay));
+
+        $this->credit->available = 1_234_500;
+        self::assertSame(['available' => 1_234_500, 'state' => 'offered'], $state());
+        self::assertSame(PaymentRefused::NOT_OWNER, $this->refusal(fn () => $pay(self::ALICE, self::BOB_ID)));
+        self::assertSame(PaymentRefused::INVOICE_NOT_FOUND, $this->refusal(fn () => $pay(self::BOB, self::BOB_ID)));
+        self::assertSame([], $this->credit->asked);
+
+        self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal($pay), 'lost a race in the store');
+        self::assertSame([], $this->audit->types());
+
+        $this->credit->total = Money::of(1_234_500, 'NGN');
+        self::assertSame(1_234_500, $pay()->amount->minorUnits);
+        self::assertSame([AuditEventType::PAYMENT_CREDIT_APPLIED], $this->audit->types());
+        self::assertSame('customer', $this->audit->events[0]->details['via']);
+
+        $this->start();
+        self::assertSame('payment_open', $state()['state']);
+        self::assertSame(PaymentRefused::PAYMENT_IN_PROGRESS, $this->refusal($pay));
+    }
+
+    public function testCreditCannotPayAClosedInvoiceAndIsLimited(): void
+    {
+        $this->credit = new FixedAccountCredit(9_000_000, Money::of(1_234_500, 'NGN'));
+        $pay = fn () => $this->payments()->payFromCredit(self::ALICE_ID, self::ALICE, self::ORDER, ClientContext::ip('192.0.2.10'));
+
+        $this->invoice(InvoiceStatus::Paid, Money::of(1_234_500, 'NGN'));
+        self::assertSame(PaymentRefused::NOT_PAYABLE, $this->refusal($pay));
+        self::assertSame(0, $this->payments()->options(self::ALICE, self::ORDER)['credit']['available'], 'nothing to pay: no balance shown');
+        $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'), '2026-10-31T09:59:59Z');
+        self::assertSame(PaymentRefused::EXPIRED, $this->refusal($pay));
+
+        $this->invoice(InvoiceStatus::Unpaid, Money::of(1_234_500, 'NGN'));
+        for ($i = 0; $i < InvoicePayments::ATTEMPTS_PER_HOUR - 2; $i++) {
+            $pay();
+        }
+        self::assertSame(PaymentRefused::TOO_MANY, $this->refusal($pay));
+        self::assertCount(InvoicePayments::ATTEMPTS_PER_HOUR - 2, $this->credit->asked);
     }
 
     public function testTheSameKeyForTheSameRequestAnswersWithTheFirstAttempt(): void

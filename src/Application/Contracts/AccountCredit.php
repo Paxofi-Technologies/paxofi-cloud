@@ -23,8 +23,8 @@ interface AccountCredit
     /**
      * PV-240, AR-3, AR-5: pays the order's unpaid invoice from credit, in one
      * transaction under the account row lock, only when the available credit
-     * covers the whole total. Null when nothing was paid (not enough credit,
-     * or the invoice is no longer unpaid).
+     * covers the whole total and no online payment for it is open (TF-9). Null
+     * when nothing was paid.
      */
     public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment;
 }

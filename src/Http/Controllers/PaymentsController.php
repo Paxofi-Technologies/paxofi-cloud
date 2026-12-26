@@ -20,6 +20,7 @@ use PaxofiCloud\Http\RequestId;
  * Paying an invoice (THREAT-MODEL-PAYMENTS.md PY-5, PY-6, PY-10, PY-17):
  *   GET  /api/v1/payments/options?order_id=   gateways the pay screen may offer
  *   POST /api/v1/payments {order_id, gateway} with an Idempotency-Key header
+ *   POST /api/v1/payments/credit {order_id}    the whole invoice from account credit
  *   GET  /api/v1/payments/detail?id=           the attempt, polled until its checkout URL is ready
  *   POST /api/v1/payments/check {payment_id}   back from the gateway: check now (max once per 30 s)
  * Scoped by the session's account in SQL; another account's ID is 404. The
@@ -79,6 +80,26 @@ final readonly class PaymentsController
         return self::json($started['replayed'] ? 200 : 201, ['payment_id' => $started['payment_id']]);
     }
 
+    /** POST /api/v1/payments/credit {order_id}: the whole invoice from account credit (TF-9). */
+    public function credit(HttpRequest $request): HttpResponse
+    {
+        $session = Authenticated::session($request, $this->sessions, write: true);
+        if ($session instanceof HttpResponse) {
+            return $session;
+        }
+        $data = JsonBody::object($request);
+        if ($data === null || array_keys($data) !== ['order_id'] || !is_string($data['order_id']) || preg_match(self::ID, $data['order_id']) !== 1) {
+            return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
+        }
+        try {
+            $this->payments->payFromCredit($session->identityId, $session->accountId, $data['order_id'], RequestClient::of($request));
+        } catch (PaymentRefused $e) {
+            return self::refused($request, $e);
+        }
+
+        return self::json(200, ['paid' => true]);
+    }
+
     public function detail(HttpRequest $request): HttpResponse
     {
         $session = Authenticated::session($request, $this->sessions, write: false);
@@ -121,7 +142,7 @@ final readonly class PaymentsController
             PaymentRefused::KEY_INVALID => 400,
             PaymentRefused::NOT_OWNER => 403,
             PaymentRefused::INVOICE_NOT_FOUND, PaymentRefused::ATTEMPT_NOT_FOUND => 404,
-            PaymentRefused::KEY_REUSED, PaymentRefused::NOT_PAYABLE, PaymentRefused::EXPIRED, PaymentRefused::TOO_MANY_OPEN => 409,
+            PaymentRefused::KEY_REUSED, PaymentRefused::NOT_PAYABLE, PaymentRefused::EXPIRED, PaymentRefused::TOO_MANY_OPEN, PaymentRefused::PAYMENT_IN_PROGRESS, PaymentRefused::CREDIT_NOT_ENOUGH => 409,
             default => 422,
         };
         $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];

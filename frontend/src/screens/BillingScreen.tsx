@@ -55,6 +55,12 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
     };
   }, [fetchImpl]);
 
+  // Credit paid an invoice (TF-9): the new balance, without touching a form being filled in.
+  async function refreshCredit() {
+    const result = await fetchBilling(fetchImpl);
+    if (result.kind === 'ok') setBilling(result.billing);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -114,7 +120,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
         </div>
       )}
 
-      <OrdersCard csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} canCancel={canCancel} />
+      <OrdersCard csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} canCancel={canCancel} onPaid={() => void refreshCredit()} />
       <TopUpsCard fetchImpl={fetchImpl} />
 
       <Card title="Billing details" icon={<UserIcon />} subtitle="The name and address on your invoices.">
@@ -173,7 +179,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
 }
 
 /** The account's orders (ORD-004): snapshot totals, newest first. */
-function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: string; fetchImpl?: typeof fetch | undefined; canPay: boolean; canCancel: boolean }) {
+function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel, onPaid }: { csrfToken: string; fetchImpl?: typeof fetch | undefined; canPay: boolean; canCancel: boolean; onPaid: () => void }) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Order | null>(null);
@@ -286,7 +292,19 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel }: { csrfToken: st
         </div>
       )}
       <Modal open={viewing !== null} title={viewing ? `Invoice ${viewing.invoiceNumber}` : 'Invoice'} size="lg" onClose={() => setViewing(null)}>
-        {viewing && <InvoiceView key={viewing.id} orderId={viewing.id} csrfToken={csrfToken} fetchImpl={fetchImpl} canPay={canPay} />}
+        {viewing && (
+          <InvoiceView
+            key={viewing.id}
+            orderId={viewing.id}
+            csrfToken={csrfToken}
+            fetchImpl={fetchImpl}
+            canPay={canPay}
+            onPaid={() => {
+              setReload((n) => n + 1);
+              onPaid();
+            }}
+          />
+        )}
       </Modal>
       <Modal
         open={cancelling !== null}

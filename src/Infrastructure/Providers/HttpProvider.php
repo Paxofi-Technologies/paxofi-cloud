@@ -219,6 +219,7 @@ final class HttpProvider implements Provider
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));
+            $router->post('/api/v1/payments/credit', static fn (HttpRequest $r): HttpResponse => $payments()->credit($r));
             $router->get('/api/v1/payments/detail', static fn (HttpRequest $r): HttpResponse => $payments()->detail($r));
             $router->post('/api/v1/payments/check', static fn (HttpRequest $r): HttpResponse => $payments()->check($r));
             $topUps = static fn (): CreditTopUpController => Resolve::get($c, CreditTopUpController::class);

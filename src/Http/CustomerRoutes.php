@@ -64,6 +64,7 @@ final class CustomerRoutes
         'GET /api/v1/payments/options' => 'billing.view',
         'GET /api/v1/payments/detail' => 'billing.view',
         'POST /api/v1/payments' => 'payments.make',
+        'POST /api/v1/payments/credit' => 'payments.make',
         'POST /api/v1/payments/check' => 'payments.make',
         // Adding funds to account credit (payments TF-2).
         'GET /api/v1/credit/top-ups/options' => 'payments.make',

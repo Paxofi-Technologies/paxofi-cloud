@@ -555,6 +555,12 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 ProviderConnection::environmentFor(is_string($env) ? $env : ''),
                 new MysqlPaymentFeeSettingsStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new MysqlAccountCredit(
+                    Resolve::get($c, Connection::class),
+                    Resolve::get($c, Repository::class),
+                    Resolve::get($c, TransactionManager::class),
+                    Resolve::get($c, MysqlLedger::class),
+                ),
             ), Resolve::get($c, Sessions::class));
         });
         // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, the one web process with the payments key ring.
