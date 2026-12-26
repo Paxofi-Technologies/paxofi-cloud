@@ -33,6 +33,14 @@ describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
     expect(screen.getByText(/not booked: refund it by hand/)).toBeInTheDocument();
   });
 
+  it('shows an unpaid renewal and a refunded one (HO-44, HO-57)', async () => {
+    const services = [row({ renewal_invoice: 'PXC-2027-000042' }), row({ id: 't'.repeat(32), renewal_refunded: 'before_start' }), row({ id: 'u'.repeat(32), renewal_refunded: 'after_start' })];
+    render(<HostingAccountsPage fetchImpl={vi.fn(() => reply(200, services)) as unknown as typeof fetch} />);
+    expect(await screen.findByText('Renewal invoice PXC-2027-000042 is not paid')).toBeInTheDocument();
+    expect(screen.getByText(/taken back/)).toBeInTheDocument();
+    expect(screen.getByText(/decide whether to keep it/)).toBeInTheDocument();
+  });
+
   it('says when the list cannot be loaded', async () => {
     render(<HostingAccountsPage fetchImpl={vi.fn(() => reply(500, [])) as unknown as typeof fetch} />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();

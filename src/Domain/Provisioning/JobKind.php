@@ -14,4 +14,6 @@ enum JobKind: string
     case HostingCreate = 'hosting_create';
     /** THREAT-MODEL-HOSTING.md HO-43: a larger plan that was paid for. */
     case HostingChange = 'hosting_change';
+    /** A paid renewal gives the service its next term (HO-47). */
+    case HostingRenew = 'hosting_renew';
 }

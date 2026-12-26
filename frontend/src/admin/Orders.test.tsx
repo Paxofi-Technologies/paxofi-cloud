@@ -862,6 +862,14 @@ describe('OrdersPage (PY-21)', () => {
       expect(within(row as HTMLElement).getAllByText('—')).toHaveLength(3);
     });
 
+    it('names a hosting renewal as one (HO-44)', async () => {
+      const user = userEvent.setup();
+      const renewed = { ...detail, lines: [{ ...detail.lines[0], kind: 'hosting_renew', years: 0, registrar: '', hosting: { plan: 'Starter', cycle: 'annual', domain_source: 'account' } }] };
+      render(<OrdersPage fetchImpl={api({ ...routes, 'GET /admin-api/v1/orders/detail': { status: 200, body: renewed } })} session={member(['customer.view'])} />);
+      await user.click(await screen.findByRole('button', { name: 'PXO-2026-000002' }));
+      expect(await screen.findByText(/^Renewal of Starter hosting, 1 year/)).toBeInTheDocument();
+    });
+
     it('explains a held transfer in as the staff check every transfer gets, not a country mismatch (PV-287)', async () => {
       const user = userEvent.setup();
       const transfer = { ...held, order: { ...held.order, billing_country: 'NG', visitor_country: 'NG' }, lines: [{ ...detail.lines[0], kind: 'domain_transfer_in' }] };

@@ -64,6 +64,8 @@ final readonly class CustomerHosting
 
         return array_map(static fn (array $s): array => [
             'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
+            // HO-49: the paid period is over and the renewal is not paid.
+            'overdue' => $s['renewal'] !== null && $s['paid_until'] !== null && $s['paid_until'] <= $now,
             // HO-38: set when we answer the domain's DNS, so its records can be set from here.
             'dns_domain_id' => $s['state'] === ServiceState::Active->value ? ($ours[$s['domain']] ?? null) : null,
         ] + $s + (($readings[$s['id'] ?? ''] ?? null)?->toArray($now) ?? ['usage' => null, 'site' => null]), $services);

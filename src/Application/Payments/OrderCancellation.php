@@ -46,7 +46,7 @@ final readonly class OrderCancellation
         if ($retry > 0) {
             throw new PaymentRefused(PaymentRefused::TOO_MANY, $retry);
         }
-        $result = $this->invoices->cancel($accountId, $orderId, $this->clock->now());
+        $result = $this->invoices->cancel($accountId, $orderId, $this->clock->now(), keepRenewals: true);
         if ($result === 'not_found') {
             throw new PaymentRefused(PaymentRefused::ORDER_NOT_FOUND);
         }

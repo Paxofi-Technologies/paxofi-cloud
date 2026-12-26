@@ -65,18 +65,21 @@ final readonly class MysqlInvoiceExpiryStore implements InvoiceExpiryStore
         });
     }
 
-    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now): string
+    public function cancel(string $accountId, string $orderId, \DateTimeImmutable $now, bool $keepRenewals = false): string
     {
         $at = self::utc($now);
 
         /** @var 'cancelled'|'not_found'|'not_cancellable'|'payment_in_progress' */
-        return $this->transactions->transaction(function () use ($accountId, $orderId, $now, $at): string {
+        return $this->transactions->transaction(function () use ($accountId, $orderId, $now, $at, $keepRenewals): string {
             $row = $this->repository->fetchAll(
                 'SELECT i.id FROM invoices i WHERE i.order_id = :order AND i.account_id = :account',
                 ['order' => $orderId, 'account' => $accountId],
             )[0] ?? null;
             if ($row === null) {
                 return 'not_found';
+            }
+            if ($keepRenewals && $this->repository->fetchAll("SELECT 1 AS renewal FROM order_lines WHERE order_id = :order AND kind = 'hosting_renew' LIMIT 1", ['order' => $orderId]) !== []) {
+                return 'not_cancellable';
             }
             $invoiceId = Row::string($row, 'id');
             $cancelled = $this->connection->execute(

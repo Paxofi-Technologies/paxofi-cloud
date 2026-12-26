@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Unit\Application\Email;
 
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -837,6 +838,47 @@ final class EmailTemplatesTest extends TestCase
         yield 'unknown currency' => [EmailTemplates::PAYMENT_CREDITED, 'paid_currency', 'GBP'];
         yield 'unknown kind' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'kind', 'refund'];
         yield 'unknown gateway' => [EmailTemplates::BILLING_PAYMENT_REVIEW, 'gateway', 'stripe'];
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-45, HO-49, H-32: our Billing link only, the dates and a changed price said in words. */
+    public function testHostingRenewal(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud');
+        $to = new EmailAddress('ada@example.ng');
+        $params = [
+            'name' => 'Ada Obi', 'domain' => 'example.com.ng', 'plan' => 'Cloud Start', 'invoice' => 'PXC-2027-000042', 'total_minor' => '2687500', 'price_minor' => '2500000',
+            'last_price_minor' => '2000000', 'currency' => 'NGN', 'paid_until' => '2027-12-01T23:30:00Z',
+        ];
+        $subjects = [];
+        foreach (array_keys(RenewalReminder::STAGES) as $stage) {
+            $mail = $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => $stage] + $params, 'k-' . $stage);
+            $subjects[$stage] = $mail->subject;
+            self::assertSame(1, preg_match_all('/https?:\/\//', $mail->textBody), 'one link only');
+            self::assertStringContainsString('https://cloud.paxofi.com/billing', $mail->textBody);
+            self::assertStringContainsString('PXC-2027-000042 (NGN 26,875.00, tax included)', $mail->textBody);
+            self::assertStringContainsString('NGN 25,000.00 before tax; the last one was NGN 20,000.00', $mail->textBody);
+        }
+        // 23:30 UTC is the next day in Lagos.
+        self::assertSame([
+            'last' => 'Last reminder: your hosting for example.com.ng ends on 1 Jan 2028',
+            'late' => 'Your hosting for example.com.ng will be suspended on 5 Dec 2027',
+            'due' => 'Your hosting for example.com.ng is due now',
+            'd1' => 'Your hosting for example.com.ng needs to be paid by 2 Dec 2027',
+            'd7' => 'Your hosting for example.com.ng is paid until 2 Dec 2027',
+            'invoice' => 'Your hosting for example.com.ng renews on 2 Dec 2027',
+        ], $subjects);
+        $same = $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'd7', 'last_price_minor' => '2500000'] + $params, 'k1');
+        self::assertStringNotContainsString('the last one was', $same->textBody);
+
+        // Every name staff may give a plan (HostingPlanDraft) can be sent.
+        self::assertStringContainsString("Shop's 1.5, A/B (new) & +", $templates->render($to, EmailTemplates::HOSTING_RENEWAL, ['stage' => 'd7', 'plan' => "Shop's 1.5, A/B (new) & +"] + $params, 'k2')->textBody);
+        foreach ([['stage' => 'd2'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['plan' => ''], ['invoice' => 'pay-here'], ['currency' => 'EUR'], ['paid_until' => 'soon']] as $i => $bad) {
+            try {
+                $templates->render($to, EmailTemplates::HOSTING_RENEWAL, $bad + ['stage' => 'd7'] + $params, 'kb' . $i);
+                self::fail('rendered a renewal email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
     }
 
     /** Provisioning PV-223, PV-T115: fixed My domains link, no token or price, name and stage checked. */

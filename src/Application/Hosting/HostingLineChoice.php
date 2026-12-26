@@ -18,6 +18,8 @@ final readonly class HostingLineChoice
         public DomainSource $source,
         /** HO-43: this line moves a service to the plan for the rest of its period. */
         public bool $change = false,
+        /** HO-44: this line gives a service its next term. */
+        public bool $renew = false,
     ) {
     }
 

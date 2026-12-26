@@ -54,7 +54,7 @@ export interface OrderLine {
   /** PV-109: what the domain is registered with. Anything but `public` reads as private (PV-102). */
   whoisPrivacy: 'private' | 'public';
   /** HO-7: the plan and period of a hosting line; null for a domain. */
-  hosting: { plan: string; cycle: string; change: boolean } | null;
+  hosting: { plan: string; cycle: string; change: boolean; renew: boolean } | null;
 }
 
 export interface Order {
@@ -147,7 +147,7 @@ export function readOrder(data: unknown): Order | null {
         total: int(l.total) ?? 0,
         renewalPrice: int(l.renewal_price) ?? 0,
         whoisPrivacy: l.whois_privacy === 'public' ? 'public' : 'private',
-        hosting: typeof h.plan === 'string' ? { plan: h.plan, cycle: str(h.cycle), change: h.change === true } : null,
+        hosting: typeof h.plan === 'string' ? { plan: h.plan, cycle: str(h.cycle), change: h.change === true, renew: h.renew === true } : null,
       } satisfies OrderLine;
     }),
     simulated: o.simulated === true,
@@ -264,7 +264,10 @@ export function newIdempotencyKey(): string {
 }
 
 /** What an order row shows for a line: the domain, or the hosting plan and its domain. */
-export const orderItem = (line: OrderLine): string => (line.hosting === null ? line.domain : line.hosting.change ? `Change to ${line.hosting.plan} hosting (${line.domain})` : `${hostingLabel(line.hosting.plan, line.hosting.cycle)} (${line.domain})`);
+export const orderItem = (line: OrderLine): string => (line.hosting === null ? line.domain : line.hosting.change ? `Change to ${line.hosting.plan} hosting (${line.domain})` : `${line.hosting.renew ? 'Renewal of ' : ''}${hostingLabel(line.hosting.plan, line.hosting.cycle)} (${line.domain})`);
+
+/** HO-48: a hosting renewal is not cancelled as an order; the server refuses it too. */
+export const isHostingRenewal = (order: Order): boolean => order.lines.some((l) => l.hosting?.renew === true);
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_payment: 'Awaiting payment',

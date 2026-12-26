@@ -1301,6 +1301,10 @@ export interface HostingAccount {
   change: { plan: string; state: string; code: string | null } | null;
   /** The credit of a smaller plan could not be booked. */
   creditStuck: boolean;
+  /** The number of the unpaid renewal invoice (HO-44). */
+  renewalInvoice: string | null;
+  /** A renewal refunded in full, before or after its period started (HO-57). */
+  renewalRefunded: 'before_start' | 'after_start' | null;
   userName: string;
   simulated: boolean;
   createdAt: string;
@@ -1324,6 +1328,8 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       state: s.state,
       change: typeof (s.change as { plan?: unknown } | null | undefined)?.plan === 'string' ? (s.change as { plan: string; state: string; code: string | null }) : null,
       creditStuck: s.credit_stuck === true,
+      renewalInvoice: typeof s.renewal_invoice === 'string' ? s.renewal_invoice : null,
+      renewalRefunded: s.renewal_refunded === 'before_start' || s.renewal_refunded === 'after_start' ? s.renewal_refunded : null,
       server: String(s.server),
       userName: String(s.user_name),
       simulated: s.simulated === true,
@@ -1796,7 +1802,7 @@ export async function fetchAdminOrders(filters: AdminOrderFilters, fetchImpl: ty
 
 export interface AdminOrderLine {
   domain: string;
-  /** domain_register, domain_renew, domain_transfer_in, hosting_create or hosting_change. */
+  /** domain_register, domain_renew, domain_transfer_in, hosting_create, hosting_change or hosting_renew. */
   kind: string;
   years: number;
   priceMinor: number;

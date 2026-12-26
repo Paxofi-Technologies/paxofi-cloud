@@ -51,6 +51,7 @@ use PaxofiCloud\Http\Controllers\CustomerHostingController;
 use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
@@ -222,6 +223,8 @@ final class CommerceProvider implements Provider
                 new MysqlBillingStore($connection, $repository),
                 new MysqlTaxRateStore($connection, $repository),
                 Resolve::get($c, MysqlOrderStore::class),
+                new MysqlHostingRenewalStore($connection, $repository, $transactions),
+                new MysqlInvoiceExpiryStore($connection, $repository, $transactions, Resolve::get($c, MysqlLedger::class)),
                 new MysqlNamedLock($repository),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 Resolve::get($c, AuditTrail::class),

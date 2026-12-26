@@ -185,6 +185,7 @@ export function HostingPlanDialog({ service, csrfToken, fetchImpl, onClose, onBi
                 ? 'We create an invoice. The plan changes once it is paid.'
                 : 'The plan changes now. Credit can pay for domain renewals; it is not paid out to your bank or card. Large amounts are checked by our staff first.'}
             </p>
+            {service?.renewal != null && <p className="pc-small pc-muted">Your unpaid renewal invoice {service.renewal.invoiceNumber} is for {options.plan}, so it is cancelled. We send a new one at the price of {change.plan}.</p>}
             <Checkbox label={`I agree to the PaxofiCloud Terms of Service (version ${options.termsVersion}).`} checked={terms} onChange={(e) => setTerms(e.target.checked)} />
           </>
         )}

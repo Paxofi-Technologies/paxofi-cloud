@@ -48,6 +48,7 @@ final class ProvisioningStaffAlerts
     public const string DNS_CHANGE = 'dns_change';
     public const string LOCK_REQUEST = 'lock_request';
     public const string CONTACT_CHANGE = 'contact_change';
+    public const string HOSTING_RENEWAL = 'hosting_renewal';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -110,6 +111,12 @@ final class ProvisioningStaffAlerts
     public function dnsChangeNeedsStaff(string $orderId, string $code): void
     {
         $this->alert(self::DNS_CHANGE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-45: hosting sold on this order has to be renewed and no invoice could be made. */
+    public function hostingNotRenewed(string $orderId, string $code): void
+    {
+        $this->alert(self::HOSTING_RENEWAL, $orderId, $code, false, null, Permission::CatalogueManage);
     }
 
     /** PV-41 (b): the payments worker has just recorded a compensation that needs staff. */

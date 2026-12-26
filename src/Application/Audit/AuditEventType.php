@@ -307,6 +307,9 @@ final class AuditEventType
     public const string HOSTING_PLAN_CHANGE_ASKED = 'hosting.plan_change_asked';
     public const string HOSTING_PLAN_SWITCHED = 'hosting.plan_switched';
     public const string HOSTING_PLAN_CREDITED = 'hosting.plan_credited';
+    /** HO-47, HO-57: ids and a date only. */
+    public const string HOSTING_RENEWED = 'hosting.renewed';
+    public const string HOSTING_RENEWAL_TAKEN_BACK = 'hosting.renewal_taken_back';
     public const string HOSTING_OPENED = 'hosting.opened';
     public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 

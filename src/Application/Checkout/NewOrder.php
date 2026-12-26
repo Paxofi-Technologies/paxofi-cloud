@@ -28,6 +28,8 @@ final readonly class NewOrder
         public \DateTimeImmutable $placedAt,
         public \DateTimeImmutable $expiresAt,
         public array $lines,
+        /** BR-10: a new order is due at once; a renewal when the paid period ends (HO-44). */
+        public ?\DateTimeImmutable $dueAt = null,
     ) {
         if ($lines === [] || count($lines) > 20) {
             throw new \InvalidArgumentException('An order has 1 to 20 lines.');

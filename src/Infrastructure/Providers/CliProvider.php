@@ -32,11 +32,15 @@ use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPackageSwitch;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
+use PaxofiCloud\Application\Hosting\HostingRenewalRun;
+use PaxofiCloud\Application\Hosting\HostingRenewHandler;
 use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
@@ -58,6 +62,7 @@ use PaxofiCloud\Application\Domains\Contacts\DomainContactWorker;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\Expiry\DomainExpiryReminders;
 use PaxofiCloud\Infrastructure\Billing\MysqlBillingStore;
+use PaxofiCloud\Infrastructure\Billing\MysqlTaxRateStore;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewWorker;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewStore;
@@ -133,6 +138,7 @@ use Paxofi\Core\Application;
 use Paxofi\Core\CLI\CommandRegistry;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Configuration;
+use PaxofiCloud\Application\Contracts\CatalogueStore;
 use Paxofi\Core\Contracts\Container;
 use Paxofi\Core\Contracts\Logger;
 use Paxofi\Core\Contracts\Provider;
@@ -205,6 +211,7 @@ use PaxofiCloud\Cli\PricesStatusCommand;
 use PaxofiCloud\Cli\PricesSyncCommand;
 use PaxofiCloud\Domain\Registrar\CostQuarantinePolicy;
 use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
+use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use PaxofiCloud\Infrastructure\Registrar\MysqlDomainCostStore;
 use PaxofiCloud\Infrastructure\Registrar\MysqlProviderSyncRequests;
 use PaxofiCloud\Integration\Provider\Http\ProviderHttpClient;
@@ -1079,7 +1086,7 @@ final readonly class CliProvider implements Provider
                     ],
                     $hash,
                 );
-            }));
+            }, hostingRenewals: $appEnv === 'production' ? null : static fn (): HostingRenewalRun => self::hostingRenewals($c)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1346,7 +1353,7 @@ final readonly class CliProvider implements Provider
      * Creating hosting accounts (THREAT-MODEL-HOSTING.md HO-11). Production has no server adapter until build
      * part 5, so there the job kind has no handler and is never claimed (PV-10).
      *
-     * @return list<HostingChangeHandler|HostingCreateHandler>
+     * @return list<HostingChangeHandler|HostingCreateHandler|HostingRenewHandler>
      */
     private static function hostingHandlers(Container $c, string $appEnv): array
     {
@@ -1369,7 +1376,29 @@ final readonly class CliProvider implements Provider
             self::packageSwitch($c, $appEnv),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
-        )];
+        ), new HostingRenewHandler(new MysqlHostingRenewalStore($connection, $repository, $transactions), Resolve::get($c, AuditTrail::class), new SystemClock())];
+    }
+
+    /** HO-44 to HO-49: renewal invoices and reminders; no server is contacted. */
+    private static function hostingRenewals(Container $c): HostingRenewalRun
+    {
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+        $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
+
+        return new HostingRenewalRun(
+            new MysqlHostingRenewalStore($connection, $repository, $transactions),
+            new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
+            new MysqlBillingStore($connection, $repository),
+            new MysqlTaxRateStore($connection, $repository),
+            Resolve::get($c, MysqlOrderStore::class),
+            new MysqlNamedLock($repository),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            is_string($terms) ? $terms : '',
+            self::provisioningAlerts($c)->hostingNotRenewed(...),
+            Resolve::get($c, Logger::class),
+        );
     }
 
     private static function packageSwitch(Container $c, string $appEnv): HostingPackageSwitch
