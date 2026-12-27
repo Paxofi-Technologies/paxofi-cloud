@@ -277,6 +277,7 @@
 
 /* ---------- Form sections (modals, settings) ---------- */
 .pc-form-section { border: 0; margin: 0 0 var(--pc-space-5); padding: 0; }
+.pc-form-section > :not(legend) + * { margin-top: var(--pc-space-4); }
 .pc-form-section > legend { padding: 0; margin-bottom: var(--pc-space-3); font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-primary); }
 .pc-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .pc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pc-space-4); }
@@ -406,6 +407,7 @@
 .pc-wallet__amount { margin: var(--pc-space-3) 0 var(--pc-space-2); font-size: var(--pc-font-size-3xl); font-weight: var(--pc-font-weight-bold); letter-spacing: -0.02em; line-height: var(--pc-font-lineHeight-tight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pc-wallet__note { margin: 0; color: var(--pc-semantic-nav-text); font-size: var(--pc-font-size-sm); }
 .pc-record .pc-button { white-space: normal; min-width: 0; padding-block: var(--pc-space-2); }
+.pc-block { display: block; }
 .pc-wallet__action { margin-top: var(--pc-space-5); }
 .pc-wallet__action .pc-button { background: #fff; border-color: #fff; color: var(--pc-color-brand-navy); }
 .pc-wallet__action .pc-button:hover:not(:disabled) { background: var(--pc-semantic-surface-page); }

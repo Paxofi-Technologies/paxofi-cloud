@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -76,6 +76,7 @@ import { HostingAccountsPage } from './HostingAccounts';
 import { HostingPlansPage } from './HostingPlans';
 import { HostingServersPage } from './HostingServers';
 import { SellerDetailsPage } from './SellerDetails';
+import { CustomerCreditPage } from './CustomerCredit';
 import { CustomerDnsPage } from './CustomerDns';
 import { OrdersPage } from './Orders';
 import { EmailDeliveriesPage } from './EmailDeliveries';
@@ -629,7 +630,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -668,6 +669,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'hosting-accounts', path: '/hosting-accounts', label: 'Hosting accounts', icon: <ServerIcon />, permission: 'customer.view', section: 'Customers', about: "Find a customer's hosting and the server it is on." },
   { id: 'customer-dns', path: '/customer-dns', label: 'Customer DNS', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the DNS records a customer set and whether they were sent.' },
   { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'Request, approve and follow refunds.' },
+  { id: 'customer-credit', path: '/customer-credit', label: 'Customer credit', icon: <WalletIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'See a customer’s credit and top-ups, refund one, or put credit on hold.' },
   { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset', section: 'Customers', about: 'Help a customer who lost their second step.' },
   { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view', section: 'Customers', about: 'Check whether an email reached a customer.' },
   { id: 'service-status', path: '/service-status', label: 'Service status', icon: <PulseIcon />, permission: 'reports.view', section: 'Platform', about: 'See whether outside services are answering.' },
@@ -854,6 +856,7 @@ function Dashboard({
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} initialOrder={opened.order} onOpenDns={(dns) => go('customer-dns', { dns })} />}
           {page === 'customer-dns' && <CustomerDnsPage session={session} fetchImpl={fetchImpl} initialName={opened.dns} onOpenOrder={(order) => go('orders', { order })} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'customer-credit' && <CustomerCreditPage session={session} fetchImpl={fetchImpl} />}
           {page === 'mfa-resets' && <MfaResetsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'email-delivery' && <EmailDeliveriesPage fetchImpl={fetchImpl} />}
           {page === 'service-status' && <ServiceStatusPage session={session} fetchImpl={fetchImpl} />}

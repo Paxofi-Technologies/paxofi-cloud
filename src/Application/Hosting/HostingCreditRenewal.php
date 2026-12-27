@@ -35,17 +35,18 @@ final readonly class HostingCreditRenewal
     ) {
     }
 
-    /** @return array{credit: array{amount: int, currency: string}|null, terms_version: string, services: list<array{service_id: string, enabled: bool, last_outcome: ?string}>} */
+    /** @return array{credit: array{amount: int, currency: string, on_hold: bool}|null, terms_version: string, services: list<array{service_id: string, enabled: bool, last_outcome: ?string}>} */
     public function view(string $accountId): array
     {
         $billing = $this->billing->find($accountId);
+        $standing = $billing === null ? null : $this->credit->standing($accountId, $billing->currency);
         $services = [];
         foreach ($this->store->forAccount($accountId) as $id => $service) {
             $services[] = ['service_id' => $id, 'enabled' => $service['enabled'], 'last_outcome' => $service['last_outcome']];
         }
 
         return [
-            'credit' => $billing === null ? null : ['amount' => $this->credit->available($accountId, $billing->currency), 'currency' => $billing->currency->value],
+            'credit' => $billing === null || $standing === null ? null : ['amount' => $standing->balance, 'currency' => $billing->currency->value, 'on_hold' => $standing->onHold],
             'terms_version' => $this->termsVersion,
             'services' => $services,
         ];

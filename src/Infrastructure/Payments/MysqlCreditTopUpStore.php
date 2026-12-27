@@ -35,7 +35,10 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
         $credit = new CreditAvailability($this->repository);
         $used = $this->used($accountId, $currency, $now);
 
-        return new TopUpStanding($credit->available($accountId, $currency), TopUpLimits::for($currency)->room($credit->ledger($accountId, $currency), $used['open'], $used['day']));
+        $standing = $credit->standing($accountId, $currency);
+        $room = $standing->onHold ? 0 : TopUpLimits::for($currency)->room($credit->ledger($accountId, $currency), $used['open'], $used['day']);
+
+        return new TopUpStanding($standing->balance, $room, $standing->onHold);
     }
 
     public function create(NewCreditTopUp $topUp): string
@@ -60,7 +63,8 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
     {
         $rows = [];
         foreach ($this->repository->fetchAll(
-            "SELECT t.number, t.amount_minor, t.currency, t.created_at, a.reference, a.gateway, a.state, a.surcharge_minor, a.paid_at
+            "SELECT t.number, t.amount_minor, t.currency, t.created_at, a.reference, a.gateway, a.state, a.surcharge_minor, a.paid_at,
+                    (SELECT COALESCE(SUM(r.amount_minor), 0) FROM refunds r WHERE r.attempt_id = a.id AND r.state = 'completed') AS refunded
              FROM credit_topups t JOIN payment_attempts a ON a.topup_id = t.id AND a.account_id = t.account_id
              WHERE t.account_id = :account AND a.state NOT IN ('failed', 'abandoned')
              ORDER BY t.created_at DESC, t.id LIMIT " . max(1, min(100, $limit)),
@@ -71,13 +75,10 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
                 'number' => Row::string($row, 'number'),
                 'reference' => Row::string($row, 'reference'),
                 'gateway' => Row::string($row, 'gateway'),
-                'state' => match (PaymentAttemptState::from(Row::string($row, 'state'))) {
-                    PaymentAttemptState::Initiated, PaymentAttemptState::Pending, PaymentAttemptState::Unknown => 'open',
-                    PaymentAttemptState::AmountMismatch => 'review',
-                    default => 'added',
-                },
+                'state' => self::shown(PaymentAttemptState::from(Row::string($row, 'state'))),
                 'credit' => Row::int($row, 'amount_minor'),
                 'fee' => Row::int($row, 'surcharge_minor'),
+                'refunded' => Row::int($row, 'refunded'),
                 'currency' => Row::string($row, 'currency'),
                 'created_at' => self::atom(Row::string($row, 'created_at')),
                 'paid_at' => is_string($paid) ? self::atom($paid) : null,
@@ -85,6 +86,16 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
         }
 
         return $rows;
+    }
+
+    /** @return 'added'|'open'|'review' */
+    public static function shown(PaymentAttemptState $state): string
+    {
+        return match ($state) {
+            PaymentAttemptState::Initiated, PaymentAttemptState::Pending, PaymentAttemptState::Unknown => 'open',
+            PaymentAttemptState::AmountMismatch => 'review',
+            default => 'added',
+        };
     }
 
     private static function atom(string $mysqlUtc): string
@@ -99,6 +110,10 @@ final readonly class MysqlCreditTopUpStore implements CreditTopUpStore
         $at = self::utc($topUp->createdAt);
         $credit = new CreditAvailability($this->repository);
         $credit->lock($account);
+        // TF-11: money added now could not be used, and must not join credit that is in dispute.
+        if ($credit->onHold($account)) {
+            throw new PaymentRefused(PaymentRefused::CREDIT_ON_HOLD);
+        }
 
         // TF-2: read with a lock, so a change of currency that just committed is seen.
         $billing = $this->repository->fetchAll(

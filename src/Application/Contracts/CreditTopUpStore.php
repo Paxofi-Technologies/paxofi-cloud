@@ -11,11 +11,11 @@ use PaxofiCloud\Domain\Money\Currency;
 /**
  * Top-ups of account credit (THREAT-MODEL-PAYMENTS.md §18). Every call is scoped by account.
  *
- * @phpstan-type TopUpRow array{number: string, reference: string, gateway: string, state: 'added'|'open'|'review', credit: int, fee: int, currency: string, created_at: string, paid_at: ?string}
+ * @phpstan-type TopUpRow array{number: string, reference: string, gateway: string, state: 'added'|'open'|'review', credit: int, fee: int, refunded: int, currency: string, created_at: string, paid_at: ?string}
  */
 interface CreditTopUpStore
 {
-    /** The credit the account can spend and the most it may add now (TF-3). For showing only: create() decides again. */
+    /** The account's credit and the most it may add now (TF-3). For showing only: create() decides again. */
     public function standing(string $accountId, Currency $currency, \DateTimeImmutable $now): TopUpStanding;
 
     /**

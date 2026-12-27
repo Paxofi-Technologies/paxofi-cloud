@@ -65,6 +65,7 @@ final readonly class EmailTemplates
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
     public const string CREDIT_ADDED = 'credit-added';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
+    public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
@@ -130,8 +131,8 @@ final readonly class EmailTemplates
         'cancelled' => 'was cancelled before a decision; nothing will be paid',
         'retried' => 'is being sent to the gateway again after a failed payout',
         'payout_failed' => 'could not be paid out by the gateway, so the amount stays as the customer\'s account credit; retry it from Refunds if the payout should still be made',
-        'record_requested' => 'was made in the gateway\'s dashboard; a staff member asked to record it in PaxofiCloud, and a second staff member with refund approval must approve that on the Refunds page. Approving books it with a credit note; nothing more is paid',
-        'recorded_outside' => 'was made in the gateway\'s dashboard and has now been recorded in PaxofiCloud with a credit note; nothing more is paid',
+        'record_requested' => 'was made in the gateway\'s dashboard; a staff member asked to record it in PaxofiCloud, and a second staff member with refund approval must approve that on the Refunds page. Approving books it; nothing more is paid',
+        'recorded_outside' => 'was made in the gateway\'s dashboard and has now been recorded in PaxofiCloud; nothing more is paid',
         'payout_unconfirmed' => 'was sent to the gateway but its result could not be confirmed, so it is recorded as failed and the amount as the customer\'s account credit; check the gateway dashboard before any retry',
     ];
 
@@ -232,7 +233,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -283,6 +284,7 @@ final readonly class EmailTemplates
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
             self::CREDIT_ADDED => $this->creditAdded($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
             self::BILLING_EXTERNAL_REFUND => $this->billingExternalRefund($to, $name, $parameters, $idempotencyKey),
@@ -1568,6 +1570,42 @@ final readonly class EmailTemplates
     }
 
     /**
+     * Payments TF-11: a member of staff put a customer's credit on hold, or
+     * lifted the hold. Never the note.
+     *
+     * @param array<string, string> $parameters event, account, actor_name
+     */
+    private function billingCreditHold(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $account = $parameters['account'] ?? '';
+        if (preg_match('/^[0-9a-f]{32}$/D', $account) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "account" is missing or malformed.');
+        }
+        $actor = trim($parameters['actor_name'] ?? '');
+        $actor = $actor === '' ? 'not recorded' : self::personName($actor);
+        [$subject, $lead] = match ($parameters['event'] ?? '') {
+            'held' => ['A customer\'s credit was put on hold', 'A customer\'s account credit was put on hold. Until another staff member lifts the hold, it cannot be spent, topped up or refunded.'],
+            'lifted' => ['A hold on a customer\'s credit was lifted', 'The hold on a customer\'s account credit was lifted. The credit can be spent again, and refunds that were waiting will be paid out.'],
+            default => throw new \InvalidArgumentException('Unknown credit hold event.'),
+        };
+        $link = $this->adminUrl . '/customer-credit';
+        $text = "Hi {$name},\n\n{$lead}\n\nAccount: {$account}\nStaff member: {$actor}\n\nThe reason is on the Customer credit page; search for the account above.\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open customer credit',
+            $link,
+            'You get this email because you hold the Billing role or manage staff.',
+            ['Account' => $account, 'Staff member' => $actor],
+        ), self::BILLING_CREDIT_HOLD, $key);
+    }
+
+    /**
      * PT-92: an account reached the hourly limit of top-ups. The account ID
      * only, never a name, address or card detail.
      *
@@ -1647,7 +1685,8 @@ final readonly class EmailTemplates
     private function refundApproved(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
     {
         $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $what = self::paidFor($invoice);
         $creditNote = $parameters['credit_note'] ?? '';
         $creditNote = $creditNote === '' ? null : self::creditNoteNumber($creditNote);
         $where = match ($parameters['destination'] ?? '') {
@@ -1656,9 +1695,9 @@ final readonly class EmailTemplates
             default => throw new \InvalidArgumentException('Unknown refund destination.'),
         };
         $link = $this->appUrl . '/billing';
-        $lead = "We have approved a refund of {$amount} for invoice {$invoice}." . ($creditNote === null ? '' : " Credit note {$creditNote} records it.") . ' ' . $where;
-        $footer = 'If you did not expect this refund, contact our support team and quote the invoice number.';
-        $details = ['Invoice' => $invoice, 'Refund' => $amount];
+        $lead = "We have approved a refund of {$amount} for {$what} {$invoice}." . ($creditNote === null ? '' : " Credit note {$creditNote} records it.") . ' ' . $where;
+        $footer = "If you did not expect this refund, contact our support team and quote the {$what} number.";
+        $details = [ucfirst($what) => $invoice, 'Refund' => $amount];
         if ($creditNote !== null) {
             $details['Credit note'] = $creditNote;
         }
@@ -1674,8 +1713,8 @@ final readonly class EmailTemplates
             {$this->productName}
             TXT;
 
-        return new EmailMessage($to, 'Your refund for invoice ' . $invoice, $text, $this->html(
-            'Your refund for invoice ' . $invoice,
+        return new EmailMessage($to, 'Your refund for ' . $what . ' ' . $invoice, $text, $this->html(
+            'Your refund for ' . $what . ' ' . $invoice,
             sprintf('Hi %s,', self::e($name)),
             self::e($lead),
             'View billing',
@@ -1697,9 +1736,11 @@ final readonly class EmailTemplates
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
         $event = $parameters['event'] ?? '';
-        $what = self::REFUND_EVENTS[$event] ?? throw new \InvalidArgumentException('Unknown refund event.');
+        $happened = self::REFUND_EVENTS[$event] ?? throw new \InvalidArgumentException('Unknown refund event.');
         $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $what = self::paidFor($invoice);
+        $label = ucfirst($what);
         $destination = match ($parameters['destination'] ?? '') {
             'gateway' => 'Back to the original payment',
             'credit' => 'Account credit',
@@ -1710,13 +1751,13 @@ final readonly class EmailTemplates
         $actor = $actor === '' ? (str_starts_with($event, 'payout_') ? 'none (the payments worker)'
             : (($parameters['automatic'] ?? '') === '1' ? (($parameters['reason'] ?? '') === RefundReason::PlanChange->value ? 'none (the customer moved to a smaller plan)' : 'none (automatic refund of lines that could not be delivered)') : 'not recorded')) : self::personName($actor);
         $link = $this->adminUrl . '/refunds';
-        $lead = "A refund of {$amount} for invoice {$invoice} {$what}. Staff member: {$actor}.";
+        $lead = "A refund of {$amount} for {$what} {$invoice} {$happened}. Staff member: {$actor}.";
         $text = <<<TXT
             Hi {$name},
 
             {$lead}
 
-            Invoice: {$invoice}
+            {$label}: {$invoice}
             Amount: {$amount}
             Destination: {$destination}
             Reason: {$reason}
@@ -1733,7 +1774,7 @@ final readonly class EmailTemplates
             'Open refunds',
             $link,
             'You get this email because you hold the Billing role or manage staff.',
-            ['Invoice' => $invoice, 'Amount' => $amount, 'Destination' => $destination, 'Reason' => $reason],
+            [$label => $invoice, 'Amount' => $amount, 'Destination' => $destination, 'Reason' => $reason],
         ), self::BILLING_REFUND, $key);
     }
 
@@ -1751,9 +1792,11 @@ final readonly class EmailTemplates
             throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
         }
         $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
-        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
-        $link = $this->adminUrl . '/orders';
-        $facts = ['Invoice' => $invoice, 'Gateway' => $gateway];
+        $invoice = self::paidNumber($parameters['invoice'] ?? '');
+        $what = self::paidFor($invoice);
+        $topUp = $what === 'top-up';
+        $link = $this->adminUrl . ($topUp ? '/customer-credit' : '/orders');
+        $facts = [ucfirst($what) => $invoice, 'Gateway' => $gateway];
         switch ($parameters['kind'] ?? '') {
             case 'detected':
                 $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
@@ -1767,11 +1810,13 @@ final readonly class EmailTemplates
                 if (preg_match('/^[1-9][0-9]{0,19}$/D', $refundId) !== 1) {
                     throw new \InvalidArgumentException('Template parameter "gateway_refund_id" is missing or malformed.');
                 }
-                $lead = "A refund of {$amount} for invoice {$invoice} was made in the {$gateway} dashboard, outside PaxofiCloud ({$gateway} says it is {$status}). The invoice, ledger and credit notes have not changed: record it by hand. It now counts against what can be refunded here.";
+                $lead = "A refund of {$amount} for {$what} {$invoice} was made in the {$gateway} dashboard, outside PaxofiCloud ({$gateway} says it is {$status}). " . ($topUp
+                    ? 'The customer can no longer spend that part of their credit. Record it on the Customer credit page, so that the books agree.'
+                    : 'The invoice, ledger and credit notes have not changed: record it by hand. It now counts against what can be refunded here.');
                 $facts += ['Amount' => $amount, 'Gateway status' => $status, 'Gateway refund ID' => $refundId];
                 break;
             case 'unverified':
-                $lead = "{$gateway} reported a refund on a payment for invoice {$invoice} that PaxofiCloud did not make. {$gateway} refunds cannot be looked up automatically: check the {$gateway} dashboard and record it by hand.";
+                $lead = "{$gateway} reported a refund on a payment for {$what} {$invoice} that PaxofiCloud did not make. {$gateway} refunds cannot be looked up automatically: check the {$gateway} dashboard and record it by hand.";
                 break;
             default:
                 throw new \InvalidArgumentException('Unknown outside refund kind.');
@@ -1786,9 +1831,9 @@ final readonly class EmailTemplates
             'Refund made outside PaxofiCloud',
             sprintf('Hi %s,', self::e($name)),
             self::e($lead),
-            'Open orders',
+            $topUp ? 'Open customer credit' : 'Open orders',
             $link,
-            'You get this email because you hold the Billing role or manage staff. Make refunds from the order in PaxofiCloud, not from the gateway dashboard.',
+            'You get this email because you hold the Billing role or manage staff. Make refunds in PaxofiCloud, not from the gateway dashboard.',
             $facts,
         ), self::BILLING_EXTERNAL_REFUND, $key);
     }
@@ -1826,6 +1871,12 @@ final readonly class EmailTemplates
     private static function paidNumber(string $value): string
     {
         return preg_match('/^PXT-[0-9]{4}-[0-9]{6,12}$/D', $value) === 1 ? $value : self::invoiceNumber($value);
+    }
+
+    /** What a payment was for, from its number. */
+    private static function paidFor(string $number): string
+    {
+        return str_starts_with($number, 'PXT-') ? 'top-up' : 'invoice';
     }
 
     private static function paymentReference(string $value): string
@@ -1979,7 +2030,7 @@ final readonly class EmailTemplates
             $footer = "You can turn auto-renew off for this domain on My domains at any time. We never ask for your password or card details by email.";
         } elseif ($outcome === 'insufficient_credit') {
             $subject = "We could not auto-renew {$domain}";
-            $lead = "Auto-renew is on for {$domain}, but your {$this->productName} account credit is too low to pay for the renewal, so nothing was charged. Renew it yourself from My domains so your website and email keep working.";
+            $lead = "Auto-renew is on for {$domain}, but your {$this->productName} account credit could not cover the renewal, so nothing was charged. Renew it yourself from My domains so your website and email keep working.";
             $footer = "We try again each day while the domain can still be renewed, but we will not email you about this again for this term. We never ask for your password or card details by email; sign in to {$this->productName} yourself to renew.";
         } else {
             $subject = "Auto-renew for {$domain} needs to be turned on again";

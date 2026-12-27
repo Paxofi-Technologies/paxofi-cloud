@@ -55,7 +55,7 @@ final readonly class InvoicePayments
      * Each gateway's processing fee and total are shown before the customer
      * chooses (PY-20); the fee is recomputed when the attempt is created.
      *
-     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>, credit: array{available: int, state: 'offered'|'short'|'payment_open'}}
+     * @return array{invoice_number: string, status: string, amount: int, currency: string, payable: bool, gateways: list<string>, fees: list<array{gateway: string, fee: int, total: int}>, credit: array{available: int, state: 'offered'|'short'|'payment_open'|'on_hold'}}
      * @throws PaymentRefused
      */
     public function options(string $accountId, string $orderId): array
@@ -213,17 +213,20 @@ final readonly class InvoicePayments
         match ($this->creditOption($accountId, $invoice, true)['state']) {
             'offered' => null,
             'payment_open' => throw new PaymentRefused(PaymentRefused::PAYMENT_IN_PROGRESS),
+            'on_hold' => throw new PaymentRefused(PaymentRefused::CREDIT_ON_HOLD),
             'short' => throw new PaymentRefused(PaymentRefused::CREDIT_NOT_ENOUGH),
         };
     }
 
-    /** @return array{available: int, state: 'offered'|'short'|'payment_open'} */
+    /** @return array{available: int, state: 'offered'|'short'|'payment_open'|'on_hold'} */
     private function creditOption(string $accountId, PayableInvoice $invoice, bool $payable): array
     {
-        $available = $payable ? $this->credit->available($accountId, $invoice->balance->currency) : 0;
+        $standing = $payable ? $this->credit->standing($accountId, $invoice->balance->currency) : null;
+        $available = $standing === null ? 0 : $standing->balance;
 
         return ['available' => $available, 'state' => match (true) {
             $invoice->balance->minorUnits <= 0 || $available < $invoice->balance->minorUnits => 'short',
+            $standing->onHold => 'on_hold',
             $this->attempts->openAttempts($invoice->invoiceId) > 0 => 'payment_open',
             default => 'offered',
         }];

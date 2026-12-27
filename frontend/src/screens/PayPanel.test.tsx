@@ -83,12 +83,13 @@ describe('PayPanel (PY-5, PY-6, PY-17)', () => {
   });
 
   it('offers credit only when it covers the invoice and no online payment is open, and explains a refusal (TF-9)', async () => {
-    for (const credit of [undefined, { available: 100, state: 'short' }, { available: 100, state: 'offered' }, { available: 2_000_000, state: 'payment_open' }]) {
+    for (const credit of [undefined, { available: 100, state: 'short' }, { available: 100, state: 'offered' }, { available: 2_000_000, state: 'payment_open' }, { available: 2_000_000, state: 'on_hold' }]) {
       const { fetchImpl } = api([], options({ credit }));
       const { unmount } = render(<PayPanel orderId={ORDER} csrfToken="c" fetchImpl={fetchImpl} navigate={vi.fn()} onPaid={vi.fn()} pollMs={1} />);
       expect(await screen.findByRole('button', { name: 'Pay with Paystack' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay from account credit' })).not.toBeInTheDocument();
       expect(screen.queryAllByText(/once the online payment you started has closed/)).toHaveLength(credit?.state === 'payment_open' ? 1 : 0);
+      expect(screen.queryAllByText(/account credit is on hold/)).toHaveLength(credit?.state === 'on_hold' ? 1 : 0);
       unmount();
     }
 

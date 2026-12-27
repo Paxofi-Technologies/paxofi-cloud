@@ -248,7 +248,7 @@ final class DomainsControllerTest extends TestCase
         self::assertSame(200, $view->status());
         $autoRenew = self::json($view)['auto_renew'] ?? null;
         self::assertIsArray($autoRenew);
-        self::assertSame(['amount' => 2_500_000, 'currency' => 'NGN'], $autoRenew['credit']);
+        self::assertSame(['amount' => 2_500_000, 'currency' => 'NGN', 'on_hold' => false], $autoRenew['credit']);
         $rows = $autoRenew['domains'];
         self::assertIsArray($rows);
         self::assertCount(2, $rows);

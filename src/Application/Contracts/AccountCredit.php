@@ -20,6 +20,9 @@ interface AccountCredit
      */
     public function available(string $accountId, Currency $currency): int;
 
+    /** The same credit for showing to the customer, and whether staff have put it on hold (TF-11), when available() is 0. */
+    public function standing(string $accountId, Currency $currency): CreditStanding;
+
     /**
      * PV-240, AR-3, AR-5: pays the order's unpaid invoice from credit, in one
      * transaction under the account row lock, only when the available credit

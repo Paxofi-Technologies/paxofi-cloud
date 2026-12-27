@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Contracts\CreditStanding;
 use PaxofiCloud\Application\Payments\CreditPayment;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -29,6 +30,11 @@ final class ScriptedAccountCredit implements AccountCredit
     public function available(string $accountId, Currency $currency): int
     {
         return max(0, $this->balances[$accountId . '|' . $currency->value] ?? 0);
+    }
+
+    public function standing(string $accountId, Currency $currency): CreditStanding
+    {
+        return new CreditStanding($this->available($accountId, $currency), false);
     }
 
     public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment

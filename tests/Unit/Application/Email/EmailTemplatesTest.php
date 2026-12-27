@@ -1226,4 +1226,30 @@ final class EmailTemplatesTest extends TestCase
             }
         }
     }
+
+    /** Payments TF-10, TF-11: a refund of a top-up names the top-up, and staff hear of a hold without its note. */
+    public function testTopUpRefundsAndCreditHolds(): void
+    {
+        $templates = new EmailTemplates('https://cloud.example.test', 'PaxofiCloud', 'https://admin.example.test');
+        $to = new EmailAddress('ada@example.test');
+        $money = ['name' => 'Ada', 'invoice' => 'PXT-2026-000001', 'amount_minor' => '1000000', 'currency' => 'NGN', 'destination' => 'gateway'];
+
+        $refund = $templates->render($to, EmailTemplates::REFUND_APPROVED, $money + ['credit_note' => ''], 'k1');
+        self::assertSame('Your refund for top-up PXT-2026-000001', $refund->subject);
+        self::assertStringContainsString('paid back to the card or account you paid with', $refund->textBody);
+        self::assertStringNotContainsString('invoice', $refund->textBody);
+        $staff = $templates->render($to, EmailTemplates::BILLING_REFUND, $money + ['event' => 'approved', 'reason' => 'customer_request', 'actor_name' => 'Bola'], 'k2');
+        self::assertStringContainsString('for top-up PXT-2026-000001 was approved', $staff->textBody);
+        $outside = $templates->render($to, EmailTemplates::BILLING_EXTERNAL_REFUND, ['kind' => 'detected', 'gateway' => 'paystack', 'status' => 'completed', 'gateway_refund_id' => '3018284'] + $money, 'k3');
+        self::assertStringContainsString('https://admin.example.test/customer-credit', $outside->textBody);
+        self::assertStringContainsString('can no longer spend that part', $outside->textBody);
+
+        $held = $templates->render($to, EmailTemplates::BILLING_CREDIT_HOLD, ['name' => 'Chika', 'event' => 'held', 'account' => str_repeat('a', 32), 'actor_name' => 'Bola'], 'k4');
+        self::assertStringContainsString('put on hold', $held->subject);
+        self::assertStringContainsString('Staff member: Bola', $held->textBody);
+        $lifted = $templates->render($to, EmailTemplates::BILLING_CREDIT_HOLD, ['name' => 'Chika', 'event' => 'lifted', 'account' => str_repeat('a', 32)], 'k5');
+        self::assertStringContainsString('lifted', $lifted->subject);
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render($to, EmailTemplates::BILLING_CREDIT_HOLD, ['name' => 'Chika', 'event' => 'held', 'account' => '<b>'], 'k6');
+    }
 }

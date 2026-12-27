@@ -58,6 +58,7 @@ export function HostingCreditDialog({ service, view, csrfToken, fetchImpl, onClo
               Your account credit now: <strong>{formatMoney(money(view.credit.amount, view.credit.currency))}</strong>
             </p>
           )}
+          {view?.credit?.onHold && <Alert tone="warning">Your credit is on hold, so nothing renews from it for now. Please contact our support team.</Alert>}
           <Checkbox label={`I agree to the PaxofiCloud Terms of Service (version ${view?.termsVersion ?? ''}).`} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
         </div>
       )}

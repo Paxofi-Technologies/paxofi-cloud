@@ -117,6 +117,10 @@ final class InvoicePaymentsTest extends TestCase
 
         $this->credit->available = 1_234_500;
         self::assertSame(['available' => 1_234_500, 'state' => 'offered'], $state());
+        $this->credit->onHold = true;
+        self::assertSame(['available' => 1_234_500, 'state' => 'on_hold'], $state(), 'TF-11');
+        self::assertSame(PaymentRefused::CREDIT_ON_HOLD, $this->refusal($pay));
+        $this->credit->onHold = false;
         self::assertSame(PaymentRefused::NOT_OWNER, $this->refusal(fn () => $pay(self::ALICE, self::BOB_ID)));
         self::assertSame(PaymentRefused::INVOICE_NOT_FOUND, $this->refusal(fn () => $pay(self::BOB, self::BOB_ID)));
         self::assertSame([], $this->credit->asked);

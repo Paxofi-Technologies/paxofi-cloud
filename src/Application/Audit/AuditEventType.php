@@ -277,6 +277,11 @@ final class AuditEventType
     public const string DOMAIN_AUTO_RENEW_CHANGED = 'domain.auto_renew_changed';
     public const string DOMAIN_AUTO_RENEW_RUN = 'domain.auto_renew_run';
     public const string PAYMENT_CREDIT_APPLIED = 'payment.credit_applied';
+    // Staff and a customer's credit (THREAT-MODEL-PAYMENTS.md TF-11): ids and fixed codes, never the search text or the note.
+    public const string CREDIT_VIEWED = 'credit.viewed';
+    public const string CREDIT_HELD = 'credit.held';
+    public const string CREDIT_HOLD_LIFTED = 'credit.hold_lifted';
+    public const string CREDIT_HOLD_REFUSED = 'credit.hold_refused';
     /** DM-16: registration stopped because our DNS servers did not create the zone; details carry the DNS code. */
     public const string DOMAIN_DNS_ZONE_NOT_CREATED = 'domain.dns_zone_not_created';
     /** DM-16: the registrar refused the name after its zone was created, and the zone could not be removed. */

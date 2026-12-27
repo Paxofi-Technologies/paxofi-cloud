@@ -542,7 +542,7 @@ export function MyDomainsScreen({
         </Card>
       )}
       {domains && domains.length > 0 && autoRenew?.credit && (
-        <CreditCard wide credit={money(autoRenew.credit.amount, autoRenew.credit.currency)} />
+        <CreditCard wide onHold={autoRenew.credit.onHold} credit={money(autoRenew.credit.amount, autoRenew.credit.currency)} />
       )}
       {compact && (
         <div className="pc-filter" role="search">
@@ -660,6 +660,7 @@ export function MyDomainsScreen({
               covers the whole invoice.
             </p>
           )}
+          {autoRenew?.credit?.onHold && <Alert tone="warning">Your credit is on hold, so nothing renews from it for now. Please contact our support team.</Alert>}
           <p className="pc-small pc-muted">You can turn it off at any time. Only the account owner, admins and billing members can turn it on.</p>
           <Checkbox
             label={`I agree to the PaxofiCloud Terms of Service (version ${autoRenew?.termsVersion ?? ''}).`}

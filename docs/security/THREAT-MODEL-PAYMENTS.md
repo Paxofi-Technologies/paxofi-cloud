@@ -275,6 +275,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-26 | Section 18, step 2 built (18.6): the "Add funds" window, the receipt, the list on Billing and the staff alert of PT-92. | Claude (security engineering) |
 | 2026-12-26 | Section 18, step 3 built (18.6): paying an invoice from account credit; no credit payment while an online payment is open. | Claude (security engineering) |
 | 2026-12-26 | Section 18: "Add funds" is now called "Top up" everywhere, also the switch (`top_up`), before anything was released (CEO request). | Claude (security engineering) |
+| 2026-12-26 | Section 18, step 4 built (18.6): refund of an unspent top-up and the hold on credit. Added while building: payouts not yet sent wait during a hold, and a refund made in the gateway dashboard lowers the credit before it is recorded. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -466,7 +467,7 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 
 ## 18. Topping up account credit (CEO request 26 Dec 2026)
 
-**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. Steps 1 to 3 of 18.4 are built (18.6); the switch stays off until all four steps are.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
+**Status: approved by the CEO on 26 Dec 2026, with the three points in 18.5. All four steps of 18.4 are built (18.6); the switch stays off in production until the points under 18.3 are met.** Today credit only comes from refunds, overpayments and smaller plans, and only pays renewals that a customer set to renew from credit (section 16). This adds two things: a customer can put money in, and can pay any open invoice from credit.
 
 ### 18.1 Design decisions
 
@@ -493,9 +494,9 @@ Written with the code; closes R-45 in THREAT-MODEL-PROVISIONING.md (section 4.31
 | PT-90 | T | A small or other-currency payment is credited as the full amount | 2 | 3 | TF-5 exact amount and currency | `CreditTopUpIntegrationTest` |
 | PT-91 | E | A member without the right, or of another account, adds to or spends someone's credit | 2 | 3 | TF-2, TF-9 | `CreditTopUpControllerTest` |
 | PT-92 | S | Stolen cards are tested with many small top-ups | 3 | 2 | TF-2, TF-3; the gateway's own card checks; staff alert at the limit | `CreditTopUpRulesTest` |
-| PT-93 | S/R | A stolen card fills the balance, which buys domains that cannot be returned, and the bank later takes the money back | 2 | 3 | TF-3 ceilings, TF-9 keeps the review of flagged orders, TF-11; R-13 | `CreditHoldIntegrationTest` |
+| PT-93 | S/R | A stolen card fills the balance, which buys domains that cannot be returned, and the bank later takes the money back | 2 | 3 | TF-3 ceilings, TF-9 keeps the review of flagged orders, TF-11; R-13 | `CreditHoldIntegrationTest`, `StaffCustomerCreditTest` |
 | PT-94 | T | Two payments at once pay twice, or spend the same credit twice | 2 | 3 | AR-3 one lock; TF-9 | `CreditTopUpIntegrationTest` |
-| PT-95 | T | The account is used to move money: paid in with one card, out to another | 2 | 3 | TF-1, TF-10 back to the same payment only | `RefundsIntegrationTest` |
+| PT-95 | T | The account is used to move money: paid in with one card, out to another | 2 | 3 | TF-1, TF-10 back to the same payment only | `CreditHoldIntegrationTest` |
 | PT-96 | D | The switch is turned off and money already paid is lost | 2 | 2 | TF-12 started payments still settle | `CreditTopUpIntegrationTest` |
 
 ### 18.3 Residual risks and what is needed first
@@ -528,7 +529,7 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 - **Limits (TF-3).** "Per day" is the last 24 hours and counts top-ups that are open, paid or held for staff; the hourly limit counts every start, also failed ones (PT-92). The ceiling counts the ledger credit before refunds on their way out.
 - **Dollars.** No gateway collects US dollars yet (`Gateway::collects`), so a dollar account can add nothing until one does; the dollar limits are in place.
 - **Different amount.** The customer and Billing get the existing mismatch emails, worded for a top-up. No credit is added.
-- **Until step 4** the staff refund and outside-refund screens answer "not found" for a top-up's payment reference. A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it came with step 2.
+- A limit reached is in the audit log (`payment.top_up_refused`); the staff email about it came with step 2.
 
 **Step 2 (26 Dec 2026).** "Top up" on the credit card of the dashboard and Billing, for members who may pay, and only while the switch is on and a gateway is connected. The window shows each gateway's total, its fee and the credit that will be added, all from the server, before anything starts. The return page says that the credit was added, not that an order is processed. `GET /api/v1/credit/top-ups` (`billing.view`) lists what was added or is still open on Billing under "Top-ups"; tries that came to nothing are left out.
 
@@ -538,3 +539,13 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 
 - `payOrder` itself now pays nothing while an online payment for the invoice is open, so this also holds for automatic renewals. A payment is recorded under a lock on the invoice row, which `payOrder` holds, so neither can slip past the other (PT-94).
 - There is no key against repeats: an invoice is paid once, and a second request is told that it can no longer be paid.
+
+**Step 4 (26 Dec 2026).** Migration 0089: `credit_holds`, and refunds without an invoice for a top-up only (`chk_refunds_subject`: such a refund names its payment and goes to the gateway). Staff page "Customer credit" with `POST /admin-api/v1/customer-credit/search`, `/hold` and `/lift` (`billing.refund.issue`).
+
+- **Finding a customer.** Only by an exact owner email, account ID, top-up number or payment reference, at most 120 searches an hour. Each account seen is in the audit log (`credit.viewed`); the text typed is not.
+- **Refund of a top-up (TF-10).** The existing refund request, second approver and payout, to the same payment only. At most what was added less what was returned, and never more than the credit still unspent. The processing fee is not returned. There is no credit note, because nothing was invoiced; the ledger entry is the refund's own.
+- **Hold (TF-11).** Covers all of the account's credit; an account has at most one open hold. While it is on: `payOrder`, automatic renewals, new top-ups, new refunds of credited money and payouts not yet sent all wait or are refused; each checks it under the account row lock. A payment already started is still credited. A renewal that cannot run is treated as credit that does not cover it, so the customer is reminded in time.
+- **Lifting** needs another member than the one who placed it, checked by the service and by the database (`chk_credit_holds_second_person`). Lifted holds are kept. Both need a note and a fresh code; Billing and the security admins are emailed without the note.
+- **What the customer sees.** The balance, marked "On hold", with "contact our support team". Not why, and no email.
+- **A hold moves no money.** The credit stays in the books. What the bank took back and what was already spent are followed up by Billing.
+- **Refund made in a gateway dashboard.** It lowers what can be spent as soon as we see it, also before it is recorded, so it cannot be spent as well. It is recorded with a second approver as in section 13, for up to the whole payment including the fee, also while the credit is on hold.

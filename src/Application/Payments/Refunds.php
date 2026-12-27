@@ -306,7 +306,7 @@ final readonly class Refunds
     }
 
     /** Plain text, one paragraph or several, at most 500 characters; false when it is not. An empty note is no note. */
-    private static function note(string $note): string|false|null
+    public static function note(string $note): string|false|null
     {
         $note = trim($note);
         if ($note === '') {

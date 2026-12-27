@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Contracts\CreditStanding;
 use PaxofiCloud\Application\Contracts\Ledger;
 use PaxofiCloud\Application\Payments\CreditPayment;
 use PaxofiCloud\Domain\Ledger\Postings;
@@ -36,6 +37,11 @@ final readonly class MysqlAccountCredit implements AccountCredit
     public function available(string $accountId, Currency $currency): int
     {
         return (new CreditAvailability($this->repository))->available($accountId, $currency);
+    }
+
+    public function standing(string $accountId, Currency $currency): CreditStanding
+    {
+        return (new CreditAvailability($this->repository))->standing($accountId, $currency);
     }
 
     public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment

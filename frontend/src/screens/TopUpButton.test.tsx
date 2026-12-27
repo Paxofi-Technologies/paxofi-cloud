@@ -116,12 +116,14 @@ describe('Your credit was topped up', () => {
 
   it('lists receipts and says they are not tax invoices (TF-8)', async () => {
     const row = { number: 'PXT-2026-000001', reference: 'PXC-X', gateway: 'paystack', state: 'added', credit: 1_000_000, fee: 25_381, currency: 'NGN', created_at: '2026-12-26T10:00:00+00:00', paid_at: '2026-12-26T10:02:00+00:00' };
-    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { top_ups: [row, { ...row, number: 'PXT-2026-000002', state: 'open', paid_at: null }] }))) as unknown as typeof fetch;
+    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { top_ups: [row, { ...row, number: 'PXT-2026-000002', state: 'open', paid_at: null }, { ...row, number: 'PXT-2026-000003', credit: 200_000, refunded: 150_000 }] }))) as unknown as typeof fetch;
     render(<TopUpsCard fetchImpl={fetchImpl} />);
     const table = await screen.findByRole('table');
     expect(screen.getByText(/not tax invoices/)).toBeInTheDocument();
     expect(screen.getAllByText('₦10,000.00')).toHaveLength(1);
     expect(screen.getByText('Waiting for payment')).toBeInTheDocument();
+    expect(screen.getAllByText(/returned to you/)).toHaveLength(1);
+    expect(screen.getByText('₦1,500.00 returned to you')).toBeInTheDocument();
     expectLabelledCells(table);
   });
 });

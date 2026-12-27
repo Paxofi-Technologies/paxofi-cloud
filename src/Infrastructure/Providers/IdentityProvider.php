@@ -166,6 +166,7 @@ use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Application\Provisioning\StaffJobActions;
@@ -175,7 +176,9 @@ use PaxofiCloud\Infrastructure\Domains\MysqlStaffDnsStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Application\Provisioning\FraudRelease;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
+use PaxofiCloud\Application\Payments\StaffCustomerCredit;
 use PaxofiCloud\Application\Payments\StaffOrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlCustomerCreditStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
 use PaxofiCloud\Application\Payments\ExternalRefundCheckRequests;
@@ -1021,6 +1024,23 @@ final class IdentityProvider implements Provider
             return new AdminRefundsController(new Refunds(
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlRefundStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                Resolve::get($c, Logger::class),
+            ));
+        });
+
+        // Payments TF-10, TF-11: a customer's credit and top-ups for Billing, and a hold on it.
+        $container->singleton(AdminCustomerCreditController::class, static function (Container $c): AdminCustomerCreditController {
+            $secondFactor = self::staffSecondFactor($c);
+
+            return new AdminCustomerCreditController(new StaffCustomerCredit(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlCustomerCreditStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),

@@ -85,6 +85,20 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
     expect(within(row).getByRole('switch', { name: 'Auto-renew for shop.com.ng' })).toBeChecked();
   });
 
+  it('says when the credit is on hold, on the card and before turning it on (Payments TF-11)', async () => {
+    const user = userEvent.setup();
+    const held = autoRenew({});
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () => json(200, { domains: [domain] }),
+      'GET /api/v1/domains/auto-renew?page=1': () => json(200, { auto_renew: { ...held.auto_renew, credit: { ...held.auto_renew.credit, on_hold: true } } }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canAutoRenew />);
+
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent(/On hold.*contact our support team/);
+    await user.click(await screen.findByRole('switch', { name: 'Auto-renew for shop.com.ng' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/nothing renews from it for now/)).toBeInTheDocument();
+  });
+
   it('turns it off in one click and shows the latest run', async () => {
     const user = userEvent.setup();
     const posts: unknown[] = [];

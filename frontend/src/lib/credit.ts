@@ -19,12 +19,17 @@ export interface TopUpOptions {
   fees: Partial<Record<Gateway, { fee: number; total: number }>>;
 }
 
+/** Shown wherever credit is on hold (TF-11): the customer sees that it cannot be used and whom to ask, never why. */
+export const CREDIT_ON_HOLD = 'Your credit cannot be used right now. Please contact our support team.';
+
 export interface TopUp {
   number: string;
   gateway: string;
   state: string;
   credit: number;
   fee: number;
+  /** What went back to the card or bank account it came from. */
+  refunded: number;
   currency: Currency;
   createdAt: string;
   paidAt: string | null;
@@ -37,6 +42,7 @@ const currency = (v: unknown): Currency | null => (v === 'NGN' || v === 'USD' ? 
 const ERRORS: Record<string, string> = {
   top_up_off: 'Topping up is not available right now. Please try again later.',
   top_up_amount: 'That amount is outside the limits. Enter another one.',
+  credit_on_hold: CREDIT_ON_HOLD,
   credit_limit: 'That would take you over the most credit an account can hold or add in a day. Enter a smaller amount.',
   gateway_unavailable: 'That payment method is not available right now. Choose another one.',
   billing_details_required: 'Save your billing details first, then top up.',
@@ -108,6 +114,7 @@ export async function fetchTopUps(fetchImpl: typeof fetch = fetch): Promise<TopU
           state: t.state,
           credit: int(t.credit),
           fee: int(t.fee),
+          refunded: Math.max(0, int(t.refunded)),
           currency: code,
           createdAt: t.created_at,
           paidAt: typeof t.paid_at === 'string' ? t.paid_at : null,

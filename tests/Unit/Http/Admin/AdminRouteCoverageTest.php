@@ -39,6 +39,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -181,6 +182,9 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/refunds/reject' => 'billing.refund.approve',
         'POST /admin-api/v1/refunds/record-external' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/retry' => 'billing.refund.approve',
+        'POST /admin-api/v1/customer-credit/search' => 'billing.refund.issue',
+        'POST /admin-api/v1/customer-credit/hold' => 'billing.refund.issue',
+        'POST /admin-api/v1/customer-credit/lift' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/external-check' => 'billing.refund.issue',
         'GET /admin-api/v1/payment-gateways/webhooks' => 'provider_credentials.manage',
         'GET /admin-api/v1/audit-events' => 'audit.view',
@@ -216,6 +220,9 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/domains/abuse-hold' => 'freezes changes to a domain (PV-334)',
         'POST /admin-api/v1/domains/abuse-hold/registrar' => 'records the registrar\'s own hold',
         'POST /admin-api/v1/domains/abuse-hold/release' => 'lifts a hold: a second member (PV-338)',
+        'POST /admin-api/v1/customer-credit/search' => 'finds a customer\'s credit by an exact match; changes nothing (Payments TF-11)',
+        'POST /admin-api/v1/customer-credit/hold' => 'stops the customer\'s credit from being spent or refunded',
+        'POST /admin-api/v1/customer-credit/lift' => 'lifts that hold: a second member',
         'POST /admin-api/v1/customer-dns/resend' => 'sends the customer\'s own DNS records again when a change is stuck (PV-363)',
         'POST /admin-api/v1/customer-mfa-resets' => 'asks for a two-step recovery: nothing happens yet',
         'POST /admin-api/v1/customer-mfa-resets/approve' => 'a second member approves; the customer is told and has 24 hours',
@@ -385,6 +392,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminCustomerDnsController => throw new ReachedController(),
             static fn (): AdminHostingController => throw new ReachedController(),
             static fn (): AdminExistingDomainsController => throw new ReachedController(),
+            static fn (): AdminCustomerCreditController => throw new ReachedController(),
         );
     }
 }

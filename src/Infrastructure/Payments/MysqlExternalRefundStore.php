@@ -30,10 +30,11 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
     {
         $rows = $this->repository->fetchAll(
             'SELECT c.attempt_id, c.checks, a.gateway, a.gateway_transaction_id, COALESCE(a.paid_currency, a.currency) AS currency,
-                    a.account_id, a.invoice_id, i.number AS invoice_number
+                    a.account_id, a.invoice_id, COALESCE(i.number, t.number) AS invoice_number
              FROM external_refund_checks c
              JOIN payment_attempts a ON a.id = c.attempt_id
-             JOIN invoices i ON i.id = a.invoice_id
+             LEFT JOIN invoices i ON i.id = a.invoice_id
+             LEFT JOIN credit_topups t ON t.id = a.topup_id
              WHERE c.due_at IS NOT NULL AND c.due_at <= :now
              ORDER BY c.due_at, c.attempt_id LIMIT ' . max(1, min(50, $limit)),
             ['now' => self::time($now)],
@@ -53,7 +54,7 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
                 is_string($tx) && $tx !== '' ? $tx : null,
                 $currency,
                 Row::string($row, 'account_id'),
-                Row::string($row, 'invoice_id'),
+                is_string($row['invoice_id'] ?? null) ? $row['invoice_id'] : null,
                 Row::string($row, 'invoice_number'),
             );
         }
@@ -150,7 +151,7 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
     public function requestCheck(string $reference, \DateTimeImmutable $now): array
     {
         $attempt = $this->repository->fetchAll(
-            'SELECT id, account_id, state, gateway_transaction_id FROM payment_attempts WHERE reference = :reference AND invoice_id IS NOT NULL',
+            'SELECT id, account_id, state, gateway_transaction_id FROM payment_attempts WHERE reference = :reference',
             ['reference' => $reference],
         )[0] ?? null;
         if ($attempt === null) {

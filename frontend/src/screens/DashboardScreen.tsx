@@ -48,7 +48,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [credit, setCredit] = useState<Money | null>(null);
+  const [credit, setCredit] = useState<(Money & { onHold: boolean }) | null>(null);
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [hosting, setHosting] = useState<MyHosting[] | null>(null);
   const seesBilling = onBilling !== undefined;
@@ -67,7 +67,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
     // The balance is extra: without it the page is still complete, so a failure shows nothing.
     if (seesBilling) {
       void fetchBilling(fetchImpl).then((r) => {
-        if (active && r.kind === 'ok' && r.billing.credit !== null && r.billing.currency) setCredit({ minor: r.billing.credit, currency: r.billing.currency });
+        if (active && r.kind === 'ok' && r.billing.credit !== null && r.billing.currency) setCredit({ minor: r.billing.credit, currency: r.billing.currency, onHold: r.billing.creditOnHold });
       });
     }
     if (seesDomains) {
@@ -165,7 +165,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
 
           <div className="pc-grid-2 pc-dash">
             <div className="pc-stack">
-              {credit && <CreditCard credit={credit} action={canPay && csrfToken !== undefined && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+              {credit && <CreditCard credit={credit} onHold={credit.onHold} action={canPay && csrfToken !== undefined && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
               <Card title="Next invoice" icon={<ClockIcon />} className={next ? 'pc-card--due' : undefined}>
                 {next ? (
                   <>

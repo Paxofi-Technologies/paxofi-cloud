@@ -142,7 +142,7 @@ final readonly class PaymentsController
             PaymentRefused::KEY_INVALID => 400,
             PaymentRefused::NOT_OWNER => 403,
             PaymentRefused::INVOICE_NOT_FOUND, PaymentRefused::ATTEMPT_NOT_FOUND => 404,
-            PaymentRefused::KEY_REUSED, PaymentRefused::NOT_PAYABLE, PaymentRefused::EXPIRED, PaymentRefused::TOO_MANY_OPEN, PaymentRefused::PAYMENT_IN_PROGRESS, PaymentRefused::CREDIT_NOT_ENOUGH => 409,
+            PaymentRefused::KEY_REUSED, PaymentRefused::NOT_PAYABLE, PaymentRefused::EXPIRED, PaymentRefused::TOO_MANY_OPEN, PaymentRefused::PAYMENT_IN_PROGRESS, PaymentRefused::CREDIT_ON_HOLD, PaymentRefused::CREDIT_NOT_ENOUGH => 409,
             default => 422,
         };
         $headers = $status === 429 ? ['retry-after' => (string) max(1, $e->retryAfter)] : [];
