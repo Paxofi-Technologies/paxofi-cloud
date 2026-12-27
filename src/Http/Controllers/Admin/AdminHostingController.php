@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Hosting\HostingChangeRefused;
+use PaxofiCloud\Application\Hosting\HostingDeletionsAdmin;
 use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
 use PaxofiCloud\Application\Hosting\HostingServersAdmin;
 use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
@@ -21,7 +22,7 @@ use PaxofiCloud\Http\RequestId;
 /** The Hosting plans, Hosting servers and Hosting accounts pages (THREAT-MODEL-HOSTING.md HO-1 to HO-4, HO-34). */
 final readonly class AdminHostingController
 {
-    public function __construct(private HostingPlansAdmin $plans, private HostingServersAdmin $servers, private HostingServicesAdmin $services)
+    public function __construct(private HostingPlansAdmin $plans, private HostingServersAdmin $servers, private HostingServicesAdmin $services, private HostingDeletionsAdmin $deletions)
     {
     }
 
@@ -75,6 +76,16 @@ final readonly class AdminHostingController
     public function stopKeeping(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::change($request, $context, $this->services->stopKeeping(...));
+    }
+
+    public function deletions(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::read($request, $context, $this->deletions->overview(...));
+    }
+
+    public function approveDeletions(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->deletions->approve(...));
     }
 
     public function giveDays(HttpRequest $request, AdminContext $context): HttpResponse

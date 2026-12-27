@@ -155,12 +155,14 @@ final readonly class ProviderConnections
     {
         $connections = [];
         foreach (ProviderConnection::cases() as $provider) {
-            if ($provider !== ProviderConnection::Whm) {
+            if (!$provider->perServer()) {
                 $connections[] = [$provider, null, $provider->label()];
             }
         }
         foreach ($this->hostingServers?->all() ?? [] as $server) {
-            $connections[] = [ProviderConnection::Whm, $server->id, ProviderConnection::Whm->label() . ': ' . $server->name . ' (' . $server->hostName . ')'];
+            foreach ([ProviderConnection::Whm, ProviderConnection::WhmDelete] as $provider) {
+                $connections[] = [$provider, $server->id, $provider->label() . ': ' . $server->name . ' (' . $server->hostName . ')'];
+            }
         }
 
         return $connections;

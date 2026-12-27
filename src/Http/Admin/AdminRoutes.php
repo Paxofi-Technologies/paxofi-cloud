@@ -96,6 +96,7 @@ final class AdminRoutes
         $switchesManage = AdminAccess::permission(Permission::OperationsSwitchesManage);
         $abuse = AdminAccess::permission(Permission::ServiceSuspendAbuse);
         $suspendHosting = AdminAccess::permission(Permission::HostingSuspend);
+        $deleteHosting = AdminAccess::permission(Permission::HostingDelete);
         $suspendBilling = AdminAccess::permission(Permission::ServiceSuspendBilling);
 
         return [
@@ -196,6 +197,9 @@ final class AdminRoutes
             // HO-84: the files of ended hosting are kept for as long as somebody needs them.
             new AdminRoute('POST', '/admin-api/v1/hosting-services/keep', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->keep($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-services/stop-keeping', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->stopKeeping($r, $c)),
+            // HO-83: the list, and the approval with a fresh code. The worker deletes, not this.
+            new AdminRoute('GET', '/admin-api/v1/hosting-deletions', $deleteHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->deletions($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-deletions/approve', $deleteHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->approveDeletions($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-services/extra-days', $suspendBilling, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->giveDays($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),

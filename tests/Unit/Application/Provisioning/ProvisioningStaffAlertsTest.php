@@ -112,8 +112,11 @@ final class ProvisioningStaffAlertsTest extends TestCase
         foreach (['a', 'a', 'b'] as $server) {
             $alerts->hostingTokenExpires(str_repeat($server, 32), 'Web ' . $server, '2026-12-10', -2);
         }
+        // HO-88: the token for deleting has its own alert.
+        $alerts->hostingTokenExpires(str_repeat('a', 32), 'Web a', '2026-12-10', -2, true);
+        self::assertSame('delete', array_pop($this->outbox->queued)['parameters']['use'] ?? null);
         self::assertSame(['manager@example.test', 'manager@example.test'], $this->recipients());
-        self::assertSame(['server' => 'Web a', 'expires_on' => '2026-12-10', 'days' => '0'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(['server' => 'Web a', 'expires_on' => '2026-12-10', 'days' => '0', 'use' => 'all'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
         self::assertSame(EmailTemplates::HOSTING_TOKEN_EXPIRES, $this->outbox->queued[0]['template']);
     }
 

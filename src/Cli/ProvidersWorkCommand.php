@@ -7,6 +7,7 @@ namespace PaxofiCloud\Cli;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
+use PaxofiCloud\Application\Hosting\HostingDeletionRun;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
@@ -77,6 +78,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingRenewalRun)|null $hostingRenewals renewal invoices and reminders (THREAT-MODEL-HOSTING.md HO-44, HO-49), every 15 minutes
      * @param (\Closure(): HostingCreditRenewalRun)|null $hostingCreditRenewals renewal invoices paid from account credit (THREAT-MODEL-HOSTING.md HO-46), every 15 minutes
      * @param (\Closure(): HostingSuspensionRun)|null $hostingSuspensions stopping unpaid hosting, bringing it back and ending it (THREAT-MODEL-HOSTING.md HO-50 to HO-56), every loop
+     * @param (\Closure(): HostingDeletionRun)|null $hostingDeletions deleting ended accounts that staff approved, one at a time (THREAT-MODEL-HOSTING.md HO-86 to HO-91)
      */
     public function __construct(
         private \Closure $intake,
@@ -102,6 +104,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingRenewals = null,
         private ?\Closure $hostingCreditRenewals = null,
         private ?\Closure $hostingSuspensions = null,
+        private ?\Closure $hostingDeletions = null,
     ) {
     }
 
@@ -278,6 +281,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // A service stays marked until its server was seen to match (HO-64), so the next loop goes on.
                     $this->console->error('Hosting suspensions failed: ' . $e::class);
+                }
+            }
+            if ($this->hostingDeletions !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers when it last looked.
+                    $deletions ??= ($this->hostingDeletions)();
+                    $deletions->runOnce();
+                } catch (\Throwable $e) {
+                    // What was sent is stored before the call, so it is looked at and never sent again (HO-89).
+                    $this->console->error('Hosting deletions failed: ' . $e::class);
                 }
             }
             if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {

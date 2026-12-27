@@ -147,3 +147,6 @@ export function countryName(code: string): string {
     return code;
   }
 }
+
+/** A calendar day (YYYY-MM-DD) in words. */
+export const formatDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

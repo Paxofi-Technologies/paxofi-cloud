@@ -50,6 +50,7 @@ final class ProvisioningStaffAlerts
     public const string CONTACT_CHANGE = 'contact_change';
     public const string HOSTING_RENEWAL = 'hosting_renewal';
     public const string HOSTING_STATE = 'hosting_state';
+    public const string HOSTING_DELETION = 'hosting_deletion';
     public const string HOSTING_HELD = 'hosting_held';
     public const string HOSTING_TOKEN = 'hosting_token';
     public const int HOURLY_CAP = 20;
@@ -128,6 +129,12 @@ final class ProvisioningStaffAlerts
         $this->alert(self::HOSTING_STATE, $orderId, $code, false, null, Permission::ProvisioningJobManage);
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-89: an approved deletion did not go as expected, so no more are made today. */
+    public function hostingDeletionNeedsStaff(string $orderId, string $code): void
+    {
+        $this->alert(self::HOSTING_DELETION, $orderId, $code, false, null, Permission::HostingDelete);
+    }
+
     /** THREAT-MODEL-HOSTING.md HO-51: too many services were due to be suspended in one day, so none was. */
     public function hostingSuspensionsHeld(int $wanted, int $running): void
     {
@@ -148,17 +155,18 @@ final class ProvisioningStaffAlerts
     }
 
     /** THREAT-MODEL-HOSTING.md HO-78: a hosting server's token runs out soon, or has. */
-    public function hostingTokenExpires(string $serverId, string $serverName, string $expiresOn, int $daysLeft): void
+    public function hostingTokenExpires(string $serverId, string $serverName, string $expiresOn, int $daysLeft, bool $deletes = false): void
     {
         try {
             $now = $this->utcNow();
-            if (!$this->claim(self::HOSTING_TOKEN, $serverId, $now)) {
+            if (!$this->claim(self::HOSTING_TOKEN, $serverId . ($deletes ? '-delete' : ''), $now)) {
                 return;
             }
             $sent = $this->send([Permission::ProviderCredentialsManage], EmailTemplates::HOSTING_TOKEN_EXPIRES, [
                 'server' => $serverName,
                 'expires_on' => $expiresOn,
                 'days' => (string) max(0, $daysLeft),
+                'use' => $deletes ? 'delete' : 'all',
             ]);
             $this->record(['alert' => self::HOSTING_TOKEN, 'server' => $serverId, 'days' => $daysLeft, 'members' => $sent]);
         } catch (\Throwable $e) {

@@ -19,7 +19,7 @@ final readonly class HostingTokenReminders
     private const array DAYS = [30, 14, 7];
     private const int DAILY_FROM = 3;
 
-    /** @param \Closure(string, string, string, int): void $alert server ID, server name, expiry date, whole days left (0 or less once it has run out) */
+    /** @param \Closure(string, string, string, int, bool): void $alert server ID, server name, expiry date, whole days left (0 or less once it has run out), whether it is the token for deleting (HO-88) */
     public function __construct(private HostingServerStore $servers, private ProviderCredentialStatus $credentials, private Clock $clock, private \Closure $alert)
     {
     }
@@ -33,13 +33,15 @@ final readonly class HostingTokenReminders
         $today = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->setTime(0, 0);
         $tokens = $this->credentials->configured();
         foreach ($servers as $server) {
-            $expires = $tokens[ProviderConnection::Whm->credentialId('prod', $server->id)]['review_due_on'] ?? null;
-            if ($expires === null) {
-                continue;
-            }
-            $days = intdiv($expires->getTimestamp() - $today->getTimestamp(), 86_400);
-            if ($days <= self::DAILY_FROM || in_array($days, self::DAYS, true)) {
-                ($this->alert)($server->id, $server->name, $expires->format('Y-m-d'), $days);
+            foreach ([ProviderConnection::Whm, ProviderConnection::WhmDelete] as $provider) {
+                $expires = $tokens[$provider->credentialId('prod', $server->id)]['review_due_on'] ?? null;
+                if ($expires === null) {
+                    continue;
+                }
+                $days = intdiv($expires->getTimestamp() - $today->getTimestamp(), 86_400);
+                if ($days <= self::DAILY_FROM || in_array($days, self::DAYS, true)) {
+                    ($this->alert)($server->id, $server->name, $expires->format('Y-m-d'), $days, $provider === ProviderConnection::WhmDelete);
+                }
             }
         }
     }

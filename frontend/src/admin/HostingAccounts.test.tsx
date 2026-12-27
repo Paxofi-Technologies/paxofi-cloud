@@ -195,4 +195,40 @@ describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
     ]);
     expect(screen.queryByRole('button', { name: /files of old-test/ })).toBeNull();
   });
+
+  it('lets staff approve ended hosting for deletion, never what they stopped themselves (HO-83)', async () => {
+    const ready = (over: Record<string, unknown>) => ({ service_id: 'a'.repeat(32), domain: 'old-test.com', plan: 'Starter', server: 'Web 1', ended_at: '2027-01-30T08:00:00+00:00', kept_until: '2027-02-13T08:00:00+00:00', noticed_at: '2027-02-10T08:00:00+00:00', backup_on: '2027-02-14', last_code: null, own_stop: false, ...over });
+    let approved = false;
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        approved = true;
+        return Promise.resolve(new Response('{"status":"saved"}', { status: 200, headers: { 'content-type': 'application/json' } }));
+      }
+      if (!path.endsWith('/hosting-deletions')) return reply(200, [row({ state: 'terminated', removed_at: '2027-02-15T09:00:00+00:00' })]);
+      const list = [ready({ service_id: 'b'.repeat(32), domain: 'mine-test.com', own_stop: true, backup_on: null, last_code: 'still_there' }), ...(approved ? [] : [ready({})])];
+      const recent = approved ? [{ domain: 'old-test.com', state: 'approved', approved_at: '2027-02-15T09:00:00+00:00', approved_by: 'Bola Ade', changed_at: '2027-02-15T09:00:00+00:00' }] : [];
+      return Promise.resolve(new Response(JSON.stringify({ ready: list, recent, switched_on: false, per_day: 20, left_today: 20 }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    });
+    const { unmount } = render(<HostingAccountsPage session={session()} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    expect(await screen.findByText(/^Files deleted/)).toBeInTheDocument();
+    expect(screen.queryByText('Ready to delete')).toBeNull();
+    unmount();
+
+    render(<HostingAccountsPage session={session(['customer.view', 'hosting.delete'])} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    expectLabelledCells(await screen.findByRole('table', { name: 'Ready to delete' }));
+    expect(screen.getByText(/switched off on Operating switches/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'mine-test.com' })).toBeDisabled();
+    expect(screen.getByText(/the server was asked, but still has the account/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve deleting' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'old-test.com' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve deleting 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('old-test.com')).toBeInTheDocument();
+    await userEvent.type(dialog.getByRole('textbox'), '123456');
+    await userEvent.click(dialog.getByRole('button', { name: 'Approve deleting 1' }));
+    expect(await screen.findByText('Approved, waiting')).toBeInTheDocument();
+    const post = fetchImpl.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(post?.[0]).toBe('/admin-api/v1/hosting-deletions/approve');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ service_ids: ['a'.repeat(32)], code: '123456' });
+  });
 });

@@ -55,7 +55,7 @@ final readonly class MysqlHostingClosureStore implements HostingClosureStore
     public function comebackAsked(string $closureId, string $renewalId): bool
     {
         return $this->connection->execute(
-            'UPDATE hosting_closures SET comeback_renewal_id = :renewal WHERE id = :id AND comeback_renewal_id IS NULL AND closed_at IS NULL',
+            'UPDATE hosting_closures SET comeback_renewal_id = :renewal WHERE id = :id AND comeback_renewal_id IS NULL AND closed_at IS NULL AND NOT EXISTS (SELECT 1 FROM hosting_deletions hd WHERE hd.closure_id = hosting_closures.id AND hd.state = \'sent\')',
             ['renewal' => $renewalId, 'id' => $closureId],
         ) === 1;
     }
@@ -127,13 +127,16 @@ final readonly class MysqlHostingClosureStore implements HostingClosureStore
         /** @var self::DONE|self::NOT_FOUND|self::ALREADY */
         return $this->transactions->transaction(function () use ($serviceId, $note, $staffId, $now): string {
             $closure = $this->locked($serviceId);
-            if ($closure === null || $closure['held']) {
+            // Once the server was asked to delete it, a hold would promise what we cannot keep (HO-89).
+            if ($closure === null || $closure['held'] || $this->repository->fetchAll("SELECT id FROM hosting_deletions WHERE closure_id = :closure AND state = 'sent'", ['closure' => $closure['id']]) !== []) {
                 return $closure === null ? self::NOT_FOUND : self::ALREADY;
             }
             $this->connection->execute(
                 'INSERT INTO hosting_closure_holds (id, closure_id, held_at, held_by, note) VALUES (:id, :closure, :at, :staff, :note)',
                 ['id' => bin2hex(random_bytes(16)), 'closure' => $closure['id'], 'at' => self::utc($now), 'staff' => $staffId, 'note' => $note],
             );
+            // HO-84: an approval given before no longer counts, also after the hold is lifted.
+            $this->connection->execute("UPDATE hosting_deletions SET state = 'void', state_changed_at = :at WHERE closure_id = :closure AND state = 'approved'", ['at' => self::utc($now), 'closure' => $closure['id']]);
 
             return self::DONE;
         });

@@ -39,14 +39,14 @@ interface HostingServiceStore
     /**
      * The account's paid hosting, newest first; one being set up has no ID or a creating state.
      *
-     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null, renews: bool, stopped_for: 'unpaid'|'other'|null, stop_cause: ?string, extra_days: int, renewal: array{invoice_number: string, total: int, price: int, last_price: int, currency: string, paying: bool}|null, closure: array{kept_until: \DateTimeImmutable, held: bool, comeback: ?string, pay_until: ?\DateTimeImmutable}|null}>
+     * @return list<array{id: ?string, domain: string, plan: string, cycle: string, state: string, paid_until: ?\DateTimeImmutable, simulated: bool, change: array{plan: string, state: string}|null, renews: bool, stopped_for: 'unpaid'|'other'|null, stop_cause: ?string, extra_days: int, removed_at: ?\DateTimeImmutable, renewal: array{invoice_number: string, total: int, price: int, last_price: int, currency: string, paying: bool}|null, closure: array{kept_until: \DateTimeImmutable, held: bool, comeback: ?string, pay_until: ?\DateTimeImmutable}|null}>
      */
     public function listFor(string $accountId): array;
 
     /**
      * For staff, newest first; `$domain` narrows to names that start with it.
      *
-     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool, renewal_invoice: ?string, renewal_refunded: 'before_start'|'after_start'|null, renews: bool, extra_days: int, stop: array{cause: string, note: string, by: ?string, at: \DateTimeImmutable}|null, closure: array{kept_until: \DateTimeImmutable, noticed_at: ?\DateTimeImmutable, hold: array{at: \DateTimeImmutable, note: string, by: ?string}|null, comeback: ?string}|null, stop_reasons: list<string>, server_waits: bool, server_code: ?string}>
+     * @return list<array{id: string, account_id: string, order_id: string, order_number: string, domain: string, plan: string, package: string, cycle: string, state: string, server: string, user_name: string, simulated: bool, created_at: \DateTimeImmutable, paid_until: ?\DateTimeImmutable, change: array{plan: string, state: string, code: ?string}|null, credit_stuck: bool, renewal_invoice: ?string, renewal_refunded: 'before_start'|'after_start'|null, renews: bool, extra_days: int, removed_at: ?\DateTimeImmutable, stop: array{cause: string, note: string, by: ?string, at: \DateTimeImmutable}|null, closure: array{kept_until: \DateTimeImmutable, noticed_at: ?\DateTimeImmutable, hold: array{at: \DateTimeImmutable, note: string, by: ?string}|null, comeback: ?string}|null, stop_reasons: list<string>, server_waits: bool, server_code: ?string}>
      */
     public function search(string $domain, int $limit): array;
 }
