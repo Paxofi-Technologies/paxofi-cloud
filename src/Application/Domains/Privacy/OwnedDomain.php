@@ -69,6 +69,10 @@ final readonly class OwnedDomain
         public ?\DateTimeImmutable $staffLinkedAt = null,
         /** False while `privacy` is only our default: it was set outside PaxofiCloud (ED-13). */
         public bool $privacyKnown = true,
+        /** PV-276: `lock` or `unlock`, the newest one that went through here; null when none has. */
+        public ?string $lastLock = null,
+        /** The lock change that is waiting, if any. */
+        public ?string $pendingLock = null,
     ) {
     }
 
@@ -130,7 +134,7 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, transfer_lock: array{state: 'locked'|'unlocked'|'unknown', pending: ?string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -155,6 +159,15 @@ final readonly class OwnedDomain
                 'requested_at' => $this->restoreRequestedAt?->format(\DATE_ATOM),
             ],
             'renewal_order' => $this->openRenewal?->toArray(),
+            // PV-276: for the switch on the list; the transfer page has the rest.
+            'transfer_lock' => [
+                'state' => match ($this->lastLock) {
+                    'lock' => 'locked',
+                    'unlock' => 'unlocked',
+                    default => 'unknown',
+                },
+                'pending' => $this->pendingLock,
+            ],
             'privacy' => $this->privacy->value,
             'privacy_known' => $this->privacyKnown,
             'change' => $this->latest === null ? null : [

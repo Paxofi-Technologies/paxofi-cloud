@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, TextField } from '../components';
+import { GlobeIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
 import { SharedEmailsCard } from './SharedEmails';
@@ -122,7 +123,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
     return (
       <>
         <Heading />
-        {data === 'loading' ? <Card title="Registrars">Loading existing domains…</Card> : <Alert tone="danger">The existing domains could not be loaded. Refresh to try again.</Alert>}
+        {data === 'loading' ? <Card title="Registrars" icon={<GlobeIcon />}>Loading existing domains…</Card> : <Alert tone="danger">The existing domains could not be loaded. Refresh to try again.</Alert>}
       </>
     );
   }
@@ -144,7 +145,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
       {data.simulated && <Alert tone="info">This is a test site, so the domains below are made up. The real registrar lists are read only on the live site.</Alert>}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {data.canLink && data.proposals.length > 0 && <ProposalsCard proposals={data.proposals} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={saved} />}
-      <Card title="Registrars">
+      <Card title="Registrars" icon={<GlobeIcon />}>
         <p className="pc-muted">Each registrar is synced once a day by itself. Syncing only reads; it never changes anything at the registrar.</p>
         <div className="pc-table-scroll pc-table-scroll--stack">
           <table className="pc-table" role="table" aria-label="Registrars">
@@ -204,7 +205,7 @@ export function ExistingDomainsPage({ session, fetchImpl }: { session: StaffSess
       />
       {data.canManage && <AddDomain registrars={data.registrars.map((r) => r.registrar)} checks={data.checks} busy={busy} onAdd={(registrar, name) => void check(registrar, name)} />}
       {data.canLink && <SharedEmailsCard emails={data.sharedEmails} csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={saved} />}
-      <Card title="Domains">
+      <Card title="Domains" icon={<GlobeIcon />}>
         <dl className="pc-facts">
           <div>
             <dt>Waiting for an owner</dt>

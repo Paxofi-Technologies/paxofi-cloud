@@ -89,6 +89,16 @@ describe('RefundsPage (PY-22 to PY-31)', () => {
     expect(cells.getByText('Account credit')).toBeInTheDocument();
   });
 
+  it('shows a refund of a top-up by its number, and that it waits while the credit is on hold (Payments TF-10, TF-11)', async () => {
+    const topUp = refund({ state: 'approved', needs_approval: false, invoice_number: null, order_id: null, order_number: null, topup_number: 'PXT-2026-000001', credit_on_hold: true });
+    render(<RefundsPage session={session} fetchImpl={api({ [LIST]: { status: 200, body: listing([topUp, refund({ id: 'x', order_number: null })]) } })} />);
+
+    const row = (await screen.findByText('PXT-2026-000001')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Account credit top-up · PXC-');
+    expect(row).toHaveTextContent('Not sent: the customer’s credit is on hold.');
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+  });
+
   it('never offers approval of your own request, only cancelling it', async () => {
     render(<RefundsPage session={session} fetchImpl={api({ [LIST]: { status: 200, body: listing([refund({ mine: true })]) } })} />);
 

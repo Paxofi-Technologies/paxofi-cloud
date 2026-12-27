@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Contracts\CreditStanding;
 use PaxofiCloud\Application\Domains\AutoRenew\AutoRenewCandidate;
 use PaxofiCloud\Application\Domains\AutoRenew\AutoRenewOutcome;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
@@ -269,7 +270,7 @@ final class DomainAutoRenewTest extends TestCase
 
         $view = $this->service()->view(self::ALICE, [$this->owned(self::ALICE, self::DOMAIN), $this->owned(self::BOB, self::BOBS_DOMAIN)]);
 
-        self::assertSame(['amount' => 5_000_000 - self::TOTAL, 'currency' => 'NGN'], $view['credit']);
+        self::assertSame(['amount' => 5_000_000 - self::TOTAL, 'currency' => 'NGN', 'on_hold' => false], $view['credit']);
         self::assertSame('2026-12-15', $view['terms_version']);
         self::assertCount(1, $view['domains'], 'another account\'s domain is left out');
         $row = $view['domains'][0];
@@ -512,6 +513,11 @@ final class DomainAutoRenewTest extends TestCase
             public function available(string $accountId, Currency $currency): int
             {
                 return PHP_INT_MAX;
+            }
+
+            public function standing(string $accountId, Currency $currency): CreditStanding
+            {
+                return new CreditStanding(PHP_INT_MAX, false);
             }
 
             public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment

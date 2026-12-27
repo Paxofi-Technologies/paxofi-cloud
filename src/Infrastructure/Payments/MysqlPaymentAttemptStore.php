@@ -140,8 +140,10 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
     {
         $row = $this->repository->fetchAll(
             'SELECT a.id, a.reference, a.gateway, a.state, a.amount_minor, a.surcharge_minor, a.currency, a.checkout_url, a.failure_reason, a.created_at,
-                    i.number AS invoice_number, i.order_id
-             FROM payment_attempts a JOIN invoices i ON i.id = a.invoice_id AND i.account_id = a.account_id
+                    i.number AS invoice_number, i.order_id, t.number AS topup_number
+             FROM payment_attempts a
+             LEFT JOIN invoices i ON i.id = a.invoice_id AND i.account_id = a.account_id
+             LEFT JOIN credit_topups t ON t.id = a.topup_id AND t.account_id = a.account_id
              WHERE a.account_id = :account AND a.id = :id',
             ['account' => $accountId, 'id' => $attemptId],
         )[0] ?? null;
@@ -160,8 +162,9 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             'amount' => Row::int($row, 'amount_minor'),
             'fee' => Row::int($row, 'surcharge_minor'),
             'currency' => Row::string($row, 'currency'),
-            'invoice_number' => Row::string($row, 'invoice_number'),
-            'order_id' => Row::string($row, 'order_id'),
+            'invoice_number' => self::text($row, 'invoice_number'),
+            'order_id' => self::text($row, 'order_id'),
+            'topup_number' => self::text($row, 'topup_number'),
             // Only a pending attempt has a page worth going to.
             'checkout_url' => $state === PaymentAttemptState::Pending->value && is_string($url) ? $url : null,
             'failure_reason' => is_string($reason) ? $reason : null,
@@ -175,9 +178,10 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
         // A few tries: another worker may take the row between the read and the claim.
         for ($try = 0; $try < 3; $try++) {
             $row = $this->repository->fetchAll(
-                "SELECT a.id, a.account_id, a.reference, a.gateway, a.amount_minor, a.currency, a.claimed_at, a.created_at, i.number AS invoice_number, p.email
+                "SELECT a.id, a.account_id, a.reference, a.gateway, a.amount_minor, a.currency, a.claimed_at, a.created_at, COALESCE(i.number, t.number) AS invoice_number, p.email
                  FROM payment_attempts a
-                 JOIN invoices i ON i.id = a.invoice_id AND i.account_id = a.account_id
+                 LEFT JOIN invoices i ON i.id = a.invoice_id AND i.account_id = a.account_id
+                 LEFT JOIN credit_topups t ON t.id = a.topup_id AND t.account_id = a.account_id
                  JOIN identities p ON p.id = a.initiated_by
                  WHERE a.state = 'initiated' AND (a.claimed_at IS NULL OR a.claimed_at < :cutoff)
                  ORDER BY a.created_at, a.id LIMIT 1",
@@ -308,10 +312,10 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
         $paid = $verification->amount ?? throw new \InvalidArgumentException('A success names its amount.');
 
         // The conditional UPDATE in settle() is the single winner; the columns read here never change.
-        /** @var 'applied'|'credited'|null */
+        /** @var 'applied'|'credited'|'topped_up'|null */
         return $this->transactions->transaction(function () use ($attemptId, $verification, $paid, $now): ?string {
             $row = $this->repository->fetchAll(
-                "SELECT a.account_id, a.invoice_id, a.gateway, a.surcharge_minor, i.order_id FROM payment_attempts a JOIN invoices i ON i.id = a.invoice_id
+                "SELECT a.account_id, a.invoice_id, a.gateway, a.topup_id, a.surcharge_minor, i.order_id FROM payment_attempts a LEFT JOIN invoices i ON i.id = a.invoice_id
                  WHERE a.id = :id AND a.state IN ('initiated', 'pending', 'unknown')",
                 ['id' => $attemptId],
             )[0] ?? null;
@@ -321,6 +325,13 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             $account = Row::string($row, 'account_id');
             $gateway = Gateway::from(Row::string($row, 'gateway'));
             $at = self::utc($now);
+            if (is_string($row['topup_id'] ?? null)) {
+                // TF-5, TF-6: the caller compared amount and currency exactly; the source key allows one entry per attempt.
+                $this->ledger->postInCurrentTransaction(Postings::creditTopUp(self::entryId(), $attemptId, $account, $gateway, $paid, $now, Row::int($row, 'surcharge_minor')));
+                $this->postGatewayFee($attemptId, $gateway, $verification, $paid, $now);
+
+                return 'topped_up';
+            }
             $applied = $this->connection->execute(
                 "UPDATE invoices SET status = 'paid', status_changed_at = :at WHERE id = :id AND status = 'unpaid'",
                 ['at' => $at, 'id' => Row::string($row, 'invoice_id')],
@@ -334,10 +345,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             } else {
                 $this->ledger->postInCurrentTransaction(Postings::overpayment(self::entryId(), $attemptId, $account, $gateway, $paid, $now));
             }
-            $fee = $verification->fee;
-            if ($fee !== null && $fee->minorUnits > 0 && $fee->currency === $paid->currency) {
-                $this->ledger->postInCurrentTransaction(Postings::gatewayFee(self::entryId(), $attemptId, $gateway, $fee, $now));
-            }
+            $this->postGatewayFee($attemptId, $gateway, $verification, $paid, $now);
 
             return $applied ? 'applied' : 'credited';
         });
@@ -366,8 +374,9 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
     public function noticeDetails(string $attemptId): ?array
     {
         $row = $this->repository->fetchAll(
-            "SELECT i.number, o.email, o.full_name FROM payment_attempts a
-             JOIN invoices i ON i.id = a.invoice_id
+            "SELECT COALESCE(i.number, t.number) AS number, a.surcharge_minor, o.email, o.full_name FROM payment_attempts a
+             LEFT JOIN invoices i ON i.id = a.invoice_id
+             LEFT JOIN credit_topups t ON t.id = a.topup_id
              LEFT JOIN account_members m ON m.account_id = a.account_id AND m.role = 'owner'
              LEFT JOIN identities o ON o.id = m.identity_id AND o.status = 'active'
              WHERE a.id = :id ORDER BY o.id IS NULL, m.created_at LIMIT 1",
@@ -381,9 +390,19 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
 
         return [
             'invoice_number' => Row::string($row, 'number'),
+            'fee_minor' => Row::int($row, 'surcharge_minor'),
             'owner_email' => is_string($email) && $email !== '' ? $email : null,
             'owner_name' => is_string($name) ? $name : '',
         ];
+    }
+
+    /** The gateway's own fee, when it reported one in the currency that was paid. */
+    private function postGatewayFee(string $attemptId, Gateway $gateway, GatewayVerification $verification, Money $paid, \DateTimeImmutable $now): void
+    {
+        $fee = $verification->fee;
+        if ($fee !== null && $fee->minorUnits > 0 && $fee->currency === $paid->currency) {
+            $this->ledger->postInCurrentTransaction(Postings::gatewayFee(self::entryId(), $attemptId, $gateway, $fee, $now));
+        }
     }
 
     private function settle(string $attemptId, PaymentAttemptState $state, GatewayVerification $verification, \DateTimeImmutable $now): bool
@@ -406,6 +425,14 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
                 'id' => $attemptId,
             ],
         ) === 1;
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function text(array $row, string $key): ?string
+    {
+        $value = $row[$key] ?? null;
+
+        return is_string($value) ? $value : null;
     }
 
     private static function entryId(): string

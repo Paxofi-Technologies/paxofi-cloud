@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\AccountCredit;
+use PaxofiCloud\Application\Contracts\CreditStanding;
 use PaxofiCloud\Application\Contracts\Ledger;
 use PaxofiCloud\Application\Payments\CreditPayment;
 use PaxofiCloud\Domain\Ledger\Postings;
@@ -38,6 +39,11 @@ final readonly class MysqlAccountCredit implements AccountCredit
         return (new CreditAvailability($this->repository))->available($accountId, $currency);
     }
 
+    public function standing(string $accountId, Currency $currency): CreditStanding
+    {
+        return (new CreditAvailability($this->repository))->standing($accountId, $currency);
+    }
+
     public function payOrder(string $accountId, string $orderId, \DateTimeImmutable $now): ?CreditPayment
     {
         /** @var CreditPayment|null */
@@ -52,6 +58,13 @@ final readonly class MysqlAccountCredit implements AccountCredit
                 ['order' => $orderId, 'account' => $accountId, 'order_account' => $accountId],
             )[0] ?? null;
             if ($invoice === null) {
+                return null;
+            }
+            // TF-9, PT-94: a payment is started under a lock on this invoice row, so none can appear after this look.
+            if ($this->repository->fetchAll(
+                "SELECT id FROM payment_attempts WHERE invoice_id = :invoice AND state IN ('initiated', 'pending', 'unknown') LIMIT 1",
+                ['invoice' => Row::string($invoice, 'id')],
+            ) !== []) {
                 return null;
             }
             $total = new Money(Row::int($invoice, 'total_minor'), Currency::fromCode(Row::string($invoice, 'currency')));

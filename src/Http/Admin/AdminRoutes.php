@@ -22,6 +22,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
@@ -72,9 +73,10 @@ final class AdminRoutes
      * @param \Closure(): AdminCustomerDnsController $customerDns
      * @param \Closure(): AdminHostingController $hosting
      * @param \Closure(): AdminExistingDomainsController $existingDomains
+     * @param \Closure(): AdminCustomerCreditController $customerCredit
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -255,6 +257,10 @@ final class AdminRoutes
             // Payments ER-11: book a completed outside refund (approval rights and a fresh code).
             new AdminRoute('POST', '/admin-api/v1/refunds/record-external', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->recordExternal($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/refunds/retry', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->retry($r, $c)),
+            // Payments TF-10, TF-11: a customer's credit and top-ups, and a hold on it (note and fresh code; never lifted by who placed it).
+            new AdminRoute('POST', '/admin-api/v1/customer-credit/search', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->search($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-credit/hold', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->hold($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-credit/lift', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->lift($r, $c)),
             // Payments §13.3: ask the worker to check a payment for outside refunds now (ER-7); webhooks received per gateway (ER-9).
             new AdminRoute('POST', '/admin-api/v1/refunds/external-check', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->refundCheck($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/payment-gateways/webhooks', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->webhooks($r, $c)),

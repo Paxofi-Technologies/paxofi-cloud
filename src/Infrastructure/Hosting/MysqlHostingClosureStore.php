@@ -13,7 +13,7 @@ use PaxofiCloud\Application\Hosting\HostingRenewal;
 use PaxofiCloud\Domain\Hosting\EndedHosting;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
-/** MySQL closures of hosting services (migration 0088; THREAT-MODEL-HOSTING.md HO-82 to HO-85). */
+/** MySQL closures of hosting services (migration 0090; THREAT-MODEL-HOSTING.md HO-82 to HO-85). */
 final readonly class MysqlHostingClosureStore implements HostingClosureStore
 {
     /**

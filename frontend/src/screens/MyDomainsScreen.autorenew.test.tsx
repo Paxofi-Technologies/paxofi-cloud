@@ -64,13 +64,11 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canAutoRenew />);
 
-    expect(await screen.findByText(/Account credit/)).toHaveTextContent(/20,000\.00/);
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Off')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent(/20,000\.00/);
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
+    expect(within(row).getByRole('switch', { name: 'Auto-renew for shop.com.ng' })).not.toBeChecked();
     await user.click(
-      within(row).getByRole('button', {
-        name: 'Turn on auto-renew for shop.com.ng',
-      }),
+      within(row).getByRole('switch', { name: 'Auto-renew for shop.com.ng' }),
     );
 
     const dialog = await screen.findByRole('dialog');
@@ -84,7 +82,21 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
 
     expect(posts).toEqual([{ domain_id: ID, enabled: true, accept_terms: true }]);
     expect(await screen.findByText(/Auto-renew is on for shop.com.ng/)).toBeInTheDocument();
-    expect(within(row).getByText('On')).toBeInTheDocument();
+    expect(within(row).getByRole('switch', { name: 'Auto-renew for shop.com.ng' })).toBeChecked();
+  });
+
+  it('says when the credit is on hold, on the card and before turning it on (Payments TF-11)', async () => {
+    const user = userEvent.setup();
+    const held = autoRenew({});
+    const fetchImpl = server({
+      'GET /api/v1/domains?page=1': () => json(200, { domains: [domain] }),
+      'GET /api/v1/domains/auto-renew?page=1': () => json(200, { auto_renew: { ...held.auto_renew, credit: { ...held.auto_renew.credit, on_hold: true } } }),
+    });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canAutoRenew />);
+
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent(/On hold.*contact our support team/);
+    await user.click(await screen.findByRole('switch', { name: 'Auto-renew for shop.com.ng' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/nothing renews from it for now/)).toBeInTheDocument();
   });
 
   it('turns it off in one click and shows the latest run', async () => {
@@ -100,12 +112,10 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canAutoRenew />);
 
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
     expect(await within(row).findByText(/credit was too low/)).toBeInTheDocument();
     await user.click(
-      within(row).getByRole('button', {
-        name: 'Turn off auto-renew for shop.com.ng',
-      }),
+      within(row).getByRole('switch', { name: 'Auto-renew for shop.com.ng' }),
     );
 
     expect(posts).toEqual([{ domain_id: ID, enabled: false }]);
@@ -118,9 +128,9 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
       'GET /api/v1/domains/auto-renew?page=1': () => json(200, autoRenew({ enabled: true })),
     });
     const { unmount } = render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} />);
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
     expect(await within(row).findByText('On')).toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: /auto-renew/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('switch')).not.toBeInTheDocument();
     unmount();
 
     const offline = server({
@@ -139,11 +149,9 @@ describe('MyDomainsScreen auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-
       'POST /api/v1/domains/auto-renew': () => json(409, { code: 'auto_renew_unavailable' }),
     });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canAutoRenew />);
-    const row = (await screen.findByText('shop.com.ng')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('shop.com.ng')).closest('article') as HTMLElement;
     await user.click(
-      await within(row).findByRole('button', {
-        name: 'Turn on auto-renew for shop.com.ng',
-      }),
+      await within(row).findByRole('switch', { name: 'Auto-renew for shop.com.ng' }),
     );
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByLabelText(/Terms of Service/));

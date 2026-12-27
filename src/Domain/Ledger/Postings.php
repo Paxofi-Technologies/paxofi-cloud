@@ -87,6 +87,27 @@ final class Postings
         ]);
     }
 
+    /**
+     * Money the customer added to their credit (TF-6): DR the gateway's
+     * clearing account / CR the customer's credit, less any processing fee
+     * (PY-20), which goes to payment surcharges as for an invoice.
+     */
+    public static function creditTopUp(string $entryId, string $attemptId, string $customerAccountId, Gateway $gateway, Money $amount, \DateTimeImmutable $at, int $surchargeMinor = 0): JournalEntry
+    {
+        if ($surchargeMinor < 0 || $surchargeMinor >= $amount->minorUnits) {
+            throw new LedgerRuleBroken('A processing fee is part of the payment.');
+        }
+        $lines = [
+            JournalLine::debit(self::clearing($gateway), self::positive($amount)),
+            JournalLine::credit(LedgerAccount::CustomerCredit, $amount->minorUnits - $surchargeMinor, $customerAccountId),
+        ];
+        if ($surchargeMinor > 0) {
+            $lines[] = JournalLine::credit(LedgerAccount::PaymentSurcharges, $surchargeMinor);
+        }
+
+        return new JournalEntry($entryId, EntryKind::CreditTopUp->value . ':' . $attemptId, EntryKind::CreditTopUp, $amount->currency, $at, $lines);
+    }
+
     /** A success whose amount or currency differs from the attempt (PY-8): DR clearing / CR unallocated receipts, invoice untouched. */
     public static function unallocated(string $entryId, string $attemptId, Gateway $gateway, Money $amount, \DateTimeImmutable $at): JournalEntry
     {

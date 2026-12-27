@@ -30,6 +30,7 @@ use PaxofiCloud\Http\Controllers\DomainContactsController;
 use PaxofiCloud\Http\Controllers\DomainTransferOutController;
 use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Http\Controllers\DnsController;
+use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
 use PaxofiCloud\Http\Controllers\CatalogueController;
@@ -69,6 +70,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -220,8 +222,13 @@ final class HttpProvider implements Provider
             $payments = static fn (): PaymentsController => Resolve::get($c, PaymentsController::class);
             $router->get('/api/v1/payments/options', static fn (HttpRequest $r): HttpResponse => $payments()->options($r));
             $router->post('/api/v1/payments', static fn (HttpRequest $r): HttpResponse => $payments()->start($r));
+            $router->post('/api/v1/payments/credit', static fn (HttpRequest $r): HttpResponse => $payments()->credit($r));
             $router->get('/api/v1/payments/detail', static fn (HttpRequest $r): HttpResponse => $payments()->detail($r));
             $router->post('/api/v1/payments/check', static fn (HttpRequest $r): HttpResponse => $payments()->check($r));
+            $topUps = static fn (): CreditTopUpController => Resolve::get($c, CreditTopUpController::class);
+            $router->get('/api/v1/credit/top-ups/options', static fn (HttpRequest $r): HttpResponse => $topUps()->options($r));
+            $router->get('/api/v1/credit/top-ups', static fn (HttpRequest $r): HttpResponse => $topUps()->history($r));
+            $router->post('/api/v1/credit/top-ups', static fn (HttpRequest $r): HttpResponse => $topUps()->start($r));
             $router->controller('GET', '/api/v1/auth/session', SessionController::class, $dispatcher);
             $router->controller('GET', '/api/v1/catalogue', CatalogueController::class, $dispatcher);
             $router->controller('GET', '/api/v1/domains/search', DomainSearchController::class, $dispatcher);
@@ -301,6 +308,7 @@ final class HttpProvider implements Provider
             static fn (): AdminCustomerDnsController => Resolve::get($c, AdminCustomerDnsController::class),
             static fn (): AdminHostingController => Resolve::get($c, AdminHostingController::class),
             static fn (): AdminExistingDomainsController => Resolve::get($c, AdminExistingDomainsController::class),
+            static fn (): AdminCustomerCreditController => Resolve::get($c, AdminCustomerCreditController::class),
         );
     }
 

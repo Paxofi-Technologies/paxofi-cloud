@@ -86,7 +86,7 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
       return Promise.resolve(json(200, { services: [service({ renews, can_choose_renewal: true })] }));
     }) as unknown as typeof fetch;
     render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage canPoint onOrder={vi.fn()} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Turn off renewal for shop-test.com' }));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Renewal for shop-test.com', checked: true }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText('The hosting keeps working until 26 December 2027.')).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Turn off renewal' }));
@@ -94,7 +94,7 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     await userEvent.click(dialog.getByRole('button', { name: 'Turn off renewal' }));
     expect(await screen.findByText(/This hosting ends on 26 December 2027/)).toBeInTheDocument();
     expect(bodies[1]).toEqual({ service_id: 's'.repeat(32), renew: false });
-    expect(screen.getByRole('button', { name: 'Turn on renewal for shop-test.com' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Renewal for shop-test.com', checked: false })).toBeInTheDocument();
   });
 
   it('offers the link when the browser blocks the new tab, and opens mailboxes the same way', async () => {
@@ -184,16 +184,16 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     await screen.findByText('shop-test.com');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     rerender(<MyHostingScreen {...props} canPay />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Renew shop-test.com from account credit' }));
-    expect(screen.queryByRole('button', { name: 'Renew off-test.com from account credit' })).toBeNull();
+    await userEvent.click(await screen.findByRole('switch', { name: 'Renew shop-test.com from account credit', checked: false }));
+    expect(screen.queryByRole('switch', { name: 'Renew off-test.com from account credit' })).toBeNull();
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText('₦10,000.00')).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Turn on' })).toBeDisabled();
     await userEvent.click(dialog.getByRole('checkbox', { name: /version 2026-12-26/ }));
     await userEvent.click(dialog.getByRole('button', { name: 'Turn on' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Stop renewing shop-test.com from account credit' }));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Renew shop-test.com from account credit', checked: true }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Turn off' }));
-    expect(await screen.findByRole('button', { name: 'Renew shop-test.com from account credit' })).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'Renew shop-test.com from account credit', checked: false })).toBeInTheDocument();
     expect(posts).toEqual([{ service_id: 's'.repeat(32), enabled: true, accept_terms: true }, { service_id: 's'.repeat(32), enabled: false }]);
   });
 });

@@ -117,7 +117,11 @@ final readonly class PaymentVerifier
             return;
         }
         $this->audit->record(
-            $result === 'applied' ? AuditEventType::PAYMENT_SUCCEEDED : AuditEventType::PAYMENT_CREDITED,
+            match ($result) {
+                'applied' => AuditEventType::PAYMENT_SUCCEEDED,
+                'credited' => AuditEventType::PAYMENT_CREDITED,
+                'topped_up' => AuditEventType::PAYMENT_TOPPED_UP,
+            },
             AuditEvent::SUCCESS,
             ClientContext::ip('0.0.0.0'),
             accountId: $attempt->accountId,
@@ -128,6 +132,9 @@ final readonly class PaymentVerifier
                 'currency' => strtolower($paid->currency->value),
             ],
         );
+        if ($result === 'topped_up') {
+            $this->notices->toppedUp($attempt);
+        }
         if ($result === 'credited') {
             // PY-12: real money for an invoice that is no longer unpaid; Billing follows up.
             $this->logger->warning('payments.credited_to_account', ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value]);

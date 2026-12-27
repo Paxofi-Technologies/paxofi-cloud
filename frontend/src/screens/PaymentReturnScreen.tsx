@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, GatewayLogo } from '../components';
+import { ReceiptIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 import { fetchPayment, GATEWAY_LABELS, isGateway, requestPaymentCheck, type Payment } from '../lib/payments';
 
@@ -66,14 +67,14 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
 
   if (notFound)
     return (
-      <Card title="Payment">
+      <Card title="Payment" icon={<ReceiptIcon />}>
         <Alert tone="danger">We could not find this payment.</Alert>
         {back}
       </Card>
     );
   if (payment === null)
     return (
-      <Card title="Payment">
+      <Card title="Payment" icon={<ReceiptIcon />}>
         <p className="pc-muted" role="status">
           Checking your payment…
         </p>
@@ -84,23 +85,31 @@ export function PaymentReturnScreen({ paymentId, csrfToken, fetchImpl, onBilling
   const amount = payment.fee > 0 ? `${total} (including a ${formatMoney({ minor: payment.fee, currency: payment.currency })} processing fee)` : total;
   const via = isGateway(payment.gateway) ? GATEWAY_LABELS[payment.gateway] : payment.gateway;
 
+  const topUp = payment.topupNumber !== null;
+  const credit = formatMoney({ minor: payment.amount - payment.fee, currency: payment.currency });
+  const retry = topUp ? 'you can try again from Billing' : 'you can try again from your invoice';
+
   return (
-    <Card title={`Payment for invoice ${payment.invoiceNumber}`}>
+    <Card title={topUp ? 'Top-up' : `Payment for invoice ${payment.invoiceNumber}`} icon={<ReceiptIcon />}>
       <div className="pc-stack" role="status" aria-live="polite">
         {isGateway(payment.gateway) && <GatewayLogo gateway={payment.gateway} decorative />}
-        {payment.state === 'succeeded' && <Alert tone="success">Payment received: {amount} via {via}. Thank you. Your order is now being processed.</Alert>}
+        {payment.state === 'succeeded' && (
+          <Alert tone="success">
+            Payment received: {amount} via {via}. Thank you. {topUp ? `${credit} is now in your account credit, and we have emailed you a receipt.` : 'Your order is now being processed.'}
+          </Alert>
+        )}
         {['initiated', 'pending', 'unknown'].includes(payment.state) &&
           (gaveUp ? (
             <Alert tone="info">
-              We have not had confirmation from {via} yet. If you completed the payment, it will show on your invoice as soon as {via} confirms it; you do not need to pay again.
+              We have not had confirmation from {via} yet. If you completed the payment, {topUp ? 'the money will be added to your credit' : 'it will show on your invoice'} as soon as {via} confirms it; you do not need to pay again.
             </Alert>
           ) : (
             <p className="pc-muted">Confirming your payment of {amount} with {via}…</p>
           ))}
-        {payment.state === 'failed' && <Alert tone="danger">This payment did not go through. You have not been charged by us; you can try again from your invoice.</Alert>}
-        {payment.state === 'abandoned' && <Alert tone="warning">This payment was not completed. You can try again from your invoice.</Alert>}
+        {payment.state === 'failed' && <Alert tone="danger">This payment did not go through. You have not been charged by us; {retry}.</Alert>}
+        {payment.state === 'abandoned' && <Alert tone="warning">This payment was not completed; {retry}.</Alert>}
         {payment.state === 'amount_mismatch' && (
-          <Alert tone="warning">We received a payment that does not match this invoice. Our billing team will contact you; please do not pay again.</Alert>
+          <Alert tone="warning">We received a payment that does not match {topUp ? 'the amount you asked to add' : 'this invoice'}. Our billing team will contact you; please do not pay again.</Alert>
         )}
         {back}
       </div>

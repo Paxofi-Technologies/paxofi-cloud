@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Alert, Badge, Button, Card, TextField } from '../components';
+import { GlobeIcon, ServerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { fetchCart } from '../lib/cart';
 import { addHostingToCart, CYCLE_LABELS, CYCLES, fetchPlans, fetchProof, proveDomain, type Cycle, type DomainProof, type DomainSource, type HostingPlans, type ProofState } from '../lib/hosting';
@@ -120,7 +121,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
     return (
       <div className="pc-stack">
         {header}
-        <Card title="Web hosting opens soon">
+        <Card title="Web hosting opens soon" icon={<ServerIcon />}>
           <p>We are getting our hosting ready. You can already register your domain, and add hosting to it later.</p>
           <div className="pc-row">
             <Button onClick={onFindDomains}>Find a domain</Button>
@@ -164,7 +165,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
     <div className="pc-stack">
       {header}
 
-      <Card title="1. Choose a plan">
+      <Card title="1. Choose a plan" icon={<ServerIcon />}>
         <fieldset className="pc-form-section">
           <legend>Pay for</legend>
           <div className="pc-row">
@@ -201,7 +202,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
         <p className="pc-small pc-muted">Prices are before tax.</p>
       </Card>
 
-      <Card title="2. Choose the domain">
+      <Card title="2. Choose the domain" icon={<GlobeIcon />}>
         <fieldset className="pc-form-section">
           <legend>Which domain is the hosting for?</legend>
           <div className="pc-stack pc-stack--sm">

@@ -29,7 +29,7 @@ const view = {
 describe('auto-renew (THREAT-MODEL-PROVISIONING.md PV-235 to PV-246)', () => {
   it('reads the view and drops rows it cannot trust', () => {
     const parsed = parseAutoRenew(view);
-    expect(parsed?.credit).toEqual({ amount: 2_000_000, currency: 'NGN' });
+    expect(parsed?.credit).toEqual({ amount: 2_000_000, currency: 'NGN', onHold: false });
     expect(parsed?.termsVersion).toBe('2026-10-01');
     expect(Object.keys(parsed?.domains ?? {})).toEqual([ID]);
     expect(parsed?.domains[ID]?.lastOrderNumber).toBe('PXO-2026-000010');

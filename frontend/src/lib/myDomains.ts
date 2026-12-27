@@ -47,6 +47,13 @@ export interface OwnedDomain {
   contactChange: ContactChange | null;
   /** PV-331: whether the domain owner confirmed the registrar's email; null when there is nothing to say. */
   verification: RegistrantVerification | null;
+  transferLock: TransferLock;
+}
+
+/** PV-276: the transfer lock as the list knows it; `unknown` until it was set here once. */
+export interface TransferLock {
+  state: 'locked' | 'unlocked' | 'unknown';
+  pending: 'lock' | 'unlock' | null;
 }
 
 export type RegistrantVerification =
@@ -115,6 +122,7 @@ export function parseDomain(value: unknown): OwnedDomain | null {
       : null;
   const graceEndsAt = typeof r.grace_ends_at === 'string' ? r.grace_ends_at : r.expires_at;
   const restore = obj(r.restore);
+  const lock = obj(r.transfer_lock);
   return {
     id: r.id,
     name: r.name,
@@ -139,6 +147,10 @@ export function parseDomain(value: unknown): OwnedDomain | null {
     suspended: typeof r.suspended === 'string' ? (ABUSE_CATEGORIES.find((c) => c === r.suspended) ?? 'other') : null,
     contactChange: parseContactChange(r.contact_change),
     verification: parseVerification(r.verification),
+    transferLock: {
+      state: lock?.state === 'locked' || lock?.state === 'unlocked' ? lock.state : 'unknown',
+      pending: lock?.pending === 'lock' || lock?.pending === 'unlock' ? lock.pending : null,
+    },
   };
 }
 
@@ -150,9 +162,23 @@ export const changeFailed = (d: OwnedDomain): boolean => d.change !== null && (d
 
 /** null when the list could not be loaded. */
 export async function fetchMyDomains(fetchImpl: typeof fetch = fetch): Promise<OwnedDomain[] | null> {
+  const domains: OwnedDomain[] = [];
+  // The server gives 50 at a time; the limit only stops an endless loop.
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const next = await fetchDomainPage(page, fetchImpl);
+    if (next === null) return null;
+    domains.push(...next.domains);
+    if (!next.more) break;
+  }
+  return domains;
+}
+
+const MAX_PAGES = 40;
+
+async function fetchDomainPage(page: number, fetchImpl: typeof fetch): Promise<{ domains: OwnedDomain[]; more: boolean } | null> {
   let response: Response;
   try {
-    response = await fetchImpl('/api/v1/domains?page=1', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+    response = await fetchImpl(`/api/v1/domains?page=${page}`, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
   } catch {
     return null;
   }
@@ -165,7 +191,7 @@ export async function fetchMyDomains(fetchImpl: typeof fetch = fetch): Promise<O
   }
   const rows = obj(data)?.domains;
   if (!Array.isArray(rows)) return null;
-  return rows.map(parseDomain).filter((d): d is OwnedDomain => d !== null);
+  return { domains: rows.map(parseDomain).filter((d): d is OwnedDomain => d !== null), more: obj(data)?.more === true };
 }
 
 /** PV-115: public is sent only with the customer's consent ticked. */

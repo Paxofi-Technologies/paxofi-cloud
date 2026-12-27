@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { checkContact, emptyContact, parseContactPage } from '../lib/domainContacts';
@@ -60,7 +60,7 @@ const page = (over: Record<string, unknown> = {}) => ({
 });
 const QUEUED = { state: 'queued', code: null, requested_at: '2026-12-21T09:00:00+00:00' };
 
-const rowOf = async () => (await screen.findByText('example.com')).closest('tr') as HTMLElement;
+const rowOf = async () => (await screen.findByText('example.com')).closest('article') as HTMLElement;
 
 describe('MyDomainsScreen owner contact (THREAT-MODEL-PROVISIONING.md §4.38, PV-322 to PV-330)', () => {
   it('shows the contact, warns about the transfer lock, and changes it with the password and code', async () => {
@@ -215,8 +215,10 @@ describe('domainContacts helpers', () => {
     ];
     const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains }) });
     render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} />);
-    const row = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
+    const row = async (name: string) => (await screen.findByText(name)).closest('article') as HTMLElement;
 
+    // Five domains are short lines: what needs the customer shows at once, the rest once opened.
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage one.com' }));
     expect(await row('one.com')).toHaveTextContent('Owner email confirmed');
     expect(await row('two.com')).toHaveTextContent('Confirm owner email');
     expect(await row('two.com')).toHaveTextContent(/Click it by .*5.*Jan.*2027/);

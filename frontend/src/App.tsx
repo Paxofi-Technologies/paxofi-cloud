@@ -241,7 +241,10 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           mfaEnabled={mfaEnabled ?? true}
           onFindDomain={canOrder ? () => go('domains') : undefined}
           onBilling={canSeeBilling ? () => go('billing') : undefined}
+          onMyDomains={() => go('my-domains')}
+          onMyHosting={canSeeHosting ? () => go('my-hosting') : undefined}
           canPay={can(session, 'payments.make')}
+          csrfToken={session.csrfToken}
           onSetUpMfa={() => go('security')}
           fetchImpl={fetchImpl}
         />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { CartIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon } from '../components/icons';
+import { CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -76,6 +76,7 @@ import { HostingAccountsPage } from './HostingAccounts';
 import { HostingPlansPage } from './HostingPlans';
 import { HostingServersPage } from './HostingServers';
 import { SellerDetailsPage } from './SellerDetails';
+import { CustomerCreditPage } from './CustomerCredit';
 import { CustomerDnsPage } from './CustomerDns';
 import { OrdersPage } from './Orders';
 import { EmailDeliveriesPage } from './EmailDeliveries';
@@ -629,7 +630,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -668,6 +669,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'hosting-accounts', path: '/hosting-accounts', label: 'Hosting accounts', icon: <ServerIcon />, permission: 'customer.view', section: 'Customers', about: "Find a customer's hosting and the server it is on." },
   { id: 'customer-dns', path: '/customer-dns', label: 'Customer DNS', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the DNS records a customer set and whether they were sent.' },
   { id: 'refunds', path: '/refunds', label: 'Refunds', icon: <ReceiptIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'Request, approve and follow refunds.' },
+  { id: 'customer-credit', path: '/customer-credit', label: 'Customer credit', icon: <WalletIcon />, permission: 'billing.refund.issue', section: 'Customers', about: 'See a customer’s credit and top-ups, refund one, or put credit on hold.' },
   { id: 'mfa-resets', path: '/two-step-resets', label: 'Two-step resets', icon: <ShieldIcon />, permission: 'customer.mfa_reset', section: 'Customers', about: 'Help a customer who lost their second step.' },
   { id: 'email-delivery', path: '/email-delivery', label: 'Email delivery', icon: <MailIcon />, permission: 'customer.view', section: 'Customers', about: 'Check whether an email reached a customer.' },
   { id: 'service-status', path: '/service-status', label: 'Service status', icon: <PulseIcon />, permission: 'reports.view', section: 'Platform', about: 'See whether outside services are answering.' },
@@ -854,6 +856,7 @@ function Dashboard({
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} initialOrder={opened.order} onOpenDns={(dns) => go('customer-dns', { dns })} />}
           {page === 'customer-dns' && <CustomerDnsPage session={session} fetchImpl={fetchImpl} initialName={opened.dns} onOpenOrder={(order) => go('orders', { order })} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
+          {page === 'customer-credit' && <CustomerCreditPage session={session} fetchImpl={fetchImpl} />}
           {page === 'mfa-resets' && <MfaResetsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'email-delivery' && <EmailDeliveriesPage fetchImpl={fetchImpl} />}
           {page === 'service-status' && <ServiceStatusPage session={session} fetchImpl={fetchImpl} />}
@@ -976,7 +979,7 @@ function SignInMethods({
   }
 
   return (
-    <Card title="Your sign-in">
+    <Card title="Your sign-in" icon={<UserIcon />}>
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {state.kind === 'setup' && (
         <SetupForm
@@ -1302,7 +1305,7 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
 
   return (
     <>
-      <Card title="Staff">
+      <Card title="Staff" icon={<UsersIcon />}>
         {ended && <Alert tone="success">{ended}</Alert>}
         {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
         {confirmCancel && (
@@ -1408,29 +1411,29 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
         {list === 'loading' && <p className="pc-muted">Loading staff…</p>}
         {list !== 'loading' && list.kind === 'failed' && <Alert tone="danger">The staff list could not be loaded.</Alert>}
         {list !== 'loading' && list.kind === 'ok' && (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Roles</th>
-                  <th scope="col">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Name</th>
+                  <th role="columnheader" scope="col">Email</th>
+                  <th role="columnheader" scope="col">Status</th>
+                  <th role="columnheader" scope="col">Roles</th>
+                  <th role="columnheader" scope="col">
                     <span className="pc-visually-hidden">Action</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {list.staff.map((member) => (
-                  <tr key={member.id}>
-                    <td className="pc-table__primary">{member.fullName}</td>
-                    <td>{member.email}</td>
-                    <td>
+                  <tr role="row" key={member.id}>
+                    <td role="cell" className="pc-table__primary">{member.fullName}</td>
+                    <td data-label="Email" role="cell">{member.email}</td>
+                    <td data-label="Status" role="cell">
                       <Badge tone={member.status === 'active' ? 'success' : member.status === 'invited' ? 'warning' : 'neutral'}>{member.status}</Badge>
                     </td>
-                    <td>{member.roles.map(roleLabel).join(', ') || '—'}</td>
-                    <td>
+                    <td data-label="Roles" role="cell">{member.roles.map(roleLabel).join(', ') || '—'}</td>
+                    <td role="cell">
                       {member.id !== session.id && member.status === 'active' && (
                         <div className="pc-row">
                           <Button size="sm" variant="secondary" onClick={() => startChange(member)} aria-label={`Change roles for ${member.fullName}`}>
@@ -1491,7 +1494,7 @@ function StaffManagement({ session, fetchImpl }: { session: StaffSession; fetchI
         )}
       </Card>
       {list !== 'loading' && list.kind === 'ok' && list.pendingGrants.length > 0 && (
-        <Card title="Grants waiting for a second approver">
+        <Card title="Grants waiting for a second approver" icon={<ClockIcon />}>
           {approving && (
             <ConfirmWithCode
               key={approving.grantId}
@@ -1605,24 +1608,24 @@ function roleChoices(member: StaffMember): { value: string; label: string }[] {
 /** "What each role can do", read from the rules the server enforces (§6.31). */
 function RoleCatalogue({ catalogue }: { catalogue: RoleCatalogueEntry[] }) {
   return (
-    <Card title="What each role can do">
+    <Card title="What each role can do" icon={<ShieldIcon />}>
       <p className="pc-muted">Roles are fixed in the code, so this table always matches what the system allows. A person can have several roles.</p>
-      <div className="pc-table-scroll">
-        <table className="pc-table">
-          <thead>
-            <tr>
-              <th scope="col">Role</th>
-              <th scope="col">Can</th>
+      <div className="pc-table-scroll pc-table-scroll--stack">
+        <table role="table" className="pc-table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Role</th>
+              <th role="columnheader" scope="col">Can</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {catalogue.map((entry) => (
-              <tr key={entry.role}>
-                <td className="pc-table__primary">
+              <tr role="row" key={entry.role}>
+                <td role="cell" className="pc-table__primary">
                   {roleLabel(entry.role)}
                   {entry.secondApprover && <p className="pc-small pc-muted">Needs a second approver</p>}
                 </td>
-                <td>
+                <td data-label="Can" role="cell">
                   <ul className="pc-admin__permissions">
                     {entry.permissions.map((p) => (
                       <li key={p}>{permissionLabel(p)}</li>
@@ -1680,7 +1683,7 @@ function InviteForm({ session, fetchImpl, onInvited }: { session: StaffSession; 
   }
 
   return (
-    <Card title="Invite a staff member">
+    <Card title="Invite a staff member" icon={<MailIcon />}>
       <form className="pc-auth__form" onSubmit={submit} noValidate>
         <p className="pc-muted">They get an email with a link to choose a password and add an authenticator app. Super admin can only be granted later, with a second approver.</p>
         {result && <Alert tone={result.tone}>{result.text}</Alert>}
@@ -1736,7 +1739,7 @@ function ProviderConnections({ category, session, fetchImpl }: { category: Provi
   }, [list]);
 
   return (
-    <Card title={PROVIDER_PAGES[category].title}>
+    <Card title={PROVIDER_PAGES[category].title} icon={<KeyIcon />}>
       <p className="pc-muted">
         {PROVIDER_PAGES[category].intro} Credentials are encrypted as soon as you save them, and nobody can view them again: to change one, enter it again.
       </p>
@@ -1998,14 +2001,14 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
 
   if (result === 'loading') {
     return (
-      <Card title="Domain costs">
+      <Card title="Domain costs" icon={<TagIcon />}>
         <p className="pc-muted">Loading domain costs…</p>
       </Card>
     );
   }
   if (result.kind === 'failed') {
     return (
-      <Card title="Domain costs">
+      <Card title="Domain costs" icon={<TagIcon />}>
         <Alert tone="danger">Domain costs could not be loaded.</Alert>
       </Card>
     );
@@ -2046,7 +2049,7 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
   );
 
   return (
-    <Card title="Domain costs">
+    <Card title="Domain costs" icon={<TagIcon />}>
       {tabs}
       <p className="pc-muted">
         What each extension costs us at {registrar} ({costs.environment === 'live' ? 'live prices' : 'test environment'}), before our markup. Internal: never shown to
@@ -2097,23 +2100,23 @@ function DomainCostsCard({ session, fetchImpl }: { session: StaffSession; fetchI
               setCostPage(1);
             }}
           />
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-muted">
                 Cost for one year.{' '}
                 {matching.length === 0 ? 'No extension matches.' : `Showing ${firstRow + 1}–${firstRow + shown.length} of ${matching.length}.`}
               </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Extension</th>
-                  <th scope="col">Register</th>
-                  <th scope="col">Renew</th>
-                  <th scope="col">Transfer</th>
-                  <th scope="col">Restore</th>
-                  <th scope="col">Years</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Extension</th>
+                  <th role="columnheader" scope="col">Register</th>
+                  <th role="columnheader" scope="col">Renew</th>
+                  <th role="columnheader" scope="col">Transfer</th>
+                  <th role="columnheader" scope="col">Restore</th>
+                  <th role="columnheader" scope="col">Years</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {shown.map((item) => (
                   <CostRow key={item.tld} item={item} />
                 ))}
@@ -2268,28 +2271,28 @@ function Go54ApiCheckPanel({ session, fetchImpl }: { session: StaffSession; fetc
           <Alert tone={answered === latest.calls.length ? 'success' : 'warning'}>
             go54 answered {answered} of {latest.calls.length} calls with JSON.
           </Alert>
-          <div className="pc-table-scroll">
-            <table className="pc-table" aria-label="go54 API check">
-              <thead>
-                <tr>
-                  <th scope="col">Call</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Answer</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Reply shape</th>
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table" aria-label="go54 API check">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Call</th>
+                  <th role="columnheader" scope="col">Status</th>
+                  <th role="columnheader" scope="col">Answer</th>
+                  <th role="columnheader" scope="col">Size</th>
+                  <th role="columnheader" scope="col">Reply shape</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {latest.calls.map((call) => (
-                  <tr key={call.operation}>
-                    <td>{GO54_CALLS[call.operation] ?? call.operation}</td>
-                    <td>{call.status === 0 ? '—' : call.status}</td>
-                    <td>
+                  <tr role="row" key={call.operation}>
+                    <td role="cell">{GO54_CALLS[call.operation] ?? call.operation}</td>
+                    <td data-label="Status" role="cell">{call.status === 0 ? '—' : call.status}</td>
+                    <td data-label="Answer" role="cell">
                       {API_OUTCOMES[call.outcome] ?? call.outcome}
                       {call.content !== 'json' && call.content !== 'none' && <span className="pc-muted"> ({call.content})</span>}
                     </td>
-                    <td>{call.bytes.toLocaleString('en-NG')} bytes</td>
-                    <td>{call.shape !== null ? <code className="pc-shape">{call.shape}</code> : '—'}</td>
+                    <td data-label="Size" role="cell">{call.bytes.toLocaleString('en-NG')} bytes</td>
+                    <td data-label="Reply shape" role="cell">{call.shape !== null ? <code className="pc-shape">{call.shape}</code> : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2470,7 +2473,7 @@ function AuditLogCard({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
           <p className="pc-muted">Every security event, newest first. Append-only and hash-chained; your viewing is recorded too.</p>
         </div>
       </div>
-      <Card title="Find events">
+      <Card title="Find events" icon={<SearchIcon />}>
         <form className="pc-admin__filters" onSubmit={search}>
           <div className="pc-field">
             <label className="pc-field__label" htmlFor={groupId}>
@@ -2506,7 +2509,7 @@ function AuditLogCard({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
           <Button type="submit">Search</Button>
         </form>
       </Card>
-      <Card title="Events">
+      <Card title="Events" icon={<ShieldIcon />}>
         {result === 'loading' && <p className="pc-muted">Loading events…</p>}
         {result !== 'loading' && result.kind === 'invalid_filter' && <Alert tone="warning">That ID is not valid. IDs are 32 letters and digits (0–9, a–f).</Alert>}
         {result !== 'loading' && result.kind === 'forbidden' && <Alert tone="danger">Your roles do not include the audit log.</Alert>}
@@ -2517,20 +2520,20 @@ function AuditLogCard({ fetchImpl }: { fetchImpl?: typeof fetch | undefined }) {
             {loaded.events.length === 0 ? (
               <p className="pc-muted">No events match.</p>
             ) : (
-              <div className="pc-table-scroll">
-                <table className="pc-table pc-audit">
+              <div className="pc-table-scroll pc-table-scroll--stack">
+                <table role="table" className="pc-table pc-audit">
                   <caption className="pc-visually-hidden">Audit events, newest first</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">#</th>
-                      <th scope="col">When</th>
-                      <th scope="col">Event</th>
-                      <th scope="col">Who</th>
-                      <th scope="col">Where</th>
-                      <th scope="col">Device</th>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">#</th>
+                      <th role="columnheader" scope="col">When</th>
+                      <th role="columnheader" scope="col">Event</th>
+                      <th role="columnheader" scope="col">Who</th>
+                      <th role="columnheader" scope="col">Where</th>
+                      <th role="columnheader" scope="col">Device</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {loaded.events.map((event) => (
                       <AuditRow key={event.seq} event={event} onOnly={only} />
                     ))}
@@ -2579,10 +2582,10 @@ function AuditRow({ event, onOnly }: { event: AuditLogEvent; onOnly: (id: string
   const staff = typeof event.details.subject === 'string' ? event.details.subject : null;
   const where = describeLocation(event.city, event.region, event.country);
   return (
-    <tr>
-      <td>{event.seq}</td>
-      <td>{formatWhen(event.occurredAt)}</td>
-      <td>
+    <tr role="row">
+      <td role="cell">{event.seq}</td>
+      <td role="cell" data-label="When">{formatWhen(event.occurredAt)}</td>
+      <td role="cell" data-label="Event">
         <span className="pc-table__primary">{label ?? event.type}</span> {event.outcome === 'failure' && <Badge tone="danger">Failed</Badge>}
         {label !== null && (
           <>
@@ -2597,12 +2600,12 @@ function AuditRow({ event, onOnly }: { event: AuditLogEvent; onOnly: (id: string
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Who">
         {event.identityId !== null && <ShortId id={event.identityId} kind="Customer" onOnly={onOnly} />}
         {staff !== null && <ShortId id={staff} kind="Staff" onOnly={onOnly} />}
         {event.identityId === null && staff === null && <span className="pc-muted">—</span>}
       </td>
-      <td>
+      <td role="cell" data-label="Where">
         {event.ip ?? event.ipNetwork ?? <span className="pc-muted">not kept</span>}
         {where !== null && (
           <>
@@ -2611,7 +2614,7 @@ function AuditRow({ event, onOnly }: { event: AuditLogEvent; onOnly: (id: string
           </>
         )}
       </td>
-      <td>
+      <td role="cell" data-label="Device">
         <span title={event.userAgent ?? undefined}>{event.device ?? <span className="pc-muted">—</span>}</span>
       </td>
     </tr>
@@ -2658,26 +2661,26 @@ function FeedFields({ fields }: { fields: FeedFieldSummary[] }) {
       <p className="pc-muted">
         What the extensions in the last price list contained (priced and skipped), by field name. Values are not stored; whole numbers show their range. Period-like fields come first.
       </p>
-      <div className="pc-table-scroll">
-        <table className="pc-table">
+      <div className="pc-table-scroll pc-table-scroll--stack">
+        <table role="table" className="pc-table">
           <caption className="pc-visually-hidden">Fields in the registrar price list</caption>
-          <thead>
-            <tr>
-              <th scope="col">Field</th>
-              <th scope="col">In extensions</th>
-              <th scope="col">Value kinds</th>
-              <th scope="col">Whole-number range</th>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Field</th>
+              <th role="columnheader" scope="col">In extensions</th>
+              <th role="columnheader" scope="col">Value kinds</th>
+              <th role="columnheader" scope="col">Whole-number range</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {sorted.map((f) => (
-              <tr key={f.path}>
-                <td>
+              <tr role="row" key={f.path}>
+                <td role="cell">
                   <code>{f.path}</code>
                 </td>
-                <td>{f.items}</td>
-                <td>{f.kinds.join(', ')}</td>
-                <td>{f.min === null || f.max === null ? '—' : f.min === f.max ? f.min : `${f.min}–${f.max}`}</td>
+                <td data-label="In extensions" role="cell">{f.items}</td>
+                <td data-label="Value kinds" role="cell">{f.kinds.join(', ')}</td>
+                <td data-label="Whole-number range" role="cell">{f.min === null || f.max === null ? '—' : f.min === f.max ? f.min : `${f.min}–${f.max}`}</td>
               </tr>
             ))}
           </tbody>
@@ -2690,13 +2693,13 @@ function FeedFields({ fields }: { fields: FeedFieldSummary[] }) {
 function CostRow({ item }: { item: DomainCostItem }) {
   const amount = (value: number | null) => (value === null ? '—' : formatMinor(value, item.currency));
   return (
-    <tr>
-      <td className="pc-table__primary">.{item.tld}</td>
-      <td>{amount(item.register)}</td>
-      <td>{amount(item.renew)}</td>
-      <td>{amount(item.transfer)}</td>
-      <td>{amount(item.restore)}</td>
-      <td>{item.minYears === item.maxYears ? item.minYears : `${item.minYears}–${item.maxYears}`}</td>
+    <tr role="row">
+      <td role="cell" className="pc-table__primary">.{item.tld}</td>
+      <td role="cell" data-label="Register">{amount(item.register)}</td>
+      <td role="cell" data-label="Renew">{amount(item.renew)}</td>
+      <td role="cell" data-label="Transfer">{amount(item.transfer)}</td>
+      <td role="cell" data-label="Restore">{amount(item.restore)}</td>
+      <td role="cell" data-label="Years">{item.minYears === item.maxYears ? item.minYears : `${item.minYears}–${item.maxYears}`}</td>
     </tr>
   );
 }

@@ -26,6 +26,11 @@ export interface PaymentOptions {
   gateways: Gateway[];
   /** The processing fee and total per gateway (PY-20); a gateway with no entry charges no fee. */
   fees: Partial<Record<Gateway, { fee: number; total: number }>>;
+  /**
+   * Paying the whole invoice from account credit (TF-9): offered, not enough
+   * credit, or held back because an online payment for it is still open.
+   */
+  credit: { available: number; state: 'offered' | 'short' | 'payment_open' | 'on_hold' };
 }
 
 export interface Payment {
@@ -38,6 +43,8 @@ export interface Payment {
   currency: Currency;
   invoiceNumber: string;
   orderId: string;
+  /** The top-up's number when this payment adds funds to account credit; null for an invoice. */
+  topupNumber: string | null;
   checkoutUrl: string | null;
   failureReason: string | null;
 }
@@ -46,6 +53,9 @@ const OFFLINE = 'We could not reach PaxofiCloud. Check your connection and try a
 
 export const START_ERRORS: Record<string, string> = {
   invoice_not_payable: 'This invoice can no longer be paid.',
+  credit_on_hold: 'Your credit cannot be used right now. Please pay another way or contact our support team.',
+  credit_not_enough: 'Your account credit no longer covers this invoice. Choose another way to pay.',
+  payment_in_progress: 'An online payment for this invoice is still open. Finish it, or try again once it has closed.',
   invoice_expired: 'This order has expired. Place it again to see current prices.',
   gateway_unavailable: 'That payment method is not available for this invoice. Choose another one.',
   below_gateway_minimum: 'This amount is below that payment method’s minimum. Choose another one.',
@@ -99,9 +109,18 @@ function readPayment(data: unknown): Payment | null {
     currency: code,
     invoiceNumber: str(p.invoice_number),
     orderId: str(p.order_id),
+    topupNumber: typeof p.topup_number === 'string' ? p.topup_number : null,
     checkoutUrl: typeof p.checkout_url === 'string' ? p.checkout_url : null,
     failureReason: typeof p.failure_reason === 'string' ? p.failure_reason : null,
   };
+}
+
+function creditOption(value: unknown, amount: number): PaymentOptions['credit'] {
+  const c = rec(value);
+  const available = int(c.available);
+  // Offered only when the numbers agree with it.
+  const state = c.state === 'payment_open' || c.state === 'on_hold' ? c.state : c.state === 'offered' && amount > 0 && available >= amount ? 'offered' : 'short';
+  return { available, state };
 }
 
 export async function fetchPaymentOptions(orderId: string, fetchImpl: typeof fetch = fetch): Promise<PaymentOptions | null> {
@@ -121,10 +140,20 @@ export async function fetchPaymentOptions(orderId: string, fetchImpl: typeof fet
       // Only a consistent, positive fee for an offered gateway is shown; anything else is ignored.
       if (gateways.includes(f.gateway as Gateway) && fee > 0 && total === amount + fee) fees[f.gateway as Gateway] = { fee, total };
     }
-    return { invoiceNumber: str(o.invoice_number), status: str(o.status), amount, currency: code, payable: o.payable === true, gateways, fees };
+    return { invoiceNumber: str(o.invoice_number), status: str(o.status), amount, currency: code, payable: o.payable === true, gateways, fees, credit: creditOption(o.credit, amount) };
   } catch {
     return null;
   }
+}
+
+/** Pays the whole invoice from account credit (TF-9). The server decides the amount. Null when paid, otherwise what to tell the customer. */
+export async function payFromCredit(csrfToken: string, orderId: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const general = 'The invoice could not be paid from your credit. Please try again.';
+  const result = await postJson('/api/v1/payments/credit', { order_id: orderId }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  if (result.kind === 'ok') return null;
+  if (result.kind === 'throttled') return 'Too many payment attempts. Please wait a few minutes and try again.';
+  if (result.kind === 'rejected') return START_ERRORS[result.code] ?? general;
+  return result.kind === 'unavailable' ? OFFLINE : general;
 }
 
 export async function startPayment(
@@ -153,6 +182,35 @@ export async function fetchPayment(id: string, fetchImpl: typeof fetch = fetch):
   } catch {
     return null;
   }
+}
+
+const POLL_LIMIT = 30;
+
+/**
+ * Waits for the server to have the gateway's checkout page, then goes there
+ * (PY-6). Returns null once it has left the page or the caller went away,
+ * otherwise what to tell the customer.
+ */
+export async function openCheckout(
+  paymentId: string,
+  gateway: Gateway,
+  { fetchImpl, navigate, pollMs, isActive }: { fetchImpl?: typeof fetch | undefined; navigate: (url: string) => void; pollMs: number; isActive: () => boolean },
+): Promise<string | null> {
+  for (let i = 0; i < POLL_LIMIT && isActive(); i++) {
+    const payment = await fetchPayment(paymentId, fetchImpl);
+    if (payment !== null && payment !== 'not_found') {
+      if (payment.state === 'pending' && payment.checkoutUrl !== null && isCheckoutUrl(payment.checkoutUrl)) {
+        navigate(payment.checkoutUrl);
+        return null;
+      }
+      if (payment.state === 'failed') {
+        const reason = payment.failureReason !== null ? FAILURE_TEXT[payment.failureReason] : undefined;
+        return `${GATEWAY_LABELS[gateway]} could not open its payment page.${reason ? ` ${reason}` : ''} Try again or choose another payment method.`;
+      }
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+  return isActive() ? 'The payment page is taking longer than usual. Please try again in a minute.' : null;
 }
 
 /** Back from the gateway: ask the server to check now (PY-10). The server limits this to once per 30 seconds. */

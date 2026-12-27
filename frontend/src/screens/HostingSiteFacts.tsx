@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Badge, Button } from '../components';
+import { Alert, Badge, Button, SettingList, SettingRow } from '../components';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import type { MyHosting } from '../lib/hosting';
@@ -18,6 +18,24 @@ function certificate(site: HostingSite): { tone: Tone; label: string; note: stri
   if (site.certificate === 'valid') return { tone: 'success', label: 'Working', note: site.certificateExpiresAt === null ? null : `Valid until ${day(site.certificateExpiresAt)}. It is free and renews by itself.` };
   if (site.certificate === 'not_valid') return { tone: 'info', label: 'Being set up', note: 'The free certificate is usually ready within a few hours after the domain points here. Until then browsers show a warning.' };
   return { tone: 'warning', label: 'Could not be checked', note: 'The website did not answer when we last looked. We look again by ourselves.' };
+}
+
+/** How much of a limit is used. The text says the numbers; the bar only shows them. */
+function Meter({ label, text, value, limit }: { label: string; text: string; value: number; limit: number | null }) {
+  const part = limit === null || limit <= 0 ? null : Math.min(1, value / limit);
+  return (
+    <div className="pc-meter">
+      <p className="pc-meter__text">
+        <span>{label}</span> <strong>{text}</strong>
+      </p>
+      {part !== null && (
+        <svg className={`pc-meter__bar${part >= 0.9 ? ' pc-meter__bar--full' : ''}`} viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect className="pc-meter__track" width="100" height="1" />
+          <rect className="pc-meter__fill" width={Math.max(value > 0 ? 1 : 0, Math.round(part * 100))} height="1" />
+        </svg>
+      )}
+    </div>
+  );
 }
 
 export interface HostingSiteFactsProps {
@@ -40,15 +58,11 @@ export function HostingSiteFacts({ service, csrfToken, fetchImpl, canPoint }: Ho
   return (
     <div className="pc-stack pc-stack--sm pc-dns-setup pc-hosting-facts">
       <h3>Usage</h3>
-      <dl className="pc-facts">
-        <div>
-          <dt>Disk space</dt>
-          <dd>{used(usage.diskMb, usage.diskLimitMb)}</dd>
-        </div>
-        <div>
-          <dt>Traffic this month</dt>
-          <dd>{used(usage.bandwidthMb, usage.bandwidthLimitMb)}</dd>
-        </div>
+      <div className="pc-meters">
+        <Meter label="Disk space" text={used(usage.diskMb, usage.diskLimitMb)} value={usage.diskMb} limit={usage.diskLimitMb} />
+        <Meter label="Traffic this month" text={used(usage.bandwidthMb, usage.bandwidthLimitMb)} value={usage.bandwidthMb} limit={usage.bandwidthLimitMb} />
+      </div>
+      <dl className="pc-counts">
         {usage.websites !== null && (
           <div>
             <dt>Websites</dt>
@@ -70,21 +84,14 @@ export function HostingSiteFacts({ service, csrfToken, fetchImpl, canPoint }: Ho
       {site !== null && cert !== null && (
         <>
           <h3>Website address</h3>
-          <dl className="pc-facts">
-            <div>
-              <dt>Domain</dt>
-              <dd>
-                <Badge tone={DNS[site.dns].tone}>{DNS[site.dns].label}</Badge>
-              </dd>
-            </div>
-            <div>
-              <dt>Security certificate (https)</dt>
-              <dd>
-                <Badge tone={cert.tone}>{cert.label}</Badge>
-              </dd>
-            </div>
-          </dl>
-          {cert.note !== null && <p className="pc-small pc-muted">{cert.note}</p>}
+          <SettingList>
+            <SettingRow label="Domain">
+              <Badge tone={DNS[site.dns].tone}>{DNS[site.dns].label}</Badge>
+            </SettingRow>
+            <SettingRow label="Security certificate (https)" note={cert.note ?? undefined}>
+              <Badge tone={cert.tone}>{cert.label}</Badge>
+            </SettingRow>
+          </SettingList>
           {done && <Alert tone="success">The records are saved. We check the domain again in a few minutes. It can take a few hours before everyone sees the change.</Alert>}
           {site.dns !== 'here' && !done && !pointing && (
             <>

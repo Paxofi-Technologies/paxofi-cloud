@@ -2415,9 +2415,12 @@ export interface AdminRefund {
   /** Null for a credit return: an invoice paid from account credit has no payment (payments RC-1). */
   paymentReference: string | null;
   gateway: string;
-  invoiceNumber: string;
-  orderId: string;
-  orderNumber: string;
+  /** Null for a refund of a top-up, which has no invoice or order (payments TF-10). */
+  invoiceNumber: string | null;
+  orderNumber: string | null;
+  topUpNumber: string | null;
+  /** The customer's credit is on hold, so a payout not yet sent waits (payments TF-11). */
+  creditOnHold: boolean;
   requestedByName: string;
   requestedAt: string;
   approvedByName: string | null;
@@ -2453,8 +2456,7 @@ function refundRow(raw: unknown): AdminRefund | null {
     typeof r.destination !== 'string' ||
     typeof r.reason !== 'string' ||
     !paymentReferenceOk(r.payment_reference, r.destination) ||
-    typeof r.order_id !== 'string' ||
-    typeof r.order_number !== 'string' ||
+    (typeof r.order_number !== 'string' && typeof r.topup_number !== 'string') ||
     typeof r.requested_at !== 'string' ||
     amountMinor === null ||
     cur === null
@@ -2471,9 +2473,10 @@ function refundRow(raw: unknown): AdminRefund | null {
     needsApproval: r.needs_approval === true,
     paymentReference: typeof r.payment_reference === 'string' ? r.payment_reference : null,
     gateway: typeof r.gateway === 'string' ? r.gateway : '',
-    invoiceNumber: typeof r.invoice_number === 'string' ? r.invoice_number : '',
-    orderId: r.order_id,
-    orderNumber: r.order_number,
+    invoiceNumber: nullableString(r.invoice_number),
+    orderNumber: nullableString(r.order_number),
+    topUpNumber: nullableString(r.topup_number),
+    creditOnHold: r.credit_on_hold === true,
     requestedByName: typeof r.requested_by_name === 'string' ? r.requested_by_name : '',
     requestedAt: r.requested_at,
     approvedByName: nullableString(r.approved_by_name),
@@ -2517,6 +2520,92 @@ export const requestRefund = (
   body: { payment_reference: string; amount_minor: number; destination: 'gateway' | 'credit'; reason: string; note: string | null; code: string },
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/refunds`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** One customer's credit and recent top-ups for staff (THREAT-MODEL-PAYMENTS.md TF-10, TF-11). */
+export interface CustomerCreditTopUp {
+  number: string;
+  reference: string;
+  gateway: string;
+  state: string;
+  credit: number;
+  fee: number;
+  refunded: number;
+  /** What may still go back to the card or bank account now. */
+  refundable: number;
+  currency: 'NGN' | 'USD';
+  createdAt: string;
+  paidAt: string | null;
+  /** Refunds made in the gateway's dashboard and not yet in our books. */
+  outside: AdminOutsideRefund[];
+}
+
+export interface CustomerCredit {
+  accountId: string;
+  accountName: string;
+  ownerName: string | null;
+  ownerEmail: string | null;
+  /** Null until the customer saves billing details. */
+  currency: 'NGN' | 'USD' | null;
+  credit: number;
+  hold: { heldAt: string; heldByName: string; note: string; mine: boolean } | null;
+  topUps: CustomerCreditTopUp[];
+}
+
+export type CustomerCreditResult = { kind: 'loaded'; customers: CustomerCredit[] } | { kind: 'invalid' | 'forbidden' | 'throttled' | 'failed' };
+
+function customerCreditTopUp(raw: unknown): CustomerCreditTopUp | null {
+  const t = obj(raw);
+  const cur = currency(t?.currency);
+  const amounts = [t?.credit, t?.fee, t?.refunded, t?.refundable].map(minor);
+  const [credit, fee, refunded, refundable] = amounts;
+  if (!t || cur === null || typeof t.number !== 'string' || typeof t.reference !== 'string' || typeof t.state !== 'string' || typeof t.created_at !== 'string') return null;
+  if (credit == null || fee == null || refunded == null || refundable == null) return null;
+  const { reference } = t;
+  return {
+    number: t.number,
+    reference,
+    gateway: typeof t.gateway === 'string' ? t.gateway : '',
+    state: t.state,
+    credit,
+    fee,
+    refunded,
+    refundable,
+    currency: cur,
+    createdAt: t.created_at,
+    paidAt: nullableString(t.paid_at),
+    outside: (Array.isArray(t.outside) ? t.outside : []).flatMap((o) => outsideRefundRow({ ...obj(o), payment_reference: reference }) ?? []),
+  };
+}
+
+function customerCredit(raw: unknown): CustomerCredit | null {
+  const c = obj(raw);
+  const credit = minor(c?.credit);
+  if (!c || credit === null || typeof c.account_id !== 'string' || typeof c.account_name !== 'string') return null;
+  const h = obj(c.hold);
+  return {
+    accountId: c.account_id,
+    accountName: c.account_name,
+    ownerName: nullableString(c.owner_name),
+    ownerEmail: nullableString(c.owner_email),
+    currency: currency(c.currency),
+    credit,
+    hold: h && typeof h.held_at === 'string' ? { heldAt: h.held_at, heldByName: nullableString(h.held_by_name) ?? '', note: nullableString(h.note) ?? '', mine: h.mine === true } : null,
+    topUps: (Array.isArray(c.top_ups) ? c.top_ups : []).flatMap((t) => customerCreditTopUp(t) ?? []),
+  };
+}
+
+/** By owner email, account ID, top-up number or payment reference, exactly. */
+export async function searchCustomerCredit(csrfToken: string, search: string, fetchImpl: typeof fetch = fetch): Promise<CustomerCreditResult> {
+  const result = await postJson(`${ADMIN_API}/customer-credit/search`, { search }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  if (result.kind === 'throttled') return { kind: 'throttled' };
+  if (result.kind === 'invalid' || (result.kind === 'rejected' && result.code === 'invalid')) return { kind: 'invalid' };
+  if (result.kind === 'rejected' && result.code === 'permission_denied') return { kind: 'forbidden' };
+  const customers = result.kind === 'ok' ? obj(result.data)?.customers : null;
+  return Array.isArray(customers) ? { kind: 'loaded', customers: customers.flatMap((c) => customerCredit(c) ?? []) } : { kind: 'failed' };
+}
+
+export const changeCreditHold = (csrfToken: string, action: 'hold' | 'lift', body: { account_id: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-credit/${action}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Approve, reject or retry: each needs the member's own fresh code. */
 export const decideRefund = (csrfToken: string, action: 'approve' | 'reject' | 'retry', refundId: string, code: string, fetchImpl: typeof fetch = fetch) =>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, PromoLabel, TextField } from '../components';
+import { TagIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 
 type Pair = { usd: number; ngn: number } | null;
@@ -147,7 +148,7 @@ export function DomainPriceListView({
       {list.featured.length > 0 && (
         <section aria-label="Featured extensions" className="pc-tldcards">
           {list.featured.map((row, i) => (
-            <button key={row.tld} type="button" className={`pc-tldcard pc-tldcard--${i % 5}`} onClick={() => onPick(row.tld)} style={{ animationDelay: `${i * 60}ms` }}>
+            <button key={row.tld} type="button" className="pc-tldcard" onClick={() => onPick(row.tld)} style={{ animationDelay: `${i * 60}ms` }}>
               <PromoLabel label={row.label} className="pc-tldcard__label" />
               <span className="pc-tldcard__name">.{row.tld}</span>
               <span className="pc-tldcard__price">
@@ -159,7 +160,7 @@ export function DomainPriceListView({
           ))}
         </section>
       )}
-      <Card title="Domain prices">
+      <Card title="Domain prices" icon={<TagIcon />}>
         <div className="pc-pricelist__tabs" role="tablist" aria-label="Extension categories">
           {[['', 'All'] as const, ...Object.keys(list.categories).map((c) => [c, CATEGORY_NAMES[c] ?? c] as const)].map(([key, name]) => (
             <button

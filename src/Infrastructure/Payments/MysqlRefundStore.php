@@ -51,6 +51,10 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * invoice; it only ever goes back to credit, so it never reaches the
  * payout steps.
  *
+ * A refund of a top-up (TF-10) is a refund of a payment that went to credit:
+ * back to the same payment only, no more than the credit still available,
+ * and with no invoice, credit note or order to change.
+ *
  * The payments worker's payout steps (PY-27 to PY-29) follow the same lock
  * order and change a refund only from the state they expect, so a second
  * worker or a late answer changes nothing (PT-51).
@@ -77,7 +81,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         /** @var RefundOutcome */
         return $this->transactions->transaction(function () use ($refund): RefundOutcome {
             $attempt = $this->repository->fetchAll(
-                'SELECT id, account_id, invoice_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE reference = :reference FOR UPDATE',
+                'SELECT id, account_id, invoice_id, topup_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE reference = :reference FOR UPDATE',
                 ['reference' => $refund->payment->value],
             )[0] ?? null;
             if ($attempt === null) {
@@ -89,7 +93,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                 throw new RefundRefused(RefundRefused::CREDIT_NOT_ALLOWED);
             }
             $live = $this->liveRefunds($attemptId, null);
-            $this->checkRefundable(Row::int($attempt, 'paid_minor'), $live, $refund->amountMinor);
+            $this->checkRefundable(self::returnable($attempt), $live, $refund->amountMinor);
             $this->checkCredit($attempt, $refund->amountMinor, $currency, null);
             $needsApproval = RefundPolicy::needsApproval($currency, $live, $refund->amountMinor);
 
@@ -102,7 +106,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                     'id' => $refund->id,
                     'account' => Row::string($attempt, 'account_id'),
                     'attempt' => $attemptId,
-                    'invoice' => Row::string($attempt, 'invoice_id'),
+                    'invoice' => self::nullableString($attempt, 'invoice_id'),
                     'destination' => $refund->destination->value,
                     'state' => RefundState::PendingApproval->value,
                     'amount' => $refund->amountMinor,
@@ -137,7 +141,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             }
             // The attempt first, then the outside row: the order every refund path locks in.
             $attempt = $this->repository->fetchAll(
-                'SELECT id, account_id, invoice_id, gateway, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
+                'SELECT id, account_id, invoice_id, topup_id, gateway, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
                 ['id' => $attemptId],
             )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
             $outside = $this->repository->fetchAll(
@@ -166,7 +170,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                     'id' => $refundId,
                     'account' => Row::string($attempt, 'account_id'),
                     'attempt' => $attemptId,
-                    'invoice' => Row::string($attempt, 'invoice_id'),
+                    'invoice' => self::nullableString($attempt, 'invoice_id'),
                     'destination' => RefundDestination::Gateway->value,
                     'state' => RefundState::PendingApproval->value,
                     'amount' => $amount,
@@ -215,7 +219,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             $approved->amount,
             $now,
         ));
-        $this->markAttemptRefunded(Row::string($attempt, 'id'), Row::int($attempt, 'paid_minor'), $now);
+        $this->markAttemptRefunded(Row::string($attempt, 'id'), self::returnable($attempt), $now);
         $this->connection->execute(
             'UPDATE external_refunds SET recorded_at = :at WHERE refund_id = :refund AND recorded_at IS NULL',
             ['at' => $at, 'refund' => $approved->refundId],
@@ -264,8 +268,9 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                 return $this->settleApproval($row, null, $staffId, $now);
             }
             $currency = $this->refundableCurrency($attempt);
-            $this->checkRefundable(Row::int($attempt, 'paid_minor'), $this->liveRefunds(Row::string($attempt, 'id'), $refundId), Row::int($row, 'amount_minor'));
             $recorded = $this->claimsOutside($refundId);
+            // TF-10: a dashboard refund may have returned the fee of a top-up too.
+            $this->checkRefundable($recorded ? Row::int($attempt, 'paid_minor') : self::returnable($attempt), $this->liveRefunds(Row::string($attempt, 'id'), $refundId), Row::int($row, 'amount_minor'));
             if (!$recorded) {
                 // AR-4; an outside refund has already left the gateway, so there is nothing to hold back.
                 $this->checkCredit($attempt, Row::int($row, 'amount_minor'), $currency, $refundId);
@@ -307,13 +312,15 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         $rows = $this->repository->fetchAll(
             'SELECT r.id, r.state, r.destination, r.reason, r.note, r.amount_minor, r.currency, r.needs_approval, r.requested_by, r.requested_via, r.requested_at,
                     r.approved_at, r.closed_at, r.failure_reason, r.completed_at,
-                    a.reference, a.gateway, i.number AS invoice_number, o.id AS order_id, o.number AS order_number,
+                    a.reference, a.gateway, i.number AS invoice_number, o.id AS order_id, o.number AS order_number, t.number AS topup_number,
                     rq.full_name AS requested_by_name, ap.full_name AS approved_by_name, cl.full_name AS closed_by_name, cn.number AS credit_note_number,
-                    EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id) AS outside
+                    EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id) AS outside,
+                    EXISTS (SELECT 1 FROM credit_holds h WHERE h.open_account = r.account_id) AS credit_on_hold
              FROM refunds r
              LEFT JOIN payment_attempts a ON a.id = r.attempt_id
-             JOIN invoices i ON i.id = r.invoice_id
-             JOIN orders o ON o.id = i.order_id
+             LEFT JOIN credit_topups t ON t.id = a.topup_id
+             LEFT JOIN invoices i ON i.id = r.invoice_id
+             LEFT JOIN orders o ON o.id = i.order_id
              LEFT JOIN staff_members rq ON rq.id = r.requested_by
              LEFT JOIN staff_members ap ON ap.id = r.approved_by
              LEFT JOIN staff_members cl ON cl.id = r.closed_by
@@ -336,9 +343,11 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             // RC-1: a credit return has no payment attempt.
             'payment_reference' => self::nullableString($r, 'reference'),
             'gateway' => self::nullableString($r, 'gateway'),
-            'invoice_number' => Row::string($r, 'invoice_number'),
-            'order_id' => Row::string($r, 'order_id'),
-            'order_number' => Row::string($r, 'order_number'),
+            // TF-10: a refund of a top-up names the top-up; it has no invoice and no order.
+            'invoice_number' => self::nullableString($r, 'invoice_number'),
+            'order_id' => self::nullableString($r, 'order_id'),
+            'order_number' => self::nullableString($r, 'order_number'),
+            'topup_number' => self::nullableString($r, 'topup_number'),
             'requested_by' => self::nullableString($r, 'requested_by'),
             'requested_by_name' => self::nullableString($r, 'requested_by_name') ?? self::AUTOMATIC_REQUESTER,
             'automatic' => Row::string($r, 'requested_via') !== 'staff',
@@ -351,6 +360,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             'failure_reason' => self::nullableString($r, 'failure_reason'),
             'completed_at' => self::nullableAtom($r, 'completed_at'),
             'outside' => Row::int($r, 'outside') === 1,
+            'credit_on_hold' => Row::int($r, 'credit_on_hold') === 1,
         ], $rows);
     }
 
@@ -679,9 +689,11 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
     public function noticeDetails(string $refundId): ?array
     {
         $row = $this->repository->fetchAll(
-            "SELECT i.number AS invoice_number, o.number AS order_number, idn.email, idn.full_name FROM refunds r
-             JOIN invoices i ON i.id = r.invoice_id
-             JOIN orders o ON o.id = i.order_id
+            "SELECT COALESCE(i.number, t.number) AS invoice_number, o.number AS order_number, idn.email, idn.full_name FROM refunds r
+             LEFT JOIN invoices i ON i.id = r.invoice_id
+             LEFT JOIN orders o ON o.id = i.order_id
+             LEFT JOIN payment_attempts a ON a.id = r.attempt_id
+             LEFT JOIN credit_topups t ON t.id = a.topup_id
              LEFT JOIN account_members m ON m.account_id = r.account_id AND m.role = 'owner'
              LEFT JOIN identities idn ON idn.id = m.identity_id AND idn.status = 'active'
              WHERE r.id = :id ORDER BY idn.id IS NULL, m.created_at LIMIT 1",
@@ -695,7 +707,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
 
         return [
             'invoice_number' => Row::string($row, 'invoice_number'),
-            'order_number' => Row::string($row, 'order_number'),
+            'order_number' => self::nullableString($row, 'order_number'),
             'owner_email' => is_string($email) && $email !== '' ? $email : null,
             'owner_name' => is_string($name) ? $name : '',
         ];
@@ -734,6 +746,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         $rows = $this->repository->fetchAll(
             "SELECT r.id FROM refunds r WHERE r.state = 'approved' AND r.destination = 'gateway'
                AND NOT EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id)
+               AND NOT EXISTS (SELECT 1 FROM credit_holds h WHERE h.open_account = r.account_id)
              ORDER BY r.state_changed_at, r.id LIMIT 50",
         );
 
@@ -750,6 +763,12 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                 return null;
             }
             if (Row::string($row, 'state') !== RefundState::Approved->value || Row::string($row, 'destination') !== RefundDestination::Gateway->value) {
+                return null;
+            }
+            // TF-11: nothing leaves an account whose credit is on hold; the refund stays approved and goes out once it is lifted.
+            $credit = new CreditAvailability($this->repository);
+            $credit->lock(Row::string($row, 'account_id'));
+            if ($credit->onHold(Row::string($row, 'account_id'))) {
                 return null;
             }
             $transactionId = $attempt['gateway_transaction_id'] ?? null;
@@ -847,7 +866,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
                 $amount,
                 $now,
             ));
-            $this->markAttemptRefunded(Row::string($attempt, 'id'), Row::int($attempt, 'paid_minor'), $now);
+            $this->markAttemptRefunded(Row::string($attempt, 'id'), self::returnable($attempt), $now);
 
             return self::outcome($row, RefundState::Completed, amount: $amount);
         });
@@ -895,7 +914,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             throw new RefundRefused(RefundRefused::NOT_FOUND);
         }
         $attempt = $this->repository->fetchAll(
-            'SELECT id, account_id, gateway, reference, gateway_transaction_id, paid_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
+            'SELECT id, account_id, topup_id, gateway, reference, gateway_transaction_id, paid_minor, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
             ['id' => $attemptId],
         )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
         $row = $this->repository->fetchAll(
@@ -956,7 +975,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             throw new RefundRefused(RefundRefused::NOT_FOUND);
         }
         $attempt = $this->repository->fetchAll(
-            'SELECT id, account_id, invoice_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
+            'SELECT id, account_id, invoice_id, topup_id, state, paid_minor, paid_currency, surcharge_minor FROM payment_attempts WHERE id = :id FOR UPDATE',
             ['id' => $attemptId],
         )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
         $row = $this->refundRow($refundId, true);
@@ -999,6 +1018,17 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         }
 
         return Currency::fromCode(Row::string($attempt, 'paid_currency'));
+    }
+
+    /**
+     * The most of a payment that can go back: all of it, except that a
+     * top-up's processing fee never became credit (TF-7, TF-10).
+     *
+     * @param array<string, mixed> $attempt paid_minor, surcharge_minor and, where it may be a top-up, topup_id
+     */
+    private static function returnable(array $attempt): int
+    {
+        return Row::int($attempt, 'paid_minor') - (($attempt['topup_id'] ?? null) === null ? 0 : Row::int($attempt, 'surcharge_minor'));
     }
 
     private function checkRefundable(int $paidMinor, int $liveMinor, int $amountMinor): void
@@ -1057,6 +1087,9 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         $account = Row::string($attempt, 'account_id');
         $credit = new CreditAvailability($this->repository);
         $credit->lock($account);
+        if ($credit->onHold($account)) {
+            throw new RefundRefused(RefundRefused::CREDIT_ON_HOLD);
+        }
         if ($amountMinor > $credit->available($account, $currency, $exceptRefundId)) {
             throw new RefundRefused(RefundRefused::EXCEEDS_CREDIT);
         }
@@ -1186,7 +1219,7 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             throw new RefundRefused(RefundRefused::NOT_PENDING);
         }
         if ($state === RefundState::Completed && $attempt !== null && $attemptId !== null) {
-            $this->markAttemptRefunded($attemptId, Row::int($attempt, 'paid_minor'), $now);
+            $this->markAttemptRefunded($attemptId, self::returnable($attempt), $now);
         }
 
         return self::outcome($row, $state, $creditNoteId, $creditNoteNumber, $fullyCredited, $orderCancelled, new Money($amount, $currency));

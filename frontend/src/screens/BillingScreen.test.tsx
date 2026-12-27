@@ -80,6 +80,19 @@ describe('BillingScreen (ACC-004, PRC-003, CD-21)', () => {
     expect(screen.getByText(/20,000\.00/)).toBeInTheDocument();
   });
 
+  it('shows credit on hold and does not offer a top-up (Payments TF-11)', async () => {
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(
+        path.startsWith('/api/v1/credit/top-ups/options')
+          ? json(200, { enabled: true, currency: 'NGN', credit: 2_000_000, on_hold: true, minimum: 100_000, maximum: 0, gateways: ['paystack'], fees: [] })
+          : json(200, { details: SAVED, currency: 'NGN', currency_locked: true, tax: null, credit: 2_000_000, credit_on_hold: true, countries: COUNTRIES }),
+      ),
+    ) as unknown as typeof fetch;
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canPay />);
+    expect(await screen.findByRole('region', { name: 'Account credit' })).toHaveTextContent(/₦20,000\.00 On hold.*cannot be used right now/);
+    expect(screen.queryByRole('button', { name: 'Top up' })).toBeNull();
+  });
+
   it('renders hostile values as text', async () => {
     const fetchImpl = vi.fn(() =>
       Promise.resolve(json(200, { details: { ...SAVED, full_name: '<img src=x onerror=alert(1)>' }, currency: 'USD', currency_locked: false, tax: null, countries: COUNTRIES })),

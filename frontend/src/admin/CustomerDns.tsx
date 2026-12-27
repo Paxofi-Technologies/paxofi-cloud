@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
+import { ClockIcon, GlobeIcon, ListIcon, SearchIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
@@ -115,7 +116,7 @@ export function CustomerDnsPage({
           <p className="pc-muted">See the DNS records a customer has set, and whether their changes reached our DNS servers. Staff cannot change a customer&apos;s records.</p>
         </div>
       </div>
-      <Card title="Find a domain">
+      <Card title="Find a domain" icon={<SearchIcon />}>
         <form className="pc-stack" onSubmit={find}>
           <TextField
             label="Domain name"
@@ -190,26 +191,26 @@ function DnsView({
 
   return (
     <>
-      <Card title={domain.name}>
-        <div className="pc-table-scroll">
-          <table className="pc-table">
+      <Card title={domain.name} icon={<GlobeIcon />}>
+        <div className="pc-table-scroll pc-table-scroll--stack">
+          <table role="table" className="pc-table">
             <caption className="pc-visually-hidden">The domain, its customer and its name servers</caption>
-            <thead>
-              <tr>
-                <th scope="col">Customer</th>
-                <th scope="col">Order</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Name servers</th>
-                <th scope="col">Uses our DNS</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Customer</th>
+                <th role="columnheader" scope="col">Order</th>
+                <th role="columnheader" scope="col">Expires</th>
+                <th role="columnheader" scope="col">Name servers</th>
+                <th role="columnheader" scope="col">Uses our DNS</th>
               </tr>
             </thead>
-            <tbody>
-              <tr>
-                <td>
+            <tbody role="rowgroup">
+              <tr role="row">
+                <td role="cell">
                   {domain.ownerName ?? <span className="pc-muted">Unknown</span>}
                   {domain.ownerEmail !== null && <div className="pc-small pc-muted">{domain.ownerEmail}</div>}
                 </td>
-                <td>
+                <td data-label="Order" role="cell">
                   {domain.orderId === null ? (
                     <span className="pc-muted">None, assigned by staff</span>
                   ) : onOpenOrder === undefined ? (
@@ -220,9 +221,9 @@ function DnsView({
                     </button>
                   )}
                 </td>
-                <td>{formatWhen(domain.expiresAt)}</td>
-                <td>{domain.nameServers === null ? <span className="pc-muted">Set at registration</span> : domain.nameServers.map((host) => <div key={host}>{host}</div>)}</td>
-                <td>
+                <td data-label="Expires" role="cell">{formatWhen(domain.expiresAt)}</td>
+                <td data-label="Name servers" role="cell">{domain.nameServers === null ? <span className="pc-muted">Set at registration</span> : domain.nameServers.map((host) => <div key={host}>{host}</div>)}</td>
+                <td data-label="Uses our DNS" role="cell">
                   <UsesOurs value={domain.usesOurs} />
                 </td>
               </tr>
@@ -238,28 +239,28 @@ function DnsView({
       {domain.abuseHold && <Alert tone="warning">This domain is on abuse hold. Open its order to see why.</Alert>}
       {domain.unavailableReason !== null && <Alert tone="info">{UNAVAILABLE[domain.unavailableReason] ?? 'The DNS of this domain cannot be changed now.'}</Alert>}
       {stuck > 0 && <Alert tone="warning">{stuck === 1 ? '1 change has' : `${stuck} changes have`} not reached our DNS servers.</Alert>}
-      <Card title={`Records (${records.length})`}>
+      <Card title={`Records (${records.length})`} icon={<ListIcon />}>
         {records.length === 0 ? (
           <p className="pc-muted">This customer has not added any DNS records.</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">The customer&apos;s DNS records</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Value</th>
-                  <th scope="col">TTL</th>
-                  <th scope="col">Last changed</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Name</th>
+                  <th role="columnheader" scope="col">Type</th>
+                  <th role="columnheader" scope="col">Value</th>
+                  <th role="columnheader" scope="col">TTL</th>
+                  <th role="columnheader" scope="col">Last changed</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {records.map((r) => (
-                  <tr key={r.id}>
-                    <td>{fullName(r.name, domain.name)}</td>
-                    <td>{r.type}</td>
-                    <td>
+                  <tr role="row" key={r.id}>
+                    <td role="cell">{fullName(r.name, domain.name)}</td>
+                    <td data-label="Type" role="cell">{r.type}</td>
+                    <td data-label="Value" role="cell">
                       <span className="pc-dns-value">{valueText(r)}</span>
                       {r.flagged === true && (
                         <div className="pc-small">
@@ -267,8 +268,8 @@ function DnsView({
                         </div>
                       )}
                     </td>
-                    <td>{r.ttl}</td>
-                    <td>{r.updatedAt === null ? '—' : formatWhen(r.updatedAt)}</td>
+                    <td data-label="TTL" role="cell">{r.ttl}</td>
+                    <td data-label="Last changed" role="cell">{r.updatedAt === null ? '—' : formatWhen(r.updatedAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -277,33 +278,33 @@ function DnsView({
         )}
         <p className="pc-small pc-muted">These are the records we hold. This page does not ask the DNS servers; whether they answer is on Service status.</p>
       </Card>
-      <Card title="Latest changes">
+      <Card title="Latest changes" icon={<ClockIcon />}>
         {changes.length === 0 ? (
           <p className="pc-muted">No changes yet.</p>
         ) : (
-          <div className="pc-table-scroll">
-            <table className="pc-table">
+          <div className="pc-table-scroll pc-table-scroll--stack">
+            <table role="table" className="pc-table">
               <caption className="pc-visually-hidden">The latest DNS changes, newest first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">When</th>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Result</th>
-                  {offer && <th scope="col">Action</th>}
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">When</th>
+                  <th role="columnheader" scope="col">Name</th>
+                  <th role="columnheader" scope="col">Type</th>
+                  <th role="columnheader" scope="col">Result</th>
+                  {offer && <th role="columnheader" scope="col">Action</th>}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {changes.map((c) => (
-                  <tr key={c.id}>
-                    <td>{formatWhen(c.requestedAt)}</td>
-                    <td>{fullName(c.name, domain.name)}</td>
-                    <td>{c.type}</td>
-                    <td>
+                  <tr role="row" key={c.id}>
+                    <td role="cell">{formatWhen(c.requestedAt)}</td>
+                    <td data-label="Name" role="cell">{fullName(c.name, domain.name)}</td>
+                    <td data-label="Type" role="cell">{c.type}</td>
+                    <td data-label="Result" role="cell">
                       <ChangeState change={c} />
                     </td>
                     {offer && (
-                      <td>
+                      <td data-label="Action" role="cell">
                         {c.resendable && (
                           <Button variant="secondary" size="sm" aria-label={`Send again: ${c.type} for ${fullName(c.name, domain.name)}`} onClick={() => onResend(c)}>
                             Send again

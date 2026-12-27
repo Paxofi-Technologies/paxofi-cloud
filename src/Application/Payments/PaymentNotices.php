@@ -19,6 +19,7 @@ use PaxofiCloud\Domain\Staff\StaffRole;
  * (THREAT-MODEL-PAYMENTS.md PY-12, PT-25, PT-26): a payment credited to the
  * account because its invoice was no longer unpaid, and a payment whose
  * amount or currency did not match. The account owner and Billing are told.
+ * Money added to account credit (TF-8) gives the owner a receipt.
  *
  * Called by the payments worker only after the money is committed, and only
  * by the single winner of the attempt's conditional update, so each notice
@@ -31,6 +32,7 @@ final readonly class PaymentNotices
 {
     public const string CREDITED = 'credited';
     public const string MISMATCH = 'mismatch';
+    private const string TOPPED_UP = 'topped_up';
 
     public function __construct(
         private PaymentAttemptStore $attempts,
@@ -43,6 +45,31 @@ final readonly class PaymentNotices
     public function credited(AttemptToVerify $attempt, Money $paid): void
     {
         $this->send($attempt, self::CREDITED, EmailTemplates::PAYMENT_CREDITED, $paid);
+    }
+
+    /** TF-8: the receipt for money added to account credit, to the account owner only; nothing here needs Billing. */
+    public function toppedUp(AttemptToVerify $attempt): void
+    {
+        try {
+            $details = $this->attempts->noticeDetails($attempt->id);
+            if ($details === null || $details['owner_email'] === null) {
+                $this->logger->warning('payments.notice_no_owner', ['payment' => $attempt->id, 'kind' => self::TOPPED_UP]);
+
+                return;
+            }
+            $this->outbox->enqueue(new EmailAddress($details['owner_email']), EmailTemplates::CREDIT_ADDED, [
+                'name' => $details['owner_name'],
+                'invoice' => $details['invoice_number'],
+                'reference' => $attempt->reference->value,
+                'gateway' => $attempt->gateway->value,
+                'credit_minor' => (string) ($attempt->amount->minorUnits - $details['fee_minor']),
+                'fee_minor' => (string) $details['fee_minor'],
+                'paid_minor' => (string) $attempt->amount->minorUnits,
+                'paid_currency' => $attempt->amount->currency->value,
+            ]);
+        } catch (\Throwable $e) {
+            $this->logger->error('payments.notice_failed', ['payment' => $attempt->id, 'kind' => self::TOPPED_UP, 'error' => $e::class]);
+        }
     }
 
     /** No customer email when the gateway reported no amount: nothing was received that they need to hear about. */
