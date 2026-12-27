@@ -803,6 +803,8 @@ function Dashboard({
       current={page}
       onNavigate={(id) => go(adminPageForPath(ADMIN_PAGES.find((p) => p.id === id)?.path ?? '/', session.permissions))}
       userName={session.fullName}
+      userEmail={session.email}
+      securityPage="account"
       onSignOut={() => void signOut()}
       envLabel="Staff console"
     >

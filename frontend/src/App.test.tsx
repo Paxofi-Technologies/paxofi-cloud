@@ -50,6 +50,7 @@ describe('App routing and session (§6.11)', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome back, Ada' })).toBeInTheDocument();
     expect(screen.getByText('Ada Okafor')).toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu, Ada Okafor' }));
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
     const signOutCall = (fetchImpl.mock.calls as [string, RequestInit][]).find(([path]) => path === '/api/v1/auth/sign-out');
@@ -94,7 +95,7 @@ describe('App routing and session (§6.11)', () => {
     ) as unknown as typeof fetch;
     render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Turn on two-step verification' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Turn on two-step verification/ }));
     expect(await screen.findByRole('heading', { name: 'Security' })).toBeInTheDocument();
   });
 

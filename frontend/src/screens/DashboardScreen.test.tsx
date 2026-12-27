@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardScreen } from './DashboardScreen';
@@ -84,13 +84,16 @@ describe('DashboardScreen', () => {
     const onMyDomains = vi.fn();
     render(<DashboardScreen fullName="Ada Obi" onBilling={() => {}} onMyDomains={onMyDomains} onMyHosting={() => {}} mfaEnabled={false} fetchImpl={fetchImpl} />);
 
+    const titles = (list: ReturnType<typeof within>) => list.getAllByRole('listitem').map((li: HTMLElement) => li.querySelector('strong')?.textContent);
     const todo = within(await screen.findByRole('region', { name: 'Needs your attention' }));
-    expect((await todo.findAllByRole('listitem')).map((li) => li.querySelector('strong')?.textContent)).toEqual([
-      'Hosting for late.ng is suspended',
-      'held.com is suspended',
-      'soon.com expires soon',
-      'Protect your account',
-    ]);
+    const all = await todo.findByRole('button', { name: 'View all (4)' });
+    expect(titles(todo)).toEqual(['Hosting for late.ng is suspended', 'held.com is suspended']);
+    await userEvent.click(all);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Needs your attention' }));
+    expect(titles(dialog)).toEqual(['Hosting for late.ng is suspended', 'held.com is suspended', 'Protect your account', 'soon.com expires soon']);
+    await userEvent.click(dialog.getByRole('button', { name: 'See details: soon.com expires soon' }));
+    expect(onMyDomains).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const services = within(await screen.findByRole('list', { name: 'Your services' }));
     expect(services.getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)).toEqual(['late.ng', 'soon.com', 'later.com', 'held.com']);
     const stats = within(screen.getByRole('list', { name: 'Account summary' }));
@@ -98,7 +101,7 @@ describe('DashboardScreen', () => {
     expect(stats.getByText('Hosting').nextSibling).toHaveTextContent('1');
     expect(stats.getByText('Due in 30 days').nextSibling).toHaveTextContent('2');
     await userEvent.click(services.getByRole('button', { name: 'Manage soon.com (Domain)' }));
-    expect(onMyDomains).toHaveBeenCalled();
+    expect(onMyDomains).toHaveBeenCalledTimes(2);
   });
 
   it('says that ended hosting can still come back, for as long as its files are kept (HOSTING HO-82, HO-85)', async () => {

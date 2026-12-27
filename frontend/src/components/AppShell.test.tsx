@@ -11,7 +11,7 @@ const nav = [
 
 function shell(onNavigate = vi.fn()) {
   render(
-    <AppShell nav={nav} current="home" onNavigate={onNavigate} userName="Ada" onSignOut={vi.fn()} envLabel="Staff console">
+    <AppShell nav={nav} current="home" onNavigate={onNavigate} userName="Ada" userEmail="ada@example.ng" securityPage="costs" onSignOut={vi.fn()} envLabel="Staff console">
       <p>Page</p>
     </AppShell>,
   );
@@ -88,7 +88,7 @@ describe('AppShell menu groups (dropdowns)', () => {
 
   function render2(current: string, onNavigate = vi.fn()) {
     const view = render(
-      <AppShell nav={grouped} current={current} onNavigate={onNavigate} userName="Ada" onSignOut={vi.fn()}>
+      <AppShell nav={grouped} current={current} onNavigate={onNavigate} userName="Ada" userEmail="ada@example.ng" securityPage="costs" onSignOut={vi.fn()}>
         <p>Page</p>
       </AppShell>,
     );
@@ -120,7 +120,7 @@ describe('AppShell menu groups (dropdowns)', () => {
     const { view } = render2('registrars');
     const at = (current: string) =>
       view.rerender(
-        <AppShell nav={grouped} current={current} onNavigate={vi.fn()} userName="Ada" onSignOut={vi.fn()}>
+        <AppShell nav={grouped} current={current} onNavigate={vi.fn()} userName="Ada" userEmail="ada@example.ng" securityPage="costs" onSignOut={vi.fn()}>
           <p>Page</p>
         </AppShell>,
       );
@@ -157,7 +157,7 @@ describe('AppShell menu groups (dropdowns)', () => {
       { id: 'cat', label: 'Catalogue', icon: <span />, children: [{ id: 'costs', label: 'Domain costs', icon: <span /> }] },
     ];
     render(
-      <AppShell nav={twoGroups} current="home" onNavigate={vi.fn()} userName="Ada" onSignOut={vi.fn()}>
+      <AppShell nav={twoGroups} current="home" onNavigate={vi.fn()} userName="Ada" userEmail="ada@example.ng" securityPage="costs" onSignOut={vi.fn()}>
         <p>Page</p>
       </AppShell>,
     );
@@ -172,5 +172,40 @@ describe('AppShell menu groups (dropdowns)', () => {
     expect(closedPanel).toHaveAttribute('inert');
     expect(closedPanel).toHaveAttribute('data-open', 'false');
     expect(document.getElementById('pc-nav-group-cat-pages')?.parentElement).not.toHaveAttribute('inert');
+  });
+});
+
+describe('AppShell account menu', () => {
+  it('keeps signing out behind the picture, with the security page beside it', async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    const onNavigate = vi.fn();
+    render(
+      <AppShell nav={nav} current="home" onNavigate={onNavigate} userName="Ada" userEmail="ada@example.ng" securityPage="costs" onSignOut={onSignOut}>
+        <p>Page</p>
+      </AppShell>,
+    );
+    const button = screen.getByRole('button', { name: 'Account menu, Ada' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+
+    await user.click(button);
+    expect(screen.getByRole('group', { name: 'Your account' })).toHaveTextContent('ada@example.ng');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    await user.click(screen.getByText('Page'));
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Sign-in and security' }));
+    expect(onNavigate).toHaveBeenCalledWith('costs');
+    expect(onSignOut).not.toHaveBeenCalled();
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 });

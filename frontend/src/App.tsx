@@ -219,6 +219,8 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
       current={shown === 'checkout' ? 'domains' : shown}
       onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
       userName={session.fullName}
+      userEmail={session.email}
+      securityPage="security"
       topbarActions={
         canOrder && (
         <CartButton

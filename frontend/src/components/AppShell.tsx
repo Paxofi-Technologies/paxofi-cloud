@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccountMenu } from './AccountMenu';
 import { ChevronDownIcon, CloseIcon, MenuIcon } from './icons';
 import { Logo } from './Logo';
 
@@ -19,6 +20,9 @@ export interface AppShellProps {
   current: string;
   onNavigate: (id: string) => void;
   userName: string;
+  userEmail: string;
+  /** The id of the page about the person's own sign-in, opened from their menu. */
+  securityPage: string;
   onSignOut: () => void;
   /** Optional label at the top of the page, such as "Staff console". */
   envLabel?: string;
@@ -39,7 +43,7 @@ export interface AppShellProps {
  * slide and fade; a closed group is inert, so its pages cannot be reached by
  * keyboard or screen reader while hidden.
  */
-export function AppShell({ nav, current, onNavigate, userName, onSignOut, envLabel, topbarActions, children }: AppShellProps) {
+export function AppShell({ nav, current, onNavigate, userName, userEmail, securityPage, onSignOut, envLabel, topbarActions, children }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set(groupsHolding(nav, current)));
   const [shownPage, setShownPage] = useState(current);
@@ -159,13 +163,7 @@ export function AppShell({ nav, current, onNavigate, userName, onSignOut, envLab
           </div>
           <div className="pc-topbar__user">
             {topbarActions}
-            <span className="pc-avatar" aria-hidden="true">
-              {userName.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="pc-topbar__name">{userName}</span>
-            <button type="button" className="pc-topbar__signout" onClick={onSignOut}>
-              Sign out
-            </button>
+            <AccountMenu name={userName} email={userEmail} onSecurity={() => choose(securityPage)} onSignOut={onSignOut} />
           </div>
         </header>
         <main id="main" className="pc-content" tabIndex={-1}>

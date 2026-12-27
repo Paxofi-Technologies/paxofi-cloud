@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, CreditCard, GatewayLogos, OrderItems } from '../components';
+import { Alert, Badge, Button, Card, CreditCard, GatewayLogos, Modal, OrderItems } from '../components';
 import { ClockIcon, GlobeIcon, ReceiptIcon, RenewIcon, ServerIcon, ShieldIcon } from '../components/icons';
 import { fetchOrders, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { fetchBilling } from '../lib/billing';
@@ -7,7 +7,7 @@ import { fetchMyHosting, type MyHosting } from '../lib/hosting';
 import { formatMoney, type Money } from '../lib/money';
 import { fetchMyDomains, type OwnedDomain } from '../lib/myDomains';
 import { TopUpButton } from './TopUpButton';
-import { attention, day, renewingSoon, serviceLines, type Where } from '../lib/overview';
+import { attention, day, renewingSoon, serviceLines, type AttentionItem, type Where } from '../lib/overview';
 
 export interface DashboardScreenProps {
   /** Opens domain search; left out when the role cannot place orders (§6.33). */
@@ -39,6 +39,40 @@ const formatDate = (iso: string): string => {
 
 const statusTone = (status: string) => (status === 'pending_payment' ? 'warning' : status === 'fulfilled' ? 'success' : PAID.has(status) ? 'info' : 'neutral');
 
+/** How many items the card itself shows; "View all" opens the rest. */
+const SHOWN_TODO = 2;
+
+type Todo = Omit<AttentionItem, 'where'> & { go: (() => void) | undefined };
+
+function TodoList({ items, onGo }: { items: readonly Todo[]; onGo?: () => void }) {
+  return (
+    <ul className="pc-lines">
+      {items.map(({ key, tone, title, text, action, go }) => (
+        <li key={key} className="pc-todo">
+          <span className={`pc-todo__dot pc-todo__dot--${tone}`} aria-hidden="true" />
+          <div className="pc-todo__text">
+            <strong>{title}</strong>
+            <p className="pc-small pc-muted">{text}</p>
+          </div>
+          {go && (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`${action}: ${title}`}
+              onClick={() => {
+                onGo?.();
+                go();
+              }}
+            >
+              {action}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The customer's home page (THREAT-MODEL-COMMERCE.md CD-29, CD-32). Every figure comes from the
  * account's own orders, domains and hosting; what could not be read is left out, never guessed.
@@ -51,6 +85,7 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
   const [credit, setCredit] = useState<(Money & { onHold: boolean }) | null>(null);
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [hosting, setHosting] = useState<MyHosting[] | null>(null);
+  const [allTodo, setAllTodo] = useState(false);
   const seesBilling = onBilling !== undefined;
   const seesDomains = onMyDomains !== undefined;
   const seesHosting = onMyHosting !== undefined;
@@ -87,9 +122,13 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
 
   const unpaid = (orders ?? []).filter((o) => o.status === 'pending_payment');
   const services = serviceLines(domains ?? [], hosting ?? []);
-  const todo = attention(domains ?? [], hosting ?? []);
-  const shownTodo = todo.slice(0, 4);
   const open: Record<Where, (() => void) | undefined> = { domains: onMyDomains, hosting: onMyHosting, billing: onBilling };
+  const todo: Todo[] = attention(domains ?? [], hosting ?? []).map((x) => ({ ...x, go: open[x.where] }));
+  // After what is already broken, before what is only coming up.
+  if (!mfaEnabled) {
+    const urgent = todo.filter((x) => x.tone === 'danger').length;
+    todo.splice(urgent, 0, { key: 'two-step', tone: 'warning', title: 'Protect your account', text: 'Your domains and servers are only as safe as your password. Two-step verification takes two minutes to set up.', action: 'Turn on two-step verification', go: onSetUpMfa });
+  }
   // Orders come newest first, so the last unpaid one is the oldest and due first.
   const next = unpaid.length > 0 ? unpaid[unpaid.length - 1] : undefined;
 
@@ -103,42 +142,19 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
         {onFindDomain && <Button onClick={onFindDomain}>Register a domain</Button>}
       </div>
 
-      {(!mfaEnabled || shownTodo.length > 0) && (
+      {todo.length > 0 && (
         <Card title="Needs your attention" icon={<ShieldIcon />} aria-label="Needs your attention">
-          <ul className="pc-lines">
-            {shownTodo.map((item) => {
-              const go = open[item.where];
-              return (
-                <li key={item.key} className="pc-todo">
-                  <span className={`pc-todo__dot pc-todo__dot--${item.tone}`} aria-hidden="true" />
-                  <div className="pc-todo__text">
-                    <strong>{item.title}</strong>
-                    <p className="pc-small pc-muted">{item.text}</p>
-                  </div>
-                  {go && (
-                    <Button size="sm" variant="secondary" onClick={go} aria-label={`${item.action}: ${item.title}`}>
-                      {item.action}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-            {!mfaEnabled && (
-              <li className="pc-todo">
-                <span className="pc-todo__dot pc-todo__dot--warning" aria-hidden="true" />
-                <div className="pc-todo__text">
-                  <strong>Protect your account</strong>
-                  <p className="pc-small pc-muted">Your domains and servers are only as safe as your password. Two-step verification takes two minutes to set up.</p>
-                </div>
-                <Button size="sm" variant="secondary" onClick={onSetUpMfa}>
-                  Turn on two-step verification
-                </Button>
-              </li>
-            )}
-          </ul>
-          {todo.length > shownTodo.length && <p className="pc-small pc-muted">And {todo.length - shownTodo.length} more on My domains and My hosting.</p>}
+          <TodoList items={todo.slice(0, SHOWN_TODO)} />
+          {todo.length > SHOWN_TODO && (
+            <Button variant="ghost" size="sm" block aria-haspopup="dialog" onClick={() => setAllTodo(true)}>
+              View all ({todo.length})
+            </Button>
+          )}
         </Card>
       )}
+      <Modal open={allTodo} title="Needs your attention" description="The most urgent is on top. An item goes away once it is solved." onClose={() => setAllTodo(false)}>
+        <TodoList items={todo} onGo={() => setAllTodo(false)} />
+      </Modal>
 
       {error && <Alert tone="danger">{error}</Alert>}
       {orders === null && !error && (
