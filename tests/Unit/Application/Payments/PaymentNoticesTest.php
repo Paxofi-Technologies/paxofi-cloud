@@ -83,6 +83,24 @@ final class PaymentNoticesTest extends TestCase
         self::assertSame(['1200000', '34500', '1234500'], [$parameters['credit_minor'] ?? null, $parameters['fee_minor'] ?? null, $parameters['paid_minor'] ?? null]);
     }
 
+    /** E-19: the owner gets the receipt with the fee apart; Billing gets nothing. */
+    public function testAPaidInvoiceGivesTheOwnerAReceipt(): void
+    {
+        $this->member('b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', 'bola@paxofi.com', 'active', StaffRole::Billing);
+        $this->attempts->notices[self::ATTEMPT] = ['invoice_number' => 'PXC-2026-000042', 'fee_minor' => 34_500, 'owner_email' => 'ada@example.ng', 'owner_name' => 'Ada Obi'];
+
+        $this->notices()->received(self::attempt());
+
+        self::assertSame([['ada@example.ng', EmailTemplates::PAYMENT_RECEIVED]], $this->sent());
+        $parameters = $this->outbox->queued[0]['parameters'];
+        self::assertSame(['1200000', '34500', '1234500'], [$parameters['invoice_minor'] ?? null, $parameters['fee_minor'] ?? null, $parameters['paid_minor'] ?? null]);
+
+        $this->attempts->notices[self::ATTEMPT]['owner_email'] = null;
+        $this->notices()->received(self::attempt());
+        self::assertCount(1, $this->outbox->queued);
+        self::assertContains('payments.notice_no_owner', array_column($this->logger->records, 'message'));
+    }
+
     public function testOnlyActiveBillingStaffAreTold(): void
     {
         $this->member('b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', 'bola@paxofi.com', 'active', StaffRole::Billing);

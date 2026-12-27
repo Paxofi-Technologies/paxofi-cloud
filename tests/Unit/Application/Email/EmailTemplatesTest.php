@@ -787,6 +787,47 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringNotContainsString('processing fee', $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::CREDIT_ADDED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $parameters, 'k2')->textBody);
     }
 
+    /** E-19, M-39. */
+    public function testGoodNewsEmailsSayWhatHappenedAndLinkToOurPages(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com');
+        $to = new EmailAddress('ada@example.ng');
+        $receipt = [
+            'name' => 'Ada', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE, 'gateway' => 'paystack', 'invoice_minor' => '1000000', 'fee_minor' => '25381',
+            'paid_minor' => '1025381', 'paid_currency' => 'NGN',
+        ];
+        $domain = ['name' => '<b>Ada</b>', 'domain' => 'shop.ng', 'expires_at' => '2027-12-27T23:30:00Z'];
+        $hosting = ['name' => 'Ada', 'domain' => 'shop.ng', 'plan' => 'Cloud Start', 'paid_until' => '2027-12-27T10:00:00Z'];
+        $expected = [
+            [EmailTemplates::PAYMENT_RECEIVED, $receipt, 'Payment received for invoice PXC-2026-000042', ['Invoice total: NGN 10,000.00', 'Payment processing fee: NGN 253.81', 'Paid with Paystack: NGN 10,253.81', 'https://cloud.paxofi.com/billing']],
+            [EmailTemplates::DOMAIN_REGISTERED, $domain, 'Your domain shop.ng is registered', ['Registered until: 28 Dec 2027', 'https://cloud.paxofi.com/my-domains']],
+            [EmailTemplates::HOSTING_READY, $hosting, 'Your hosting for shop.ng is ready', ['Plan: Cloud Start', 'Paid until: 27 Dec 2027', 'we never email one', 'https://cloud.paxofi.com/my-hosting']],
+        ];
+        $missing = [];
+        foreach ($expected as [$template, $parameters, $subject, $parts]) {
+            $message = $templates->render($to, $template, $parameters, 'k-' . $template);
+            self::assertSame($subject, $message->subject);
+            self::assertStringNotContainsString('<b>Ada', $message->htmlBody);
+            foreach ($parts as $part) {
+                if (!str_contains($message->textBody, $part)) {
+                    $missing[] = $part;
+                }
+            }
+        }
+        self::assertSame([], $missing);
+        self::assertStringNotContainsString('processing fee', $templates->render($to, EmailTemplates::PAYMENT_RECEIVED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $receipt, 'k')->textBody);
+
+        $refused = 0;
+        foreach ([[EmailTemplates::PAYMENT_RECEIVED, ['invoice' => 'x'] + $receipt], [EmailTemplates::DOMAIN_REGISTERED, ['domain' => 'not a domain'] + $domain], [EmailTemplates::DOMAIN_REGISTERED, ['expires_at' => ''] + $domain], [EmailTemplates::HOSTING_READY, ['plan' => '<b>x</b>'] + $hosting]] as [$template, $parameters]) {
+            try {
+                $templates->render($to, $template, $parameters, 'k');
+            } catch (\InvalidArgumentException) {
+                $refused++;
+            }
+        }
+        self::assertSame(4, $refused);
+    }
+
     /** Payments PT-90, PT-92: the staff and customer emails about a top-up name the top-up, not an invoice. */
     public function testTopUpProblemsAreNamedAsTopUps(): void
     {

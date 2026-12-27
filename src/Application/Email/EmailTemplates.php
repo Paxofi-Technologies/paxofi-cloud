@@ -64,6 +64,10 @@ final readonly class EmailTemplates
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment-amount-mismatch';
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
     public const string CREDIT_ADDED = 'credit-added';
+    /** E-19: good news for the account owner. */
+    public const string PAYMENT_RECEIVED = 'payment-received';
+    public const string DOMAIN_REGISTERED = 'domain-registered';
+    public const string HOSTING_READY = 'hosting-ready';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
@@ -233,7 +237,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -283,6 +287,9 @@ final readonly class EmailTemplates
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
             self::CREDIT_ADDED => $this->creditAdded($to, $name, $parameters, $idempotencyKey),
+            self::PAYMENT_RECEIVED => $this->paymentReceived($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_REGISTERED => $this->domainRegistered($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_READY => $this->hostingReady($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
@@ -1578,6 +1585,79 @@ final readonly class EmailTemplates
             $footer,
             $rows,
         ), self::CREDIT_ADDED, $key);
+    }
+
+    /**
+     * E-19: a gateway payment settled an invoice in full.
+     *
+     * @param array<string, string> $parameters invoice, reference, gateway, invoice_minor, fee_minor, paid_minor, paid_currency
+     */
+    private function paymentReceived(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $currency = $parameters['paid_currency'] ?? '';
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $paid = self::money($parameters['paid_minor'] ?? '', $currency);
+        $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
+        $rows = ['Invoice' => $invoice];
+        if (($parameters['fee_minor'] ?? '') !== '0') {
+            $rows += ['Invoice total' => self::money($parameters['invoice_minor'] ?? '', $currency), 'Payment processing fee' => self::money($parameters['fee_minor'] ?? '', $currency)];
+        }
+        $rows += ['Paid with ' . $gateway => $paid, 'Payment reference' => self::paymentReference($parameters['reference'] ?? '')];
+
+        return $this->goodNews($to, $name, self::PAYMENT_RECEIVED, $key, "Payment received for invoice {$invoice}", "Thank you. We received your payment of {$paid}, and invoice {$invoice} is paid in full.", $rows, '/billing', 'View billing', 'You can see and print the invoice on the Billing page.');
+    }
+
+    /**
+     * E-19: a domain the customer ordered is registered.
+     *
+     * @param array<string, string> $parameters domain, expires_at
+     */
+    private function domainRegistered(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        if (!DomainNames::isValid($domain)) {
+            throw new \InvalidArgumentException('Unreadable domain email.');
+        }
+        $until = self::dayOf($parameters['expires_at'] ?? '');
+
+        return $this->goodNews($to, $name, self::DOMAIN_REGISTERED, $key, "Your domain {$domain} is registered", "Good news: {$domain} is registered and in your {$this->productName} account.", ['Domain' => $domain, 'Registered until' => $until], '/my-domains', 'Go to My domains', 'We remind you by email before it is time to renew. A new domain can take a few hours to work everywhere.');
+    }
+
+    /**
+     * E-19: a hosting account is active. Never a password, server or user name.
+     *
+     * @param array<string, string> $parameters domain, plan, paid_until
+     */
+    private function hostingReady(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $plan = $parameters['plan'] ?? '';
+        if (!DomainNames::isValid($domain) || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $plan) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting email.');
+        }
+        $until = self::dayOf($parameters['paid_until'] ?? '');
+
+        return $this->goodNews($to, $name, self::HOSTING_READY, $key, "Your hosting for {$domain} is ready", "Good news: your {$plan} hosting for {$domain} is ready. Open My hosting to add your website and create mailboxes.", ['Domain' => $domain, 'Plan' => $plan, 'Paid until' => $until], '/my-hosting', 'Go to My hosting', 'You open cPanel from My hosting while you are signed in, so there is no password to keep and we never email one. If your website does not show at the domain yet, My hosting tells you what to set.');
+    }
+
+    private static function dayOf(string $time): string
+    {
+        $at = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $time, new \DateTimeZone('UTC'));
+        if ($at === false) {
+            throw new \InvalidArgumentException('Unreadable date.');
+        }
+
+        return $at->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->format('j M Y');
+    }
+
+    /** @param array<string, string> $rows */
+    private function goodNews(EmailAddress $to, string $name, string $template, string $key, string $subject, string $lead, array $rows, string $path, string $button, string $footer): EmailMessage
+    {
+        $link = $this->appUrl . $path;
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $rows), $template, $key);
     }
 
     /**

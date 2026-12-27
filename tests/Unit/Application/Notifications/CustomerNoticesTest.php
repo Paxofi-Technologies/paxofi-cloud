@@ -70,6 +70,16 @@ final class CustomerNoticesTest extends TestCase
         self::assertSame([], $this->logger->records);
     }
 
+    /** NB-R1: the good news of E-19 is on the bell too. */
+    public function testGoodNewsMakesNotices(): void
+    {
+        $to = new EmailAddress('ada@example.ng');
+        $this->notices->enqueue($to, EmailTemplates::DOMAIN_REGISTERED, ['name' => 'Ada', 'domain' => 'shop.ng', 'expires_at' => '2027-12-27T10:00:00Z']);
+        $this->notices->enqueue($to, EmailTemplates::HOSTING_READY, ['name' => 'Ada', 'domain' => 'shop.ng', 'plan' => 'Cloud Start', 'paid_until' => '2027-12-27T10:00:00Z']);
+        self::assertSame([[$to->hash(), 'domains', 'Your domain shop.ng is registered'], [$to->hash(), 'hosting', 'Your hosting for shop.ng is ready']], $this->added->getArrayCopy());
+        self::assertSame('billing', CustomerNotices::AREAS[EmailTemplates::PAYMENT_RECEIVED]);
+    }
+
     /** NB-2: nothing that carries a way in, no staff email, and not the everyday sign-in email. */
     public function testNoOtherEmailMakesANotice(): void
     {
