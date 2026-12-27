@@ -49,6 +49,7 @@ enum StaffRole: string
                 Permission::DomainsLink,
                 Permission::ServiceSuspendOperations,
                 Permission::HostingSuspend,
+                Permission::HostingDelete,
                 Permission::OperationsSwitchesView,
                 Permission::ReportsView,
                 Permission::AuditView,

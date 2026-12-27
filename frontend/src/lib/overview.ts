@@ -74,7 +74,14 @@ export function attention(domains: readonly OwnedDomain[], hosting: readonly MyH
 
   hosting.forEach((s, i) => {
     const key = `hosting-${s.id ?? String(i)}`;
-    if (s.state === 'suspended') {
+    if (s.state === 'terminated') {
+      const c = s.closure;
+      if (c === null) return;
+      if (c.comeback === 'invoiced') add(key, 'warning', `Hosting for ${s.domain} can come back`, `Pay the invoice${c.payUntil ? ` by ${day(c.payUntil)}` : ''}.`, 'Open Billing', 'billing');
+      else if (c.comeback !== 'paid' && Date.parse(c.keptUntil) > now.getTime()) {
+        add(key, 'danger', `Hosting for ${s.domain} has ended`, `Its files are kept until ${day(c.keptUntil)}.${c.canAsk ? ' You can still get it back.' : ''}`, 'See details', 'hosting');
+      }
+    } else if (s.state === 'suspended') {
       if (s.stoppedFor === 'unpaid') add(key, 'danger', `Hosting for ${s.domain} is suspended`, 'Pay the renewal invoice to bring it back.', 'Open Billing', 'billing');
       else add(key, 'danger', `Hosting for ${s.domain} is suspended`, 'See why, and what to do.', 'See details', 'hosting');
     } else if (s.state === 'active' && s.overdue) {

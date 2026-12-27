@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -93,6 +95,7 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
     protected string $planId;
     protected MysqlHostingRenewalStore $renewals;
     protected MysqlHostingSuspensionStore $suspensions;
+    protected MysqlHostingClosureStore $closures;
     protected MysqlInvoiceExpiryStore $invoices;
     protected MysqlHostingPlanStore $plans;
     protected MysqlTaxRateStore $taxes;
@@ -149,6 +152,7 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
         $this->attempts = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
         $this->renewals = new MysqlHostingRenewalStore($connection, $repository, $transactions);
         $this->suspensions = new MysqlHostingSuspensionStore($connection, $repository, $transactions);
+        $this->closures = new MysqlHostingClosureStore($connection, $repository, $transactions);
         $this->invoices = new MysqlInvoiceExpiryStore($connection, $repository, $transactions, $ledger);
         $this->plans = $plans;
         $this->planIds = $ids;
@@ -229,7 +233,12 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
             AuditFixtures::trail(),
             $this->clock,
         );
-        (new ProvisioningWorker($this->jobs, $this->clock, [$handler, new HostingChangeHandler($this->store, $this->switcher(), AuditFixtures::trail(), $this->clock), new HostingRenewHandler($this->renewals, AuditFixtures::trail(), $this->clock)]))->runOnce();
+        (new ProvisioningWorker($this->jobs, $this->clock, [$handler, new HostingChangeHandler($this->store, $this->switcher(), AuditFixtures::trail(), $this->clock), new HostingRenewHandler($this->renewals, $this->closures, AuditFixtures::trail(), $this->clock)]))->runOnce();
+    }
+
+    protected function renewalInvoices(): HostingRenewalInvoices
+    {
+        return new HostingRenewalInvoices($this->renewals, $this->plans, $this->billing, $this->taxes, $this->orders, AuditFixtures::trail(), '2026-12-26');
     }
 
     protected function switcher(): HostingPackageSwitch

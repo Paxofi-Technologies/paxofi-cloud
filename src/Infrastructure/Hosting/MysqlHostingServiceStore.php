@@ -105,7 +105,7 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
     public function liveCounts(): array
     {
         $counts = [];
-        foreach ($this->repository->fetchAll("SELECT server_id, COUNT(*) AS n FROM hosting_services WHERE state IN ('creating', 'active', 'suspended', 'terminated') GROUP BY server_id") as $row) {
+        foreach ($this->repository->fetchAll("SELECT server_id, COUNT(*) AS n FROM hosting_services WHERE state IN ('creating', 'active', 'suspended', 'terminated') AND removed_at IS NULL GROUP BY server_id") as $row) {
             $counts[Row::string($row, 'server_id')] = Row::int($row, 'n');
         }
 
@@ -135,6 +135,8 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
                 default => 'other',
             },
             'stop_cause' => is_string($row['stop_cause'] ?? null) ? $row['stop_cause'] : null,
+            'closure' => is_string($row['kept_until'] ?? null) ? ['kept_until' => HostingTermRow::time($row, 'kept_until'), 'held' => Row::int($row, 'kept_longer') === 1, 'comeback' => is_string($row['comeback'] ?? null) ? $row['comeback'] : null, 'pay_until' => self::time($row, 'comeback_until')] : null,
+            'removed_at' => self::time($row, 'removed_at'),
             'extra_days' => ($row['extra_days'] ?? null) === null ? 0 : Row::int($row, 'extra_days'),
             'renewal' => is_string($row['renewal_invoice'] ?? null) ? [
                 'invoice_number' => $row['renewal_invoice'],
@@ -146,18 +148,20 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             ] : null,
         ], $this->repository->fetchAll(
             // Everything paid for that did not fail: a customer sees "being set up" from the moment they pay.
-            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.simulated, s.renew, c.plan_name AS change_plan, c.state AS change_state,
+            "SELECT s.id, l.domain, COALESCE(s.plan_name, h.plan_name) AS plan, h.cycle, s.state, s.paid_until, s.removed_at, s.simulated, s.renew, c.plan_name AS change_plan, c.state AS change_state,
                 EXISTS (SELECT 1 FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason <> 'billing') AS stopped_other,
                 (SELECT x.cause FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL AND x.reason <> 'billing' LIMIT 1) AS stop_cause, " . HostingTermRow::EXTRA . " AS extra_days,
                 s.term_price_minor, r.price_minor AS renewal_price, ri.number AS renewal_invoice, ri.total_minor AS renewal_total, ri.currency AS renewal_currency,
-                EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = ri.id AND a.state IN ('initiated', 'pending', 'unknown')) AS renewal_paying
+                EXISTS (SELECT 1 FROM payment_attempts a WHERE a.invoice_id = ri.id AND a.state IN ('initiated', 'pending', 'unknown')) AS renewal_paying,
+                cl.kept_until, " . MysqlHostingClosureStore::HELD . " AS kept_longer, " . MysqlHostingClosureStore::COMEBACK . " AS comeback, ri.expires_at AS comeback_until
              FROM orders o
              JOIN order_lines l ON l.order_id = o.id AND l.kind = 'hosting_create'
              JOIN order_line_hosting h ON h.order_id = l.order_id AND h.line_no = l.line_no
              LEFT JOIN hosting_services s ON s.order_id = l.order_id AND s.line_no = l.line_no AND s.state <> 'abandoned'
              LEFT JOIN hosting_plan_changes c ON c.live_service = s.id AND c.state IN ('ordered', 'applying', 'crediting')
                AND NOT EXISTS (SELECT 1 FROM orders e WHERE e.id = c.order_id AND e.status IN ('cancelled', 'expired', 'failed'))
-             LEFT JOIN hosting_renewals r ON r.live_service = s.id AND r.term_start = s.paid_until AND r.state = 'invoiced'
+             LEFT JOIN hosting_closures cl ON cl.open_service = s.id AND s.state = 'terminated'
+             LEFT JOIN hosting_renewals r ON r.live_service = s.id AND r.state = 'invoiced' AND (r.id = cl.comeback_renewal_id OR (s.state <> 'terminated' AND r.term_start = s.paid_until))
              LEFT JOIN invoices ri ON ri.order_id = r.order_id AND ri.status = 'unpaid'
              WHERE o.account_id = :account AND o.status IN ('paid', 'fraud_review', 'fulfilling', 'fulfilled', 'partially_fulfilled')
                AND NOT EXISTS (SELECT 1 FROM provisioning_jobs j WHERE j.order_id = l.order_id AND j.line_no = l.line_no AND j.state = 'failed')
@@ -195,20 +199,29 @@ final readonly class MysqlHostingServiceStore implements HostingServiceStore
             'stop_reasons' => is_string($row['stop_reasons'] ?? null) ? explode(',', $row['stop_reasons']) : [],
             // HO-64: the server does not match yet, and why the last try failed.
             'extra_days' => Row::int($row, 'extra_days'),
+            'removed_at' => self::time($row, 'removed_at'),
             'stop' => is_string($row['stop_cause'] ?? null) ? ['cause' => $row['stop_cause'], 'note' => Row::string($row, 'stop_note'), 'by' => is_string($row['stop_by'] ?? null) ? $row['stop_by'] : null, 'at' => HostingTermRow::time($row, 'stop_at')] : null,
+            'closure' => is_string($row['kept_until'] ?? null) ? [
+                'kept_until' => HostingTermRow::time($row, 'kept_until'),
+                'noticed_at' => self::time($row, 'noticed_at'),
+                'hold' => is_string($row['held_at'] ?? null) ? ['at' => HostingTermRow::time($row, 'held_at'), 'note' => Row::string($row, 'hold_note'), 'by' => is_string($row['hold_by'] ?? null) ? $row['hold_by'] : null] : null,
+                'comeback' => is_string($row['comeback'] ?? null) ? $row['comeback'] : null,
+            ] : null,
             'server_waits' => Row::int($row, 'server_waits') === 1,
             'server_code' => is_string($row['sync_code'] ?? null) ? $row['sync_code'] : null,
         ], $this->repository->fetchAll(
-            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until, s.renew, s.sync_at IS NOT NULL AS server_waits, s.sync_code,
+            'SELECT s.id, s.account_id, s.order_id, o.number, s.domain, COALESCE(s.plan_name, h.plan_name) AS plan_name, s.package, s.cycle, s.state, v.name AS server, s.user_name, s.simulated, s.created_at, s.paid_until, s.removed_at, s.renew, s.sync_at IS NOT NULL AS server_waits, s.sync_code,
                 (SELECT GROUP_CONCAT(x.reason ORDER BY x.reason) FROM hosting_suspensions x WHERE x.service_id = s.id AND x.closed_at IS NULL) AS stop_reasons,
                 c.plan_name AS change_plan, c.state AS change_state, c.code AS change_code,
                 EXISTS (SELECT 1 FROM hosting_plan_change_credits k JOIN hosting_plan_changes p ON p.id = k.change_id WHERE p.service_id = s.id AND k.result = \'needs_staff\') AS credit_stuck,
                 (SELECT ri.number FROM hosting_renewals r JOIN invoices ri ON ri.order_id = r.order_id AND ri.status = \'unpaid\' WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = \'invoiced\') AS renewal_invoice,
                 EXISTS (SELECT 1 FROM hosting_renewals r WHERE r.live_service = s.id AND r.term_start = s.paid_until AND r.state = \'taken_back\') AS taken_back,
                 EXISTS (SELECT 1 FROM hosting_renewals r WHERE r.service_id = s.id AND r.term_start = s.term_started_at AND r.state = \'paid\' AND ' . MysqlHostingRenewalStore::REFUNDED . ') AS refunded_later,
-                ' . HostingTermRow::EXTRA . ' AS extra_days, z.cause AS stop_cause, z.note AS stop_note, z.opened_at AS stop_at, zm.full_name AS stop_by
+                ' . HostingTermRow::EXTRA . ' AS extra_days, z.cause AS stop_cause, z.note AS stop_note, z.opened_at AS stop_at, zm.full_name AS stop_by,
+                cl.kept_until, cl.noticed_at, hh.held_at, hh.note AS hold_note, hm.full_name AS hold_by, ' . MysqlHostingClosureStore::COMEBACK . ' AS comeback
              FROM hosting_services s LEFT JOIN hosting_plan_changes c ON c.live_service = s.id JOIN orders o ON o.id = s.order_id JOIN order_line_hosting h ON h.order_id = s.order_id AND h.line_no = s.line_no JOIN hosting_servers v ON v.id = s.server_id
                 LEFT JOIN hosting_suspensions z ON z.service_id = s.id AND z.closed_at IS NULL AND z.reason <> \'billing\' LEFT JOIN staff_members zm ON zm.id = z.opened_by
+                LEFT JOIN hosting_closures cl ON cl.open_service = s.id AND s.state = \'terminated\' LEFT JOIN hosting_closure_holds hh ON hh.open_closure = cl.id LEFT JOIN staff_members hm ON hm.id = hh.held_by
              WHERE s.domain LIKE :prefix ORDER BY s.created_at DESC, s.id LIMIT ' . max(1, min(200, $limit)),
             // The caller lets only letters, digits, dots and dashes through, so there is no wildcard to escape.
             ['prefix' => $domain . '%'],

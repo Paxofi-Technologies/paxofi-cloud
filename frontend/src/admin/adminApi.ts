@@ -119,6 +119,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'service.suspend.operations': 'Suspend services for operations',
   'service.suspend.abuse': 'Suspend services for abuse',
   'hosting.suspend': 'Stop hosting accounts for abuse or another reason',
+  'hosting.delete': 'Approve deleting the files of ended hosting',
   'service.terminate': 'Terminate services',
   'catalogue.manage': 'Change prices, tax and seller details',
   'catalogue.view': 'See prices and the catalogue',
@@ -1318,6 +1319,10 @@ export interface HostingAccount {
   serverCode: string | null;
   /** The open stop by staff (HO-70). */
   stop: { cause: string; note: string; by: string | null; at: string } | null;
+  /** It has ended: until when the files are kept at least, whether staff keep them longer, and whether it is coming back (HO-82, HO-84, HO-85). */
+  closure: { keptUntil: string; noticedAt: string | null; hold: { at: string; note: string; by: string | null } | null; comeback: string | null } | null;
+  /** When the account and its files were deleted (HO-91). */
+  removedAt: string | null;
   /** More days given for this paid period, and whether they still can be (HO-72). */
   extraDays: number;
   canGiveDays: boolean;
@@ -1347,6 +1352,22 @@ function parseStop(value: unknown): HostingAccount['stop'] {
   const s = obj(value);
   return s && typeof s.cause === 'string' ? { cause: s.cause, note: String(s.note), by: nullableString(s.by), at: String(s.at) } : null;
 }
+
+function parseHostingClosure(value: unknown): HostingAccount['closure'] {
+  const c = obj(value);
+  if (!c || typeof c.kept_until !== 'string') return null;
+  const hold = obj(c.hold);
+  return {
+    keptUntil: c.kept_until,
+    noticedAt: nullableString(c.noticed_at),
+    hold: hold ? { at: String(hold.at), note: String(hold.note), by: nullableString(hold.by) } : null,
+    comeback: nullableString(c.comeback),
+  };
+}
+
+/** HO-84: keeps the files of ended hosting for longer, or no longer. */
+export const keepHosting = (csrfToken: string, keep: boolean, body: { service_id: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-services/${keep ? 'keep' : 'stop-keeping'}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const stopHosting = (csrfToken: string, body: { service_id: string; cause: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/hosting-services/stop`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
@@ -1384,6 +1405,8 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
       serverWaits: s.server_waits === true,
       serverCode: nullableString(s.server_code),
       stop: parseStop(s.stop),
+      closure: parseHostingClosure(s.closure),
+      removedAt: nullableString(s.removed_at),
       extraDays: typeof s.extra_days === 'number' ? s.extra_days : 0,
       canGiveDays: s.can_give_days === true,
       lateAndRunning: s.late_and_running === true,
@@ -1396,6 +1419,36 @@ export async function fetchHostingAccounts(domain: string, fetchImpl: typeof fet
   }
   return { kind: 'ok', accounts, limit: minor(body.limit) ?? 100, hold: parseHold(body.hold) };
 }
+
+/** Ended hosting that may be deleted, and what staff approved lately (THREAT-MODEL-HOSTING.md HO-83). */
+export interface HostingDeletions {
+  ready: { serviceId: string; domain: string; plan: string; server: string; endedAt: string; noticedAt: string; backupOn: string | null; lastCode: string | null; ownStop: boolean }[];
+  recent: { domain: string; state: string; approvedBy: string | null; changedAt: string }[];
+  switchedOn: boolean;
+  perDay: number;
+  leftToday: number;
+}
+
+export async function fetchHostingDeletions(fetchImpl: typeof fetch = fetch): Promise<HostingDeletions | null> {
+  const result = await getJson(`${ADMIN_API}/hosting-deletions`, fetchImpl);
+  const body = obj(result?.data);
+  if (result?.status !== 200 || !body || !Array.isArray(body.ready) || !Array.isArray(body.recent)) return null;
+  return {
+    ready: body.ready.map(obj).flatMap((r) =>
+      typeof r?.service_id === 'string'
+        ? [{ serviceId: r.service_id, domain: String(r.domain), plan: String(r.plan), server: String(r.server), endedAt: String(r.ended_at), noticedAt: String(r.noticed_at), backupOn: nullableString(r.backup_on), lastCode: nullableString(r.last_code), ownStop: r.own_stop === true }]
+        : [],
+    ),
+    recent: body.recent.map(obj).flatMap((r) => (r ? [{ domain: String(r.domain), state: String(r.state), approvedBy: nullableString(r.approved_by), changedAt: String(r.changed_at) }] : [])),
+    switchedOn: body.switched_on === true,
+    perDay: minor(body.per_day) ?? 0,
+    leftToday: minor(body.left_today) ?? 0,
+  };
+}
+
+/** HO-83: only stores the approval; the account is looked at again before it is deleted. */
+export const approveHostingDeletions = (csrfToken: string, body: { service_ids: string[]; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-deletions/approve`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const saveHostingServer = (
   csrfToken: string,

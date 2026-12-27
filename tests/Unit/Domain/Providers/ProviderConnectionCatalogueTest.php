@@ -110,6 +110,9 @@ final class ProviderConnectionCatalogueTest extends TestCase
         $server = str_repeat('a1', 16);
         self::assertSame(['whm-' . $server, 'whm-' . $server . '-prod'], [ProviderConnection::Whm->connectionName($server), ProviderConnection::Whm->credentialId('prod', $server)]);
         self::assertSame([ProviderConnection::Whm, $server], ProviderConnection::named('whm-' . $server));
+        // HO-88: the token for deleting is another connection of the same server.
+        self::assertSame([ProviderConnection::WhmDelete, $server], ProviderConnection::named('whmdel-' . $server));
+        self::assertSame(['whmdel-' . $server . '-prod', null], [ProviderConnection::WhmDelete->credentialId('prod', $server), ProviderConnection::named('whmdel')]);
         self::assertSame([ProviderConnection::Hetzner, null], ProviderConnection::named('hetzner'));
         self::assertSame([null, null, null], [ProviderConnection::named('whm'), ProviderConnection::named('whm-x'), ProviderConnection::named('hetzner-' . $server)]);
         foreach ([[ProviderConnection::Whm, null], [ProviderConnection::Whm, 'x'], [ProviderConnection::Hetzner, $server]] as [$provider, $id]) {
@@ -168,7 +171,7 @@ final class ProviderConnectionCatalogueTest extends TestCase
     {
         $lane = array_map(static fn (ProviderConnection $p): bool => $p->isPaymentGateway(), ProviderConnection::cases());
         self::assertSame(['paystack', 'flutterwave'], array_values(array_map(static fn (ProviderConnection $p): string => $p->value, array_filter(ProviderConnection::cases(), static fn (ProviderConnection $p): bool => $p->isPaymentGateway()))));
-        self::assertCount(11, $lane);
+        self::assertCount(12, $lane);
     }
 
     public function testGatewaySecretsAreAlwaysJsonAndOnlySecretKeysAreAccepted(): void

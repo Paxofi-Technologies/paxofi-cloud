@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
 import { ServerIcon } from '../components/icons';
-import { formatWhen } from '../lib/activity';
+import { formatDay, formatWhen } from '../lib/activity';
 import { fetchHostingServers, moveHostingServer, saveHostingServer, type HostingServer, type HostingServers, type StaffSession } from './adminApi';
 import { hostingFailure } from './hostingFailure';
 import { ConfirmForm } from './HostingPlans';
@@ -94,7 +94,6 @@ export function HostingServersPage({ session, fetchImpl }: { session: StaffSessi
   );
 }
 
-const formatDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const daysUntil = (day: string): number => (Date.parse(`${day}T00:00:00Z`) - Date.now()) / 86_400_000;
 
 function ServerCard({ server, simulated, onEdit, onMove }: { server: HostingServer; simulated: boolean; onEdit: () => void; onMove: (to: string) => void }) {

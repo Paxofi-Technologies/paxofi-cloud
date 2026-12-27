@@ -6,7 +6,7 @@ import { HostingPlanDialog } from './HostingPlanDialog';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const ID = 's'.repeat(32);
-const service: MyHosting = { id: ID, domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paidUntil: '2027-12-26T12:00:00+00:00', simulated: false, usage: null, site: null, dnsDomainId: null, change: null, renewal: null, overdue: false, renews: true, canChooseRenewal: true, stoppedFor: null, stopText: null, suspendsOn: null };
+const service: MyHosting = { id: ID, domain: 'shop-test.com', plan: 'Starter', cycle: 'annual', state: 'active', paidUntil: '2027-12-26T12:00:00+00:00', simulated: false, usage: null, site: null, dnsDomainId: null, change: null, renewal: null, overdue: false, renews: true, canChooseRenewal: true, stoppedFor: null, stopText: null, suspendsOn: null, closure: null, deletedAt: null };
 const BUSINESS = { plan: 'business', name: 'Business', description: 'For shops', price: 5_000_000, pay: 2_341_438, tax: 163_356, credit: 0 };
 const MINI = { plan: 'mini', name: 'Mini', description: '', price: 1_000_000, pay: 0, tax: 0, credit: 500_000 };
 const change = (state: string, over: Record<string, unknown> = {}) => ({ id: 'c'.repeat(32), plan: 'Business', state, code: null, order_id: null, invoice_number: null, credit: null, quote: null, ...over });

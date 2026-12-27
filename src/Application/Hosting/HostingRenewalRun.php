@@ -9,20 +9,12 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
-use PaxofiCloud\Application\Checkout\NewOrder;
-use PaxofiCloud\Application\Checkout\NewOrderLine;
-use PaxofiCloud\Application\Contracts\BillingStore;
 use PaxofiCloud\Application\Contracts\Clock;
-use PaxofiCloud\Application\Contracts\DuplicateIdempotencyKey;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\ExclusiveLock;
-use PaxofiCloud\Application\Contracts\HostingPlanStore;
 use PaxofiCloud\Application\Contracts\HostingRenewalStore;
-use PaxofiCloud\Application\Contracts\OrderStore;
-use PaxofiCloud\Application\Contracts\TaxRateStore;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
-use PaxofiCloud\Domain\Hosting\DomainSource;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
 
 /**
@@ -45,15 +37,11 @@ final class HostingRenewalRun
     /** @param \Closure(string, string): void $alert tells staff: the order that sold the hosting, a fixed code */
     public function __construct(
         private readonly HostingRenewalStore $renewals,
-        private readonly HostingPlanStore $plans,
-        private readonly BillingStore $billing,
-        private readonly TaxRateStore $taxes,
-        private readonly OrderStore $orders,
+        private readonly HostingRenewalInvoices $invoices,
         private readonly ExclusiveLock $lock,
         private readonly EmailOutbox $outbox,
         private readonly AuditTrail $audit,
         private readonly Clock $clock,
-        private readonly string $termsVersion,
         private readonly \Closure $alert,
         private readonly ?Logger $logger = null,
     ) {
@@ -128,16 +116,9 @@ final class HostingRenewalRun
     {
         $term = $due->term;
         $service = $term->service;
-        $plan = $this->plans->find($service->planId);
-        // HO-45: a plan that is no longer sold still renews.
-        $price = $plan?->definition->price($service->cycle, $term->currency, $now)?->renewal;
-        $cost = $plan->costs[$service->cycle->value] ?? null;
-        if ($plan === null || $price === null || $price->minorUnits < 1 || $cost === null) {
-            return 'no_renewal_price';
-        }
-        $billing = $this->billing->find($service->accountId);
-        if ($billing === null || $billing->currency !== $term->currency) {
-            return 'no_billing_details';
+        $quote = $this->invoices->quote($term, $now);
+        if (is_string($quote)) {
+            return $quote;
         }
         if ($due->identityId === null) {
             return 'no_account_owner';
@@ -146,53 +127,7 @@ final class HostingRenewalRun
         if ($renewalId === null) {
             return null;
         }
-        $tax = $this->taxes->inForce($billing->details->country, $now);
-        // One key per renewal: a crash between the order and the renewal finds the same order again.
-        $key = 'hosting-renew-' . $renewalId;
-        $order = new NewOrder(
-            bin2hex(random_bytes(16)),
-            bin2hex(random_bytes(16)),
-            $service->accountId,
-            $due->identityId,
-            $term->currency,
-            $tax,
-            $billing->details,
-            null,
-            false,
-            $this->termsVersion,
-            $key,
-            hash('sha256', $key),
-            $now,
-            $term->paidUntil->modify('+' . RenewalReminder::END_DAYS . ' days'),
-            [new NewOrderLine(
-                $service->domain,
-                $price->minorUnits,
-                $tax->on($price)->minorUnits,
-                $price->minorUnits,
-                null,
-                $cost->minorUnits,
-                $cost->currency->value,
-                null,
-                hosting: new HostingLineChoice($service->planId, $term->planName, $service->package, $service->cycle, DomainSource::Account, renew: true),
-            )],
-            max($now, $term->paidUntil),
-        );
-        [$orderId, $priceMinor, $totalMinor] = [$order->orderId, $price->minorUnits, $order->subtotalMinor() + $order->taxMinor()];
-        try {
-            $this->orders->place($order);
-        } catch (DuplicateIdempotencyKey) {
-            $placed = $this->orders->findByIdempotencyKey($service->accountId, $key);
-            $row = $placed === null ? null : $this->orders->find($service->accountId, $placed['id']);
-            if ($row === null) {
-                throw new \RuntimeException('A renewal order could not be read back.');
-            }
-            [$orderId, $priceMinor, $totalMinor] = [$row['id'], $row['subtotal'], $row['total']];
-        }
-        if ($this->renewals->invoiced($renewalId, $orderId, 1, $priceMinor)) {
-            $this->audit->record(AuditEventType::ORDER_PLACED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $service->accountId, details: [
-                'order' => $orderId, 'lines' => 1, 'total_minor' => $totalMinor, 'currency' => strtolower($term->currency->value), 'flagged' => false, 'kind' => 'hosting_renew', 'service' => $service->id,
-            ]);
-        }
+        $this->invoices->place($term, $quote, $renewalId, $due->identityId, $now, $term->paidUntil->modify('+' . RenewalReminder::END_DAYS . ' days'), max($now, $term->paidUntil), ClientContext::ip('0.0.0.0'));
 
         return null;
     }

@@ -69,6 +69,7 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-20 | **Hosting changes** (26 Dec 2026). The switch `hosting_writes` allows creating web hosting accounts, for all servers together, off at first and turned on by two people (OS-7). Its ceiling in production is `HOSTING_WRITES` (THREAT-MODEL-HOSTING.md HO-32). Unlike OS-12, test sites obey it, because their server is simulated and the switch can be tried there. |
 | OS-21 | **Automatic linking of existing domains** (26 Dec 2026). The switch `domain_matching` lets a domain already in our registrar accounts go to the customer whose confirmed email is its owner email (THREAT-MODEL-EXISTING-DOMAINS.md ED-8, ED-20). It starts off and takes two people to turn on. It can be neither asked for nor approved while the list of Paxofi and shared emails is empty (`switch_not_ready`). |
 | OS-22 | **Top up** (26 Dec 2026). The switch `top_up` lets customers add money to their account credit (THREAT-MODEL-PAYMENTS.md TF-12). One switch for everything, off at first, two people to turn on. Off stops new top-ups only: a payment already started is still added and credit can still be spent. |
+| OS-23 | **Hosting deletions** (27 Dec 2026). The switch `hosting_deletions` allows deleting ended hosting accounts that staff approved, off at first, two people to turn on. Its ceiling in production is `HOSTING_DELETIONS`, and "Hosting changes" must be on too (THREAT-MODEL-HOSTING.md HO-90). Off stops the next deletion at once; approved accounts wait. Test sites obey it. |
 
 ## 5. Threats (STRIDE)
 
@@ -105,3 +106,4 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | 24 Dec 2026 | Before code: new domain orders per registrar with On, Backup only, Off and Paused (OS-14 to OS-19, OS-T9 to OS-T12, OS-R3, OS-R4). CEO approved in chat, and asked for Paused and for go54 to stay able to win other extensions. Amends DX-3, DX-16 and PV-315. |
 | 26 Dec 2026 | Hosting changes added (OS-20), with part 3 of shared hosting. |
 | 26 Dec 2026 | Automatic linking of existing domains added (OS-21), with part 3 of existing domains. |
+| 27 Dec 2026 | Hosting deletions added (OS-23), with part 8b of shared hosting. |

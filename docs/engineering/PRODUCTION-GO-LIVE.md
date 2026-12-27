@@ -190,6 +190,16 @@ Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HO
    `hosting-writes-on`, then turn on "Hosting changes" under Admin → Switches.
    Without either, no account is created, changed or suspended. Run
    `hosting-writes-off` to stop all of it at once.
+6. **Deleting ended accounts** (only once the first services are about to reach
+   their last day). In WHM, Backup Configuration must keep 7 daily backups, back
+   up suspended accounts, and send them to a destination on another machine:
+   without such a backup nothing is ever deleted. Enter a second token of the
+   same reseller, with only the rights to list accounts, read backups and delete
+   accounts, under Admin → API providers → Server providers ("deleting
+   accounts"). Then run **PaxofiCloud Production Deploy** with
+   `hosting-deletions-on` and turn on "Hosting deletions" under Admin →
+   Switches. `hosting-deletions-off`, or the switch, stops it at once; accounts
+   that were approved wait.
 
 ## 4. After the first release
 

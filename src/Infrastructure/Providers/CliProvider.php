@@ -14,6 +14,9 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
+use PaxofiCloud\Application\Hosting\HostingDeletionGuard;
+use PaxofiCloud\Application\Hosting\HostingDeletionRun;
+use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
 use PaxofiCloud\Application\Hosting\HostingTokenReminders;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
@@ -41,7 +44,9 @@ use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDeletionStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
@@ -52,6 +57,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSuspensionStore;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingAccounts;
+use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingRemovals;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedSiteProbe;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
@@ -62,6 +68,8 @@ use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedHostingServers;
 use PaxofiCloud\Integration\Hosting\Whm\WhmClient;
 use PaxofiCloud\Integration\Hosting\Whm\WhmHostingAccounts;
+use PaxofiCloud\Integration\Hosting\Whm\WhmHostingRemovals;
+use PaxofiCloud\Integration\Hosting\Whm\WhmRemovalClient;
 use PaxofiCloud\Integration\Hosting\Whm\WhmServerReader;
 use PaxofiCloud\Integration\Provider\ProviderCredential;
 use PaxofiCloud\Integration\Rdap\RdapNameServers;
@@ -1101,7 +1109,7 @@ final readonly class CliProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
-            ), hostingSuspensions: static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv)));
+            ), hostingSuspensions: static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv), hostingDeletions: static fn (): HostingDeletionRun => self::hostingDeletions($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1387,7 +1395,7 @@ final readonly class CliProvider implements Provider
             self::packageSwitch($c, $appEnv),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
-        ), new HostingRenewHandler(new MysqlHostingRenewalStore($connection, $repository, $transactions), Resolve::get($c, AuditTrail::class), new SystemClock())];
+        ), new HostingRenewHandler(new MysqlHostingRenewalStore($connection, $repository, $transactions), new MysqlHostingClosureStore($connection, $repository, $transactions), Resolve::get($c, AuditTrail::class), new SystemClock())];
     }
 
     /** HO-44 to HO-49: renewal invoices and reminders; no server is contacted. */
@@ -1396,17 +1404,23 @@ final readonly class CliProvider implements Provider
         [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
         $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
 
+        $renewals = new MysqlHostingRenewalStore($connection, $repository, $transactions);
+
         return new HostingRenewalRun(
-            new MysqlHostingRenewalStore($connection, $repository, $transactions),
-            new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
-            new MysqlBillingStore($connection, $repository),
-            new MysqlTaxRateStore($connection, $repository),
-            Resolve::get($c, MysqlOrderStore::class),
+            $renewals,
+            new HostingRenewalInvoices(
+                $renewals,
+                new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
+                new MysqlBillingStore($connection, $repository),
+                new MysqlTaxRateStore($connection, $repository),
+                Resolve::get($c, MysqlOrderStore::class),
+                Resolve::get($c, AuditTrail::class),
+                is_string($terms) ? $terms : '',
+            ),
             new MysqlNamedLock($repository),
             Resolve::get($c, EmailOutbox::class),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
-            is_string($terms) ? $terms : '',
             self::provisioningAlerts($c)->hostingNotRenewed(...),
             Resolve::get($c, Logger::class),
         );
@@ -1420,12 +1434,34 @@ final readonly class CliProvider implements Provider
 
         return new HostingSuspensionRun(
             new MysqlHostingSuspensionStore($connection, $repository, $transactions),
+            new MysqlHostingClosureStore($connection, $repository, $transactions),
             new HostingSuspender(new MysqlHostingServerStore($connection, $repository, $transactions), self::hostingAccounts($c, $appEnv), self::hostingGuard($c, $appEnv)),
             Resolve::get($c, EmailOutbox::class),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
             $alerts->hostingStateNeedsStaff(...),
             $alerts->hostingSuspensionsHeld(...),
+            Resolve::get($c, Logger::class),
+        );
+    }
+
+    /** HO-86 to HO-91. The only place that opens the token for deleting (HO-88). */
+    private static function hostingDeletions(Container $c, string $appEnv): HostingDeletionRun
+    {
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+
+        return new HostingDeletionRun(
+            new MysqlHostingDeletionStore($connection, $repository, $transactions),
+            new MysqlHostingServerStore($connection, $repository, $transactions),
+            $appEnv === 'production'
+                ? new WhmHostingRemovals(new WhmRemovalClient(self::whmTransport(), self::whmToken($c, ProviderConnection::WhmDelete), self::whmSuffix($c)))
+                : new SimulatedHostingRemovals(self::simulatedHosting($c, $appEnv), $connection, $repository, new SystemClock()),
+            new HostingDeletionGuard(HostingWriteGuard::ceiling((string) getenv('HOSTING_DELETIONS'), $appEnv), self::hostingGuard($c, $appEnv), Resolve::get($c, SwitchReader::class)),
+            new MysqlHostingSuspensionStore($connection, $repository, $transactions),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            self::provisioningAlerts($c)->hostingDeletionNeedsStaff(...),
             Resolve::get($c, Logger::class),
         );
     }
@@ -1496,20 +1532,33 @@ final readonly class CliProvider implements Provider
     /** HO-4, HO-5: each server at its own address with its own token, opened only at the moment of a call. */
     private static function whm(Container $c): WhmClient
     {
+        return new WhmClient(self::whmTransport(), self::whmToken($c, ProviderConnection::Whm), self::whmSuffix($c));
+    }
+
+    /** @return \Closure(ProviderEndpoint, int): ProviderTransport */
+    private static function whmTransport(): \Closure
+    {
+        return static fn (ProviderEndpoint $endpoint, int $seconds): ProviderTransport => new ProviderHttpClient([$endpoint], connectTimeoutMs: 5_000, totalTimeoutMs: $seconds * 1000, maxResponseBytes: WhmClient::MAX_RESPONSE_BYTES);
+    }
+
+    /** @return \Closure(HostingServer): ?ProviderCredential */
+    private static function whmToken(Container $c, ProviderConnection $which): \Closure
+    {
+        return static function (HostingServer $server) use ($c, $which): ?ProviderCredential {
+            $store = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
+            try {
+                return $store->load($which->credentialId('prod', $server->id));
+            } catch (\OutOfBoundsException) {
+                return null;
+            }
+        };
+    }
+
+    private static function whmSuffix(Container $c): string
+    {
         $suffix = Resolve::get($c, Configuration::class)->get('app.hosting_server_suffix');
 
-        return new WhmClient(
-            static fn (ProviderEndpoint $endpoint, int $seconds): ProviderTransport => new ProviderHttpClient([$endpoint], connectTimeoutMs: 5_000, totalTimeoutMs: $seconds * 1000, maxResponseBytes: WhmClient::MAX_RESPONSE_BYTES),
-            static function (HostingServer $server) use ($c): ?ProviderCredential {
-                $store = new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher(KeyRing::fromProcessEnvironment()));
-                try {
-                    return $store->load(ProviderConnection::Whm->credentialId('prod', $server->id));
-                } catch (\OutOfBoundsException) {
-                    return null;
-                }
-            },
-            is_string($suffix) ? $suffix : '',
-        );
+        return is_string($suffix) ? $suffix : '';
     }
 
     /** HO-11: one breaker per server. Its email names registrars, so it is not sent; the Hosting servers page and the job show the fault. */

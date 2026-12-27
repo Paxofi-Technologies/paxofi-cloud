@@ -144,6 +144,8 @@ final class CredentialIntakeWorkerTest extends TestCase
         $this->worker->runOnce();
         self::assertSame([$id, 'whm', '2027-06-30'], [$this->saved[0][0]->id, $this->saved[0][0]->provider, $this->saved[0][2]]);
 
+        // HO-88: the everyday token cannot be stored as the one for deleting.
+        $this->queue($token, 'whmdel-' . str_repeat('a1', 16) . '-staging', 'whmdel');
         $other = 'whm-' . str_repeat('b2', 16) . '-staging';
         $this->queue($token, $other, 'whm');
         $this->queue(['secret' => str_replace('2027', '2025', $token['secret'])] + $token, $id, 'whm');

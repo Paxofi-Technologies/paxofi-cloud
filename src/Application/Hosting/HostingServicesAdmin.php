@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\HostingClosureStore;
 use PaxofiCloud\Application\Contracts\HostingServiceStore;
 use PaxofiCloud\Application\Contracts\HostingSuspensionStore;
 use PaxofiCloud\Application\Email\EmailAddress;
@@ -30,7 +31,7 @@ final readonly class HostingServicesAdmin
 {
     public const int LIMIT = 100;
 
-    public function __construct(private StaffAuthorizer $authorizer, private HostingServiceStore $services, private HostingSuspensionStore $suspensions, private HostingStepUp $stepUp, private Clock $clock, private AuditTrail $audit, private EmailOutbox $outbox)
+    public function __construct(private StaffAuthorizer $authorizer, private HostingServiceStore $services, private HostingSuspensionStore $suspensions, private HostingClosureStore $closures, private HostingStepUp $stepUp, private Clock $clock, private AuditTrail $audit, private EmailOutbox $outbox)
     {
     }
 
@@ -49,11 +50,18 @@ final readonly class HostingServicesAdmin
         return [
             'services' => array_map(static fn (array $s): array => [
                 'created_at' => $s['created_at']->format(\DATE_ATOM),
+                'removed_at' => $s['removed_at']?->format(\DATE_ATOM),
                 'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
                 // Past the day it should have been suspended, and still running.
                 'late_and_running' => $s['state'] === ServiceState::Active->value && $s['paid_until'] !== null && $s['paid_until']->modify('+' . (RenewalReminder::SUSPEND_DAYS + $s['extra_days'] + 1) . ' days') <= $now,
                 // HO-72: once per paid period, while the renewal can still be paid.
                 'can_give_days' => $s['renewal_invoice'] !== null && $s['renews'] && $s['extra_days'] === 0 && in_array($s['state'], [ServiceState::Active->value, ServiceState::Suspended->value], true),
+                'closure' => $s['closure'] === null ? null : [
+                    'kept_until' => $s['closure']['kept_until']->format(\DATE_ATOM),
+                    'noticed_at' => $s['closure']['noticed_at']?->format(\DATE_ATOM),
+                    'hold' => $s['closure']['hold'] === null ? null : ['at' => $s['closure']['hold']['at']->format(\DATE_ATOM)] + $s['closure']['hold'],
+                    'comeback' => $s['closure']['comeback'],
+                ],
                 'stop' => $s['stop'] === null ? null : ['at' => $s['stop']['at']->format(\DATE_ATOM)] + $s['stop'],
             ] + $s, $this->services->search($prefix, self::LIMIT)),
             'limit' => self::LIMIT,
@@ -149,6 +157,30 @@ final readonly class HostingServicesAdmin
             ]);
         }));
         $this->audit->record(AuditEventType::HOSTING_EXTRA_DAYS_GIVEN, AuditEvent::SUCCESS, $client, accountId: $facts->accountId, details: ['actor' => $staffId, 'service' => $serviceId, 'days' => $days, 'term_end' => $facts->paidUntil->format('Y-m-d')]);
+    }
+
+    /**
+     * HO-84: the files of an ended service are not deleted until somebody lifts this.
+     *
+     * @param array<array-key, mixed> $input service_id, note, code
+     * @throws HostingChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function keep(string $staffId, ClientContext $client, array $input): void
+    {
+        [$serviceId, $note] = $this->checked(Permission::HostingSuspend, $staffId, $client, $input);
+        self::done($this->closures->hold($serviceId, $note, $staffId, $this->clock->now()));
+        $this->audit->record(AuditEventType::HOSTING_KEPT, AuditEvent::SUCCESS, $client, accountId: $this->suspensions->facts($serviceId)?->accountId, details: ['actor' => $staffId, 'service' => $serviceId]);
+    }
+
+    /**
+     * @param array<array-key, mixed> $input service_id, note, code
+     * @throws HostingChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function stopKeeping(string $staffId, ClientContext $client, array $input): void
+    {
+        [$serviceId, $note] = $this->checked(Permission::HostingSuspend, $staffId, $client, $input);
+        self::done($this->closures->liftHold($serviceId, $note, $staffId, $this->clock->now()));
+        $this->audit->record(AuditEventType::HOSTING_KEPT_LIFTED, AuditEvent::SUCCESS, $client, accountId: $this->suspensions->facts($serviceId)?->accountId, details: ['actor' => $staffId, 'service' => $serviceId]);
     }
 
     /**
