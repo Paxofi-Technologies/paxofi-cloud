@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { fetchCart, removeFromCart, type Cart } from '../lib/cart';
 import { hostingLabel, HOSTING_PROBLEMS } from '../lib/hosting';
 import { formatMoney } from '../lib/money';
 import { Button } from './Button';
 import { CartIcon } from './icons';
+import { useFlyout } from './useFlyout';
 
 export interface CartButtonProps {
   csrfToken: string;
@@ -26,7 +27,7 @@ export function CartButton({ csrfToken, fetchImpl, onCheckout, onFindDomains, ve
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const panelId = useId();
-  const root = useRef<HTMLDivElement>(null);
+  const root = useFlyout(open, () => setOpen(false));
 
   useEffect(() => {
     let active = true;
@@ -39,20 +40,6 @@ export function CartButton({ csrfToken, fetchImpl, onCheckout, onFindDomains, ve
       active = false;
     };
   }, [fetchImpl, version, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    const onClick = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onClick);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onClick);
-    };
-  }, [open]);
 
   async function remove(id: string) {
     setError(null);

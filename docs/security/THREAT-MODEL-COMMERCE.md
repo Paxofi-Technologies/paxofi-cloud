@@ -281,3 +281,4 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale.
 | 2026-12-13 | CD-30, C-50: postcode required in billing details and before checkout (CEO decision), written before its code | Claude (security engineering) |
 | 2026-12-26 | CD-31, C-51 to C-54, CR-8, CR-9: checkout while DomainNameAPI is down (CEO approved), written before its code | Claude (security engineering) |
 | 2026-12-26 | CD-32: services, attention list and account credit on the dashboard, in the new card design | Claude (security engineering) |
+| 2026-12-27 | CD-32: the attention card shows the 2 most urgent items, and "View all" opens the whole list; no new data is read | Claude (security engineering) |

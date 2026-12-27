@@ -82,3 +82,6 @@ export const ClockIcon = () => (
 export const ScreenIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></svg>
 );
+export const SignOutIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
+);

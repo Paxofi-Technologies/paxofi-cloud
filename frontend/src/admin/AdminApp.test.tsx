@@ -663,7 +663,8 @@ describe('Staff console', () => {
       'POST /admin-api/v1/auth/sign-out': { status: 204 },
     });
     render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(await screen.findByRole('button', { name: /^Account menu/ }));
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', { name: 'Staff sign-in' });
     expect((calls(fetchImpl, 'POST /admin-api/v1/auth/sign-out')[0]?.headers as Record<string, string>)['X-CSRF-Token']).toBe(manager.csrf_token);
   });
