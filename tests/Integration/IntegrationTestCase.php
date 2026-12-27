@@ -141,6 +141,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS staff_totp');
         $pdo->exec('DROP TABLE IF EXISTS staff_passkeys');
         $pdo->exec('DROP TABLE IF EXISTS staff_invitations');
+        $pdo->exec('DROP TABLE IF EXISTS staff_notices');
         $pdo->exec('DROP TABLE IF EXISTS staff_role_assignments');
         $pdo->exec('DROP TABLE IF EXISTS staff_members');
         $pdo->exec('DROP TABLE IF EXISTS audit_event_context');

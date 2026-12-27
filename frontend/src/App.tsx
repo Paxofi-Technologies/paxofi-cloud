@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, AppShell, Button, CartButton, NotificationBell, type NavItem } from './components';
 import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon } from './components/icons';
 import { BillingScreen } from './screens/BillingScreen';
@@ -42,6 +42,10 @@ type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'my-hosting' 
 
 /** Where a notice leads (THREAT-MODEL-NOTIFICATIONS.md NB-7). */
 const NOTICE_SCREENS: Readonly<Record<NoticeArea, Screen>> = { billing: 'billing', domains: 'my-domains', hosting: 'my-hosting', security: 'security' };
+const NOTICE_ICONS: Readonly<Record<NoticeArea, ReactNode>> = { billing: <ReceiptIcon />, domains: <GlobeIcon />, hosting: <ServerIcon />, security: <ShieldIcon /> };
+const isArea = (area: string): area is NoticeArea => Object.hasOwn(NOTICE_SCREENS, area);
+const noticeIcon = (area: string): ReactNode => (isArea(area) ? NOTICE_ICONS[area] : null);
+const NO_NOTICES = 'News about your domains, hosting, payments and security appears here.';
 
 /** Each portal page has its own address, so refresh, links in emails and back/forward land on it. */
 const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
@@ -136,7 +140,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   // Bumped whenever a page changes the cart, so the top-bar count and other pages refresh.
   const [cartVersion, setCartVersion] = useState(0);
   const signedIn = state !== 'loading' && state.kind === 'signed_in';
-  const notices = useNotices(signedIn, screen, signedIn ? state.session.csrfToken : '', fetchImpl);
+  const notices = useNotices('/api/v1', signedIn, screen, signedIn ? state.session.csrfToken : '', fetchImpl);
 
   // Unknown addresses show the dashboard under its own address; back/forward follow the address bar.
   useEffect(() => {
@@ -215,6 +219,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
 
   function openNotice(notice: Notice) {
     if (!notice.read) notices.read(notice.id);
+    if (!isArea(notice.area)) return;
     const target = NOTICE_SCREENS[notice.area];
     if ((target === 'billing' && !canSeeBilling) || (target === 'my-hosting' && !canSeeHosting)) return;
     go(target);
@@ -238,7 +243,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
       securityPage="security"
       topbarActions={
         <>
-          <NotificationBell state={notices} onOpen={openNotice} onSeeAll={() => go('notifications')} />
+          <NotificationBell state={notices} iconFor={noticeIcon} empty={NO_NOTICES} onOpen={openNotice} onSeeAll={() => go('notifications')} />
           {canOrder && (
             <CartButton
               csrfToken={session.csrfToken}
@@ -255,7 +260,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
         if (!signingOut) void handleSignOut();
       }}
     >
-      {shown === 'notifications' && <NotificationsScreen state={notices} onOpen={openNotice} />}
+      {shown === 'notifications' && <NotificationsScreen state={notices} about="What happened on your account in the last 90 days. We email you all of it too." empty={NO_NOTICES} iconFor={noticeIcon} onOpen={openNotice} />}
       {shown === 'dashboard' && (
         <DashboardScreen
           fullName={session.fullName}

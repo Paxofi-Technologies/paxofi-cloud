@@ -19,7 +19,7 @@ interface EmailRetentionStore
     /** Sent rows whose `sent_at` is before the cutoff, oldest first. */
     public function deleteSentBefore(\DateTimeImmutable $cutoff): RetentionBatch;
 
-    /** Notices of the customer's bell made before the cutoff, oldest first (THREAT-MODEL-NOTIFICATIONS.md NB-8). */
+    /** Notices of the customers' and the staff's bell made before the cutoff, oldest first (THREAT-MODEL-NOTIFICATIONS.md NB-8). */
     public function deleteNoticesBefore(\DateTimeImmutable $cutoff): RetentionBatch;
 
     /** Dead-lettered rows last changed before the cutoff, oldest first. */

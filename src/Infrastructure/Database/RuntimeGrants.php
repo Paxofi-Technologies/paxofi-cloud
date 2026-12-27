@@ -171,6 +171,7 @@ final readonly class RuntimeGrants
         'email_outbox' => self::CRUD,
         // THREAT-MODEL-NOTIFICATIONS.md NB-5, NB-8: only whether it was read changes; old ones are deleted.
         'customer_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],
+        'staff_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],
         // Delivery reports (email E-15): written once by the web tier's webhook receivers, never edited; rows go with their outbox row.
         'email_delivery_events' => ['SELECT', 'INSERT'],
         // Exchange rates (CD-16): a held set is never edited; confirmations are new sets.

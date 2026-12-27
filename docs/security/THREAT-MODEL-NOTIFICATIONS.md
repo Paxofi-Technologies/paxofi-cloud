@@ -21,7 +21,7 @@ notice comes from an email that is sent as well.
 | NB-6 | **No timer.** The portal asks when a page is opened and when the bell is opened. Asking on a timer would keep an unattended session alive past its idle limit. |
 | NB-7 | **No outside link and no HTML.** The answer names one of four areas (`billing`, `domains`, `hosting`, `security`); the portal maps it to its own page and leaves the button out when the role cannot open it. Titles are shown as text. |
 | NB-8 | **90 days**, like sent emails (E-16): older notices are not shown and the mail worker deletes them daily. The list holds the newest 100. |
-| NB-9 | **Staff (second step).** The same place writes staff notices in their own table for the staff member the alert email went to. Each kind names the permission it needs, checked again when the list is read, so a removed role takes its old alerts away too. Sign-in codes and invitations never make one. Written out here before that code. |
+| NB-9 | **Staff.** The same place writes staff notices in their own table, for the active staff member the alert email went to. `StaffNotices::PAGES` lists the kinds and `kindsFor` the permissions that send each alert; they are checked again on every read, count and mark, so a removed role takes its old alerts away too. News about a member's own sign-in needs no permission. Sign-in codes, invitations and set-up links never make one. NB-3 to NB-8 hold here as well; the page a notice names opens only when the role may open it. |
 
 ## 3. Threats and tests
 
@@ -34,6 +34,7 @@ notice comes from an email that is sent as well.
 | N-5 | D | Notices pile up | NB-8, one row per email already sent | Retention test |
 | N-6 | E | A session never goes idle because the page keeps asking | NB-6 | The component has no timer |
 | N-7 | T | A failure to write a notice breaks a payment | NB-3; the insert is one row on a key, like the email's | `CustomerNoticesTest`: an unreadable title queues the email only |
+| N-8 | I | A staff member keeps reading alerts of a role they no longer have, or another member's | NB-9: own identity only, kinds from the roles held now | `StaffNoticesIntegrationTest`, `StaffNoticesTest` (every role), `AdminRouteCoverageTest` |
 
 ## 4. Remaining risks
 
@@ -42,6 +43,7 @@ notice comes from an email that is sent as well.
 | NB-R1 | Good news without an email, such as "your domain is registered", makes no notice yet | Comes with the email for it |
 | NB-R2 | Titles hold domain names and invoice numbers in readable form, unlike the sealed emails | Both are readable in the orders tables already; 90 days |
 | NB-R3 | Someone who changed their sign-in email keeps the notices of the old address | They belong to the person, not the address |
+| NB-R4 | An alert about one order goes to several roles, so a member moved from one of them to another still sees the title (an order number) | Both roles may open that order anyway |
 
 ## 5. Review log
 

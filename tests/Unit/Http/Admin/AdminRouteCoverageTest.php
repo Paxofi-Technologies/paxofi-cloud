@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Http\Admin;
 
+use PaxofiCloud\Http\Controllers\Admin\AdminNotificationsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Http\Request;
@@ -89,6 +90,8 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/account/recovery-codes' => 'signed-in',
         'POST /admin-api/v1/account/step-up/passkey/options' => 'signed-in',
         'POST /admin-api/v1/account/step-up/passkey' => 'signed-in',
+        'GET /admin-api/v1/notifications' => 'signed-in',
+        'POST /admin-api/v1/notifications/read' => 'signed-in',
         'GET /admin-api/v1/account/sessions' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke-others' => 'signed-in',
@@ -397,6 +400,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminHostingController => throw new ReachedController(),
             static fn (): AdminExistingDomainsController => throw new ReachedController(),
             static fn (): AdminCustomerCreditController => throw new ReachedController(),
+            static fn (): AdminNotificationsController => throw new ReachedController(),
         );
     }
 }

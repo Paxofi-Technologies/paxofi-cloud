@@ -55,12 +55,14 @@ describe('Notification bell (THREAT-MODEL-NOTIFICATIONS.md)', () => {
     expect(posts.map((p) => p.body)).toEqual([{ id: notice(2).id, older: false }]);
   });
 
-  it('stays on the page when the role cannot open that part, and drops an unknown area (NB-7)', async () => {
+  it('stays on the page when the role cannot open that part, and an unknown area leads nowhere (NB-7)', async () => {
     setup([notice(1, { area: 'billing', title: 'We need to check a payment' }), notice(2, { area: 'https://evil.example', title: 'Click here' })]);
     await userEvent.click(await screen.findByRole('button', { name: /^Notifications, / }));
-    expect(screen.queryByText('Click here')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /check a payment/ }));
     expect(window.location.pathname).toBe('/');
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+    await userEvent.click(screen.getByRole('button', { name: /Click here/ }));
+    expect(window.location.href).toBe(`${window.location.origin}/`);
   });
 
   it('shows markup in a title as text (N-3)', async () => {

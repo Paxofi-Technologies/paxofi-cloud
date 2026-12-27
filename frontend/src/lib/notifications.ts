@@ -4,11 +4,10 @@ import { postJson } from './api';
 /** The parts of the portal a notice can belong to (THREAT-MODEL-NOTIFICATIONS.md NB-7). The server never sends a link. */
 export type NoticeArea = 'billing' | 'domains' | 'hosting' | 'security';
 
-const AREAS: ReadonlySet<string> = new Set<NoticeArea>(['billing', 'domains', 'hosting', 'security']);
-
 export interface Notice {
   id: string;
-  area: NoticeArea;
+  /** A name the screen looks up in its own list of pages; an unknown one leads nowhere. */
+  area: string;
   title: string;
   createdAt: string;
   read: boolean;
@@ -26,15 +25,15 @@ export function parseNotices(data: unknown): Notices | null {
   const items = notifications.flatMap((raw: unknown): Notice[] => {
     if (typeof raw !== 'object' || raw === null) return [];
     const n = raw as Record<string, unknown>;
-    if (typeof n.id !== 'string' || typeof n.title !== 'string' || typeof n.created_at !== 'string' || typeof n.area !== 'string' || !AREAS.has(n.area)) return [];
-    return [{ id: n.id, area: n.area as NoticeArea, title: n.title, createdAt: n.created_at, read: n.read === true }];
+    if (typeof n.id !== 'string' || typeof n.title !== 'string' || typeof n.created_at !== 'string' || typeof n.area !== 'string') return [];
+    return [{ id: n.id, area: n.area, title: n.title, createdAt: n.created_at, read: n.read === true }];
   });
   return { items, unread };
 }
 
-export async function fetchNotices(fetchImpl: typeof fetch = fetch): Promise<Notices | null> {
+export async function fetchNotices(api: string, fetchImpl: typeof fetch = fetch): Promise<Notices | null> {
   try {
-    const response = await fetchImpl('/api/v1/notifications', { credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const response = await fetchImpl(`${api}/notifications`, { credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
     return response.ok ? parseNotices(await response.json()) : null;
   } catch {
     return null;
@@ -54,7 +53,7 @@ export interface NoticesState {
  * Asks once for each page (`page` changes) and when `refresh` is called.
  * There is no timer on purpose: it would keep an unattended session alive (NB-6).
  */
-export function useNotices(enabled: boolean, page: string, csrfToken: string, fetchImpl?: typeof fetch): NoticesState {
+export function useNotices(api: '/api/v1' | '/admin-api/v1', enabled: boolean, page: string, csrfToken: string, fetchImpl?: typeof fetch): NoticesState {
   const [notices, setNotices] = useState<Notices | null>(null);
   const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(0);
@@ -65,7 +64,7 @@ export function useNotices(enabled: boolean, page: string, csrfToken: string, fe
     if (!enabled) return;
     let active = true;
     const before = changes.current;
-    void fetchNotices(fetchImpl).then((next) => {
+    void fetchNotices(api, fetchImpl).then((next) => {
       if (!active || before % 2 !== 0 || changes.current !== before) return;
       setFailed(next === null);
       if (next !== null) setNotices(next);
@@ -73,19 +72,19 @@ export function useNotices(enabled: boolean, page: string, csrfToken: string, fe
     return () => {
       active = false;
     };
-  }, [enabled, page, asked, fetchImpl]);
+  }, [api, enabled, page, asked, fetchImpl]);
 
   const mark = useCallback(
     async (body: { id: string; older: boolean }) => {
       if (changes.current % 2 !== 0) return;
       changes.current += 1;
-      const result = await postJson('/api/v1/notifications/read', body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+      const result = await postJson(`${api}/notifications/read`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
       changes.current += 1;
       const next = result.kind === 'ok' ? parseNotices(result.data) : null;
       setFailed(next === null);
       if (next !== null) setNotices(next);
     },
-    [csrfToken, fetchImpl],
+    [api, csrfToken, fetchImpl],
   );
 
   // Everything up to the newest one shown, so what arrives meanwhile stays unread.

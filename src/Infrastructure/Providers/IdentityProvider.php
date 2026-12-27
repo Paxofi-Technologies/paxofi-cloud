@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Contracts\CustomerNoticeStore;
+use PaxofiCloud\Application\Contracts\StaffNoticeStore;
 use PaxofiCloud\Application\Domains\Existing\DomainAssignments;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuardAdmin;
 use PaxofiCloud\Application\Notifications\CustomerNotices;
+use PaxofiCloud\Application\Notifications\StaffNotices;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminNotificationsController;
 use PaxofiCloud\Http\Controllers\NotificationsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
@@ -80,6 +83,7 @@ use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodeAlerts;
 use PaxofiCloud\Application\Staff\SignIn\StaffRecoveryCodes;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Infrastructure\Notifications\MysqlCustomerNoticeStore;
+use PaxofiCloud\Infrastructure\Notifications\MysqlStaffNoticeStore;
 use PaxofiCloud\Infrastructure\Staff\MysqlStaffCredentialStore;
 use PaxofiCloud\Http\Controllers\AccountSessionsController;
 use PaxofiCloud\Http\Controllers\EmailChangeController;
@@ -244,7 +248,7 @@ final class IdentityProvider implements Provider
                 throw new \InvalidArgumentException('EMAIL_OUTBOX_PUBLIC_KEY must be set to queue email.');
             }
 
-            return new CustomerNotices(
+            $customers = new CustomerNotices(
                 new MysqlEmailOutbox(
                     Resolve::get($c, Connection::class),
                     Resolve::get($c, Repository::class),
@@ -257,7 +261,17 @@ final class IdentityProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
             );
+
+            return new StaffNotices(
+                $customers,
+                Resolve::get($c, StaffNoticeStore::class),
+                new EmailTemplates('https://notice.invalid', adminUrl: 'https://notice.invalid'),
+                new SystemClock(),
+                Resolve::get($c, Logger::class),
+            );
         });
+        $container->singleton(StaffNoticeStore::class, static fn (Container $c): StaffNoticeStore => new MysqlStaffNoticeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)));
+        $container->singleton(AdminNotificationsController::class, static fn (Container $c): AdminNotificationsController => new AdminNotificationsController(Resolve::get($c, StaffNoticeStore::class), new SystemClock()));
         $container->singleton(CustomerNoticeStore::class, static fn (Container $c): CustomerNoticeStore => new MysqlCustomerNoticeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)));
         $container->singleton(NotificationsController::class, static fn (Container $c): NotificationsController => new NotificationsController(
             Resolve::get($c, Sessions::class),

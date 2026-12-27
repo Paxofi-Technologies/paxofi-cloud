@@ -17,6 +17,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminDomainCostsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainExtensionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminDomainSearchController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEnrolmentController;
+use PaxofiCloud\Http\Controllers\Admin\AdminNotificationsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProviderConnectionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
@@ -74,9 +75,10 @@ final class AdminRoutes
      * @param \Closure(): AdminHostingController $hosting
      * @param \Closure(): AdminExistingDomainsController $existingDomains
      * @param \Closure(): AdminCustomerCreditController $customerCredit
+     * @param \Closure(): AdminNotificationsController $notifications
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -123,6 +125,9 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/account/step-up/passkey/options', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->stepUpPasskeyOptions($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/step-up/passkey', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $account()->stepUpPasskey($r, $c)),
             // Own sessions: list, and sign-out with a fresh authenticator code (§6.25).
+            // THREAT-MODEL-NOTIFICATIONS.md NB-9: the member's own notices, filtered by the roles they hold now.
+            new AdminRoute('GET', '/admin-api/v1/notifications', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $notifications()->list($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/notifications/read', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $notifications()->read($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/account/sessions', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/sessions/revoke', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->revoke($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/sessions/revoke-others', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->revokeOthers($r, $c)),

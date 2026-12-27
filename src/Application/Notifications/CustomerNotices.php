@@ -60,26 +60,11 @@ final readonly class CustomerNotices implements EmailOutbox
         if ($area === null || ($template === EmailTemplates::DOMAIN_LINKED && in_array($parameters['to'] ?? '', self::CONTACT_COPIES, true))) {
             return $id;
         }
-        $title = $this->title($to, $template, $parameters, $id);
+        $title = NoticeTitle::of($this->templates, $this->logger, $to, $template, $parameters, $id);
         if ($title !== null) {
             $this->store->add($to->hash(), $area, $title, $this->clock->now());
         }
 
         return $id;
-    }
-
-    /** @param array<string, string> $parameters */
-    private function title(EmailAddress $to, string $template, array $parameters, string $id): ?string
-    {
-        try {
-            $title = mb_substr($this->templates->render($to, $template, $parameters, $id)->subject, 0, 255);
-        } catch (\Throwable $e) {
-            // NB-3: no database call was made here, so the email and its transaction are untouched.
-            $this->logger->error('notice.title_failed', ['template' => $template, 'error' => $e::class]);
-
-            return null;
-        }
-
-        return $title === '' ? null : $title;
     }
 }

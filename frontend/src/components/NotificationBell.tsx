@@ -1,57 +1,57 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { formatWhen } from '../lib/activity';
-import type { Notice, NoticeArea, NoticesState } from '../lib/notifications';
+import type { Notice, NoticesState } from '../lib/notifications';
 import { Button } from './Button';
-import { BellIcon, GlobeIcon, ReceiptIcon, ServerIcon, ShieldIcon } from './icons';
+import { BellIcon } from './icons';
 import { useFlyout } from './useFlyout';
-
-const ICONS: Readonly<Record<NoticeArea, () => React.JSX.Element>> = { billing: ReceiptIcon, domains: GlobeIcon, hosting: ServerIcon, security: ShieldIcon };
 
 /** How many the panel shows; "See all" opens the page with the rest. */
 const SHOWN = 5;
 
 export interface NoticeListProps {
   items: readonly Notice[];
+  /** The icon of the page a notice is about; without one the bell is shown. */
+  iconFor: (area: string) => ReactNode;
   /** Marks it as read and opens its part of the portal. */
   onOpen: (notice: Notice) => void;
 }
 
 /** Notices as buttons. Titles are text from our own emails, shown as text (THREAT-MODEL-NOTIFICATIONS.md NB-7). */
-export function NoticeList({ items, onOpen }: NoticeListProps) {
+export function NoticeList({ items, iconFor, onOpen }: NoticeListProps) {
   return (
     <ul className="pc-notices">
-      {items.map((n) => {
-        const Icon = ICONS[n.area];
-        return (
-          <li key={n.id}>
-            <button type="button" className={`pc-notice${n.read ? '' : ' pc-notice--unread'}`} onClick={() => onOpen(n)}>
-              <span className="pc-notice__icon" aria-hidden="true">
-                <Icon />
+      {items.map((n) => (
+        <li key={n.id}>
+          <button type="button" className={`pc-notice${n.read ? '' : ' pc-notice--unread'}`} onClick={() => onOpen(n)}>
+            <span className="pc-notice__icon" aria-hidden="true">
+              {iconFor(n.area) ?? <BellIcon />}
+            </span>
+            <span className="pc-notice__text">
+              <span className="pc-notice__title">
+                {!n.read && <span className="pc-visually-hidden">Unread: </span>}
+                {n.title}
               </span>
-              <span className="pc-notice__text">
-                <span className="pc-notice__title">
-                  {!n.read && <span className="pc-visually-hidden">Unread: </span>}
-                  {n.title}
-                </span>
-                <span className="pc-small pc-muted">{formatWhen(n.createdAt)}</span>
-              </span>
-              {!n.read && <span className="pc-notice__dot" aria-hidden="true" />}
-            </button>
-          </li>
-        );
-      })}
+              <span className="pc-small pc-muted">{formatWhen(n.createdAt)}</span>
+            </span>
+            {!n.read && <span className="pc-notice__dot" aria-hidden="true" />}
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
 
 export interface NotificationBellProps {
   state: NoticesState;
+  iconFor: (area: string) => ReactNode;
+  /** What appears here, for a list that is still empty. */
+  empty: string;
   onOpen: (notice: Notice) => void;
   onSeeAll: () => void;
 }
 
 /** The bell in the top bar: how many are unread, the newest few, and the way to all of them. */
-export function NotificationBell({ state, onOpen, onSeeAll }: NotificationBellProps) {
+export function NotificationBell({ state, iconFor, empty, onOpen, onSeeAll }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const root = useFlyout(open, () => setOpen(false));
@@ -90,11 +90,12 @@ export function NotificationBell({ state, onOpen, onSeeAll }: NotificationBellPr
           </div>
           {state.failed && <p className="pc-field__error">Your notifications could not be updated. Try again in a moment.</p>}
           {state.notices === null && !state.failed && <p className="pc-muted pc-small">Loading…</p>}
-          {state.notices !== null && items.length === 0 && <p className="pc-muted pc-small">Nothing yet. News about your domains, hosting, payments and security appears here.</p>}
+          {state.notices !== null && items.length === 0 && <p className="pc-muted pc-small">Nothing yet. {empty}</p>}
           {items.length > 0 && (
             <>
               <NoticeList
                 items={items.slice(0, SHOWN)}
+                iconFor={iconFor}
                 onOpen={(n) => {
                   setOpen(false);
                   onOpen(n);
