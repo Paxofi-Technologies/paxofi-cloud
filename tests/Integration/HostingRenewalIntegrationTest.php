@@ -41,7 +41,7 @@ final class HostingRenewalIntegrationTest extends HostingIntegrationTestCase
 
     private function worker(?RecordingLock $lock = null): HostingRenewalRun
     {
-        return new HostingRenewalRun($this->renewals, $this->plans, $this->billing, $this->taxes, $this->orders, $lock ?? new RecordingLock(), $this->outbox, AuditFixtures::trail(), $this->clock, '2026-12-26', function (string $order, string $code): void {
+        return new HostingRenewalRun($this->renewals, $this->renewalInvoices(), $lock ?? new RecordingLock(), $this->outbox, AuditFixtures::trail(), $this->clock, function (string $order, string $code): void {
             $this->alerts[] = [$order, $code];
         });
     }

@@ -67,6 +67,16 @@ final readonly class AdminHostingController
         return self::change($request, $context, $this->services->lift(...));
     }
 
+    public function keep(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->services->keep(...));
+    }
+
+    public function stopKeeping(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->services->stopKeeping(...));
+    }
+
     public function giveDays(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::change($request, $context, $this->services->giveDays(...));

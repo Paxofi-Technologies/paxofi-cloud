@@ -14,6 +14,7 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Domains\Existing\OwnerEmailHash;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuard;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
+use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
 use PaxofiCloud\Application\Hosting\HostingTokenReminders;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
@@ -41,6 +42,7 @@ use PaxofiCloud\Application\Hosting\HostingServerReadings;
 use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSuspensionRun;
 use PaxofiCloud\Application\Hosting\HostingWriteGuard;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
@@ -1387,7 +1389,7 @@ final readonly class CliProvider implements Provider
             self::packageSwitch($c, $appEnv),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
-        ), new HostingRenewHandler(new MysqlHostingRenewalStore($connection, $repository, $transactions), Resolve::get($c, AuditTrail::class), new SystemClock())];
+        ), new HostingRenewHandler(new MysqlHostingRenewalStore($connection, $repository, $transactions), new MysqlHostingClosureStore($connection, $repository, $transactions), Resolve::get($c, AuditTrail::class), new SystemClock())];
     }
 
     /** HO-44 to HO-49: renewal invoices and reminders; no server is contacted. */
@@ -1396,17 +1398,23 @@ final readonly class CliProvider implements Provider
         [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
         $terms = Resolve::get($c, Configuration::class)->get('identity.terms_version');
 
+        $renewals = new MysqlHostingRenewalStore($connection, $repository, $transactions);
+
         return new HostingRenewalRun(
-            new MysqlHostingRenewalStore($connection, $repository, $transactions),
-            new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
-            new MysqlBillingStore($connection, $repository),
-            new MysqlTaxRateStore($connection, $repository),
-            Resolve::get($c, MysqlOrderStore::class),
+            $renewals,
+            new HostingRenewalInvoices(
+                $renewals,
+                new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
+                new MysqlBillingStore($connection, $repository),
+                new MysqlTaxRateStore($connection, $repository),
+                Resolve::get($c, MysqlOrderStore::class),
+                Resolve::get($c, AuditTrail::class),
+                is_string($terms) ? $terms : '',
+            ),
             new MysqlNamedLock($repository),
             Resolve::get($c, EmailOutbox::class),
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
-            is_string($terms) ? $terms : '',
             self::provisioningAlerts($c)->hostingNotRenewed(...),
             Resolve::get($c, Logger::class),
         );
@@ -1420,6 +1428,7 @@ final readonly class CliProvider implements Provider
 
         return new HostingSuspensionRun(
             new MysqlHostingSuspensionStore($connection, $repository, $transactions),
+            new MysqlHostingClosureStore($connection, $repository, $transactions),
             new HostingSuspender(new MysqlHostingServerStore($connection, $repository, $transactions), self::hostingAccounts($c, $appEnv), self::hostingGuard($c, $appEnv)),
             Resolve::get($c, EmailOutbox::class),
             Resolve::get($c, AuditTrail::class),

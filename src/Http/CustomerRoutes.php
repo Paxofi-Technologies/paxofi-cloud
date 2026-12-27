@@ -88,6 +88,9 @@ final class CustomerRoutes
         // HO-46: it authorises future payments.
         'GET /api/v1/hosting/renewal-credit' => 'payments.make',
         'POST /api/v1/hosting/renewal-credit' => 'payments.make',
+        // HO-85: it makes an invoice.
+        'GET /api/v1/hosting/comeback' => 'payments.make',
+        'POST /api/v1/hosting/comeback' => 'payments.make',
         'POST /api/v1/hosting/open' => 'hosting.manage',
         'POST /api/v1/hosting/open/result' => 'hosting.manage',
         'POST /api/v1/checkout/review' => 'orders.place',

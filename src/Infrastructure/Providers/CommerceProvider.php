@@ -9,11 +9,14 @@ use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaims;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
+use PaxofiCloud\Application\Hosting\HostingComeback;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewal;
+use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingCreditRenewalStore;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
 use PaxofiCloud\Infrastructure\Identity\MysqlEmailChangeStore;
@@ -250,6 +253,15 @@ final class CommerceProvider implements Provider
                 $audit,
                 $clock,
                 is_string($terms) ? $terms : '',
+            ), new HostingComeback(
+                new MysqlHostingClosureStore($connection, $repository, $transactions),
+                $renewals,
+                new HostingRenewalInvoices($renewals, new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)), $billing, new MysqlTaxRateStore($connection, $repository), Resolve::get($c, MysqlOrderStore::class), $audit, is_string($terms) ? $terms : ''),
+                $billing,
+                $lock,
+                $limiter,
+                $audit,
+                $clock,
             ), Resolve::get($c, Sessions::class));
         });
         // My hosting (HO-16): the web tier asks and hands over a sealed link; only the worker calls a server.

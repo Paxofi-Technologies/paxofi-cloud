@@ -193,6 +193,9 @@ final class AdminRoutes
             // HO-54: each needs a fresh code and a note.
             new AdminRoute('POST', '/admin-api/v1/hosting-services/stop', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->stopService($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-services/lift', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->liftStop($r, $c)),
+            // HO-84: the files of ended hosting are kept for as long as somebody needs them.
+            new AdminRoute('POST', '/admin-api/v1/hosting-services/keep', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->keep($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-services/stop-keeping', $suspendHosting, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->stopKeeping($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-services/extra-days', $suspendBilling, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->giveDays($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->servers($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-servers', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->saveServer($r, $c)),

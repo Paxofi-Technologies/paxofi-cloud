@@ -331,6 +331,10 @@ final class AuditEventType
     public const string HOSTING_STOP_LIFTED = 'hosting.stop_lifted';
     public const string HOSTING_EXTRA_DAYS_GIVEN = 'hosting.extra_days_given';
     /** HO-46: ids and on or off. */
+    /** HO-84, HO-85: after a service ended. */
+    public const string HOSTING_COMEBACK_ASKED = 'hosting.comeback_asked';
+    public const string HOSTING_KEPT = 'hosting.kept';
+    public const string HOSTING_KEPT_LIFTED = 'hosting.kept_lifted';
     public const string HOSTING_CREDIT_RENEWAL_CHANGED = 'hosting.credit_renewal_changed';
     public const string HOSTING_OPENED = 'hosting.opened';
     public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';

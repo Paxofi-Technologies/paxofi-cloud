@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Contracts\HostingSuspensionStore;
 use PaxofiCloud\Application\Hosting\HostingStateFacts;
 use PaxofiCloud\Application\Hosting\HostingSuspender;
 use PaxofiCloud\Application\Hosting\HostingSync;
+use PaxofiCloud\Domain\Hosting\EndedHosting;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Domain\Hosting\ServiceState;
 use PaxofiCloud\Domain\Hosting\StopCause;
@@ -237,6 +238,12 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
                 "UPDATE hosting_services s SET s.state = 'terminated', s.state_changed_at = :at, s.sync_at = NULL WHERE s.id = :id AND " . self::OVER,
                 ['at' => self::utc($now), 'id' => $serviceId] + self::overAt($now),
             ) === 1;
+            if ($ended) {
+                $this->connection->execute(
+                    'INSERT INTO hosting_closures (id, service_id, ended_at, kept_until) VALUES (:id, :service, :at, :kept)',
+                    ['id' => bin2hex(random_bytes(16)), 'service' => $serviceId, 'at' => self::utc($now), 'kept' => self::utc($now->modify('+' . EndedHosting::KEEP_DAYS . ' days'))],
+                );
+            }
             if ($ended && $email !== null) {
                 $email();
             }
@@ -336,7 +343,8 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
     {
         /** @var self::DONE|self::NOT_FOUND|self::ALREADY */
         return $this->transactions->transaction(function () use ($serviceId, $note, $staffId, $now): string {
-            if (!$this->locked($serviceId)) {
+            // Also after it ended: it can only come back once the stop is lifted (HO-85).
+            if ($this->repository->fetchAll("SELECT id FROM hosting_services WHERE id = :id AND state IN ('active', 'suspended', 'terminated') FOR UPDATE", ['id' => $serviceId]) === []) {
                 return self::NOT_FOUND;
             }
             if ($this->connection->execute(
@@ -395,7 +403,7 @@ final readonly class MysqlHostingSuspensionStore implements HostingSuspensionSto
 
     private function sync(string $serviceId, \DateTimeImmutable $now): void
     {
-        $this->connection->execute('UPDATE hosting_services SET sync_at = :at, sync_tries = 0, sync_code = NULL WHERE id = :id', ['at' => self::utc($now), 'id' => $serviceId]);
+        $this->connection->execute('UPDATE hosting_services SET sync_at = :at, sync_tries = 0, sync_code = NULL WHERE id = :id AND state <> \'terminated\'', ['at' => self::utc($now), 'id' => $serviceId]);
     }
 
     /** @return array{over: string, late: string, told: string} */

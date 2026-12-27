@@ -11,10 +11,12 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Contracts\HostingClosureStore;
 use PaxofiCloud\Application\Contracts\HostingServerPaused;
 use PaxofiCloud\Application\Contracts\HostingSuspensionStore;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Domain\Hosting\EndedHosting;
 use PaxofiCloud\Domain\Hosting\ServiceState;
 
 /**
@@ -51,6 +53,7 @@ final class HostingSuspensionRun
      */
     public function __construct(
         private readonly HostingSuspensionStore $store,
+        private readonly HostingClosureStore $closures,
         private readonly HostingSuspender $suspender,
         private readonly EmailOutbox $outbox,
         private readonly AuditTrail $audit,
@@ -70,7 +73,7 @@ final class HostingSuspensionRun
         if ($look) {
             $this->lastLook = $now;
             $this->openDue($now);
-            $done += $this->warn($now);
+            $done += $this->warn($now) + $this->lastWarnings($now);
         }
         $settled = 0;
         while ($settled < self::PER_PASS && ($sync = $this->store->nextSync($now)) !== null) {
@@ -174,7 +177,7 @@ final class HostingSuspensionRun
         $ended = 0;
         foreach ($this->store->toEnd($now, self::BATCH) as $id) {
             $facts = $this->store->facts($id);
-            if ($facts !== null && $this->store->end($id, $now, $this->email($id, $facts->renews ? 'ended' : 'ended_off'))) {
+            if ($facts !== null && $this->store->end($id, $now, $this->email($id, $facts->renews ? 'ended' : 'ended_off', $now->modify('+' . EndedHosting::KEEP_DAYS . ' days')))) {
                 $ended++;
                 $this->audit->record(AuditEventType::HOSTING_ENDED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $facts->accountId, details: [
                     'service' => $id, 'reason' => $facts->renews ? 'unpaid' : 'not_renewed', 'until' => $facts->paidUntil->format('Y-m-d'),
@@ -198,8 +201,26 @@ final class HostingSuspensionRun
         return $warned;
     }
 
-    /** @return (\Closure(): void)|null null when there is nobody to write to, or nothing to say */
-    private function email(string $serviceId, string $stage): ?\Closure
+    /** HO-82: the last word before the files may be deleted, never less than 3 days before. Without anybody to write to it is not sent, and the files stay. */
+    private function lastWarnings(\DateTimeImmutable $now): int
+    {
+        $warned = 0;
+        $from = $now->modify('+' . EndedHosting::NOTICE_DAYS . ' days');
+        foreach ($this->closures->toNotice($now, self::BATCH) as $id) {
+            $email = $this->email($id, 'deleting', $from);
+            if ($email !== null && $this->closures->noticed($id, $from, $now, $email)) {
+                $warned++;
+            }
+        }
+
+        return $warned;
+    }
+
+    /**
+     * @param \DateTimeImmutable|null $keptUntil for a service that has ended
+     * @return (\Closure(): void)|null null when there is nobody to write to, or nothing to say
+     */
+    private function email(string $serviceId, string $stage, ?\DateTimeImmutable $keptUntil = null): ?\Closure
     {
         $facts = $this->store->facts($serviceId);
         // A service that is not renewed gets one email at its end: that it has ended.
@@ -214,7 +235,7 @@ final class HostingSuspensionRun
             return null;
         }
 
-        return function () use ($to, $facts, $stage): void {
+        return function () use ($to, $facts, $stage, $keptUntil): void {
             $this->outbox->enqueue($to, EmailTemplates::HOSTING_STATE, [
                 'name' => $facts->ownerName,
                 'stage' => $stage,
@@ -224,6 +245,7 @@ final class HostingSuspensionRun
                 'extra_days' => (string) $facts->extraDays,
             ] + match ($stage) {
                 'stopped' => ['cause' => (string) $facts->stopCause?->value],
+                'ended', 'ended_off', 'deleting' => ['kept_until' => (string) $keptUntil?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'), 'comeback' => $facts->stopCause === null ? '1' : '0'],
                 'back' => ['overdue' => $facts->paidUntil <= $this->clock->now() ? '1' : '0'],
                 default => [],
             } + ($stage !== 'suspended' ? [] : ['invoice' => (string) $facts->invoiceNumber, 'total_minor' => (string) $facts->totalMinor, 'currency' => (string) $facts->currency?->value]));
