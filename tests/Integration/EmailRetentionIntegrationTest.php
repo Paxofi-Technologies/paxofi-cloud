@@ -60,7 +60,7 @@ final class EmailRetentionIntegrationTest extends IntegrationTestCase
         self::assertSame([$edgeSent], self::ids('SELECT DISTINCT outbox_id AS id FROM email_delivery_events'));
         self::assertNotContains($oldSent, self::ids('SELECT id FROM email_outbox'));
         self::assertNotContains($oldDead, self::ids('SELECT id FROM email_outbox'));
-        self::assertSame(['sent' => 1, 'dead' => 1, 'events' => 3, 'complete' => true, 'sent_days' => 90, 'dead_days' => 90], $this->audit->events[0]->details);
+        self::assertSame(['sent' => 1, 'dead' => 1, 'events' => 3, 'notices' => 0, 'complete' => true, 'sent_days' => 90, 'dead_days' => 90], $this->audit->events[0]->details);
     }
 
     public function testUnsentMailIsNeverDeletedHoweverOld(): void

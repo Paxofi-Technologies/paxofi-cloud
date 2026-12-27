@@ -1191,10 +1191,11 @@ describe('Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13)', () => {
 
 describe('Admin navigation', () => {
   it('lists only the pages the permissions allow and falls back to the overview', () => {
-    expect(adminPagesFor(['ticket.reply']).map((p) => p.path)).toEqual(['/', '/account']);
+    expect(adminPagesFor(['ticket.reply']).map((p) => p.path)).toEqual(['/', '/account', '/notifications']);
     expect(adminPagesFor(['staff.manage', 'provider_credentials.manage', 'catalogue.view']).map((p) => p.path)).toEqual([
       '/',
       '/account',
+      '/notifications',
       '/staff',
       '/api-providers/domain-registrars',
       '/api-providers/server-providers',
@@ -1215,15 +1216,15 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/domain-costs', ['catalogue.view'])).toBe('domain-costs');
     expect(adminPageForPath('/domain-costs', ['ticket.reply'])).toBe('overview');
     expect(adminPageForPath('/nope', ['catalogue.view'])).toBe('overview');
-    expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/orders', '/existing-domains', '/hosting-accounts', '/customer-dns', '/email-delivery']);
+    expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/orders', '/existing-domains', '/hosting-accounts', '/customer-dns', '/email-delivery']);
     // Service status (SS-6): every role with reports.view, and no one else.
-    expect(adminPagesFor(['reports.view']).map((p) => p.path)).toEqual(['/', '/account', '/service-status']);
+    expect(adminPagesFor(['reports.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/service-status']);
     expect(adminPagesFor(['customer.view', 'ticket.reply']).map((p) => p.id)).not.toContain('service-status');
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
-    expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/refunds', '/customer-credit']);
-    expect(adminPagesFor(['customer.mfa_reset']).map((p) => p.path)).toEqual(['/', '/account', '/two-step-resets']);
+    expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/refunds', '/customer-credit']);
+    expect(adminPagesFor(['customer.mfa_reset']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/two-step-resets']);
     // Operating switches (OS-8): anyone who can view sees the page; changing is checked again by the API.
-    expect(adminPagesFor(['operations.switches.view']).map((p) => p.path)).toEqual(['/', '/account', '/switches']);
+    expect(adminPagesFor(['operations.switches.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/switches']);
     expect(adminPageForPath('/switches', ['customer.view'])).toBe('overview');
     expect(adminPageForPath('/refunds', ['customer.view'])).toBe('overview');
   });

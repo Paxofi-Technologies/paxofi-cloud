@@ -50,6 +50,18 @@ final readonly class MysqlEmailRetention implements EmailRetentionStore
         return $this->batch(self::SELECT_DEAD, self::DELETE_DEAD, $cutoff);
     }
 
+    public function deleteNoticesBefore(\DateTimeImmutable $cutoff): RetentionBatch
+    {
+        $before = ['cutoff' => $cutoff->setTimezone(new \DateTimeZone('UTC'))->format(self::TIME)];
+        $rows = $this->connection->execute('DELETE FROM customer_notices WHERE created_at < :cutoff ORDER BY created_at LIMIT ' . self::BATCH_SIZE, $before);
+        if ($rows < self::BATCH_SIZE) {
+            // Never more than one batch each, and less than a full batch only when both are done.
+            $rows += $this->connection->execute('DELETE FROM staff_notices WHERE created_at < :cutoff ORDER BY created_at LIMIT ' . self::BATCH_SIZE, $before);
+        }
+
+        return new RetentionBatch($rows, 0);
+    }
+
     private function batch(string $select, string $delete, \DateTimeImmutable $cutoff): RetentionBatch
     {
         $rows = 0;

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, AppShell, Badge, Button, Card, Logo, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
+import { Alert, AppShell, Badge, Button, Card, Logo, NotificationBell, RecoveryCodesView, TextField, type NavItem } from '../components';
+import { BellIcon, CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
 import { groupSecret, readRecoveryCodes } from '../lib/mfa';
+import { useNotices, type Notice } from '../lib/notifications';
+import { NotificationsScreen } from '../screens/NotificationsScreen';
 import {
   INVITABLE_ROLES,
   addPasskey,
@@ -630,7 +632,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'notifications' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -645,6 +647,8 @@ interface AdminPageSpec {
   section?: string;
   /** What the page is for, in a few words, on the overview. */
   about?: string;
+  /** Opened from the bell, not from the menu or the overview. */
+  hidden?: boolean;
 }
 
 type AdminGroup = 'api-providers';
@@ -664,6 +668,7 @@ const ADMIN_PATH_ALIASES: Record<string, string> = {
 const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null, about: 'Your password, passkeys, recovery codes and devices.' },
+  { id: 'notifications', path: '/notifications', label: 'Notifications', icon: <BellIcon />, permission: null, hidden: true },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view', section: 'Customers', about: 'Find an order and see its payment and delivery.' },
   { id: 'existing-domains', path: '/existing-domains', label: 'Existing domains', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the domains in our registrar accounts that have no customer here yet.' },
   { id: 'hosting-accounts', path: '/hosting-accounts', label: 'Hosting accounts', icon: <ServerIcon />, permission: 'customer.view', section: 'Customers', about: "Find a customer's hosting and the server it is on." },
@@ -749,6 +754,8 @@ export function adminNav(pages: readonly AdminPageSpec[]): NavItem[] {
   return nav;
 }
 
+const NO_NOTICES = 'Alerts for your role appear here.';
+
 function Dashboard({
   path,
   session,
@@ -795,7 +802,17 @@ function Dashboard({
     onSignedOut();
   }
 
-  const nav = adminNav(pages);
+  const listed = pages.filter((p) => p.hidden !== true);
+  const nav = adminNav(listed);
+  // THREAT-MODEL-NOTIFICATIONS.md NB-9: the server sends only what this member's roles may see now.
+  const notices = useNotices('/admin-api/v1', true, page, session.csrfToken, fetchImpl);
+  const noticeIcon = (area: string): ReactNode => ADMIN_PAGES.find((p) => p.id === area)?.icon;
+
+  function openNotice(notice: Notice) {
+    if (!notice.read) notices.read(notice.id);
+    const target = pages.find((p) => p.id === notice.area);
+    if (target !== undefined) go(target.id);
+  }
 
   return (
     <AppShell
@@ -805,12 +822,14 @@ function Dashboard({
       userName={session.fullName}
       userEmail={session.email}
       securityPage="account"
+      topbarActions={<NotificationBell state={notices} iconFor={noticeIcon} empty={NO_NOTICES} onOpen={openNotice} onSeeAll={() => go('notifications')} />}
       onSignOut={() => void signOut()}
       envLabel="Staff console"
     >
       <StepUpPasskeyProvider value={{ csrfToken: session.csrfToken, fetchImpl, credentials, hasPasskey: session.signIn.passkeys > 0 }}>
         <div className="pc-stack">
-          {page === 'overview' && <Overview session={session} pages={pages} onOpen={go} />}
+          {page === 'overview' && <Overview session={session} pages={listed} onOpen={go} />}
+          {page === 'notifications' && <NotificationsScreen state={notices} about="Alerts for your role from the last 90 days. They are emailed to you too." empty={NO_NOTICES} iconFor={noticeIcon} onOpen={openNotice} />}
           {page === 'account' && (
             <>
               <PageTitle title="Sign-in and devices">How you sign in to the staff console, and where you are signed in.</PageTitle>

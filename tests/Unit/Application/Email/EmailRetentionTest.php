@@ -60,11 +60,11 @@ final class EmailRetentionTest extends TestCase
         self::assertSame(AuditEvent::SUCCESS, $event->outcome);
         self::assertNull($event->identityId);
         self::assertSame(
-            ['sent' => $full + 7, 'dead' => 3, 'events' => 33, 'complete' => true, 'sent_days' => 90, 'dead_days' => 90],
+            ['sent' => $full + 7, 'dead' => 3, 'events' => 33, 'notices' => 0, 'complete' => true, 'sent_days' => 90, 'dead_days' => 90],
             $event->details,
         );
         self::assertSame('email.retention', $this->logger->records[0]['message']);
-        self::assertSame(3, $this->logger->records[0]['context']['batches']);
+        self::assertSame(4, $this->logger->records[0]['context']['batches']);
     }
 
     public function testNothingDeletedIsLoggedButNotAudited(): void
