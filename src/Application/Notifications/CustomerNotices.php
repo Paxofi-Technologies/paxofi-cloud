@@ -20,6 +20,9 @@ final readonly class CustomerNotices implements EmailOutbox
 {
     /** NB-2: the only emails that make a notice, with the part of the portal each belongs to. */
     public const array AREAS = [
+        EmailTemplates::PAYMENT_RECEIVED => 'billing',
+        EmailTemplates::DOMAIN_REGISTERED => 'domains',
+        EmailTemplates::HOSTING_READY => 'hosting',
         EmailTemplates::PAYMENT_CREDITED => 'billing',
         EmailTemplates::PAYMENT_AMOUNT_MISMATCH => 'billing',
         EmailTemplates::CREDIT_ADDED => 'billing',

@@ -19,7 +19,8 @@ use PaxofiCloud\Domain\Staff\StaffRole;
  * (THREAT-MODEL-PAYMENTS.md PY-12, PT-25, PT-26): a payment credited to the
  * account because its invoice was no longer unpaid, and a payment whose
  * amount or currency did not match. The account owner and Billing are told.
- * Money added to account credit (TF-8) gives the owner a receipt.
+ * Money added to account credit (TF-8) and a paid invoice (E-19) give the
+ * owner a receipt.
  *
  * Called by the payments worker only after the money is committed, and only
  * by the single winner of the attempt's conditional update, so each notice
@@ -33,6 +34,7 @@ final readonly class PaymentNotices
     public const string CREDITED = 'credited';
     public const string MISMATCH = 'mismatch';
     private const string TOPPED_UP = 'topped_up';
+    private const string RECEIVED = 'received';
 
     public function __construct(
         private PaymentAttemptStore $attempts,
@@ -50,25 +52,36 @@ final readonly class PaymentNotices
     /** TF-8: the receipt for money added to account credit, to the account owner only; nothing here needs Billing. */
     public function toppedUp(AttemptToVerify $attempt): void
     {
+        $this->receipt($attempt, self::TOPPED_UP, EmailTemplates::CREDIT_ADDED, 'credit_minor');
+    }
+
+    /** E-19: the payment settled its invoice; to the account owner only. */
+    public function received(AttemptToVerify $attempt): void
+    {
+        $this->receipt($attempt, self::RECEIVED, EmailTemplates::PAYMENT_RECEIVED, 'invoice_minor');
+    }
+
+    private function receipt(AttemptToVerify $attempt, string $kind, string $template, string $netName): void
+    {
         try {
             $details = $this->attempts->noticeDetails($attempt->id);
             if ($details === null || $details['owner_email'] === null) {
-                $this->logger->warning('payments.notice_no_owner', ['payment' => $attempt->id, 'kind' => self::TOPPED_UP]);
+                $this->logger->warning('payments.notice_no_owner', ['payment' => $attempt->id, 'kind' => $kind]);
 
                 return;
             }
-            $this->outbox->enqueue(new EmailAddress($details['owner_email']), EmailTemplates::CREDIT_ADDED, [
+            $this->outbox->enqueue(new EmailAddress($details['owner_email']), $template, [
                 'name' => $details['owner_name'],
                 'invoice' => $details['invoice_number'],
                 'reference' => $attempt->reference->value,
                 'gateway' => $attempt->gateway->value,
-                'credit_minor' => (string) ($attempt->amount->minorUnits - $details['fee_minor']),
+                $netName => (string) ($attempt->amount->minorUnits - $details['fee_minor']),
                 'fee_minor' => (string) $details['fee_minor'],
                 'paid_minor' => (string) $attempt->amount->minorUnits,
                 'paid_currency' => $attempt->amount->currency->value,
             ]);
         } catch (\Throwable $e) {
-            $this->logger->error('payments.notice_failed', ['payment' => $attempt->id, 'kind' => self::TOPPED_UP, 'error' => $e::class]);
+            $this->logger->error('payments.notice_failed', ['payment' => $attempt->id, 'kind' => $kind, 'error' => $e::class]);
         }
     }
 
