@@ -5,6 +5,7 @@ import type { Tone } from '../components/Badge';
 import { chooseHostingRenewal, fetchMyHosting, hostingLabel, openHosting, type HostingApp, type MyHosting } from '../lib/hosting';
 import { CREDIT_OUTCOMES, fetchHostingCredit, type HostingCredit } from '../lib/hostingCredit';
 import { formatMoney, money } from '../lib/money';
+import { HostingComebackDialog } from './HostingComebackDialog';
 import { HostingCreditDialog } from './HostingCreditDialog';
 import { HostingPlanDialog } from './HostingPlanDialog';
 import { HostingSiteFacts } from './HostingSiteFacts';
@@ -29,7 +30,7 @@ const STATES: Record<MyHosting['state'], { tone: Tone; label: string; note: stri
   creating: { tone: 'info', label: 'Being set up', note: 'We are setting up your hosting. A new domain is registered first, so this can take a few minutes. Refresh the page to check.' },
   active: { tone: 'success', label: 'Active', note: null },
   suspended: { tone: 'warning', label: 'Suspended', note: null },
-  terminated: { tone: 'neutral', label: 'Ended', note: 'This hosting has ended and there is nothing to pay. The files are kept for a short time. If you want it back, contact support as soon as you can.' },
+  terminated: { tone: 'neutral', label: 'Ended', note: null },
 };
 const APPS: Record<HostingApp, string> = { cpanel: 'cPanel', email: 'your mailboxes' };
 
@@ -50,6 +51,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
   const [renewing, setRenewing] = useState<MyHosting | null>(null);
   const [credit, setCredit] = useState<HostingCredit | null>(null);
   const [crediting, setCrediting] = useState<MyHosting | null>(null);
+  const [returning, setReturning] = useState<MyHosting | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -144,7 +146,8 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
                 This hosting ends on {day(s.paidUntil)} and nothing more is charged. The website and mailboxes stop working then, so save a copy of anything you need. To keep it, turn renewal on before that day.
               </Alert>
             )}
-            {s.renewal !== null && (
+            {s.state === 'terminated' && <EndedNote service={s} now={new Date()} canPay={canPay} onReturn={() => setReturning(s)} onBilling={onBilling} />}
+            {s.renewal !== null && s.state !== 'terminated' && (
               <Alert
                 tone={s.overdue ? 'warning' : 'info'}
                 action={
@@ -237,6 +240,15 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
           if (changed) setVersion((v) => v + 1);
         }}
       />
+      <HostingComebackDialog
+        service={returning}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        onClose={(asked) => {
+          setReturning(null);
+          if (asked) setVersion((v) => v + 1);
+        }}
+      />
       <HostingPlanDialog
         service={changing}
         csrfToken={csrfToken}
@@ -251,6 +263,54 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
     </div>
   );
 }
+
+/** HO-82, HO-85: until when the files of ended hosting are kept, and how to get it back. */
+function EndedNote({ service, now, canPay, onReturn, onBilling }: { service: MyHosting; now: Date; canPay: boolean; onReturn: () => void; onBilling?: (() => void) | undefined }) {
+  const { closure, renewal } = service;
+  if (closure?.comeback === 'paid') return <Alert tone="info">Your payment has arrived. We are switching this hosting on again, usually within a few minutes.</Alert>;
+  if (closure?.comeback === 'invoiced' && renewal !== null) {
+    if (renewal.paying) return <Alert tone="info">Your payment for invoice {renewal.invoiceNumber} is being processed.</Alert>;
+    return (
+      <Alert
+        tone="warning"
+        action={
+          onBilling && (
+            <Button size="sm" onClick={onBilling} aria-label={`Pay to get ${service.domain} back in Billing`}>
+              Pay in Billing
+            </Button>
+          )
+        }
+      >
+        Pay invoice {renewal.invoiceNumber}, {formatMoney(money(renewal.total, renewal.currency))} with tax{closure.payUntil !== null && `, by ${day(closure.payUntil)}`} to get this hosting back. Nothing is deleted while the invoice is open.
+      </Alert>
+    );
+  }
+  if (closure === null || new Date(closure.keptUntil) <= now) {
+    return (
+      <Alert tone="warning" action={closure?.canAsk && canPay ? <ReturnButton domain={service.domain} onReturn={onReturn} /> : undefined}>
+        This hosting has ended and its files may be deleted at any time. {closure?.canAsk ? 'It can still be brought back now.' : 'If you still need them, contact support today.'}
+      </Alert>
+    );
+  }
+  return (
+    <Alert tone="warning" action={closure.canAsk && canPay ? <ReturnButton domain={service.domain} onReturn={onReturn} /> : undefined}>
+      This hosting has ended and the website and mailboxes are off. We keep the files, mailboxes and databases until {day(closure.keptUntil)}; after that they are deleted for good.{' '}
+      {closure.comeback === 'lapsed'
+        ? 'The invoice to get it back was not paid in time. If you still want it, contact support before then.'
+        : !closure.canAsk
+          ? 'If you want it back or need a copy, contact support before then.'
+          : canPay
+            ? 'You can get it back as it was.'
+            : 'An owner or billing member of this account can get it back as it was.'}
+    </Alert>
+  );
+}
+
+const ReturnButton = ({ domain, onReturn }: { domain: string; onReturn: () => void }) => (
+  <Button size="sm" onClick={onReturn} aria-haspopup="dialog" aria-label={`Get the hosting for ${domain} back`}>
+    Get this hosting back
+  </Button>
+);
 
 /** HO-56: says what turning renewal off or on does before it is done. */
 function RenewalDialog({ service, csrfToken, fetchImpl, onClose }: { service: MyHosting | null; csrfToken: string; fetchImpl?: typeof fetch | undefined; onClose: (changed: boolean) => void }) {

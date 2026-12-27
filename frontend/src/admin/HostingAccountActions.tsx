@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Modal } from '../components';
 import { formatWhen } from '../lib/activity';
-import { giveHostingDays, liftHostingStop, stopHosting, type HostingAccount, type StaffSession } from './adminApi';
+import { giveHostingDays, keepHosting, liftHostingStop, stopHosting, type HostingAccount, type StaffSession } from './adminApi';
 import { ConfirmForm } from './HostingPlans';
 
 /** HO-54, HO-70: the fixed reasons; the customer's email says the same in full. */
@@ -19,13 +19,13 @@ export const STOP_CAUSES: Record<string, string> = {
 const MAX_DAYS = 14;
 const DAY = 86_400_000;
 
-export type HostingAction = { kind: 'stop' | 'lift' | 'days'; account: HostingAccount };
+export type HostingAction = { kind: 'stop' | 'lift' | 'days' | 'keep' | 'release'; account: HostingAccount };
 
-const TITLES = { stop: 'Stop this hosting', lift: 'Lift the stop', days: 'Give more time to pay' } as const;
+const TITLES = { stop: 'Stop this hosting', lift: 'Lift the stop', days: 'Give more time to pay', keep: 'Keep the files', release: 'Stop keeping the files' } as const;
 
 const after = (iso: string, days: number): string => formatWhen(new Date(new Date(iso).getTime() + days * DAY).toISOString());
 
-/** Stopping an account, lifting that, and giving a late customer more time. The server checks the role, the code and the state again. */
+/** Stopping an account, lifting that, giving a late customer more time, and keeping the files of ended hosting (HO-84). The server checks the role, the code and the state again. */
 export function HostingActionDialog({ action, session, fetchImpl, onClose }: { action: HostingAction | null; session: StaffSession; fetchImpl?: typeof fetch | undefined; onClose: (saved: boolean) => void }) {
   return (
     <Modal open={action !== null} title={action === null ? '' : TITLES[action.kind]} description={action?.account.domain ?? ''} onClose={() => onClose(false)}>
@@ -47,7 +47,7 @@ function ActionForm({ action, session, fetchImpl, onClose }: { action: HostingAc
   return (
     <ConfirmForm
       danger={kind === 'stop'}
-      label={kind === 'stop' ? 'Stop hosting' : kind === 'lift' ? 'Lift the stop' : `Give ${more} more ${more === 1 ? 'day' : 'days'}`}
+      label={kind === 'stop' ? 'Stop hosting' : kind === 'lift' ? 'Lift the stop' : kind === 'keep' ? 'Keep the files' : kind === 'release' ? 'Stop keeping' : `Give ${more} more ${more === 1 ? 'day' : 'days'}`}
       problem={missing}
       onCancel={() => onClose(false)}
       onSaved={() => onClose(true)}
@@ -55,6 +55,7 @@ function ActionForm({ action, session, fetchImpl, onClose }: { action: HostingAc
         const base = { service_id: account.id, note: note.trim(), code };
         if (kind === 'stop') return stopHosting(session.csrfToken, { ...base, cause }, fetchImpl);
         if (kind === 'lift') return liftHostingStop(session.csrfToken, base, fetchImpl);
+        if (kind === 'keep' || kind === 'release') return keepHosting(session.csrfToken, kind === 'keep', base, fetchImpl);
         return giveHostingDays(session.csrfToken, { ...base, days: more }, fetchImpl);
       }}
     >
@@ -77,7 +78,13 @@ function ActionForm({ action, session, fetchImpl, onClose }: { action: HostingAc
         </>
       )}
       {kind === 'lift' && (
-        <p>{account.stopReasons.includes('billing') ? 'The renewal is not paid either, so the hosting stays suspended until it is.' : 'The website and mailboxes come back within a few minutes, and the customer is told by email.'}</p>
+        <p>{account.state === 'terminated' ? 'This hosting has ended, so nothing is switched on. While its files are kept, the customer can then pay to get it back.' : account.stopReasons.includes('billing') ? 'The renewal is not paid either, so the hosting stays suspended until it is.' : 'The website and mailboxes come back within a few minutes, and the customer is told by email.'}</p>
+      )}
+      {kind === 'keep' && <p>The files of this ended hosting are not deleted until somebody lifts this. Use it for a dispute, a request from an authority, or a customer you are helping. The customer is not told.</p>}
+      {kind === 'release' && account.closure !== null && (
+        <p>
+          The files were to be kept until {formatWhen(account.closure.keptUntil)}. {account.closure.noticedAt === null ? 'The customer first gets a last warning, at least 3 days before anything can be deleted.' : 'The customer has had the last warning.'}
+        </p>
       )}
       {kind === 'days' && (
         <>

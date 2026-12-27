@@ -153,4 +153,46 @@ describe('HostingAccountsPage (THREAT-MODEL-HOSTING.md HO-34)', () => {
     render(<HostingAccountsPage session={session()} fetchImpl={vi.fn(() => reply(500, [])) as unknown as typeof fetch} />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
   });
+
+  it('shows how long the files of ended hosting are kept, and lets staff keep them longer (HO-82, HO-84)', async () => {
+    const closure = { kept_until: '2027-12-15T12:00:00+00:00', noticed_at: null, hold: null, comeback: null };
+    const posts: unknown[] = [];
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push([path, JSON.parse(String(init.body))]);
+        return Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+      }
+      return reply(200, [
+        row({ state: 'terminated', closure }),
+        row({ id: 't'.repeat(32), domain: 'held-test.com', state: 'terminated', closure: { ...closure, noticed_at: '2027-12-12T12:00:00+00:00', hold: { at: '2027-12-13T12:00:00+00:00', note: 'Police request 7', by: 'Bola' }, comeback: 'lapsed' } }),
+        row({ id: 'u'.repeat(32), domain: 'old-test.com' }),
+      ]);
+    });
+    const { unmount } = render(<HostingAccountsPage session={session()} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    expect(await screen.findByText(/Last warning not sent yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Kept longer: Police request 7 \(Bola/)).toBeInTheDocument();
+    expect(screen.getByText('The customer asked for it back and did not pay in time')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /the files of/ })).toBeNull();
+    unmount();
+
+    render(<HostingAccountsPage session={session(['customer.view', 'hosting.suspend'])} fetchImpl={fetchImpl as unknown as typeof fetch} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep the files of shop-test.com' }));
+    const keep = within(screen.getByRole('dialog'));
+    await userEvent.type(keep.getByLabelText('Note for staff'), 'Dispute 4');
+    await userEvent.type(keep.getByLabelText(/code/i), '123456');
+    await userEvent.click(keep.getByRole('button', { name: 'Keep the files' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop keeping the files of held-test.com' }));
+    const release = within(screen.getByRole('dialog'));
+    expect(release.getByText(/The customer has had the last warning/)).toBeInTheDocument();
+    await userEvent.type(release.getByLabelText('Note for staff'), 'Settled');
+    await userEvent.type(release.getByLabelText(/code/i), '123456');
+    await userEvent.click(release.getByRole('button', { name: 'Stop keeping' }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts).toEqual([
+      ['/admin-api/v1/hosting-services/keep', { service_id: 's'.repeat(32), note: 'Dispute 4', code: '123456' }],
+      ['/admin-api/v1/hosting-services/stop-keeping', { service_id: 't'.repeat(32), note: 'Settled', code: '123456' }],
+    ]);
+    expect(screen.queryByRole('button', { name: /files of old-test/ })).toBeNull();
+  });
 });

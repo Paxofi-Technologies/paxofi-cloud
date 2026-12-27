@@ -28,6 +28,14 @@ const CHANGE_STATES: Record<string, string> = {
 /** HO-53: why an account is off. */
 const STOP_REASONS: Record<string, string> = { billing: 'not paid or not renewed', abuse: 'abuse', staff: 'by staff' };
 
+/** HO-85: how far the return of ended hosting is. */
+const COMEBACKS: Record<string, string> = {
+  making: 'The customer asked for it back',
+  invoiced: 'The customer asked for it back; the invoice is not paid yet',
+  lapsed: 'The customer asked for it back and did not pay in time',
+  paid: 'Paid to come back; it is being switched on',
+};
+
 /** HO-64: why a server was not told yet. */
 const SERVER_CODES: Record<string, string> = {
   hosting_writes_off: 'Hosting changes are switched off on Operating switches',
@@ -39,7 +47,7 @@ const SERVER_CODES: Record<string, string> = {
   suspended_by_hand: 'it was suspended on the server itself for another reason',
 };
 
-/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Staff cannot open a customer's cPanel here. They can stop an account, give a late customer more time (HO-54) and let held suspensions go on (HO-51). */
+/** Hosting accounts (THREAT-MODEL-HOSTING.md HO-34): where each customer's hosting is. Staff cannot open a customer's cPanel here. They can stop an account, give a late customer more time (HO-54), keep the files of ended hosting (HO-84) and let held suspensions go on (HO-51). */
 export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
@@ -159,6 +167,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                               {STOP_CAUSES[a.stop.cause] ?? a.stop.cause}: {a.stop.note} ({a.stop.by ?? 'staff'}, {formatWhen(a.stop.at)})
                             </div>
                           )}
+                          {a.closure !== null && <ClosureNote closure={a.closure} />}
                           {a.serverWaits && (
                             <div className="pc-small pc-muted">
                               {a.stopReasons.length > 0 ? 'Waiting to be suspended on the server' : 'Waiting to be brought back on the server'}
@@ -194,6 +203,11 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                           <div>
                             {a.paidUntil === null ? 'Not started' : formatWhen(a.paidUntil)}
                             {!a.renews && <div className="pc-small pc-muted">The customer turned renewal off</div>}
+                            {a.closure !== null && (
+                              <div className="pc-small pc-muted">
+                                Files kept until {formatWhen(a.closure.keptUntil)}. {a.closure.noticedAt === null ? 'Last warning not sent yet' : `Last warning sent ${formatWhen(a.closure.noticedAt)}`}
+                              </div>
+                            )}
                             {a.lateAndRunning && <Badge tone="warning">Period over, still running</Badge>}
                             {a.renewalInvoice !== null && <div className="pc-small pc-muted">Renewal invoice {a.renewalInvoice} is not paid</div>}
                             {a.extraDays > 0 && <div className="pc-small pc-muted">{a.extraDays} more days given to pay</div>}
@@ -204,7 +218,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                         {(mayStop || mayGiveDays) && (
                           <td role="cell" data-label="Actions">
                             <div className="pc-row">
-                              {mayStop && a.stop !== null && a.state !== 'terminated' && (
+                              {mayStop && a.stop !== null && (
                                 <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-label={`Lift the stop of ${a.domain}`} onClick={() => setAction({ kind: 'lift', account: a })}>
                                   Lift stop
                                 </Button>
@@ -212,6 +226,17 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                               {mayStop && a.stop === null && (a.state === 'active' || a.state === 'suspended') && (
                                 <Button size="sm" variant="secondary" aria-haspopup="dialog" aria-label={`Stop the hosting of ${a.domain}`} onClick={() => setAction({ kind: 'stop', account: a })}>
                                   Stop
+                                </Button>
+                              )}
+                              {mayStop && a.closure !== null && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  aria-haspopup="dialog"
+                                  aria-label={`${a.closure.hold === null ? 'Keep' : 'Stop keeping'} the files of ${a.domain}`}
+                                  onClick={() => setAction({ kind: a.closure?.hold == null ? 'keep' : 'release', account: a })}
+                                >
+                                  {a.closure.hold === null ? 'Keep files' : 'Stop keeping'}
                                 </Button>
                               )}
                               {mayGiveDays && a.canGiveDays && (
@@ -233,6 +258,20 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
         </Card>
       )}
     </>
+  );
+}
+
+/** HO-84, HO-85: why ended hosting is kept longer, or whether it is coming back. */
+function ClosureNote({ closure }: { closure: NonNullable<HostingAccount['closure']> }) {
+  return (
+    <div className="pc-small pc-muted">
+      {closure.hold !== null && (
+        <div>
+          Kept longer: {closure.hold.note} ({closure.hold.by ?? 'staff'}, {formatWhen(closure.hold.at)})
+        </div>
+      )}
+      {closure.comeback !== null && <div>{COMEBACKS[closure.comeback] ?? closure.comeback}</div>}
+    </div>
   );
 }
 

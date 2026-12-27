@@ -65,7 +65,7 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     setup([service({ state: 'suspended', stopped_for: 'unpaid' }), service({ id: 't'.repeat(32), domain: 'other-test.com', state: 'suspended', stopped_for: 'other' }), service({ id: 'u'.repeat(32), domain: 'over-test.com', state: 'terminated' })]);
     expect(await screen.findByText(/comes back by itself, usually within a few minutes/)).toBeInTheDocument();
     expect(screen.getByText(/Contact support and quote the domain name/)).toBeInTheDocument();
-    expect(screen.getByText(/has ended and there is nothing to pay/)).toBeInTheDocument();
+    expect(screen.getByText(/its files may be deleted at any time/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /renewal|Open cPanel/ })).toBeNull();
   });
 
@@ -195,5 +195,57 @@ describe('MyHostingScreen (THREAT-MODEL-HOSTING.md HO-16, HO-18, HO-33)', () => 
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Turn off' }));
     expect(await screen.findByRole('switch', { name: 'Renew shop-test.com from account credit', checked: false })).toBeInTheDocument();
     expect(posts).toEqual([{ service_id: 's'.repeat(32), enabled: true, accept_terms: true }, { service_id: 's'.repeat(32), enabled: false }]);
+  });
+
+  it('says until when the files of ended hosting are kept, and makes one invoice to get it back (HO-82, HO-85)', async () => {
+    const kept = new Date(Date.now() + 9 * 86_400_000).toISOString();
+    const pay = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    let asked = false;
+    const posts: unknown[] = [];
+    const onBilling = vi.fn();
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push([path, JSON.parse(String(init.body))]);
+        if (posts.length === 1) return Promise.resolve(json(409, { code: 'price_changed' }));
+        asked = true;
+        return Promise.resolve(json(200, { status: 'invoiced' }));
+      }
+      if (path.startsWith('/api/v1/hosting/comeback?')) return Promise.resolve(json(200, { plan: 'Starter', cycle: 'annual', price: 2_500_000, tax: 187_500, total: 2_687_500, currency: 'NGN', kept_until: kept, pay_days: 3 }));
+      if (path !== '/api/v1/hosting/services') return Promise.resolve(json(404, {}));
+      const renewal = asked ? { invoice_number: 'PXC-2027-000050', total: 2_687_500, price: 2_500_000, last_price: 2_500_000, currency: 'NGN', paying: false } : null;
+      return Promise.resolve(json(200, { services: [service({ state: 'terminated', renewal, closure: { kept_until: kept, pay_until: asked ? pay : null, comeback: asked ? 'invoiced' : null, can_ask: !asked } })] }));
+    }) as unknown as typeof fetch;
+    render(<MyHostingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} canManage canPoint canPay onBilling={onBilling} />);
+    expect(await screen.findByText(/after that they are deleted for good\. You can get it back as it was/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Get the hosting for shop-test.com back' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('₦26,875.00')).toBeInTheDocument();
+    expect(dialog.getByText(/You have 3 days to pay/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Make the invoice' }));
+    expect(await dialog.findByText(/The price has changed/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Make the invoice' }));
+    expect(await screen.findByText(/Pay invoice PXC-2027-000050, ₦26,875\.00 with tax, by .* to get this hosting back/)).toBeInTheDocument();
+    expect(posts[1]).toEqual(['/api/v1/hosting/comeback', { service_id: 's'.repeat(32), total: 2_687_500 }]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Pay to get shop-test.com back in Billing' }));
+    expect(onBilling).toHaveBeenCalledOnce();
+  });
+
+  it('offers no return when it is too late, was not paid in time, or the role may not pay (HO-85)', async () => {
+    const later = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const ended = (id: string, closure: Record<string, unknown>) => service({ id: id.repeat(32), domain: `${id}-test.com`, state: 'terminated', closure: { kept_until: later, pay_until: null, comeback: null, can_ask: false, ...closure } });
+    setup([
+      ended('a', { kept_until: '2026-01-01T12:00:00+00:00' }),
+      ended('b', { comeback: 'lapsed' }),
+      ended('c', {}),
+      ended('d', { can_ask: true }),
+      ended('e', { comeback: 'paid' }),
+    ]);
+    expect(await screen.findByText(/may be deleted at any time\. If you still need them, contact support today/)).toBeInTheDocument();
+    expect(screen.getByText(/was not paid in time/)).toBeInTheDocument();
+    expect(screen.getByText(/If you want it back or need a copy, contact support/)).toBeInTheDocument();
+    expect(screen.getByText(/An owner or billing member of this account can get it back/)).toBeInTheDocument();
+    expect(screen.getByText(/Your payment has arrived/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Get the hosting/ })).toBeNull();
   });
 });

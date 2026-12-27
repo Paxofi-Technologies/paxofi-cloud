@@ -101,6 +101,20 @@ describe('DashboardScreen', () => {
     expect(onMyDomains).toHaveBeenCalled();
   });
 
+  it('says that ended hosting can still come back, for as long as its files are kept (HOSTING HO-82, HO-85)', async () => {
+    const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+    const ended = (domain: string, closure: Record<string, unknown> | null) => ({ id: domain.padEnd(32, 'x'), domain, plan: 'Cloud Grow', cycle: 'annual', state: 'terminated', paid_until: '2026-12-01T10:00:00Z', closure });
+    const kept = { kept_until: days(6), pay_until: null, comeback: null, can_ask: true };
+    const services = [ended('kept.ng', kept), ended('asked.ng', { ...kept, comeback: 'invoiced', pay_until: days(2), can_ask: false }), ended('paid.ng', { ...kept, comeback: 'paid', can_ask: false }), ended('over.ng', { ...kept, kept_until: days(-1) }), ended('old.ng', null)];
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(path.startsWith('/api/v1/domains') ? json(200, { domains: [], more: false }) : path.startsWith('/api/v1/hosting') ? json(200, { services }) : json(200, { orders: [], has_more: false })),
+    ) as unknown as typeof fetch;
+    render(<DashboardScreen fullName="Ada Obi" onBilling={() => {}} onMyDomains={() => {}} onMyHosting={() => {}} mfaEnabled fetchImpl={fetchImpl} />);
+    const todo = within(await screen.findByRole('region', { name: 'Needs your attention' }));
+    expect((await todo.findAllByRole('listitem')).map((li) => li.querySelector('strong')?.textContent)).toEqual(['Hosting for kept.ng has ended', 'Hosting for asked.ng can come back']);
+    expect(todo.getByText(/You can still get it back/)).toBeInTheDocument();
+  });
+
   it('marks staging orders handled by the simulated registrar (PV-66)', async () => {
     setup({ orders: [{ ...order(2, 'fulfilled', 700_000, ['abokinh.com']), simulated: true }, order(1, 'fulfilled', 700_000, ['real.ng'])], has_more: false });
 

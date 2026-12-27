@@ -175,6 +175,27 @@ export interface MyHosting {
   stopText: string | null;
   /** When it is suspended if the renewal stays unpaid (HO-72). */
   suspendsOn: string | null;
+  /** Set when it has ended and its files are still kept (HO-82, HO-85). */
+  closure: HostingClosure | null;
+}
+
+export interface HostingClosure {
+  keptUntil: string;
+  /** How far getting it back is: asked for and not paid, not paid in time, or paid and being switched on. */
+  comeback: 'invoiced' | 'lapsed' | 'paid' | null;
+  payUntil: string | null;
+  canAsk: boolean;
+}
+
+function parseClosure(v: unknown): HostingClosure | null {
+  const c = rec(v);
+  if (typeof c.kept_until !== 'string') return null;
+  return {
+    keptUntil: c.kept_until,
+    comeback: c.comeback === 'invoiced' || c.comeback === 'lapsed' || c.comeback === 'paid' ? c.comeback : null,
+    payUntil: typeof c.pay_until === 'string' ? c.pay_until : null,
+    canAsk: c.can_ask === true,
+  };
 }
 
 function parseRenewal(v: unknown): MyHosting['renewal'] {
@@ -214,6 +235,7 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         stoppedFor: s.stopped_for === 'unpaid' || s.stopped_for === 'other' ? s.stopped_for : null,
         stopText: typeof s.stop_text === 'string' ? s.stop_text : null,
         suspendsOn: typeof s.suspends_on === 'string' ? s.suspends_on : null,
+        closure: parseClosure(s.closure),
       });
     }
     return { kind: 'ok', services };
@@ -236,6 +258,50 @@ export async function chooseHostingRenewal(serviceId: string, renew: boolean, cs
   if (result.kind === 'ok') return { kind: 'ok' };
   const { message } = refusal(result, 'This could not be changed. Please try again.');
   return { kind: 'error', message: (result.kind === 'rejected' ? RENEWAL_PROBLEMS[result.code] : undefined) ?? message };
+}
+
+/** What getting ended hosting back costs (HO-85). */
+export interface ComebackQuote {
+  plan: string;
+  cycle: string;
+  price: number;
+  tax: number;
+  total: number;
+  currency: Currency;
+  payDays: number;
+}
+
+const COMEBACK_PROBLEMS: Record<string, string> = {
+  service_not_found: 'This hosting is no longer in your account. Refresh the page.',
+  not_permitted: 'Your role in this account cannot pay for this. Ask an owner or billing member.',
+  period_over: 'This hosting can no longer be brought back here. Contact support as soon as you can.',
+  plan_change_unavailable: 'We cannot work out the price now. Contact support and quote the domain name.',
+  price_changed: 'The price has changed. Close this window and open it again to see the new price.',
+  plan_change_busy: 'This hosting is being updated. Please try again in a minute.',
+};
+const NO_PRICE = 'The price could not be loaded. Please try again.';
+
+export async function fetchComeback(serviceId: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok'; quote: ComebackQuote } | { kind: 'error'; message: string }> {
+  try {
+    const response = await fetchImpl(`/api/v1/hosting/comeback?${new URLSearchParams({ service_id: serviceId }).toString()}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
+    const q = rec(await response.json());
+    if (!response.ok) return { kind: 'error', message: (typeof q.code === 'string' ? COMEBACK_PROBLEMS[q.code] : undefined) ?? NO_PRICE };
+    const [price, total] = [minor(q.price), minor(q.total)];
+    if (typeof q.plan !== 'string' || typeof q.cycle !== 'string' || price === null || total === null || typeof q.tax !== 'number' || typeof q.pay_days !== 'number' || (q.currency !== 'NGN' && q.currency !== 'USD')) {
+      return { kind: 'error', message: NO_PRICE };
+    }
+    return { kind: 'ok', quote: { plan: q.plan, cycle: q.cycle, price, tax: q.tax, total, currency: q.currency, payDays: q.pay_days } };
+  } catch {
+    return { kind: 'error', message: OFFLINE };
+  }
+}
+
+/** Makes the invoice. The total is what the customer was shown; the server refuses when it is not the price any more. */
+export async function askComeback(serviceId: string, total: number, csrfToken: string, fetchImpl: typeof fetch = fetch): Promise<{ kind: 'ok' } | { kind: 'error'; message: string }> {
+  const result = await postJson('/api/v1/hosting/comeback', { service_id: serviceId, total }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+  if (result.kind === 'ok') return { kind: 'ok' };
+  const { message } = refusal(result, 'The invoice could not be made. Please try again.');
+  return { kind: 'error', message: (result.kind === 'rejected' ? COMEBACK_PROBLEMS[result.code] : undefined) ?? message };
 }
 
 const OPEN_PROBLEMS: Record<string, string> = {
