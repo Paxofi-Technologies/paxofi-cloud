@@ -110,6 +110,9 @@ grep -qi '^content-type: text/plain' <<<"$sectxt" || fail "security.txt not serv
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/.well-known/other.txt")" = 404 || fail "a dot path other than security.txt is served"
 
 echo "== web app"
+logo="$(curl -sf -D - -o /dev/null "$base/email/logo-mark.png" | tr -d '\r')" || fail "email logo missing (E-20)"
+has -i '^content-type: image/png' <<< "$logo" || fail "email logo is not a PNG"
+has -i '^cross-origin-resource-policy: cross-origin' <<< "$logo" || fail "mail programs cannot load the email logo"
 web="$(curl -s -D - "$base/" | tr -d '\r')"
 grep -q '^HTTP/1.1 200' <<<"$web" || fail "/ is not 200"
 grep -q '<div id="root"></div>' <<<"$web" || fail "/ does not serve the web app"

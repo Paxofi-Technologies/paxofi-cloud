@@ -223,6 +223,14 @@ final readonly class EmailTemplates
 
     private const string DISPLAY_TIMEZONE = 'Africa/Lagos';
 
+    /** E-20: how to reach the company, at the foot of every email (CEO, 27 Dec 2026). */
+    private const string SUPPORT_EMAIL = 'support@paxofi.com';
+    private const string BILLING_EMAIL = 'billing@paxofi.com';
+    private const string GENERAL_EMAIL = 'hello-cloud@paxofi.com';
+    private const string PHONE = '+234 916 243 2664';
+    private const string COMPANY = 'PaxofiCloud, a service of Paxofi Technologies LTD';
+    private const string ADDRESS = '33, Oyebamiji Street, Oke Aro, Ogun State, Nigeria';
+
     private string $appUrl;
 
     /** Staff invitations link to the admin origin (§6.17); null when the admin console is not configured. */
@@ -245,7 +253,7 @@ final readonly class EmailTemplates
     {
         $name = self::firstName($parameters['name'] ?? '');
 
-        return match ($template) {
+        return self::signed(match ($template) {
             self::VERIFY_EMAIL => $this->verifyEmail($to, $name, self::token($parameters), $idempotencyKey),
             self::ACCOUNT_EXISTS => $this->accountExists($to, $name, $idempotencyKey),
             self::PASSWORD_RESET => $this->passwordReset($to, $name, self::token($parameters), $idempotencyKey),
@@ -298,7 +306,7 @@ final readonly class EmailTemplates
             self::ORDER_CANCELLED_BY_STAFF => $this->orderCancelledByStaff($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
-        };
+        });
     }
 
     private function verifyEmail(EmailAddress $to, string $name, string $token, string $key): EmailMessage
@@ -1604,7 +1612,7 @@ final readonly class EmailTemplates
         }
         $rows += ['Paid with ' . $gateway => $paid, 'Payment reference' => self::paymentReference($parameters['reference'] ?? '')];
 
-        return $this->goodNews($to, $name, self::PAYMENT_RECEIVED, $key, "Payment received for invoice {$invoice}", "Thank you. We received your payment of {$paid}, and invoice {$invoice} is paid in full.", $rows, '/billing', 'View billing', 'You can see and print the invoice on the Billing page.');
+        return $this->goodNews($to, $name, self::PAYMENT_RECEIVED, $key, "Payment received for invoice {$invoice}", "Thank you. We received your payment of {$paid}, and invoice {$invoice} is paid in full.", $rows, '/billing', 'View billing', 'You can see and print the invoice on the Billing page.', 'Payment received');
     }
 
     /**
@@ -1651,13 +1659,13 @@ final readonly class EmailTemplates
     }
 
     /** @param array<string, string> $rows */
-    private function goodNews(EmailAddress $to, string $name, string $template, string $key, string $subject, string $lead, array $rows, string $path, string $button, string $footer): EmailMessage
+    private function goodNews(EmailAddress $to, string $name, string $template, string $key, string $subject, string $lead, array $rows, string $path, string $button, string $footer, ?string $title = null): EmailMessage
     {
         $link = $this->appUrl . $path;
         $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
         $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
 
-        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $rows), $template, $key);
+        return new EmailMessage($to, $subject, $text, $this->html($title ?? $subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $rows), $template, $key);
     }
 
     /**
@@ -1979,29 +1987,58 @@ final readonly class EmailTemplates
         return $value;
     }
 
-    /** @param array<string, string> $details label => value, escaped here */
+    /**
+     * The one look of every email (E-20): tables and inline styles only, because mail programs drop the rest.
+     * The mark is a picture of ours, the same for everyone; the name beside it is text, so the logo still reads
+     * when pictures are blocked.
+     *
+     * @param array<string, string> $details label => value, escaped here
+     */
     private function html(string $title, string $greeting, string $lead, string $button, string $link, string $footer, array $details = [], string $code = ''): string
     {
         $href = self::e($link);
         $action = $button === ''
             ? ''
-            : '<p style="margin:32px 0"><a href="' . $href . '" style="background:#2F6BFF;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;display:inline-block">' . self::e($button) . '</a></p>'
-                . '<p style="font-size:13px;color:#4a5568">Or paste this link into your browser:<br>' . $href . '</p>';
-        $codeBlock = $code === '' ? '' : '<p style="font-size:32px;font-weight:bold;letter-spacing:8px;margin:24px 0;font-family:Consolas,Menlo,monospace">' . self::e($code) . '</p>';
+            : '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 0"><tr><td style="background:#0B1F3A;border-radius:8px"><a href="' . $href . '" style="display:inline-block;padding:14px 28px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none">' . self::e($button) . '</a></td></tr></table>'
+                . '<p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#5B677A;word-break:break-all">Or paste this link into your browser:<br>' . $href . '</p>';
+        $codeBlock = $code === '' ? '' : '<p style="margin:24px 0 0;padding:20px;background:#F5F8FF;border-radius:10px;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:8px;text-align:center;font-family:Consolas,Menlo,monospace">' . self::e($code) . '</p>';
         $rows = '';
         foreach ($details as $label => $value) {
-            $rows .= '<tr><td style="padding:4px 16px 4px 0;color:#4a5568;white-space:nowrap">' . self::e($label) . '</td><td style="padding:4px 0">' . self::e($value) . '</td></tr>';
+            $line = $rows === '' ? '' : 'border-top:1px solid #DCE6FF;';
+            $rows .= '<tr><td style="' . $line . 'padding:12px 12px 12px 0;color:#5B677A;vertical-align:top;width:42%">' . self::e($label) . '</td><td style="' . $line . 'padding:12px 0;font-weight:600;text-align:right;vertical-align:top;word-break:break-word">' . self::e($value) . '</td></tr>';
         }
-        $table = $rows === '' ? '' : '<table role="presentation" style="margin:16px 0;font-size:14px">' . $rows . '</table>';
+        $table = $rows === '' ? '' : '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;background:#F5F8FF;border-radius:10px;font-size:14px;line-height:20px"><tr><td style="padding:6px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:20px">' . $rows . '</table></td></tr></table>';
+        $name = $this->productName === 'PaxofiCloud' ? 'Paxofi<span style="font-weight:500;color:#1F56E0"> Cloud</span>' : self::e($this->productName);
+        $mail = static fn (string $label, string $address): string => '<tr><td style="padding:3px 16px 3px 0">' . $label . '</td><td style="padding:3px 0"><a href="mailto:' . $address . '" style="color:#1F56E0;text-decoration:none">' . $address . '</a></td></tr>';
 
-        return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' . self::e($title) . '</title></head>'
-            . '<body style="margin:0;padding:24px;background:#f5f7fb;font-family:Arial,Helvetica,sans-serif;color:#0B1F3A">'
-            . '<table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px">'
-            . '<tr><td><p style="font-size:18px;font-weight:bold;margin:0 0 24px">' . self::e($this->productName) . '</p>'
-            . '<p>' . $greeting . '</p><p>' . $lead . '</p>' . $codeBlock . $table
+        return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>' . self::e($title) . '</title></head>'
+            . '<body style="margin:0;padding:0;background:#F3F6FB">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3F6FB;font-family:Inter,\'Segoe UI\',Roboto,Arial,sans-serif;color:#0B1F3A"><tr><td align="center" style="padding:24px 12px">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;text-align:left">'
+            // The line of the brand: blue, ending in the teal of the logo.
+            . '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="6" style="height:6px;line-height:6px;font-size:0;background:#2F6BFF;border-radius:12px 0 0 0">&nbsp;</td><td width="72" height="6" style="width:72px;height:6px;line-height:6px;font-size:0;background:#00BFA6;border-radius:0 12px 0 0">&nbsp;</td></tr></table></td></tr>'
+            . '<tr><td style="background:#ffffff;border-radius:0 0 12px 12px;padding:32px 28px 36px">'
+            . '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:10px"><img src="' . self::e($this->appUrl) . '/email/logo-mark.png" width="32" height="32" alt="" style="display:block;border:0"></td><td style="font-size:19px;line-height:32px;font-weight:bold">' . $name . '</td></tr></table>'
+            . '<h1 style="margin:32px 0 0;font-size:24px;line-height:32px;font-weight:bold;letter-spacing:-0.3px">' . self::e($title) . '</h1>'
+            . '<p style="margin:20px 0 0;font-size:15px;line-height:24px">' . $greeting . '</p><p style="margin:12px 0 0;font-size:15px;line-height:24px;color:#1B2433">' . $lead . '</p>' . $codeBlock . $table
             . $action
-            . '<p style="font-size:13px;color:#4a5568">' . self::e($footer) . '</p>'
-            . '</td></tr></table></body></html>';
+            . '<p style="margin:28px 0 0;padding:20px 0 0;border-top:1px solid #E6EBF3;font-size:13px;line-height:20px;color:#5B677A">' . self::e($footer) . '</p>'
+            . '</td></tr>'
+            . '<tr><td style="padding:24px 28px 8px;font-size:13px;line-height:20px;color:#5B677A">'
+            . '<p style="margin:0 0 8px;font-weight:600;color:#0B1F3A">We are here to help</p>'
+            . '<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:20px">'
+            . $mail('Support', self::SUPPORT_EMAIL) . $mail('Billing', self::BILLING_EMAIL) . $mail('General', self::GENERAL_EMAIL)
+            . '<tr><td style="padding:3px 16px 3px 0">Phone</td><td style="padding:3px 0"><a href="tel:' . str_replace(' ', '', self::PHONE) . '" style="color:#1F56E0;text-decoration:none">' . self::PHONE . '</a></td></tr></table>'
+            . '<p style="margin:16px 0 0;font-size:12px;line-height:18px">' . self::COMPANY . '<br>' . self::ADDRESS . '</p>'
+            . '</td></tr></table></td></tr></table></body></html>';
+    }
+
+    /** E-20: the same contact details at the end of the plain text. */
+    private static function signed(EmailMessage $message): EmailMessage
+    {
+        $contact = "\n\n--\nSupport: " . self::SUPPORT_EMAIL . "\nBilling: " . self::BILLING_EMAIL . "\nGeneral: " . self::GENERAL_EMAIL . "\nPhone: " . self::PHONE . "\n" . self::COMPANY . "\n" . self::ADDRESS;
+
+        return new EmailMessage($message->to, $message->subject, $message->textBody . $contact, $message->htmlBody, $message->tag, $message->idempotencyKey);
     }
 
     private static function firstName(string $raw): string
