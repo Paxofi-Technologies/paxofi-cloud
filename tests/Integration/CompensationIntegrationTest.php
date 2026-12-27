@@ -41,6 +41,7 @@ use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningJobStore;
+use PaxofiCloud\Tests\Support\InterleavingRepository;
 use PDOException;
 
 /**
@@ -246,6 +247,50 @@ final class CompensationIntegrationTest extends IntegrationTestCase
         self::assertSame([CompensationOutcome::NeedsStaff, Compensation::REFUND_EXISTS, null], [$result->outcome, $result->code, $result->refund]);
         self::assertSame(1, self::rows("SELECT COUNT(*) FROM refunds WHERE invoice_id = '{$this->invoiceId}'"), 'no refund was added');
         self::assertSame([], $this->refunds->dueForCompensation(5));
+    }
+
+    public function testARefundMadeWhileTheWorkerWaitsForTheLockIsCounted(): void
+    {
+        // PT-97: the staff refund commits just before the worker gets the payment's lock.
+        $payment = $this->pay();
+        $this->finish(JobState::Succeeded, JobState::Failed);
+        $racing = $this->racingStore(function () use ($payment): void {
+            $this->refunds->request(new NewRefund(bin2hex(random_bytes(16)), $payment, 1_000_000, RefundDestination::Gateway, RefundReason::Goodwill, null, self::BOLA, $this->now));
+        });
+
+        $result = $racing->compensate($this->orderId, bin2hex(random_bytes(16)), $this->now);
+
+        self::assertNotNull($result);
+        self::assertSame([CompensationOutcome::NeedsStaff, Compensation::REFUND_EXISTS, null], [$result->outcome, $result->code, $result->refund]);
+        self::assertSame(1, self::rows("SELECT COUNT(*) FROM refunds WHERE invoice_id = '{$this->invoiceId}'"), 'no second refund');
+    }
+
+    public function testARefundMadeWhileAPlanChangeCreditWaitsForTheLockIsCounted(): void
+    {
+        $payment = $this->pay();
+        $racing = $this->racingStore(function () use ($payment): void {
+            $this->refunds->request(new NewRefund(bin2hex(random_bytes(16)), $payment, 1_000_000, RefundDestination::Gateway, RefundReason::Goodwill, null, self::BOLA, $this->now));
+        });
+
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, self::refusal(
+            fn () => $racing->creditPlanChange(bin2hex(random_bytes(16)), $this->invoiceId, self::TOTAL - 999_999, $this->now),
+        ));
+    }
+
+    /** @param \Closure(): void $other another writer that commits just before the payment is locked */
+    private function racingStore(\Closure $other): MysqlRefundStore
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+
+        return new MysqlRefundStore(
+            $connection,
+            new InterleavingRepository($repository, 'FROM payment_attempts WHERE id = :id FOR UPDATE', $other),
+            $transactions,
+            new MysqlLedger($connection, $repository, $transactions),
+        );
     }
 
     public function testAPaymentRefundedInFullLeavesNothingToCompensate(): void

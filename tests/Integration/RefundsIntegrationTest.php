@@ -44,6 +44,7 @@ use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
+use PaxofiCloud\Tests\Support\InterleavingRepository;
 use PDOException;
 
 /**
@@ -922,5 +923,83 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertNotFalse($statement);
 
         return array_values($statement->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * PT-97: a refund store on its own connection, with another writer that
+     * commits just before the first query containing `$before`.
+     *
+     * @param \Closure(): void $other
+     */
+    private function racingStore(string $before, \Closure $other): MysqlRefundStore
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $connection = Resolve::get($container, Connection::class);
+        $repository = Resolve::get($container, Repository::class);
+        $transactions = Resolve::get($container, TransactionManager::class);
+
+        return new MysqlRefundStore($connection, new InterleavingRepository($repository, $before, $other), $transactions, new MysqlLedger($connection, $repository, $transactions));
+    }
+
+    public function testCreditSpentWhileARefundWaitsForTheCreditLockIsNotRefundedToo(): void
+    {
+        $this->paid('pay-key-00000000001', '4099260516');
+        $second = $this->paid('pay-key-00000000002', '4099260517');
+        $renewal = $this->placeAnother('order-key-000000002');
+        $racing = $this->racingStore('FROM accounts WHERE id = :id FOR UPDATE', function () use ($renewal): void {
+            self::assertNotNull($this->accountCredit()->payOrder(self::ALICE, $renewal, $this->now));
+        });
+
+        self::assertSame(RefundRefused::EXCEEDS_CREDIT, $this->refusal(fn () => $racing->request(
+            new NewRefund(bin2hex(random_bytes(16)), $second, 1_000, RefundDestination::Gateway, RefundReason::CustomerRequest, null, self::BOLA, $this->now),
+        )));
+        self::assertSame(0, self::rowCount('SELECT COUNT(*) FROM refunds'));
+    }
+
+    public function testCreditSpentWhileARetryIsLookedUpIsNotPaidOutToo(): void
+    {
+        $this->paid('pay-key-00000000001', '4099260516');
+        $second = $this->paid('pay-key-00000000002', '4099260517');
+        $refund = $this->request($second, 1_000);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')));
+        self::assertNotNull($this->refunds->fail($refund->refundId, 'gateway_refused', $this->now));
+        $renewal = $this->placeAnother('order-key-000000002');
+        $racing = $this->racingStore('FROM payment_attempts WHERE id = :id FOR UPDATE', function () use ($renewal): void {
+            self::assertNotNull($this->accountCredit()->payOrder(self::ALICE, $renewal, $this->now));
+        });
+
+        self::assertSame(RefundRefused::EXCEEDS_CREDIT, $this->refusal(fn () => $racing->retry($refund->refundId, $this->now)));
+        self::assertSame('failed', self::column("SELECT state FROM refunds WHERE id = '{$refund->refundId}'"));
+    }
+
+    public function testTwoApprovalsAtOnceStillFinishTheInvoice(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $first = $this->request($payment, 53_750_000);
+        $second = $this->request($payment, 53_750_000);
+        $racing = $this->racingStore('FROM payment_attempts WHERE id = :id FOR UPDATE', function () use ($first): void {
+            $this->refunds->approve($first->refundId, self::CHIKA, $this->now);
+        });
+
+        $racing->approve($second->refundId, self::CHIKA, $this->now);
+
+        self::assertSame('refunded', self::column("SELECT status FROM invoices WHERE id = '{$this->invoiceId}'"));
+        self::assertSame((string) self::TOTAL, (string) self::rowCount('SELECT SUM(total_minor) FROM credit_notes'));
+        self::assertSame('7500000', (string) self::rowCount('SELECT SUM(tax_minor) FROM credit_notes'), 'the tax adds up to the invoice');
+    }
+
+    public function testARefundMadeWhileAnOutsideOneIsBeingRecordedIsCounted(): void
+    {
+        $payment = $this->paid('pay-key-00000000001', '4099260516');
+        $this->outsideRefund($payment, '3018284', 50_000_000, GatewayRefundStatus::Completed);
+        // Another worker finds a second dashboard refund while the first is being recorded: together they are more than was paid.
+        $racing = $this->racingStore('FROM payment_attempts WHERE id = :id FOR UPDATE', function (): void {
+            self::pdo()->exec("INSERT INTO external_refunds (id, gateway, gateway_refund_id, attempt_id, account_id, invoice_id, amount_minor, currency, status, first_seen_at, last_seen_at)
+                SELECT REPEAT('9', 32), gateway, '3018285', attempt_id, account_id, invoice_id, 57500001, currency, 'completed', first_seen_at, last_seen_at FROM external_refunds");
+        });
+
+        self::assertSame(RefundRefused::EXCEEDS_REFUNDABLE, $this->refusal(fn () => $racing->recordExternal(
+            bin2hex(random_bytes(16)), Gateway::Paystack, '3018284', RefundReason::CustomerRequest, null, self::BOLA, $this->now,
+        )));
     }
 }

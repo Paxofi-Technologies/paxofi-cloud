@@ -219,9 +219,9 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | R-7 | Paystack refunds are asynchronous (pending → processing → processed/failed) and can stop in `needs-attention` | Refund state follows the gateway and the `refund.*` webhooks (each one still confirmed by fetching the refund); a credit note is issued when the refund is approved, the ledger posts the payout only when the gateway reports it processed; `needs-attention` alerts Billing |
 | R-8 | VAT treatment of the payment processing fee is not yet confirmed (PY-20) | No VAT on the fee and the switch stays off in production until the accountant confirms (PA-6); if VAT applies, the fee gets a tax line in a follow-up |
 | R-9 | Money in unallocated receipts (`amount_mismatch`, PY-8) cannot be refunded through PY-22 yet | Billing refunds it in the gateway dashboard and records it; a refund flow for unallocated receipts is a follow-up before production |
-| R-10 | Account credit cannot be spent on invoices yet (applying credit comes with renewals, Sprint 8) | The admin screen offers `gateway` first; a `credit` refund is still a correct, visible balance and is applied once credit can be spent |
+| R-10 | Closed 27 Dec 2026: account credit pays renewals (section 16) and any invoice (section 18) | A failed refund still stays as credit; see PS-2 in section 19 for the one that was never confirmed |
 | R-11 | A refund whose submission answer was lost cannot be looked up on Flutterwave, and on either gateway a lookup can miss it; it ends `failed` (`unconfirmed`) though the gateway may have paid it | Billing is emailed to check the gateway dashboard before any retry (PY-31). A retry can only be one more payout of the same amount, and the gateway itself refuses refunds above what is left on the transaction. Confirm the refund field names and states in each sandbox before live keys (CEO action PA-7) |
-| R-12 | A refund made in a gateway dashboard is detected (§13) but not yet entered in the books: the invoice, ledger and credit notes still show the money as received | The order shows under "needs attention", Billing is emailed and the refundable amount already counts it, so it cannot be refunded twice. A staff flow to record it (credit note and ledger entry) comes before production; until then Billing records it by hand and does not refund from dashboards (PA-9). Flutterwave cannot be looked up, so there only the alert is given |
+| R-12 | A refund made in a gateway dashboard is detected (section 13) and can be entered in the books by two people (13.4). Flutterwave cannot be looked up, so there only the alert is given and Billing records it by hand | "Needs attention" on the order, email to Billing, and the refundable amount already counts it |
 
 ## 9. CEO actions
 
@@ -276,6 +276,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-26 | Section 18, step 3 built (18.6): paying an invoice from account credit; no credit payment while an online payment is open. | Claude (security engineering) |
 | 2026-12-26 | Section 18: "Add funds" is now called "Top up" everywhere, also the switch (`top_up`), before anything was released (CEO request). | Claude (security engineering) |
 | 2026-12-26 | Section 18, step 4 built (18.6): refund of an unspent top-up and the hold on credit. Added while building: payouts not yet sent wait during a hold, and a refund made in the gateway dashboard lowers the credit before it is recorded. | Claude (security engineering) |
+| 2026-12-27 | Section 19 (SEC-04 review): PT-97 found and fixed; PS-1 and PS-2 proposed, waiting for the CEO. R-10 and R-12 brought up to date. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -549,3 +550,39 @@ Before the switch is on in production: the accountant on TF-7, counsel on TF-10 
 - **What the customer sees.** The balance, marked "On hold", with "contact our support team". Not why, and no email.
 - **A hold moves no money.** The credit stays in the books. What the bank took back and what was already spent are followed up by Billing.
 - **Refund made in a gateway dashboard.** It lowers what can be spent as soon as we see it, also before it is recorded, so it cannot be spent as well. It is recorded with a second approver as in section 13, for up to the whole payment including the fee, also while the credit is on hold.
+
+## 19. Security review of payments, credit and refunds (SEC-04, 27 Dec 2026)
+
+A read of the payment, credit, refund, webhook and ledger code against sections 5 to 18, with tests written to break it. It is an engineering review, not a penetration test, and no live gateway was used. Legal, tax and gateway contract questions stay with the people named in section 9 and 18.3.
+
+### 19.1 What was checked
+
+| Area | Result | Evidence |
+|---|---|---|
+| Amounts and currency | Totals and fees come from the server; a payment must match exactly, anything else waits for staff | `PaymentVerifierTest`, `CheckoutStarterTest`, `CreditTopUpRulesTest` |
+| Paying twice, repeated requests | One winner per payment, unique ledger source keys, idempotency key tied to the request | `PaymentAttemptStoreIntegrationTest`, `CreditTopUpIntegrationTest` |
+| Webhooks | Signature checked in constant time, 64 KiB limit, POST only; a webhook only brings a check forward and never moves money | `WebhookReceiverTest` |
+| Who may do what | Every customer query names the account; refunds need permission, a fresh code and, above the limit, a second person | `RefundsTest`, `RefundsIntegrationTest`, `CreditHoldIntegrationTest` |
+| Refund destination | Only the original payment or the customer's credit | `PaystackRefundsTest`, `FlutterwaveRefundsTest`, `RefundsIntegrationTest` |
+| Refunds and credit at the same moment | **Defect found and fixed** (19.2) | `RefundsIntegrationTest`, `CompensationIntegrationTest` |
+| Secrets and logs | Gateway text never reaches logs, emails or audit records | `PaymentVerifierTest`, `RefundPayoutsTest` |
+| Books | Every entry balances; corrections are reversals | `JournalEntryTest`, `PaymentPostingsTest`, `LedgerIntegrationTest` |
+
+### 19.2 Fixed
+
+| ID | STRIDE | Threat | L | I | Control | Test |
+|---|---|---|---|---|---|---|
+| PT-97 | T | Two writers at once: a refund is decided on sums read before it held the lock, so credit is both spent and refunded, an automatic refund is added to a staff refund, or a fully refunded invoice stays "paid" | 2 | 3 | MySQL (REPEATABLE READ) shows a transaction the data as of its first plain read. In `MysqlRefundStore` what must be locked is looked up before the transaction; the payment and then the account are locked before anything is summed. The lock order is unchanged | `RefundsIntegrationTest`, `CompensationIntegrationTest` (the other writer commits exactly while the first waits; all six fail on the code before the fix) |
+
+### 19.3 Proposed, waiting for the CEO's approval (not built)
+
+| ID | Gap | Proposal |
+|---|---|---|
+| PS-1 | A payment the gateway never answered about is closed as abandoned after 24 hours. It is in the audit log, but nobody is told, so a customer who paid during a day-long outage could be missed | Email Billing at 24 hours, keep the payment open and check once a day for 7 more days, then close it with a second email |
+| PS-2 | A refund with no final answer after 7 days becomes `failed` (`unconfirmed`) and its amount can be spent as credit again. If the gateway did pay it, or pays it later, the money leaves twice, and a later "completed" answer is not noticed (extends R-11) | Hold the amount back while it is unconfirmed and check once a day for 30 days. Paid: book it. Refused: release it. Still no answer: two staff members confirm after looking in the gateway dashboard |
+
+### 19.4 Known limits
+
+- A second Flutterwave payment made with the same reference after the first one succeeded is not found by our checks; the transaction list comparison (REC-002, Sprint 9) is what finds it. Until then Billing compares the dashboard with the orders.
+- Bank disputes are not received automatically (R-13); staff put the credit on hold by hand.
+- Some test names in the tables of sections 6 and 12 to 15 were planned names; where the file does not exist, 19.1 names the test that covers the area.

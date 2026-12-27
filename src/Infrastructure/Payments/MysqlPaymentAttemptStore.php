@@ -52,7 +52,7 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
             return null;
         }
 
-        // No payment is recorded against an invoice yet (PY-9 comes next), so its balance is its total.
+        // An invoice is paid in one payment or not at all (PY-8, PY-9), so what an unpaid one owes is its total.
         return new PayableInvoice(
             Row::string($row, 'id'),
             Row::string($row, 'number'),
