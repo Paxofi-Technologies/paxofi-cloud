@@ -34,6 +34,12 @@ final readonly class HostingSuspender
     {
     }
 
+    /** Whether we gave this reason, and not somebody on the server itself. */
+    public static function isOurs(string $reason): bool
+    {
+        return str_starts_with($reason, self::OVERDUE) || str_starts_with($reason, self::NOT_RENEWED) || str_starts_with($reason, self::STOPPED);
+    }
+
     /**
      * @param string|null $reason null brings the account back
      * @return self::DONE|self::OFF|self::DIFFERS|self::REFUSED|self::UNREACHABLE|self::UNCONFIRMED|self::BY_HAND
@@ -56,7 +62,7 @@ final readonly class HostingSuspender
         if (($found->suspendReason !== null) === ($reason !== null)) {
             return self::DONE;
         }
-        if ($found->suspendReason !== null && array_filter([self::OVERDUE, self::NOT_RENEWED, self::STOPPED], static fn (string $ours): bool => str_starts_with($found->suspendReason, $ours)) === []) {
+        if ($found->suspendReason !== null && !self::isOurs($found->suspendReason)) {
             return self::BY_HAND;
         }
         if (!$this->guard->allows()) {

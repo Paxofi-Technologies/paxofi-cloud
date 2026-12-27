@@ -18,6 +18,9 @@ final class HostingChangeRefused extends \RuntimeException
     public const string HOST_NOT_ALLOWED = 'host_not_allowed';
     /** HO-72: no renewal invoice that can still be paid. */
     public const string NOTHING_DUE = 'nothing_due';
+    /** HO-83: whoever stopped an account may not approve its deletion. */
+    public const string OWN_STOP = 'own_stop';
+    public const string DAILY_LIMIT = 'daily_limit';
     public const string NO_FRESH_READING = 'no_fresh_reading';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)

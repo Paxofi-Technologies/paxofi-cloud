@@ -120,6 +120,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS hosting_suspension_holds');
         $pdo->exec('DROP TABLE IF EXISTS hosting_ending_notices');
         $pdo->exec('DROP TABLE IF EXISTS hosting_suspensions');
+        $pdo->exec('DROP TABLE IF EXISTS hosting_deletions');
         $pdo->exec('DROP TABLE IF EXISTS hosting_closure_holds');
         $pdo->exec('DROP TABLE IF EXISTS hosting_closures');
         $pdo->exec('DROP TABLE IF EXISTS hosting_renewal_reminders');

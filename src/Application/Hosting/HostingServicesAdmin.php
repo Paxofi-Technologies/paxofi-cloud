@@ -50,6 +50,7 @@ final readonly class HostingServicesAdmin
         return [
             'services' => array_map(static fn (array $s): array => [
                 'created_at' => $s['created_at']->format(\DATE_ATOM),
+                'removed_at' => $s['removed_at']?->format(\DATE_ATOM),
                 'paid_until' => $s['paid_until']?->format(\DATE_ATOM),
                 // Past the day it should have been suspended, and still running.
                 'late_and_running' => $s['state'] === ServiceState::Active->value && $s['paid_until'] !== null && $s['paid_until']->modify('+' . (RenewalReminder::SUSPEND_DAYS + $s['extra_days'] + 1) . ' days') <= $now,

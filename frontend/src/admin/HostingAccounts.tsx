@@ -5,6 +5,7 @@ import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { fetchHostingAccounts, releaseHostingSuspensions, type HostingAccount, type HostingHold, type StaffSession } from './adminApi';
 import { HostingActionDialog, STOP_CAUSES, type HostingAction } from './HostingAccountActions';
+import { HostingDeletionsCard } from './HostingDeletionsCard';
 import { ConfirmForm } from './HostingPlans';
 import { JOB_CODE_TEXT } from './Orders';
 
@@ -82,6 +83,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
         </div>
       </div>
       {typeof data === 'object' && data.hold !== null && <HoldCard hold={data.hold} onRelease={session.permissions.includes('service.suspend.billing') ? () => setReleasing(data.hold) : undefined} />}
+      {session.permissions.includes('hosting.delete') && <HostingDeletionsCard session={session} fetchImpl={fetchImpl} version={version} onSaved={() => setVersion((v) => v + 1)} />}
       <Modal
         open={releasing !== null}
         title="Suspend these services"
@@ -167,6 +169,7 @@ export function HostingAccountsPage({ session, fetchImpl }: { session: StaffSess
                               {STOP_CAUSES[a.stop.cause] ?? a.stop.cause}: {a.stop.note} ({a.stop.by ?? 'staff'}, {formatWhen(a.stop.at)})
                             </div>
                           )}
+                          {a.removedAt !== null && <div className="pc-small pc-muted">Files deleted {formatWhen(a.removedAt)}</div>}
                           {a.closure !== null && <ClosureNote closure={a.closure} />}
                           {a.serverWaits && (
                             <div className="pc-small pc-muted">

@@ -32,6 +32,8 @@ final class StaffRoleMatrixTest extends TestCase
         // THREAT-MODEL-EXISTING-DOMAINS.md ED-19 (CEO approval 26 Dec 2026).
         'Assign existing domains to customers' => ['—', '—', 'W', '—', '—', '—', '—', 'W'],
         'Suspend / unsuspend service' => ['—', 'W (billing)', 'W', 'W (abuse)', '—', '—', '—', 'W'],
+        // THREAT-MODEL-HOSTING.md HO-83 (CEO approval 26 Dec 2026).
+        'Approve deleting ended hosting' => ['—', '—', 'W', '—', '—', '—', '—', 'W'],
         'Terminate service' => ['—', '—', '—', 'W', '—', '—', '—', 'W'],
         'Manage catalogue & prices' => ['—', '—', '—', '—', 'W', 'R', '—', 'W'],
         'Reports & ledger export' => ['—', 'R', 'R', '—', 'R', 'R', '—', 'R'],
@@ -123,6 +125,7 @@ final class StaffRoleMatrixTest extends TestCase
                 $role === StaffRole::SuperAdmin => [Permission::ServiceSuspendBilling, Permission::ServiceSuspendOperations, Permission::ServiceSuspendAbuse, Permission::HostingSuspend],
                 default => [Permission::ServiceSuspendOperations, Permission::HostingSuspend],
             },
+            'Approve deleting ended hosting' => [Permission::HostingDelete],
             'Terminate service' => [Permission::ServiceTerminate],
             'Manage catalogue & prices' => $cell === 'W' ? [Permission::CatalogueManage, Permission::CatalogueView] : [Permission::CatalogueView],
             'Reports & ledger export' => [Permission::ReportsView],

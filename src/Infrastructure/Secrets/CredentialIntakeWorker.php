@@ -108,8 +108,8 @@ final readonly class CredentialIntakeWorker
         }
         // HO-5: a WHM token is stored for one hosting server, which is part of its name.
         $serverId = null;
-        if ($provider === ProviderConnection::Whm) {
-            $serverId = preg_match('/^whm-([a-z0-9]{32})-[a-z]+$/D', $row['credential_id'], $m) === 1 ? $m[1] : throw new \InvalidArgumentException('credential_mismatch');
+        if ($provider->perServer()) {
+            $serverId = preg_match('/^' . $provider->value . '-([a-z0-9]{32})-[a-z]+$/D', $row['credential_id'], $m) === 1 ? $m[1] : throw new \InvalidArgumentException('credential_mismatch');
         }
         $expectedId = $provider->credentialId($this->environment, $serverId);
         if (($data['credential_id'] ?? null) !== $expectedId || $row['credential_id'] !== $expectedId

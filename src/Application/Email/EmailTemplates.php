@@ -537,6 +537,17 @@ final readonly class EmailTemplates
                 'server_refused' => 'The server refused the call. Check our key on that server.',
                 default => 'The server does not answer.',
             }),
+            // THREAT-MODEL-HOSTING.md HO-89: the order and the code only.
+            'hosting_deletion' => sprintf('The ended hosting sold on order %s was approved for deletion, but something was not as expected (code %s). %s No other account is deleted today. "Ready to delete" on Hosting accounts shows which it is.', $order, $code, match ($code) {
+                'backup_missing' => 'The server names no backup of it on another machine from after it was suspended, so nothing was sent.',
+                'account_missing' => 'The server says it has no such account, though we did not delete it. Check it in WHM; nothing was sent.',
+                'account_differs' => 'The account on the server has another domain, or belongs to another kind of server. Nothing was sent.',
+                'not_suspended_by_us' => 'The account on the server is not suspended, or was suspended for a reason that is not ours. Nothing was sent.',
+                'still_there' => 'The server was asked to delete it, but still has it. Check it in WHM before anybody approves it again.',
+                'unconfirmed' => 'The server was asked to delete it, and we cannot see yet whether it did. It is not asked again; we keep looking.',
+                'server_refused' => 'The server refused our call. Check the token for deleting on that server; nothing was sent.',
+                default => 'The server does not answer, so nothing was sent.',
+            }),
             'dns_change' => sprintf('A DNS record change for a domain on order %s needs staff (code %s). In the staff console, open the order, then DNS records beside the domain, to see why and send it again.', $order, $code),
             default => throw new \InvalidArgumentException('Unknown order alert.'),
         };
@@ -2208,6 +2219,11 @@ final readonly class EmailTemplates
                 $lead = "The {$plan} hosting for {$domain} has ended. From {$keptDay} we delete its files, mailboxes and databases for good, and nobody can bring them back after that. {$return} If you no longer need them, you do not have to do anything.";
                 $details += ['Kept until' => $keptDay];
                 break;
+            case 'deleted':
+                // HO-91: the one email afterwards.
+                $subject = "The files of {$domain} have been deleted";
+                $lead = "As we wrote before, we have now deleted the files, mailboxes and databases of the {$plan} hosting for {$domain}, which has ended. There is nothing to pay. " . (($parameters['points_here'] ?? '0') === '1' ? "The DNS records of {$domain} still point to our server: change them where the domain is managed if you use it somewhere else. " : '') . "You can order hosting for {$domain} again at any time.";
+                break;
             default:
                 throw new \InvalidArgumentException('Unreadable hosting email.');
         }
@@ -2300,7 +2316,7 @@ final readonly class EmailTemplates
         $over = $days === '0';
         $subject = $over ? "The key of hosting server {$server} has run out" : "The key of hosting server {$server} runs out soon";
         $when = $over ? "ran out on {$date}" : ($days === '1' ? "runs out tomorrow, on {$date}" : "runs out in {$days} days, on {$date}");
-        $what = "The API token PaxofiCloud uses on hosting server {$server} {$when}. " . ($over ? 'Until it is replaced' : 'After that') . ', no hosting account on this server can be created, opened, changed, suspended or brought back. Websites and email keep working. Create a new token in WHM and enter it under API providers, Server providers.';
+        $what = ($parameters['use'] ?? 'all') === 'delete' ? "The API token PaxofiCloud uses to delete ended accounts on hosting server {$server} {$when}. " . ($over ? 'Until it is replaced' : 'After that') . ', no ended account can be deleted there. Nothing else stops. Create a new token in WHM and enter it under API providers, Server providers.' : "The API token PaxofiCloud uses on hosting server {$server} {$when}. " . ($over ? 'Until it is replaced' : 'After that') . ', no hosting account on this server can be created, opened, changed, suspended or brought back. Websites and email keep working. Create a new token in WHM and enter it under API providers, Server providers.';
         $link = $this->adminUrl . '/api-providers/server-providers';
         $text = <<<TXT
             Hi {$name},

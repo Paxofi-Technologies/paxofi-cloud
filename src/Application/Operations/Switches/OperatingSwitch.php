@@ -27,6 +27,8 @@ enum OperatingSwitch: string
     case NewOrders = 'new_orders';
     // THREAT-MODEL-HOSTING.md HO-6, HO-32.
     case HostingWrites = 'hosting_writes';
+    // THREAT-MODEL-HOSTING.md HO-90.
+    case HostingDeletions = 'hosting_deletions';
     // THREAT-MODEL-EXISTING-DOMAINS.md ED-20.
     case DomainMatching = 'domain_matching';
     // THREAT-MODEL-PAYMENTS.md TF-12.
@@ -36,7 +38,7 @@ enum OperatingSwitch: string
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::TopUp => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -52,6 +54,7 @@ enum OperatingSwitch: string
             self::ContactChanges => 'Owner contact changes',
             self::NewOrders => 'New domain orders',
             self::HostingWrites => 'Hosting changes',
+            self::HostingDeletions => 'Hosting deletions',
             self::DomainMatching => 'Automatic linking of existing domains',
             self::TopUp => 'Top up',
         };
@@ -68,6 +71,7 @@ enum OperatingSwitch: string
             self::ContactChanges => 'Customers can change the owner contact details of their domains at this registrar. The registrar then emails the new owner address to confirm it.',
             self::NewOrders => 'Which registrars get new domain orders. On: the cheapest registrar that is on gets the order. Backup only: used only when the chosen registrar is down. Off: no new orders; paid orders still complete. Paused: no new orders, and paid orders not yet sent wait. Domains customers already own are not affected.',
             self::HostingWrites => 'Creating web hosting accounts on our hosting servers. Off stops it; paid orders go to staff. Customers can still open the hosting they already have.',
+            self::HostingDeletions => 'Deleting the accounts of ended hosting that staff approved on Hosting accounts, with their files, mailboxes and databases. Off stops it at once; approved accounts wait. "Hosting changes" must be on too.',
             self::DomainMatching => 'A domain already in our registrar accounts goes to the customer whose confirmed email is the owner email at the registrar. Off: such domains wait for staff on the Existing domains page. Add the emails that belong to Paxofi or are shared there first; it cannot be turned on without them.',
             self::TopUp => 'Customers can add money to their account credit with Paystack or Flutterwave. Off stops new top-ups; a payment already started is still added, and customers can still spend their credit.',
         };
@@ -83,7 +87,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::DomainMatching, self::TopUp => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,

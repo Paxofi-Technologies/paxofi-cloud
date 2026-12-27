@@ -267,6 +267,7 @@ export function MyHostingScreen({ csrfToken, fetchImpl, canManage, canPoint, can
 /** HO-82, HO-85: until when the files of ended hosting are kept, and how to get it back. */
 function EndedNote({ service, now, canPay, onReturn, onBilling }: { service: MyHosting; now: Date; canPay: boolean; onReturn: () => void; onBilling?: (() => void) | undefined }) {
   const { closure, renewal } = service;
+  if (service.deletedAt !== null) return <Alert tone="info">This hosting has ended, and its files, mailboxes and databases were deleted on {day(service.deletedAt)}. You can order hosting for {service.domain} again at any time.</Alert>;
   if (closure?.comeback === 'paid') return <Alert tone="info">Your payment has arrived. We are switching this hosting on again, usually within a few minutes.</Alert>;
   if (closure?.comeback === 'invoiced' && renewal !== null) {
     if (renewal.paying) return <Alert tone="info">Your payment for invoice {renewal.invoiceNumber} is being processed.</Alert>;

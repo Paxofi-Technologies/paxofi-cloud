@@ -10,6 +10,8 @@ const REASONS: Record<string, string> = {
   retired: 'A retired plan can no longer be changed.',
   host_not_allowed: 'That server address is not one of ours. It must end in the address ending shown on this page.',
   no_fresh_reading: 'This server has not answered in the last 30 minutes, so it cannot be opened yet. New servers are checked within a few minutes.',
+  own_stop: 'You stopped one of these accounts yourself, so a colleague has to approve deleting it.',
+  daily_limit: 'That is more than can still be approved today. Choose fewer, or go on tomorrow.',
   nothing_due: 'There is no renewal invoice that can still be paid, so more time would change nothing.',
   not_found: 'This is not there any more. Refresh the page.',
   prices_incomplete: 'Add every price first.',

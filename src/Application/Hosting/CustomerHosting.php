@@ -66,6 +66,7 @@ final readonly class CustomerHosting
 
         return array_map(static fn (array $s): array => [
             // HO-82, HO-85: until when the files are kept, and whether the hosting can still come back.
+            'deleted_at' => $s['removed_at']?->format(\DATE_ATOM),
             'closure' => $s['closure'] === null ? null : [
                 'kept_until' => $s['closure']['kept_until']->format(\DATE_ATOM),
                 'pay_until' => $s['closure']['pay_until']?->format(\DATE_ATOM),

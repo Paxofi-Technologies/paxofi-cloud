@@ -972,8 +972,14 @@ final class EmailTemplatesTest extends TestCase
             self::assertStringNotContainsString('Get this hosting back', $stopped);
             self::assertStringContainsString('contact our support team before then', $stopped);
         }
+        foreach (['0', '1'] as $here) {
+            $deleted = $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'deleted', 'points_here' => $here] + $params, 'k')->textBody;
+            self::assertStringContainsString('have now deleted the files, mailboxes and databases', $deleted);
+            self::assertSame($here === '1', str_contains($deleted, 'still point to our server'));
+            self::assertStringNotContainsString('hosting back', $deleted);
+        }
         self::assertSame('Last warning: the files of example.com.ng will be deleted', $templates->render($to, EmailTemplates::HOSTING_STATE, ['stage' => 'deleting'] + $kept + $params, 'k')->subject);
-        foreach ([['stage' => 'deleted'], ['stage' => 'deleting'], ['stage' => 'deleting', 'kept_until' => 'soon'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['invoice' => 'pay-here'], ['paid_until' => 'soon'], ['extra_days' => '15'], ['stage' => 'stopped', 'cause' => 'Pay at evil.example']] as $i => $bad) {
+        foreach ([['stage' => 'removed'], ['stage' => 'deleting'], ['stage' => 'deleting', 'kept_until' => 'soon'], ['domain' => 'evil.com/pay'], ['plan' => 'Visit https://evil.example'], ['invoice' => 'pay-here'], ['paid_until' => 'soon'], ['extra_days' => '15'], ['stage' => 'stopped', 'cause' => 'Pay at evil.example']] as $i => $bad) {
             try {
                 $templates->render($to, EmailTemplates::HOSTING_STATE, $bad + ['stage' => 'suspended'] + $params, 'kb' . $i);
                 self::fail('rendered a hosting email it should refuse: ' . json_encode($bad));
@@ -1036,6 +1042,7 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('runs out in 30 days, on 30 June 2027', $texts[0]);
         self::assertStringContainsString('runs out tomorrow', $texts[1]);
         self::assertStringContainsString('ran out on 30 June 2027', $texts[2]);
+        self::assertStringContainsString('Nothing else stops.', $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => 'Web 1', 'expires_on' => '2027-06-30', 'days' => '3', 'use' => 'delete'], 'k')->textBody);
         $this->expectException(\InvalidArgumentException::class);
         $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => '<b>', 'expires_on' => '2027-06-30', 'days' => '3'], 'k');
     }

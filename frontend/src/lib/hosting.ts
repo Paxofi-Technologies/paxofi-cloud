@@ -177,6 +177,8 @@ export interface MyHosting {
   suspendsOn: string | null;
   /** Set when it has ended and its files are still kept (HO-82, HO-85). */
   closure: HostingClosure | null;
+  /** When the files of ended hosting were deleted for good (HO-91). */
+  deletedAt: string | null;
 }
 
 export interface HostingClosure {
@@ -236,6 +238,7 @@ export async function fetchMyHosting(fetchImpl: typeof fetch = fetch): Promise<{
         stopText: typeof s.stop_text === 'string' ? s.stop_text : null,
         suspendsOn: typeof s.suspends_on === 'string' ? s.suspends_on : null,
         closure: parseClosure(s.closure),
+        deletedAt: typeof s.deleted_at === 'string' ? s.deleted_at : null,
       });
     }
     return { kind: 'ok', services };

@@ -19,7 +19,9 @@ use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlExistingDomainStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
+use PaxofiCloud\Infrastructure\Database\MysqlNamedLock;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingClosureStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDeletionStore;
 use PaxofiCloud\Infrastructure\Monitoring\RedisServiceCallLog;
 use PaxofiCloud\Application\Monitoring\MonitoredService;
 use PaxofiCloud\Application\Audit\AuditLogViewer;
@@ -147,6 +149,7 @@ use PaxofiCloud\Application\Domains\LookupCoverage;
 use PaxofiCloud\Application\Domains\LookupHealth;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSearchSettingsStore;
 use PaxofiCloud\Application\Contracts\CatalogueStore;
+use PaxofiCloud\Application\Hosting\HostingDeletionsAdmin;
 use PaxofiCloud\Application\Hosting\HostingPlansAdmin;
 use PaxofiCloud\Application\Hosting\HostingServersAdmin;
 use PaxofiCloud\Application\Hosting\HostingServicesAdmin;
@@ -943,6 +946,7 @@ final class IdentityProvider implements Provider
                 new HostingPlansAdmin($authorizer, $plans, $servers, $stepUp, new SystemClock(), $audit),
                 new HostingServersAdmin($authorizer, $servers, $plans, $stepUp, new SystemClock(), $audit, is_string($suffix) ? $suffix : '', $configuration->get('app.env') !== 'production', new MysqlProviderCredentialStatus($repository)),
                 new HostingServicesAdmin($authorizer, new MysqlHostingServiceStore($connection, $repository, $transactions), new MysqlHostingSuspensionStore($connection, $repository, $transactions), new MysqlHostingClosureStore($connection, $repository, $transactions), $stepUp, new SystemClock(), $audit, Resolve::get($c, EmailOutbox::class)),
+                new HostingDeletionsAdmin($authorizer, new MysqlHostingDeletionStore($connection, $repository, $transactions), $stepUp, new MysqlNamedLock($repository), new SystemClock(), $audit, Resolve::get($c, SwitchReader::class)),
             );
         });
 

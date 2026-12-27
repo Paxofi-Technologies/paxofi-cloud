@@ -14,8 +14,8 @@
 #   so the cache lives in memory only, dies with the container and is never
 #   written to the image or the host disk.
 # - The provider worker alone may read the registrar, DNS and hosting write
-#   switches (registrar-writes.env, dns-writes.env, hosting-writes.env). They
-#   are optional: absent means real registrations, DNS writes and changes on
+#   switches (registrar-writes.env, dns-writes.env, hosting-writes.env,
+#   hosting-deletions.env). They are optional: absent means real registrations, DNS writes and changes on
 #   hosting servers stay off (DR-4, ADR-003, HO-6). The deploy
 #   agent's `switch` verb writes and removes them (PRODUCTION-GO-LIVE.md §3).
 #
@@ -118,6 +118,9 @@ services:
         required: false
       # THREAT-MODEL-HOSTING.md HO-6: creating, changing and suspending cPanel accounts.
       - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/hosting-writes.env"
+        required: false
+      # HO-90: deleting the accounts of ended hosting that staff approved.
+      - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/hosting-deletions.env"
         required: false
     environment: *app-environment
     tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]

@@ -245,6 +245,31 @@ or the last paid day when renewal was turned off):
 - A hold keeps the return open after the 14 days. A return that was asked for in time can still be paid after them, until its invoice runs out.
 - A stop by staff can be lifted after the service ended; before that the service cannot come back.
 
+**As built, part 8b (HO-83, HO-86 to HO-92).** Tried only against the simulated server and made-up WHM answers; §7 lists what must be seen on a
+real one.
+
+- **Approving.** Migration 0091: `hosting_deletions`, one open row per closure, in the states `approved`, `sent`, `deleted`, `staff` and `void`.
+  `GET /admin-api/v1/hosting-deletions` and `POST /admin-api/v1/hosting-deletions/approve`: `hosting.delete`, a fresh code, all of the chosen
+  accounts or none, 20 a day from midnight in Lagos (one approval at a time, under a lock; a void approval still counts). Whoever opened any
+  stop of the account is refused. Nothing is ticked in advance. The web tier only stores the row.
+- **Conditions.** The same SQL decides what is ready, what may be approved, and twice before the call what is still due. A hold, a return or an
+  open renewal payment makes the approval `void`, without an alert.
+- **Deleting.** `HostingDeletionRun` in the provider worker: one account a minute at most, weekdays 09:00 to 17:00 in Lagos. It reads the account
+  and the backups with the second token, checks the switches and conditions again, stores `sent`, makes the one call, and looks. From `sent` on it
+  only looks, at any hour and also with the switch off. After a lost answer the server gets an hour before an account it still has goes to staff.
+  While one is `sent`, no other is deleted, and a hold or a return is refused because it could not be kept.
+- **The first surprise** is stored as `staff` with a code, sends one alert to those with `hosting.delete`, and stops deleting until the next day.
+  The account is back on the list with the reason and needs a new approval.
+- **Backup.** `backup_set_list_combined`: only destinations whose type is not local count, and an unknown destination does not. The backup must be
+  from at least two days after the server was seen to have the account suspended, because the server names only a day, in its own time zone. The
+  worker also reads backups every 6 hours for the staff page; that reading never decides.
+- **The second token** is the connection `whmdel-<server id>`. `WhmRemovalClient` holds three calls: `listaccts`, `backup_set_list_combined` and
+  `removeacct` (`keepdns=0`: the server's own copy of the zone goes, or the domain could not be added there again; our name servers are not
+  touched). `WhmClient` cannot make the last two. Expiry reminders name which token it is.
+- **Afterwards.** `hosting_services.removed_at` frees the domain and the place on the server; the state stays `terminated`, the user name stays
+  taken, the readings are deleted, and one email is written in the same transaction. Audit: `hosting.deletion_approved` with who,
+  `hosting.deletion_stopped` and `hosting.deleted` with who approved it.
+
 ### 4.8 Decided by the CEO for part 8
 
 On 26 Dec 2026 the CEO approved the design with every proposal below: a person approves the list; back at the normal renewal price without a
@@ -295,9 +320,9 @@ fee; backups for 7 days.
 | H-35 | T, S | A server, or someone in between, answers something false and an account is created twice, or a wrong one is changed | HO-75, HO-76 | `WhmHostingTest`: a refusal is never "no such account"; another user's row, another call's answer, a sign-in page, a redirect and malformed values are refused |
 | H-36 | I, E | A real token is entered on a test site, for a server that does not exist, or outlives its date unnoticed | HO-77, HO-78 | `ProviderConnectionsTest`, `CredentialIntakeWorkerTest`, `HostingTokenRemindersTest` |
 | H-37 | T, I | A false server answer lets strangers send email as the customer's domain, or a private signing key leaves the server | HO-79 | `WhmHostingTest`: another domain's row, extra senders, a private address and a value that is not a key are refused; only four readings are sent, private keys not among them; `DomainDnsTest`: the rule is extended, never widened, and an old key goes only with a tick |
-| H-38 | D | The wrong account is deleted, or one the customer is entitled to | HO-82 to HO-87, HO-89 | `HostingClosureIntegrationTest`: 14 days at least, 3 after the last warning, no warning without a reader; only a member who may pay gets it back, once, at the price shown, and not while staff have stopped it. For 8b: each condition missing in turn sends nothing; another domain, a foreign reason or no backup goes to staff; paid while approved is kept |
-| H-39 | E, S | A stolen staff session, a stolen token or a compromised web tier deletes customers' sites | HO-83, HO-88, HO-90 | Proposed: fresh code, daily limit, own token and client, two switches; the web tier can only store an approval, and the worker checks everything again |
-| H-40 | R, I | Nobody can say who deleted what, or files that had to be kept or removed are not | HO-84, HO-91 | `HostingClosureIntegrationTest`: a hold needs the role, a code and a note, stops the last warning, and is lifted, never removed; the customer does not see it. For 8b: audit entries for approve and delete; readings are gone afterwards |
+| H-38 | D | The wrong account is deleted, or one the customer is entitled to | HO-82 to HO-87, HO-89 | `HostingClosureIntegrationTest`: 14 days at least, 3 after the last warning, no warning without a reader; only a member who may pay gets it back, once, at the price shown, and not while staff have stopped it. `HostingDeletionIntegrationTest`: each condition missing in turn sends nothing; another domain, a foreign reason or no backup goes to staff; a hold or a return after the approval keeps it. `WhmRemovalTest`: only an empty list means gone, only a backup elsewhere counts |
+| H-39 | E, S | A stolen staff session, a stolen token or a compromised web tier deletes customers' sites | HO-83, HO-88, HO-90 | `HostingDeletionIntegrationTest`: fresh code, role, own stop, daily limit, both switches and the deploy setting. `WhmRemovalTest`: the everyday client cannot delete, and the other can do nothing else |
+| H-40 | R, I | Nobody can say who deleted what, or files that had to be kept or removed are not | HO-84, HO-91 | `HostingClosureIntegrationTest`: a hold needs the role, a code and a note, stops the last warning, and is lifted, never removed; the customer does not see it. `HostingDeletionIntegrationTest`: orders and invoices stay, readings are gone |
 
 ## 6. Build order
 
@@ -311,7 +336,7 @@ fee; backups for 7 days.
 | 6 (built) | Change plan | For the last test |
 | 7 (built) | Renewals, reminders, suspension (§4.6) | For the last test |
 | 8a (built, §4.7) | The 14 days after the end, last warning, keep, coming back (HO-82, HO-84, HO-85) | Approved 26 Dec 2026 |
-| 8b | Approving and deleting (HO-83, HO-86 to HO-92) | Approved 26 Dec 2026 |
+| 8b (built, §4.7) | Approving and deleting (HO-83, HO-86 to HO-92) | Approved 26 Dec 2026 |
 | | Public sale, once HO-58 is met | **Yes** |
 
 ## 7. To confirm on a real server
@@ -330,6 +355,9 @@ fee; backups for 7 days.
 - That the server sends email from the IPv4 address it names, and not over IPv6: the sender rule allows only that address.
 - That each package's feature list lets `EmailAuth` and `DomainInfo` answer.
 - That a token without the right to delete accounts is refused by `removeacct` (H-33).
+- **Deleting (part 8b).** Which rights the second token needs besides `kill-acct` (listing accounts; `backup_set_list_combined` may need a root
+  privilege); the destination `type` of the Storage Box; that suspended accounts are backed up; how long `removeacct` takes for a large account;
+  that the same domain can be added again afterwards; and restoring one account from the Storage Box after deleting it.
 
 ## 8. Residual risks
 
@@ -349,6 +377,8 @@ fee; backups for 7 days.
 | HO-R12 | A customer whose stop is lifted gets no email when an unpaid invoice still keeps the site off | My hosting shows the unpaid invoice and what to do; they were told when it became unpaid |
 | HO-R13 | One member of staff can stop a site or give extra days alone | Needs a fresh code and a note, is in the audit trail with their name, nothing is deleted, and extra days are at most 14 and once per period |
 | HO-R14 | An ended account whose owner has no usable email address gets no last warning, so it is never due for deletion | Shown on Hosting accounts as "Last warning not sent yet"; staff reach the customer another way. It costs only disk space |
+| HO-R15 | One member of staff can approve deleting up to 20 ended accounts alone | Each is over, 14 days kept, warned, backed up elsewhere, and not stopped by that person; it needs a fresh code and is in the audit trail; the backup can be restored for about a week |
+| HO-R16 | A backup the server names may turn out not to be readable | We cannot open customers' files to check. Restoring one account by hand is part of the server checks before the first sale and once every quarter |
 
 ## 9. Review log
 
@@ -371,3 +401,4 @@ fee; backups for 7 days.
 | 26 Dec 2026 | Part 8 proposed: §4.7 and §4.8 (HO-82 to HO-92), H-38 to H-40. Not approved yet; no code. |
 | 26 Dec 2026 | Part 8 approved by the CEO with all three proposals of §4.8. |
 | 27 Dec 2026 | Part 8a built: HO-82, HO-84, HO-85, HO-R14; H-38 and H-40 in part. |
+| 27 Dec 2026 | Part 8b built: HO-83, HO-86 to HO-92, H-38 to H-40, HO-R15, HO-R16. |
