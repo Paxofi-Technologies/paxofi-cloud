@@ -20,7 +20,8 @@
  *
  * Version 2026-12-27: web hosting in the Terms (section 4) and the Refund Policy
  * (hosting HO-58). Written at the CEO's direction, 26 Dec 2026; no lawyer has
- * reviewed it yet, so the draft notice is back on.
+ * reviewed it yet, so the draft notice is back on. 27 Dec 2026: getting ended
+ * hosting back (HO-85) and account credit (TF-10) added to the same draft.
  */
 export const LEGAL_TEXT_APPROVED = false;
 

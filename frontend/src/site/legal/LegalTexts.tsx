@@ -66,6 +66,12 @@ export function TermsPage() {
           such as breaking our <a href="/legal/acceptable-use">Acceptable Use Policy</a>, does not come back when an invoice is paid.
         </p>
         <p>
+          <strong>Getting ended hosting back.</strong> Within those 14 days you can ask once, in your account, to get the hosting back. We make an invoice at
+          the renewal price then in force, with no late fee, and you have 3 days to pay it. Once you pay, we bring the hosting back, and the new period starts
+          that day: you do not pay for the days it was off. If you do not pay in time, the files may be deleted as described above. This is not possible while
+          we have suspended the hosting for another reason.
+        </p>
+        <p>
           <strong>Virtual and dedicated servers.</strong> Where we offer these, no extra days apply: a server whose renewal is not paid is suspended on the due
           date.
         </p>
@@ -74,6 +80,11 @@ export function TermsPage() {
         <p>
           Prices are shown in naira and US dollars. Checkout shows the final amount, including VAT, before you pay. Payments are taken by our payment providers;
           we never see or store your full card number. An order is processed once payment is confirmed.
+        </p>
+        <p>
+          <strong>Account credit.</strong> Where we offer it, you can top up your account credit in advance, within the limits shown before you pay. Credit can
+          only pay PaxofiCloud invoices of the same account. It earns no interest, does not expire, and cannot be sent to another account or taken out as cash.
+          VAT is charged on each invoice, not on the top-up. If a bank takes a top-up back, we may put the credit on hold while we look into it.
         </p>
       </Section>
       <Section title="6. Refunds">
@@ -255,6 +266,13 @@ export function RefundsPage() {
           After that, and for renewals, payments for hosting are not refundable, even if you stop using it, turn renewal off or let it end before the period
           is over. If you move to a smaller plan, the price difference for the time left goes to your account credit. We do not refund hosting that we
           suspended or ended because it broke our <a href="/legal/acceptable-use">Acceptable Use Policy</a>.
+        </p>
+      </Section>
+      <Section title="Account credit">
+        <p>
+          You can ask us to refund money you topped up and have not spent. We send it only to the card or bank account that paid the top-up, and only as long
+          as the payment provider still allows a refund of that payment. A payment processing fee shown when you paid is not refunded. Credit you did not pay
+          for yourself, such as a goodwill credit, is not paid out.
         </p>
       </Section>
       <Section title="Payments made in error">
