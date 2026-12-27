@@ -21,7 +21,9 @@ use PaxofiCloud\Application\Contracts\RefundPayoutStore;
  * gateway call, and nothing here ever calls the gateway's refund endpoint
  * again for the same refund. An unknown answer is followed by looking the
  * refund up (by its gateway ID, or by our refund ID in its note), on a
- * bounded schedule that ends in `failed` (`unconfirmed`). Only the fetched
+ * bounded schedule. With no final answer the amount stays held back (PS-2):
+ * Billing hears at day 7, checks go on daily to day 30, and then two members
+ * of staff say whether it was paid (Refunds::settle). Only the fetched
  * refund decides, and only when it names our transaction, amount and
  * currency. Billing hears about every failure.
  */
@@ -29,6 +31,8 @@ final readonly class RefundPayouts
 {
     /** Seconds after submission at which a refund is checked (PY-28). */
     public const array SCHEDULE_SECONDS = [120, 600, 3600, 21_600, 86_400, 259_200, 604_800];
+    /** The schedule (7), then days 8 to 30 (23); the table refuses more. */
+    public const int MAX_CHECKS = 30;
     public const int MAX_SUBMISSIONS_PER_RUN = 5;
     public const int MAX_CHECKS_PER_RUN = 20;
     /** Unknown answers that still mean nothing was sent or created. */
@@ -212,18 +216,46 @@ final readonly class RefundPayouts
             $details['http_status'] = $httpStatus;
         }
         $this->audit->record(AuditEventType::REFUND_FAILED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $payout->accountId, details: $details);
-        $this->notices->tell($outcome, $reason === 'unconfirmed' ? 'payout_unconfirmed' : 'payout_failed', null);
+        $this->notices->tell($outcome, 'payout_failed', null);
     }
 
-    /** PY-28: the next check on the schedule, or `failed` (`unconfirmed`) after the last one. */
+    /**
+     * PY-28, PS-2: the next check on the schedule, then daily to day 30, then
+     * none. The refund stays `submitted`, so its amount is never spendable.
+     */
     private function next(RefundPayout $payout): void
     {
+        $now = $this->clock->now();
         $done = $payout->checks + 1;
-        if ($done >= count(self::SCHEDULE_SECONDS)) {
-            $this->failed($payout, 'unconfirmed');
+        $scheduled = count(self::SCHEDULE_SECONDS);
+        if ($done >= self::MAX_CHECKS) {
+            $outcome = $this->payouts->endChecks($payout->refundId, $now);
+            if ($outcome !== null) {
+                $this->unanswered($payout, AuditEventType::REFUND_CHECKS_ENDED);
+                $this->notices->tell($outcome, 'payout_needs_decision', null);
+            }
 
             return;
         }
-        $this->payouts->reschedule($payout->refundId, $done, $payout->submittedAt->modify('+' . self::SCHEDULE_SECONDS[$done] . ' seconds'));
+        $offset = $done < $scheduled ? self::SCHEDULE_SECONDS[$done] : ($done - $scheduled + 8) * 86_400;
+        // A reopened refund was submitted long ago: never due again at once.
+        $nextAt = max($payout->submittedAt->modify('+' . $offset . ' seconds'), $now->modify('+' . self::SCHEDULE_SECONDS[0] . ' seconds'));
+        $outcome = $this->payouts->reschedule($payout->refundId, $done, $nextAt);
+        if ($outcome !== null && $done === $scheduled) {
+            $this->unanswered($payout, AuditEventType::REFUND_UNANSWERED);
+            $this->notices->tell($outcome, 'payout_unanswered', null);
+        }
+    }
+
+    private function unanswered(RefundPayout $payout, string $type): void
+    {
+        $this->logger->warning('refunds.unanswered', ['refund' => $payout->refundId, 'gateway' => $payout->gateway->value]);
+        $this->audit->record($type, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $payout->accountId, details: [
+            'refund' => $payout->refundId,
+            'payment' => $payout->attemptId,
+            'gateway' => $payout->gateway->value,
+            'amount_minor' => $payout->amount->minorUnits,
+            'currency' => strtolower($payout->amount->currency->value),
+        ]);
     }
 }

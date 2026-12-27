@@ -41,6 +41,7 @@ final readonly class Refunds
     private const int LIST_LIMIT = 100;
     private const array REQUEST_FIELDS = ['amount_minor', 'code', 'destination', 'note', 'payment_reference', 'reason'];
     private const array DECISION_FIELDS = ['code', 'refund_id'];
+    private const array SETTLE_FIELDS = ['code', 'paid', 'refund_id'];
     private const array RECORD_FIELDS = ['code', 'gateway', 'gateway_refund_id', 'note', 'reason'];
 
     /** @param \Closure(string, string, ClientContext): bool $verifyCode staff ID, authenticator or recovery code or passkey token, client (§6.28, §6.29) */
@@ -75,7 +76,9 @@ final readonly class Refunds
             'reasons' => array_map(static fn (RefundReason $r): array => ['code' => $r->value, 'label' => $r->label()], RefundReason::forStaff()),
             'refunds' => array_map(static function (array $row) use ($staffId): array {
                 $row['mine'] = $row['requested_by'] === $staffId;
-                unset($row['requested_by']);
+                // PS-2: they may change their answer, never confirm it.
+                $row['settle_mine'] = $row['settle_by'] === $staffId;
+                unset($row['requested_by'], $row['settle_by']);
 
                 return $row;
             }, $this->refunds->list($filter, self::LIST_LIMIT)),
@@ -261,6 +264,41 @@ final readonly class Refunds
         }
         $this->record(AuditEventType::REFUND_RETRIED, $client, $staffId, $outcome);
         $this->tellStaff($outcome, 'retried', $staffId);
+
+        return $outcome;
+    }
+
+    /**
+     * PS-2: whether a refund the gateway never answered about was paid, as this member saw in the
+     * gateway dashboard. It takes effect when two different members give the same answer.
+     *
+     * @param array<array-key, mixed> $input refund_id, paid and code
+     * @throws RefundRefused
+     */
+    public function settle(string $staffId, ClientContext $client, array $input): RefundOutcome
+    {
+        $this->authorizer->authorize($staffId, Permission::RefundApprove, $client);
+        $this->stepUp($staffId, $client, $input, self::SETTLE_FIELDS);
+        $refundId = $this->refundId($staffId, $client, $input['refund_id']);
+        $paid = $input['paid'];
+        if (!is_bool($paid)) {
+            throw $this->refused($staffId, $client, RefundRefused::INVALID, $refundId);
+        }
+        try {
+            $outcome = $this->refunds->settle($refundId, $paid, $staffId, $this->clock->now());
+        } catch (RefundRefused $e) {
+            throw $this->refused($staffId, $client, $e->reason, $refundId);
+        }
+        $confirmed = $outcome->state !== RefundState::Submitted;
+        $this->audit->record($confirmed ? AuditEventType::REFUND_ANSWER_CONFIRMED : AuditEventType::REFUND_ANSWER_GIVEN, AuditEvent::SUCCESS, $client, accountId: $outcome->accountId, details: [
+            'actor' => $staffId,
+            'refund' => $outcome->refundId,
+            'paid' => $paid,
+            'state' => $outcome->state->value,
+            'amount_minor' => $outcome->amount->minorUnits,
+            'currency' => strtolower($outcome->amount->currency->value),
+        ]);
+        $this->tellStaff($outcome, ($confirmed ? 'confirmed_' : 'said_') . ($paid ? 'paid' : 'not_paid'), $staffId);
 
         return $outcome;
     }

@@ -5,7 +5,7 @@ import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
 import { formatMoney } from '../lib/money';
-import { cancelRefund, decideRefund, fetchAdminRefunds, requestRefund, type AdminRefund, type AdminRefunds, type AdminRefundsResult, type StaffSession } from './adminApi';
+import { cancelRefund, decideRefund, fetchAdminRefunds, requestRefund, settleRefund, type AdminRefund, type AdminRefunds, type AdminRefundsResult, type StaffSession } from './adminApi';
 import { amountToMinor } from './DomainExtensions';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
@@ -39,6 +39,7 @@ export const REFUND_FAILURE_LABELS: Record<string, string> = {
   gateway_failed: 'The gateway reported the refund as failed.',
   gateway_mismatch: 'The gateway’s answer did not match this refund (amount or payment), so it was not treated as paid.',
   unconfirmed: 'The gateway never confirmed the refund. Check the gateway dashboard before retrying: it may have been paid.',
+  staff_not_paid: 'The gateway gave no answer, and two staff members confirmed in its dashboard that the refund was not paid.',
   credential: 'The gateway connection is missing or its key was refused. Nothing was sent.',
   no_transaction: 'The payment has no gateway transaction ID, so there was nothing to refund against.',
 };
@@ -68,6 +69,10 @@ export function refundFailure(result: ApiResult): string {
       return 'This refund has already been decided. Refresh the list.';
     case 'not_retryable':
       return 'Only a failed refund back to the card or bank can be sent again. Refresh the list.';
+    case 'not_settleable':
+      return 'This refund is not waiting for a decision any more. Refresh the list.';
+    case 'own_answer':
+      return 'You already gave this answer, so another staff member must confirm it.';
     case 'tries_exhausted':
       return 'This payout has failed 3 times and cannot be sent again. It stays as the customer’s credit; settle it in the gateway dashboard.';
     case 'not_refundable':
@@ -91,7 +96,7 @@ export function refundFailure(result: ApiResult): string {
   }
 }
 
-type Decision = { refund: AdminRefund; action: 'approve' | 'reject' | 'retry' };
+type Decision = { refund: AdminRefund; action: 'approve' | 'reject' | 'retry' | 'settle' };
 
 /**
  * Staff refunds (THREAT-MODEL-PAYMENTS.md PY-22 to PY-31). Members with
@@ -252,7 +257,9 @@ export function RefundsPage({ session, fetchImpl }: { session: StaffSession; fet
   );
 }
 
-const DECISION_TITLES: Record<Decision['action'], string> = { approve: 'Approve refund', reject: 'Reject refund', retry: 'Send the payout again' };
+const DECISION_TITLES: Record<Decision['action'], string> = { approve: 'Approve refund', reject: 'Reject refund', retry: 'Send the payout again', settle: 'Was this refund paid?' };
+
+const ANSWER_LABELS = { paid: 'It was paid', not_paid: 'It was not paid' } as const;
 
 /** What the refund is for: an order, or a top-up of account credit. */
 const subject = (refund: AdminRefund): string => refund.orderNumber ?? refund.topUpNumber ?? '';
@@ -263,6 +270,7 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
   const canDecide = pending && data.canApprove && !refund.mine;
   const canCancel = pending && (refund.mine || data.canApprove);
   const canRetry = refund.state === 'failed' && refund.destination === 'gateway' && data.canApprove;
+  const canSettle = refund.needsDecision && data.canApprove;
   const label = `${formatMoney({ minor: refund.amountMinor, currency: refund.currency })} on ${subject(refund)}`;
 
   return (
@@ -306,6 +314,22 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
             <br />
             <Badge tone="info">Made in the gateway dashboard</Badge>
           </>
+        )}
+        {refund.needsDecision && (
+          <>
+            <br />
+            <Badge tone="warning">Needs a decision</Badge>
+            <span className="pc-small pc-block">
+              {refund.settleAnswer === null
+                ? 'No answer from the gateway in 30 days. The amount is held back until two staff members say whether it was paid.'
+                : `${refund.settleMine ? 'You' : (refund.settleByName ?? 'A staff member')} said: ${ANSWER_LABELS[refund.settleAnswer].toLowerCase()}. ${refund.settleMine ? 'Another staff member' : 'A different staff member'} must confirm it.`}
+            </span>
+          </>
+        )}
+        {refund.settledByName !== null && (
+          <span className="pc-muted pc-small pc-block">
+            Decided by {refund.settleByName} and {refund.settledByName}
+          </span>
         )}
         {refund.creditOnHold && refund.state === 'approved' && refund.destination === 'gateway' && !refund.outside && (
           <span className="pc-small pc-block">Not sent: the customer’s credit is on hold.</span>
@@ -357,6 +381,11 @@ function RefundRow({ refund, data, onDecide, onCancel }: { refund: AdminRefund; 
           {canRetry && (
             <Button variant="secondary" onClick={() => onDecide('retry')} aria-label={`Send the payout of ${label} again`}>
               Send again
+            </Button>
+          )}
+          {canSettle && (
+            <Button onClick={() => onDecide('settle')} aria-label={`Say whether the refund of ${label} was paid`}>
+              Decide
             </Button>
           )}
         </div>
@@ -543,23 +572,41 @@ function DecisionForm({
 }) {
   const { refund, action } = decision;
   const [code, setCode] = useState('');
+  const [answer, setAnswer] = useState<'paid' | 'not_paid' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const answerId = useId();
   const amount = formatMoney({ minor: refund.amountMinor, currency: refund.currency });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (action === 'settle' && answer === null) {
+      setError('Choose what the gateway dashboard shows.');
+      return;
+    }
     if (!isStepUpCode(code)) {
       setError(STEP_UP_CODE_MISSING);
       return;
     }
     setSaving(true);
     setError(null);
-    const result = await decideRefund(session.csrfToken, action, refund.id, code, fetchImpl);
+    const result =
+      action === 'settle' ? await settleRefund(session.csrfToken, refund.id, answer === 'paid', code, fetchImpl) : await decideRefund(session.csrfToken, action, refund.id, code, fetchImpl);
     setSaving(false);
     setCode('');
     if (result.kind !== 'ok') {
       setError(refundFailure(result));
+      return;
+    }
+    if (action === 'settle') {
+      const state = (result.data as { state?: unknown } | null)?.state;
+      onDone(
+        state === 'completed'
+          ? `The refund of ${amount} on ${subject(refund)} is recorded as paid.`
+          : state === 'failed'
+            ? `The refund of ${amount} on ${subject(refund)} is recorded as not paid, and the amount is the customer’s credit again.`
+            : 'Your answer is saved. Another staff member must check the gateway dashboard and confirm it.',
+      );
       return;
     }
     onDone(
@@ -574,7 +621,7 @@ function DecisionForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label={DECISION_TITLES[action]}>
+    <form className="pc-stack pc-stack--sm" onSubmit={(e) => void submit(e)} aria-label={DECISION_TITLES[action]}>
       <dl className="pc-facts">
         <div>
           <dt>{refund.orderNumber === null ? 'Top-up' : 'Order'}</dt>
@@ -595,10 +642,34 @@ function DecisionForm({
       </dl>
       {action === 'approve' && refund.outside && <p>This refund was already made in the gateway’s dashboard. Approving records it: it {refund.orderNumber === null ? 'takes the money out of the customer’s credit in our books' : 'issues the credit note and updates the ledger'}. Nothing is sent to the gateway and the customer is not emailed.</p>}
       {action === 'approve' && !refund.outside && <p>{refund.orderNumber === null ? 'Approving sends the money back through the gateway.' : 'Approving issues the credit note and, for a card or bank refund, sends the money back through the gateway.'}</p>}
+      {action === 'settle' && (
+        <>
+          <p>
+            The gateway gave no final answer, so the amount is held back. Look up {refund.paymentReference === null ? 'the payment' : <code>{refund.paymentReference}</code>} in the gateway dashboard first. It takes effect when two staff members give the same answer.
+          </p>
+          {refund.settleAnswer !== null && (
+            <Alert tone="info">
+              {refund.settleMine ? 'You' : (refund.settleByName ?? 'A staff member')} said: {ANSWER_LABELS[refund.settleAnswer].toLowerCase()}. {refund.settleMine ? 'You can change your answer, but not confirm it.' : 'A different answer replaces it and needs its own confirmation.'}
+            </Alert>
+          )}
+          <div className="pc-field" role="radiogroup" aria-label="What the gateway dashboard shows">
+            <span className="pc-field__label">What the gateway dashboard shows</span>
+            {(['paid', 'not_paid'] as const).map((value) => (
+              <div key={value} className="pc-check">
+                <input id={`${answerId}-${value}`} type="radio" className="pc-check__input" name={answerId} value={value} checked={answer === value} onChange={() => setAnswer(value)} />
+                <label className="pc-check__label" htmlFor={`${answerId}-${value}`}>
+                  {ANSWER_LABELS[value]}
+                </label>
+              </div>
+            ))}
+            <span className="pc-field__hint">Paid: the refund is booked as completed. Not paid: the amount becomes the customer’s credit again.</span>
+          </div>
+        </>
+      )}
       {action === 'reject' && <p>Rejecting closes the request. Nothing is paid and the amount can be requested again.</p>}
       {action === 'retry' && (
         <>
-          {refund.failureReason === 'unconfirmed' && (
+          {(refund.failureReason === 'unconfirmed' || refund.failureReason === 'staff_not_paid') && (
             <Alert tone="warning">The gateway never confirmed the last payout. Check the gateway dashboard first: if it was paid, do not send it again.</Alert>
           )}
           <p>The same amount{refund.orderNumber === null ? ' goes' : ' and credit note go'} to the gateway again. {MAX_PAYOUT_TRIES_NOTE}</p>
@@ -614,7 +685,7 @@ function DecisionForm({
           Back
         </Button>
         <Button type="submit" variant={action === 'reject' ? 'secondary' : 'primary'} loading={saving}>
-          {action === 'approve' ? 'Approve' : action === 'reject' ? 'Reject' : 'Send again'}
+          {action === 'approve' ? 'Approve' : action === 'reject' ? 'Reject' : action === 'settle' ? 'Save answer' : 'Send again'}
         </Button>
       </div>
     </form>

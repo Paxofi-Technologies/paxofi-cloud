@@ -196,6 +196,39 @@ describe('RefundsPage (PY-22 to PY-31)', () => {
     expect(sentBody(fetchImpl, '/admin-api/v1/refunds/retry')).toEqual({ refund_id: REFUND_ID, code: '654321' });
   });
 
+  it('asks what the gateway dashboard shows for a refund with no answer (PS-2)', async () => {
+    const open = refund({ state: 'submitted', needs_approval: false, needs_decision: true, settle_answer: null });
+    const fetchImpl = api({
+      [LIST]: [
+        { status: 200, body: listing([open]) },
+        { status: 200, body: listing([refund({ ...open, settle_answer: 'not_paid', settle_by_name: 'Bola', settle_mine: true })]) },
+      ],
+      'POST /admin-api/v1/refunds/settle': { status: 200, body: { refund_id: REFUND_ID, state: 'submitted' } },
+    });
+    render(<RefundsPage session={session} fetchImpl={fetchImpl} />);
+
+    expect(await screen.findByText('Needs a decision')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Say whether the refund/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Authenticator code'), '654321');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save answer' }));
+    expect(within(dialog).getByText('Choose what the gateway dashboard shows.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText('It was not paid'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save answer' }));
+
+    expect(await screen.findByText(/Your answer is saved/)).toBeInTheDocument();
+    expect(sentBody(fetchImpl, '/admin-api/v1/refunds/settle')).toEqual({ refund_id: REFUND_ID, paid: false, code: '654321' });
+    expect(await screen.findByText(/You said: it was not paid. Another staff member must confirm it/)).toBeInTheDocument();
+  });
+
+  it('shows who said what, and hides the decision from members who may not approve (PS-2)', async () => {
+    const open = refund({ state: 'submitted', needs_decision: true, settle_answer: 'paid', settle_by_name: 'Bola', settle_mine: false });
+    render(<RefundsPage session={session} fetchImpl={api({ [LIST]: { status: 200, body: listing([open], false) } })} />);
+
+    expect(await screen.findByText(/Bola said: it was paid. A different staff member must confirm it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Say whether the refund/ })).not.toBeInTheDocument();
+  });
+
   it('cancels a pending refund without a code', async () => {
     const fetchImpl = api({
       [LIST]: [

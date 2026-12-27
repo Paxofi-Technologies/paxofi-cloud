@@ -120,6 +120,11 @@ final class RequestStore implements ExternalRefundStore
         return [];
     }
 
+    public function reopenOurs(string $refundId, string $gatewayRefundId, \DateTimeImmutable $now): bool
+    {
+        throw new \LogicException('not used');
+    }
+
     public function record(ExternalRefundCheck $check, GatewayRefund $refund, \DateTimeImmutable $now): string
     {
         return 'same';

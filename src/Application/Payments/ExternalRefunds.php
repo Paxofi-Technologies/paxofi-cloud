@@ -108,7 +108,11 @@ final readonly class ExternalRefunds
                 continue;
             }
             if (in_array($refund->gatewayRefundId, $ourGatewayIds, true) || self::namesOneOf($refund->note, $ourIds)) {
-                continue;
+                if (!$this->paidTwice($refund, $ours)) {
+                    $this->reopen($check, $refund, $ours);
+                    continue;
+                }
+                // PS-2: an earlier try was paid after a later one was booked: more money out, reported like an outside refund.
             }
             if ($refund->amount === null || $refund->amount->currency !== $check->currency || $refund->amount->minorUnits <= 0) {
                 $this->logger->warning('refunds.external_unreadable', ['payment' => $check->attemptId, 'gateway_refund' => $refund->gatewayRefundId]);
@@ -187,6 +191,58 @@ final readonly class ExternalRefunds
             'gateway' => $check->gateway->value,
         ]);
         $this->tellBilling($check, ['kind' => 'unverified']);
+    }
+
+    /**
+     * PS-2: whether this is a second completed payout of a refund already booked under another gateway ID.
+     *
+     * @param list<array{id: string, state: string, amount_minor: int, gateway_refund_id: ?string}> $ours
+     */
+    private function paidTwice(GatewayRefund $refund, array $ours): bool
+    {
+        if ($refund->status !== GatewayRefundStatus::Completed || in_array($refund->gatewayRefundId, array_column($ours, 'gateway_refund_id'), true)) {
+            return false;
+        }
+        foreach ($ours as $our) {
+            if ($our['state'] === 'completed' && $our['gateway_refund_id'] !== null && self::namesOneOf($refund->note, [$our['id']])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * PS-2: one of our refunds recorded as failed is completed at the gateway. It is held back and
+     * checked again at once; the normal check books it.
+     *
+     * @param list<array{id: string, state: string, amount_minor: int, gateway_refund_id: ?string}> $ours
+     */
+    private function reopen(ExternalRefundCheck $check, GatewayRefund $refund, array $ours): void
+    {
+        if ($refund->status !== GatewayRefundStatus::Completed || $refund->amount === null || $refund->amount->currency !== $check->currency) {
+            return;
+        }
+        foreach ($ours as $our) {
+            if ($our['state'] !== 'failed' || $our['amount_minor'] !== $refund->amount->minorUnits
+                || ($our['gateway_refund_id'] !== $refund->gatewayRefundId && !self::namesOneOf($refund->note, [$our['id']]))) {
+                continue;
+            }
+            if ($this->store->reopenOurs($our['id'], $refund->gatewayRefundId, $this->clock->now())) {
+                $this->logger->error('refunds.paid_after_failure', ['refund' => $our['id'], 'gateway' => $check->gateway->value]);
+                $this->audit->record(AuditEventType::REFUND_REOPENED, AuditEvent::SUCCESS, ClientContext::ip('0.0.0.0'), accountId: $check->accountId, details: [
+                    'refund' => $our['id'],
+                    'payment' => $check->attemptId,
+                    'gateway' => $check->gateway->value,
+                    'gateway_refund' => $refund->gatewayRefundId,
+                    'amount_minor' => $refund->amount->minorUnits,
+                    'currency' => strtolower($refund->amount->currency->value),
+                ]);
+                $this->tellBilling($check, ['kind' => 'reopened', 'amount_minor' => (string) $refund->amount->minorUnits, 'currency' => $refund->amount->currency->value]);
+            }
+
+            return;
+        }
     }
 
     /**

@@ -180,6 +180,8 @@ final class AuditEventType
     public const string PAYMENT_SUCCEEDED = 'payment.succeeded';
     public const string PAYMENT_CREDITED = 'payment.credited';
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment.amount_mismatch';
+    /** The gateway gave no answer in the first day (payments PS-1). */
+    public const string PAYMENT_UNANSWERED = 'payment.unanswered';
     public const string PAYMENT_ABANDONED = 'payment.abandoned';
     // Topping up account credit (payments TF-3, TF-5): amounts and fixed codes only.
     public const string PAYMENT_TOPPED_UP = 'payment.topped_up';
@@ -226,6 +228,12 @@ final class AuditEventType
     public const string REFUND_SUBMITTED = 'refund.submitted';
     public const string REFUND_COMPLETED = 'refund.completed';
     public const string REFUND_FAILED = 'refund.failed';
+    // No final answer from the gateway (payments PS-2): held back, then decided by two members of staff.
+    public const string REFUND_UNANSWERED = 'refund.unanswered';
+    public const string REFUND_CHECKS_ENDED = 'refund.checks_ended';
+    public const string REFUND_ANSWER_GIVEN = 'refund.answer_given';
+    public const string REFUND_ANSWER_CONFIRMED = 'refund.answer_confirmed';
+    public const string REFUND_REOPENED = 'refund.reopened';
     // Refunds made outside PaxofiCloud (payments §13, ER-4): the gateway refund ID, amount and status; never a gateway body.
     public const string REFUND_EXTERNAL_DETECTED = 'refund.external_detected';
     public const string REFUND_EXTERNAL_UNVERIFIED = 'refund.external_unverified';

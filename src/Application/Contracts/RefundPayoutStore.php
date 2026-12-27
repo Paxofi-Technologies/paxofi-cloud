@@ -31,7 +31,14 @@ interface RefundPayoutStore
     /** @return list<RefundPayout> submitted refunds whose next check is due */
     public function dueForCheck(\DateTimeImmutable $now, int $limit): array;
 
-    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): void;
+    /** Null when another check was counted first, or the refund is no longer submitted. */
+    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): ?RefundOutcome;
+
+    /**
+     * PS-2: no more scheduled checks; the refund stays `submitted` and waits for two members of staff.
+     * The outcome only the first time, so Billing is told once (a webhook can still bring a check).
+     */
+    public function endChecks(string $refundId, \DateTimeImmutable $now): ?RefundOutcome;
 
     /** PY-29: `submitted` → `completed`, the `refund:<id>` ledger entry and the attempt state, in one transaction. Null when it was no longer submitted. */
     public function complete(string $refundId, \DateTimeImmutable $now): ?RefundOutcome;

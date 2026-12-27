@@ -26,12 +26,16 @@ use PaxofiCloud\Domain\Payments\PaymentAttemptState;
  * answer, including failed (the customer may still retry on the same
  * checkout page), waits for the next check; after the last one the attempt
  * is closed as failed or abandoned. A gateway that cannot answer makes the
- * attempt unknown and it is checked again on the same schedule (bounded).
+ * attempt unknown and it is checked again on the same schedule. Still no
+ * answer at the last check (PS-1): Billing is told, it is asked once a day
+ * for 7 more days, and only then closed, with a second email.
  */
 final readonly class PaymentVerifier
 {
     /** Seconds after the attempt was created at which it is checked (PY-11). */
     public const array SCHEDULE_SECONDS = [120, 600, 3600, 21_600, 86_400];
+    /** PS-1: daily checks after the schedule, only while the gateway has not answered. */
+    public const int EXTRA_DAILY_CHECKS = 7;
     public const int MAX_PER_RUN = 20;
 
     public function __construct(
@@ -146,7 +150,21 @@ final readonly class PaymentVerifier
     {
         $done = $attempt->checks + 1;
         $now = $this->clock->now();
-        if ($done >= count(self::SCHEDULE_SECONDS)) {
+        $scheduled = count(self::SCHEDULE_SECONDS);
+        if ($outcome === null && $done >= $scheduled && $done < $scheduled + self::EXTRA_DAILY_CHECKS) {
+            // PS-1: from now, not from creation, because a webhook may have reopened an old payment.
+            $kept = $this->attempts->rescheduled($attempt->id, $attempt->checks, $now->modify('+1 day'), true, $now);
+            if ($kept && $done === $scheduled) {
+                $this->audit->record(AuditEventType::PAYMENT_UNANSWERED, AuditEvent::FAILURE, ClientContext::ip('0.0.0.0'), accountId: $attempt->accountId, details: [
+                    'payment' => $attempt->id,
+                    'gateway' => $attempt->gateway->value,
+                ]);
+                $this->notices->unanswered($attempt, closed: false);
+            }
+
+            return;
+        }
+        if ($done >= $scheduled) {
             $final = $outcome === PaymentOutcome::Failed ? PaymentAttemptState::Failed : PaymentAttemptState::Abandoned;
             if ($this->attempts->close($attempt->id, $attempt->checks, $final, $now)) {
                 $this->audit->record(
@@ -156,6 +174,9 @@ final readonly class PaymentVerifier
                     accountId: $attempt->accountId,
                     details: ['payment' => $attempt->id, 'gateway' => $attempt->gateway->value, 'reason' => $outcome === null ? 'unverified' : $outcome->value],
                 );
+                if ($outcome === null) {
+                    $this->notices->unanswered($attempt, closed: true);
+                }
             }
 
             return;

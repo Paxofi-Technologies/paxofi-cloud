@@ -189,6 +189,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/refunds/reject' => 'billing.refund.approve',
         'POST /admin-api/v1/refunds/record-external' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/retry' => 'billing.refund.approve',
+        'POST /admin-api/v1/refunds/settle' => 'billing.refund.approve',
         'POST /admin-api/v1/customer-credit/search' => 'billing.refund.issue',
         'POST /admin-api/v1/customer-credit/hold' => 'billing.refund.issue',
         'POST /admin-api/v1/customer-credit/lift' => 'billing.refund.issue',
