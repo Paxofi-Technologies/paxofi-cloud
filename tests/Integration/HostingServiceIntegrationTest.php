@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Provisioning\ProvisioningCustomerNotices;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningNoticeStore;
+use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PDOException;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Checkout\NewOrder;
@@ -70,6 +75,8 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
     private const string BOB = 'c1000000000000000000000000000002';
     private const string SERVER = '55555555555555555555555555555555';
 
+    private Repository $repository;
+    private RecordingOutbox $outbox;
     private MysqlOrderStore $orders;
     private MysqlHostingServiceStore $services;
     private MysqlHostingOpeningStore $openings;
@@ -106,6 +113,8 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
             'full_name' => 'Alice Test', 'address_line1' => '1 Test Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000000',
         ]);
         (new MysqlBillingStore($connection, $repository))->save(self::ALICE, $this->details, Currency::NGN, $this->clock->now());
+        $this->repository = $repository;
+        $this->outbox = new RecordingOutbox();
         $this->orders = new MysqlOrderStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions));
         $this->services = new MysqlHostingServiceStore($connection, $repository, $transactions);
         $this->openings = new MysqlHostingOpeningStore($connection, $repository);
@@ -124,6 +133,22 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         $this->planId = (new MysqlHostingPlanStore($connection, $repository, $transactions, new MysqlCatalogueStore($repository)))->create('starter', $draft, $this->clock->now());
         $this->servers->add(new HostingServer(self::SERVER, 'Web 1', 'web1.hosting.test', ServerState::Open, 200, 80), 'staff', $this->clock->now());
         $this->servers->recordReading(self::SERVER, new ServerReading(0, 10, ['paxofi_starter']), $this->clock->now());
+    }
+
+    /** E-19: the domain email reads the recorded domain and an active owner only. */
+    public function testTheDomainEmailReadsTheRecordedDomainAndItsActiveOwner(): void
+    {
+        $orderId = $this->paid('simulate-verified-shop.com');
+        $store = new MysqlProvisioningNoticeStore($this->repository);
+        self::assertNull($store->domain($orderId, 1));
+        self::assertNull($store->hosting($orderId, 1), 'not active yet');
+        self::pdo()->prepare("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, simulated, registered_at, expires_at)
+            VALUES (?, ?, ?, 1, 'simulate-verified-shop.com', 'domainnameapi', 1, '2026-12-26 10:00:00', '2027-12-26 10:00:00')")->execute([bin2hex(random_bytes(16)), self::ALICE, $orderId]);
+        $details = $store->domain($orderId, 1);
+        self::assertNotNull($details);
+        self::assertSame(['simulate-verified-shop.com', '2027-12-26T10:00:00+00:00', 'alice@example.test', 'Alice'], [$details['domain'], $details['until']->format('c'), $details['owner_email'], $details['owner_name']]);
+        self::pdo()->exec("UPDATE identities SET status = 'suspended'");
+        self::assertNull($store->domain($orderId, 1)['owner_email'] ?? null);
     }
 
     /** A paid order for hosting on a domain held elsewhere, with its jobs created. */
@@ -171,7 +196,7 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
             AuditFixtures::trail(),
             $this->clock,
         );
-        (new ProvisioningWorker($this->jobs, $this->clock, [$handler]))->runOnce();
+        (new ProvisioningWorker($this->jobs, $this->clock, [$handler], customers: new ProvisioningCustomerNotices(new MysqlProvisioningNoticeStore($this->repository), $this->outbox, new RecordingLogger())))->runOnce();
     }
 
     /** @return array{string, ?string} the job's state and code, then the order's status */
@@ -192,6 +217,12 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         self::assertSame([[null, 'creating']], array_map(static fn (array $s): array => [$s['id'], $s['state']], $this->services->listFor(self::ALICE)));
         $this->work();
         self::assertSame(['succeeded', null], $this->job($orderId));
+        // E-19: one email, to the owner.
+        $this->work();
+        self::assertSame(
+            [['to' => 'alice@example.test', 'template' => EmailTemplates::HOSTING_READY, 'parameters' => ['paid_until' => '2027-12-26', 'name' => 'Alice', 'domain' => 'simulate-verified-shop.com', 'plan' => 'Starter']]],
+            array_map(static fn (array $q): array => ['to' => $q['to'], 'template' => $q['template'], 'parameters' => ['paid_until' => substr($q['parameters']['paid_until'] ?? '', 0, 10)] + $q['parameters']], $this->outbox->queued),
+        );
 
         $list = $this->services->listFor(self::ALICE);
         self::assertCount(1, $list);

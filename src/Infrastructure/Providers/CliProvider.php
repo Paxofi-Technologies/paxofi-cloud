@@ -20,6 +20,7 @@ use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
 use PaxofiCloud\Application\Hosting\HostingTokenReminders;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Application\Provisioning\ProvisioningCustomerNotices;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainClaimStore;
@@ -61,6 +62,7 @@ use PaxofiCloud\Infrastructure\Hosting\SimulatedHostingRemovals;
 use PaxofiCloud\Infrastructure\Hosting\SimulatedSiteProbe;
 use PaxofiCloud\Infrastructure\Hosting\SodiumHostingLinks;
 use PaxofiCloud\Infrastructure\Identity\Argon2idPasswordHasher;
+use PaxofiCloud\Infrastructure\Provisioning\MysqlProvisioningNoticeStore;
 use PaxofiCloud\Integration\Dns\Simulated\SimulatedRegistryNameServers;
 use PaxofiCloud\Integration\Hosting\Dns\PublicDnsProofReader;
 use PaxofiCloud\Integration\Hosting\PublicSiteProbe;
@@ -951,6 +953,12 @@ final readonly class CliProvider implements Provider
                         new MysqlVerificationReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
                         Resolve::get($c, EmailOutbox::class),
                         new SystemClock(),
+                        Resolve::get($c, Logger::class),
+                    ),
+                    // E-19: "your domain is registered" and "your hosting is ready".
+                    customers: new ProvisioningCustomerNotices(
+                        new MysqlProvisioningNoticeStore(Resolve::get($c, Repository::class)),
+                        Resolve::get($c, EmailOutbox::class),
                         Resolve::get($c, Logger::class),
                     ),
                     // Section 4.41: a departed domain's zone leaves our DNS servers once the registry no longer

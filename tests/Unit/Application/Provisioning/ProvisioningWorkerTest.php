@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Application\Provisioning;
 
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Contracts\ProvisioningNoticeStore;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
+use PaxofiCloud\Application\Provisioning\ProvisioningCustomerNotices;
 use PaxofiCloud\Application\Provisioning\ProvisioningHandler;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
@@ -108,6 +110,32 @@ final class ProvisioningWorkerTest extends TestCase
         self::assertSame('ref-123', $this->store->jobs['o1-1']['ref']);
         self::assertSame(OrderStatus::Fulfilled, $this->store->orders['o1']['status']);
         self::assertSame(['created', 'claimed', 'succeeded'], array_column($this->store->events, 'event'));
+    }
+
+    /** E-19, M-40: the customer hears once, only about a job that succeeded, even when the email fails. */
+    public function testOnlyASucceededJobTellsTheCustomer(): void
+    {
+        $outcomes = [JobOutcome::retry('rate_limited'), JobOutcome::succeeded('ref-123')];
+        $handler = $this->createStub(ProvisioningHandler::class);
+        $handler->method('kind')->willReturn(JobKind::DomainRegister);
+        $handler->method('run')->willReturnOnConsecutiveCalls(...$outcomes);
+        $reads = 0;
+        $notices = $this->createStub(ProvisioningNoticeStore::class);
+        $notices->method('domain')->willReturnCallback(static function () use (&$reads): never {
+            $reads++;
+            throw new \RuntimeException('database gone');
+        });
+        $logger = new RecordingLogger();
+        $worker = new ProvisioningWorker($this->store, $this->clock, [$handler], static fn (int $min, int $max): int => 0, customers: new ProvisioningCustomerNotices($notices, new RecordingOutbox(), $logger));
+        $this->started();
+        $worker->runOnce();
+        self::assertSame(0, $reads);
+        $this->clock->advance('+1 day');
+        $worker->runOnce();
+        $worker->runOnce();
+        self::assertSame(1, $reads);
+        self::assertSame(JobState::Succeeded, $this->store->jobs['o1-1']['state']);
+        self::assertSame(['provisioning.customer_notice_failed'], array_column($logger->records, 'message'));
     }
 
     public function testTransientErrorsRetryWithBackoffAndFailAfterTheLastAttempt(): void

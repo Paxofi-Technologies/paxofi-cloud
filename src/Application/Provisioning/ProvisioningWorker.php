@@ -58,6 +58,7 @@ final readonly class ProvisioningWorker
      * @param DomainContactWorker|null $contacts registrant contact changes (PV-325)
      * @param DnsZoneCleanup|null $zoneCleanup removes the zones of domains that have left us and flags records naming unused PaxofiCloud hosts (PV-348 to PV-352)
      * @param RegistrantVerificationReminders|null $verification day 1 and day 7 reminders to confirm the registrant email, at most every 15 minutes (PV-330)
+     * @param ProvisioningCustomerNotices|null $customers emails the owner once a domain is registered or hosting is ready (E-19)
      */
     public function __construct(
         private ProvisioningJobStore $jobs,
@@ -78,6 +79,7 @@ final readonly class ProvisioningWorker
         private ?RegistrantVerificationReminders $verification = null,
         private ?DomainContactWorker $contacts = null,
         private ?DnsZoneCleanup $zoneCleanup = null,
+        private ?ProvisioningCustomerNotices $customers = null,
     ) {
         $byKind = [];
         foreach ($handlers as $handler) {
@@ -181,6 +183,10 @@ final readonly class ProvisioningWorker
         // PV-41: only once the write has committed; a worker that lost its lease wrote nothing and says nothing.
         if ($written && $state === JobState::NeedsStaff) {
             $this->alerts?->jobNeedsStaff($job->orderId, $job->kind, $outcome->code ?? 'needs_staff', $uncertain);
+        }
+        // E-19: likewise; it never throws.
+        if ($written && $state === JobState::Succeeded) {
+            $this->customers?->succeeded($job);
         }
     }
 

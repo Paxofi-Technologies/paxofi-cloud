@@ -136,6 +136,9 @@ final readonly class PaymentVerifier
                 'currency' => strtolower($paid->currency->value),
             ],
         );
+        if ($result === 'applied') {
+            $this->notices->received($attempt);
+        }
         if ($result === 'topped_up') {
             $this->notices->toppedUp($attempt);
         }

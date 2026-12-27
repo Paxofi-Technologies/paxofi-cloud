@@ -214,7 +214,7 @@ final class EmailTemplatesTest extends TestCase
 
         self::assertStringNotContainsString('evil.example', $message->textBody . $message->htmlBody, 'T-53');
         self::assertSame(4, substr_count($message->textBody, ': Unknown'));
-        self::assertSame(1, preg_match_all('/href="/', $message->htmlBody), 'one link only: the Security page');
+        self::assertSame(1, preg_match_all('/href="https?:/', $message->htmlBody), 'one link only: the Security page');
     }
 
     public function testSecurityChangeAndAttemptsAlerts(): void
@@ -340,7 +340,7 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('Done from: Chrome 146 on Windows (desktop)', $forced->textBody);
         self::assertStringContainsString('Time: 24 Oct 2026, 16:00 WAT', $forced->textBody);
         self::assertStringContainsString('href="https://admin.paxofi.com/account"', $forced->htmlBody);
-        self::assertStringNotContainsString('cloud.paxofi.com', $forced->htmlBody, 'staff mail never links to the customer site');
+        self::assertStringNotContainsString('href="https://cloud.paxofi.com', $forced->htmlBody, 'staff mail never links to the customer site');
 
         $own = $templates->render(new EmailAddress('bob@example.ng'), EmailTemplates::STAFF_SECURITY_CHANGE, ['change' => 'other_sessions_revoked', 'device' => '<b>x</b>'] + $parameters, 'k8');
         self::assertStringContainsString('All other devices were signed out of your admin account.', $own->textBody);
@@ -371,7 +371,7 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('IP address: 102.89.1.2', $message->textBody);
         self::assertStringContainsString('Time: 19 Oct 2026, 09:30 WAT', $message->textBody);
         self::assertStringContainsString('Only type this code on admin.paxofi.com', $message->textBody);
-        self::assertStringNotContainsString('href=', $message->htmlBody);
+        self::assertStringNotContainsString('href="http', $message->htmlBody);
 
         $this->expectException(\InvalidArgumentException::class);
         $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::STAFF_SIGN_IN_CODE, ['name' => 'Ada', 'code' => '12345<'], 'k5');
@@ -787,6 +787,67 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringNotContainsString('processing fee', $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::CREDIT_ADDED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $parameters, 'k2')->textBody);
     }
 
+    /** E-19, M-39. */
+    public function testGoodNewsEmailsSayWhatHappenedAndLinkToOurPages(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com');
+        $to = new EmailAddress('ada@example.ng');
+        $receipt = [
+            'name' => 'Ada', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE, 'gateway' => 'paystack', 'invoice_minor' => '1000000', 'fee_minor' => '25381',
+            'paid_minor' => '1025381', 'paid_currency' => 'NGN',
+        ];
+        $domain = ['name' => '<b>Ada</b>', 'domain' => 'shop.ng', 'expires_at' => '2027-12-27T23:30:00Z'];
+        $hosting = ['name' => 'Ada', 'domain' => 'shop.ng', 'plan' => 'Cloud Start', 'paid_until' => '2027-12-27T10:00:00Z'];
+        $expected = [
+            [EmailTemplates::PAYMENT_RECEIVED, $receipt, 'Payment received for invoice PXC-2026-000042', ['Invoice total: NGN 10,000.00', 'Payment processing fee: NGN 253.81', 'Paid with Paystack: NGN 10,253.81', 'https://cloud.paxofi.com/billing']],
+            [EmailTemplates::DOMAIN_REGISTERED, $domain, 'Your domain shop.ng is registered', ['Registered until: 28 Dec 2027', 'https://cloud.paxofi.com/my-domains']],
+            [EmailTemplates::HOSTING_READY, $hosting, 'Your hosting for shop.ng is ready', ['Plan: Cloud Start', 'Paid until: 27 Dec 2027', 'we never email one', 'https://cloud.paxofi.com/my-hosting']],
+        ];
+        $missing = [];
+        foreach ($expected as [$template, $parameters, $subject, $parts]) {
+            $message = $templates->render($to, $template, $parameters, 'k-' . $template);
+            self::assertSame($subject, $message->subject);
+            self::assertStringNotContainsString('<b>Ada', $message->htmlBody);
+            foreach ($parts as $part) {
+                if (!str_contains($message->textBody, $part)) {
+                    $missing[] = $part;
+                }
+            }
+        }
+        self::assertSame([], $missing);
+        self::assertStringNotContainsString('processing fee', $templates->render($to, EmailTemplates::PAYMENT_RECEIVED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $receipt, 'k')->textBody);
+
+        $refused = 0;
+        foreach ([[EmailTemplates::PAYMENT_RECEIVED, ['invoice' => 'x'] + $receipt], [EmailTemplates::DOMAIN_REGISTERED, ['domain' => 'not a domain'] + $domain], [EmailTemplates::DOMAIN_REGISTERED, ['expires_at' => ''] + $domain], [EmailTemplates::HOSTING_READY, ['plan' => '<b>x</b>'] + $hosting]] as [$template, $parameters]) {
+            try {
+                $templates->render($to, $template, $parameters, 'k');
+            } catch (\InvalidArgumentException) {
+                $refused++;
+            }
+        }
+        self::assertSame(4, $refused);
+    }
+
+    /** E-20, M-41: the logo is the only picture, the same for everyone; the contact details are in both versions. */
+    public function testEveryEmailHasTheBrandLookAndTheContactDetails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $token = str_repeat('T', 43);
+        $pictures = [];
+        foreach ([[EmailTemplates::VERIFY_EMAIL, 'ada@example.ng'], [EmailTemplates::PASSWORD_RESET, 'bola@example.ng'], [EmailTemplates::STAFF_INVITATION, 'staff@paxofi.com']] as [$template, $to]) {
+            $message = $templates->render(new EmailAddress($to), $template, ['name' => 'Ada', 'token' => $token], 'k');
+            preg_match_all('/<img [^>]*src="([^"]*)"|url\(|<link|<script/i', $message->htmlBody, $found);
+            $pictures[] = $found[1];
+            $missing = array_filter(
+                ['support@paxofi.com', 'billing@paxofi.com', 'hello-cloud@paxofi.com', '+234 916 243 2664', 'Paxofi Technologies LTD', '33, Oyebamiji Street, Oke Aro, Ogun State, Nigeria'],
+                static fn (string $part): bool => !str_contains($message->htmlBody, $part) || !str_contains($message->textBody, $part),
+            );
+            self::assertSame([], $missing);
+        }
+        self::assertSame(array_fill(0, 3, ['https://cloud.paxofi.com/email/logo-mark.png']), $pictures);
+        self::assertFileExists(dirname(__DIR__, 4) . '/frontend/public/email/logo-mark.png');
+    }
+
     /** Payments PT-90, PT-92: the staff and customer emails about a top-up name the top-up, not an invoice. */
     public function testTopUpProblemsAreNamedAsTopUps(): void
     {
@@ -849,7 +910,7 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('A Flutterwave payment did not match', $message->textBody);
         self::assertStringContainsString('NGN 0.05', $message->textBody);
         self::assertStringContainsString('https://admin.paxofi.com/audit-log', $message->textBody);
-        self::assertStringNotContainsString('cloud.paxofi.com', $message->htmlBody);
+        self::assertStringNotContainsString('href="https://cloud.paxofi.com', $message->htmlBody);
     }
 
     /** Payments PS-1, PS-2: we say that we do not know, never an amount received. */
