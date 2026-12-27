@@ -10,6 +10,9 @@ use Paxofi\Core\Contracts\HttpResponse;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Audit\AuditTrail;
+use PaxofiCloud\Application\Contracts\EmailOutbox;
+use PaxofiCloud\Application\Email\EmailAddress;
+use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Cli\AuditVerifyCommand;
 use PaxofiCloud\Cli\Console;
@@ -19,6 +22,7 @@ use PaxofiCloud\Http\RequestFactory;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Infrastructure\Audit\MysqlAuditChain;
 use PaxofiCloud\Infrastructure\Container\Resolve;
+use PaxofiCloud\Infrastructure\Email\MysqlEmailRetention;
 use PaxofiCloud\Infrastructure\Email\OutboxSealer;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
@@ -202,6 +206,104 @@ final class AuditIntegrationTest extends IntegrationTestCase
         self::assertSame($email, $alert['to']);
         self::assertSame(['name' => 'Ada Okafor', 'device' => 'Safari 17 on iOS 17.6 (mobile)', 'location' => 'Ikeja, Lagos, Nigeria', 'ip' => $this->ip], array_diff_key($alert['parameters'], ['time' => 1]));
         self::assertSame([hash('sha256', $device)], self::query('SELECT device_hash FROM identity_devices')->fetchAll(\PDO::FETCH_COLUMN), 'T-55: only the hash');
+    }
+
+    /** THREAT-MODEL-NOTIFICATIONS.md NB-1, NB-4, NB-5 (N-1, N-2): written with the email, and only ever the session's own. */
+    public function testTheBellShowsAndMarksOnlyTheSessionsOwnNotices(): void
+    {
+        self::assertSame(401, $this->get('/api/v1/notifications', '')->status());
+        $ada = $this->activeCustomer();
+        $adaSid = $this->sessionFrom($this->signIn($ada, self::PASSWORD));
+        $bola = $this->activeCustomer();
+        $bolaSid = $this->sessionFrom($this->signIn($bola, self::PASSWORD));
+        $this->signIn($ada, self::PASSWORD);
+
+        $adas = $this->notices($adaSid);
+        self::assertSame([2, 2], [$adas['unread'], count($adas['notifications'])], 'the verification email made none');
+        self::assertSame(['area', 'created_at', 'id', 'read', 'title'], self::sortedKeys($adas['notifications'][0]));
+        self::assertSame(['security', 'New device signed in to your PaxofiCloud account', false], [$adas['notifications'][0]['area'], $adas['notifications'][0]['title'], $adas['notifications'][0]['read']]);
+        $bolas = $this->notices($bolaSid);
+        self::assertSame(1, $bolas['unread']);
+
+        $adaCsrf = $this->csrf($adaSid);
+        $newest = ['id' => $adas['notifications'][0]['id']];
+        $oldest = ['id' => $adas['notifications'][1]['id']];
+        self::assertSame(403, $this->mark($adaSid, 'wrong', $newest)->status());
+        self::assertSame(404, $this->mark($adaSid, $adaCsrf, ['id' => $bolas['notifications'][0]['id'], 'older' => true])->status(), "another person's notice answers like an unknown one");
+        self::assertSame(400, $this->mark($adaSid, $adaCsrf, $newest + ['identity_id' => 'x'])->status());
+        self::assertSame([2, 1], [$this->notices($adaSid)['unread'], $this->notices($bolaSid)['unread']]);
+
+        self::assertSame(1, self::json($this->mark($adaSid, $adaCsrf, $oldest + ['older' => true]))['unread'], 'what came later stays unread');
+        self::assertSame(0, self::json($this->mark($adaSid, $adaCsrf, $newest))['unread']);
+        self::assertSame(1, $this->notices($bolaSid)['unread']);
+
+        // NB-8: past 90 days a notice is neither shown nor counted, and the daily job deletes it.
+        self::pdo()->exec("UPDATE customer_notices SET created_at = '2020-01-01 00:00:00', read_at = NULL");
+        self::assertSame(['notifications' => [], 'unread' => 0], self::json($this->get('/api/v1/notifications', $adaSid)));
+        $container = AppFactory::create(self::basePath())->container();
+        $retention = new MysqlEmailRetention(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class));
+        self::assertSame(3, $retention->deleteNoticesBefore(new \DateTimeImmutable('-90 days'))->rows);
+        self::assertSame(0, $retention->deleteNoticesBefore(new \DateTimeImmutable('-90 days'))->rows);
+    }
+
+    /** NB-1, NB-4: rolled back with its action; an identity that is not active gets none. */
+    public function testANoticeGoesWithItsTransactionAndOnlyToAnActiveIdentity(): void
+    {
+        $email = $this->activeCustomer();
+        $container = AppFactory::create(self::basePath())->container();
+        $outbox = Resolve::get($container, EmailOutbox::class);
+        $connection = Resolve::get($container, Connection::class);
+        $send = static fn (): string => $outbox->enqueue(new EmailAddress($email), EmailTemplates::DOMAIN_TRANSFER_CODE, ['name' => 'Ada', 'domain' => 'shop.ng', 'code' => 'Secret-Code-1!', 'valid_until' => '']);
+        $count = static fn (): int => (int) self::query('SELECT COUNT(*) FROM customer_notices')->fetchColumn();
+
+        $connection->beginTransaction();
+        $send();
+        $connection->rollBack();
+        self::assertSame(0, $count());
+
+        $send();
+        self::assertSame(['The transfer code for shop.ng'], self::query('SELECT title FROM customer_notices')->fetchAll(\PDO::FETCH_COLUMN));
+
+        self::pdo()->exec("UPDATE identities SET status = 'suspended'");
+        $send();
+        self::assertSame(1, $count());
+        self::assertSame(2, (int) self::query("SELECT COUNT(*) FROM email_outbox WHERE template = 'domain-transfer-code'")->fetchColumn(), 'the email goes either way');
+    }
+
+    /** @return array{notifications: list<array<string, mixed>>, unread: int} */
+    private function notices(string $sid): array
+    {
+        /** @var array{notifications: list<array<string, mixed>>, unread: int} $data */
+        $data = self::json($this->get('/api/v1/notifications', $sid));
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function mark(string $sid, string $csrf, array $body): HttpResponse
+    {
+        return $this->send('POST', '/api/v1/notifications/read', $body, ['HTTP_COOKIE' => SessionCookie::NAME . '=' . $sid, 'HTTP_X_CSRF_TOKEN' => $csrf]);
+    }
+
+    private function csrf(string $sid): string
+    {
+        $token = self::json($this->get('/api/v1/auth/session', $sid))['csrf_token'] ?? null;
+        self::assertIsString($token);
+
+        return $token;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return list<string>
+     */
+    private static function sortedKeys(array $row): array
+    {
+        $keys = array_keys($row);
+        sort($keys);
+
+        return $keys;
     }
 
     /** @return list<mixed> alert templates queued, oldest first */

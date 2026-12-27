@@ -52,6 +52,7 @@ final readonly class EmailRetention
 
         $sent = 0;
         $dead = 0;
+        $notices = 0;
         $events = 0;
         $batches = 0;
         $complete = true;
@@ -60,6 +61,7 @@ final readonly class EmailRetention
             foreach ([
                 'sent' => fn (): RetentionBatch => $this->store->deleteSentBefore($sentCutoff),
                 'dead' => fn (): RetentionBatch => $this->store->deleteDeadBefore($deadCutoff),
+                'notices' => fn (): RetentionBatch => $this->store->deleteNoticesBefore($sentCutoff),
             ] as $kind => $next) {
                 do {
                     if ($batches >= self::MAX_BATCHES) {
@@ -72,6 +74,8 @@ final readonly class EmailRetention
                     $events += $batch->events;
                     if ($kind === 'sent') {
                         $sent += $batch->rows;
+                    } elseif ($kind === 'notices') {
+                        $notices += $batch->rows;
                     } else {
                         $dead += $batch->rows;
                     }
@@ -88,12 +92,13 @@ final readonly class EmailRetention
             'sent' => $sent,
             'dead' => $dead,
             'events' => $events,
+            'notices' => $notices,
             'complete' => $complete,
             'sent_days' => self::SENT_DAYS,
             'dead_days' => self::DEAD_DAYS,
         ];
         $this->logger->info('email.retention', $details + ['batches' => $batches]);
-        if ($run->deleted() > 0) {
+        if ($run->deleted() + $notices > 0) {
             $this->audit->record(
                 AuditEventType::EMAIL_RETENTION_PURGED,
                 $failed ? AuditEvent::FAILURE : AuditEvent::SUCCESS,

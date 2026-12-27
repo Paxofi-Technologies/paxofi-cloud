@@ -158,6 +158,7 @@ abstract class IntegrationTestCase extends TestCase
         $pdo->exec('DROP TABLE IF EXISTS email_verification_tokens');
         $pdo->exec('DROP TABLE IF EXISTS account_members');
         $pdo->exec('DROP TABLE IF EXISTS hosting_domain_proofs');
+        $pdo->exec('DROP TABLE IF EXISTS customer_notices');
         $pdo->exec('DROP TABLE IF EXISTS accounts');
         $pdo->exec('DROP TABLE IF EXISTS identities');
         $pdo->exec('DROP TABLE IF EXISTS example_accounts');

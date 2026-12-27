@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, AppShell, Button, CartButton, type NavItem } from './components';
+import { Alert, AppShell, Button, CartButton, NotificationBell, type NavItem } from './components';
 import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon } from './components/icons';
 import { BillingScreen } from './screens/BillingScreen';
 import { CheckoutScreen } from './screens/CheckoutScreen';
@@ -8,6 +8,7 @@ import { DomainSearchScreen } from './screens/DomainSearchScreen';
 import { HostingScreen } from './screens/HostingScreen';
 import { MyDomainsScreen } from './screens/MyDomainsScreen';
 import { MyHostingScreen } from './screens/MyHostingScreen';
+import { NotificationsScreen } from './screens/NotificationsScreen';
 import { PaymentReturnScreen } from './screens/PaymentReturnScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
@@ -21,6 +22,7 @@ import { PricesPage } from './site/PricesPage';
 import { PublicSearchPage } from './site/PublicSearchPage';
 import { AcceptableUsePage, CookiesPage, PrivacyPage, RefundsPage, TermsPage } from './site/legal/LegalTexts';
 import { fetchMfaStatus } from './lib/mfa';
+import { useNotices, type Notice, type NoticeArea } from './lib/notifications';
 import { paymentIdForPath } from './lib/payments';
 import { can, fetchSession, signOut, type SessionState } from './lib/session';
 
@@ -36,7 +38,10 @@ const NAV: readonly NavItem[] = [
   { id: 'security', label: 'Security', icon: <ShieldIcon />, section: 'Account' },
 ];
 
-type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security';
+type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security' | 'notifications';
+
+/** Where a notice leads (THREAT-MODEL-NOTIFICATIONS.md NB-7). */
+const NOTICE_SCREENS: Readonly<Record<NoticeArea, Screen>> = { billing: 'billing', domains: 'my-domains', hosting: 'my-hosting', security: 'security' };
 
 /** Each portal page has its own address, so refresh, links in emails and back/forward land on it. */
 const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
@@ -48,6 +53,7 @@ const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
   checkout: '/checkout',
   billing: '/billing',
   security: '/security',
+  notifications: '/notifications',
 };
 
 export function screenForPath(path: string): Screen | null {
@@ -129,6 +135,8 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   const [mfaEnabled, setMfaEnabled] = useState<boolean | null>(null);
   // Bumped whenever a page changes the cart, so the top-bar count and other pages refresh.
   const [cartVersion, setCartVersion] = useState(0);
+  const signedIn = state !== 'loading' && state.kind === 'signed_in';
+  const notices = useNotices(signedIn, screen, signedIn ? state.session.csrfToken : '', fetchImpl);
 
   // Unknown addresses show the dashboard under its own address; back/forward follow the address bar.
   useEffect(() => {
@@ -205,6 +213,13 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     if (window.location.pathname !== SCREEN_PATHS[next]) window.history.pushState(null, '', SCREEN_PATHS[next]);
   }
 
+  function openNotice(notice: Notice) {
+    if (!notice.read) notices.read(notice.id);
+    const target = NOTICE_SCREENS[notice.area];
+    if ((target === 'billing' && !canSeeBilling) || (target === 'my-hosting' && !canSeeHosting)) return;
+    go(target);
+  }
+
   async function handleSignOut() {
     setSigningOut(true);
     const result = await signOut(session.csrfToken, fetchImpl);
@@ -222,21 +237,25 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
       userEmail={session.email}
       securityPage="security"
       topbarActions={
-        canOrder && (
-        <CartButton
-          csrfToken={session.csrfToken}
-          fetchImpl={fetchImpl}
-          version={cartVersion}
-          onChange={() => setCartVersion((v) => v + 1)}
-          onCheckout={() => go('checkout')}
-          onFindDomains={() => go('domains')}
-        />
-        )
+        <>
+          <NotificationBell state={notices} onOpen={openNotice} onSeeAll={() => go('notifications')} />
+          {canOrder && (
+            <CartButton
+              csrfToken={session.csrfToken}
+              fetchImpl={fetchImpl}
+              version={cartVersion}
+              onChange={() => setCartVersion((v) => v + 1)}
+              onCheckout={() => go('checkout')}
+              onFindDomains={() => go('domains')}
+            />
+          )}
+        </>
       }
       onSignOut={() => {
         if (!signingOut) void handleSignOut();
       }}
     >
+      {shown === 'notifications' && <NotificationsScreen state={notices} onOpen={openNotice} />}
       {shown === 'dashboard' && (
         <DashboardScreen
           fullName={session.fullName}

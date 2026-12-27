@@ -27,7 +27,7 @@ notice comes from an email that is sent as well.
 
 | ID | STRIDE | Threat | Controls | Test |
 |---|---|---|---|---|
-| N-1 | I | A customer reads another customer's notices | NB-4, NB-5 | `CustomerNoticesIntegrationTest`: two identities, each sees and marks only their own |
+| N-1 | I | A customer reads another customer's notices | NB-4, NB-5 | `AuditIntegrationTest` (sign-in through the real web tier): two identities, each sees and marks only their own |
 | N-2 | I | A one-time link or code can be read from the list or the table | NB-2, NB-3 | `CustomerNoticesTest`: every template with a token or code makes none, or a title without it |
 | N-3 | S | A notice carries a phishing link or script | NB-3, NB-7 | Titles come from our templates with checked values; `NotificationBell.test.tsx` shows markup as text |
 | N-4 | R | An intruder marks a security notice as read to hide it | The email is sent too; the activity list and audit trail are not changed by reading | Marking changes `read_at` only; runtime grant |

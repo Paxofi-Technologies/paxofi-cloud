@@ -23,6 +23,7 @@ use PaxofiCloud\Http\Controllers\HostingOrderController;
 use PaxofiCloud\Http\Controllers\HostingPlanChangeController;
 use PaxofiCloud\Http\Controllers\CheckoutController;
 use PaxofiCloud\Http\Controllers\DocumentsController;
+use PaxofiCloud\Http\Controllers\NotificationsController;
 use PaxofiCloud\Http\Controllers\OrdersController;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\Controllers\DomainTransfersController;
@@ -146,6 +147,9 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/account/mfa/recovery-codes', static fn (HttpRequest $r): HttpResponse => $mfa()->recoveryCodes($r));
             $router->post('/api/v1/account/mfa/disable', static fn (HttpRequest $r): HttpResponse => $mfa()->disable($r));
             $router->controller('GET', '/api/v1/account/activity', AccountActivityController::class, $dispatcher);
+            $notifications = static fn (): NotificationsController => Resolve::get($c, NotificationsController::class);
+            $router->get('/api/v1/notifications', static fn (HttpRequest $r): HttpResponse => $notifications()->list($r));
+            $router->post('/api/v1/notifications/read', static fn (HttpRequest $r): HttpResponse => $notifications()->read($r));
             $accountSessions = static fn (): AccountSessionsController => Resolve::get($c, AccountSessionsController::class);
             $router->get('/api/v1/account/sessions', static fn (HttpRequest $r): HttpResponse => $accountSessions()->list($r));
             $router->post('/api/v1/account/sessions/revoke', static fn (HttpRequest $r): HttpResponse => $accountSessions()->revoke($r));

@@ -85,3 +85,6 @@ export const ScreenIcon = () => (
 export const SignOutIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
 );
+export const BellIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 8h-17c0-1 2.5-2 2.5-8M10 20.5a2.2 2.2 0 0 0 4 0" /></svg>
+);

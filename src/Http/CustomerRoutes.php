@@ -47,6 +47,8 @@ final class CustomerRoutes
         'POST /api/v1/account/mfa/recovery-codes' => self::PERSONAL,
         'POST /api/v1/account/mfa/disable' => self::PERSONAL,
         'GET /api/v1/account/activity' => self::PERSONAL,
+        'GET /api/v1/notifications' => self::PERSONAL,
+        'POST /api/v1/notifications/read' => self::PERSONAL,
         'GET /api/v1/account/sessions' => self::PERSONAL,
         'POST /api/v1/account/sessions/revoke' => self::PERSONAL,
         'POST /api/v1/account/sessions/revoke-others' => self::PERSONAL,

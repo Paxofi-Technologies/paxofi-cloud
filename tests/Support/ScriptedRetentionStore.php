@@ -33,6 +33,11 @@ final class ScriptedRetentionStore implements EmailRetentionStore
         return array_shift($this->sent) ?? new RetentionBatch(0, 0);
     }
 
+    public function deleteNoticesBefore(\DateTimeImmutable $cutoff): RetentionBatch
+    {
+        return new RetentionBatch(0, 0);
+    }
+
     public function deleteDeadBefore(\DateTimeImmutable $cutoff): RetentionBatch
     {
         $this->deadCutoffs[] = $cutoff;
