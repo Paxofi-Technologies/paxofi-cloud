@@ -128,11 +128,11 @@ export function CheckoutScreen({ csrfToken, fetchImpl, onBack, onBilling, onCart
           <h1>Order placed</h1>
         </div>
         <Alert tone="success" title={`Order ${placed.orderNumber}`}>
-          Invoice {placed.invoiceNumber} is waiting for payment. Online payment opens soon: nothing is charged, and no domain is registered or hosting set up, until you pay. The
-          price is held for 72 hours.
+          Invoice {placed.invoiceNumber} is waiting for payment. Pay it on the Billing page and we start on your order: nothing is charged, and no domain is registered or hosting set
+          up, until you pay. The price is held for 72 hours.
         </Alert>
         <div className="pc-row">
-          <Button onClick={onBilling}>View your orders</Button>
+          <Button onClick={onBilling}>Go to Billing to pay</Button>
           <Button variant="secondary" onClick={onBack}>
             Find more domains
           </Button>
