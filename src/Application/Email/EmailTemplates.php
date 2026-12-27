@@ -64,6 +64,10 @@ final readonly class EmailTemplates
     public const string PAYMENT_AMOUNT_MISMATCH = 'payment-amount-mismatch';
     public const string BILLING_PAYMENT_REVIEW = 'billing-payment-review';
     public const string CREDIT_ADDED = 'credit-added';
+    /** E-19: good news for the account owner. */
+    public const string PAYMENT_RECEIVED = 'payment-received';
+    public const string DOMAIN_REGISTERED = 'domain-registered';
+    public const string HOSTING_READY = 'hosting-ready';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
@@ -219,6 +223,14 @@ final readonly class EmailTemplates
 
     private const string DISPLAY_TIMEZONE = 'Africa/Lagos';
 
+    /** E-20: how to reach the company, at the foot of every email (CEO, 27 Dec 2026). */
+    private const string SUPPORT_EMAIL = 'support@paxofi.com';
+    private const string BILLING_EMAIL = 'billing@paxofi.com';
+    private const string GENERAL_EMAIL = 'hello-cloud@paxofi.com';
+    private const string PHONE = '+234 916 243 2664';
+    private const string COMPANY = 'PaxofiCloud, a service of Paxofi Technologies LTD';
+    private const string ADDRESS = '33, Oyebamiji Street, Oke Aro, Ogun State, Nigeria';
+
     private string $appUrl;
 
     /** Staff invitations link to the admin origin (§6.17); null when the admin console is not configured. */
@@ -233,7 +245,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -241,7 +253,7 @@ final readonly class EmailTemplates
     {
         $name = self::firstName($parameters['name'] ?? '');
 
-        return match ($template) {
+        return self::signed(match ($template) {
             self::VERIFY_EMAIL => $this->verifyEmail($to, $name, self::token($parameters), $idempotencyKey),
             self::ACCOUNT_EXISTS => $this->accountExists($to, $name, $idempotencyKey),
             self::PASSWORD_RESET => $this->passwordReset($to, $name, self::token($parameters), $idempotencyKey),
@@ -283,6 +295,9 @@ final readonly class EmailTemplates
             self::PAYMENT_AMOUNT_MISMATCH => $this->paymentAmountMismatch($to, $name, $parameters, $idempotencyKey),
             self::BILLING_PAYMENT_REVIEW => $this->billingPaymentReview($to, $name, $parameters, $idempotencyKey),
             self::CREDIT_ADDED => $this->creditAdded($to, $name, $parameters, $idempotencyKey),
+            self::PAYMENT_RECEIVED => $this->paymentReceived($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_REGISTERED => $this->domainRegistered($to, $name, $parameters, $idempotencyKey),
+            self::HOSTING_READY => $this->hostingReady($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
@@ -291,7 +306,7 @@ final readonly class EmailTemplates
             self::ORDER_CANCELLED_BY_STAFF => $this->orderCancelledByStaff($to, $name, $parameters, $idempotencyKey),
             self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE => $this->securityAlert($to, $template, $name, $parameters, $idempotencyKey),
             default => throw new \InvalidArgumentException(sprintf('Unknown email template "%s".', $template)),
-        };
+        });
     }
 
     private function verifyEmail(EmailAddress $to, string $name, string $token, string $key): EmailMessage
@@ -1581,6 +1596,79 @@ final readonly class EmailTemplates
     }
 
     /**
+     * E-19: a gateway payment settled an invoice in full.
+     *
+     * @param array<string, string> $parameters invoice, reference, gateway, invoice_minor, fee_minor, paid_minor, paid_currency
+     */
+    private function paymentReceived(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $currency = $parameters['paid_currency'] ?? '';
+        $invoice = self::invoiceNumber($parameters['invoice'] ?? '');
+        $paid = self::money($parameters['paid_minor'] ?? '', $currency);
+        $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
+        $rows = ['Invoice' => $invoice];
+        if (($parameters['fee_minor'] ?? '') !== '0') {
+            $rows += ['Invoice total' => self::money($parameters['invoice_minor'] ?? '', $currency), 'Payment processing fee' => self::money($parameters['fee_minor'] ?? '', $currency)];
+        }
+        $rows += ['Paid with ' . $gateway => $paid, 'Payment reference' => self::paymentReference($parameters['reference'] ?? '')];
+
+        return $this->goodNews($to, $name, self::PAYMENT_RECEIVED, $key, "Payment received for invoice {$invoice}", "Thank you. We received your payment of {$paid}, and invoice {$invoice} is paid in full.", $rows, '/billing', 'View billing', 'You can see and print the invoice on the Billing page.', 'Payment received');
+    }
+
+    /**
+     * E-19: a domain the customer ordered is registered.
+     *
+     * @param array<string, string> $parameters domain, expires_at
+     */
+    private function domainRegistered(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        if (!DomainNames::isValid($domain)) {
+            throw new \InvalidArgumentException('Unreadable domain email.');
+        }
+        $until = self::dayOf($parameters['expires_at'] ?? '');
+
+        return $this->goodNews($to, $name, self::DOMAIN_REGISTERED, $key, "Your domain {$domain} is registered", "Good news: {$domain} is registered and in your {$this->productName} account.", ['Domain' => $domain, 'Registered until' => $until], '/my-domains', 'Go to My domains', 'We remind you by email before it is time to renew. A new domain can take a few hours to work everywhere.');
+    }
+
+    /**
+     * E-19: a hosting account is active. Never a password, server or user name.
+     *
+     * @param array<string, string> $parameters domain, plan, paid_until
+     */
+    private function hostingReady(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $plan = $parameters['plan'] ?? '';
+        if (!DomainNames::isValid($domain) || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $plan) !== 1) {
+            throw new \InvalidArgumentException('Unreadable hosting email.');
+        }
+        $until = self::dayOf($parameters['paid_until'] ?? '');
+
+        return $this->goodNews($to, $name, self::HOSTING_READY, $key, "Your hosting for {$domain} is ready", "Good news: your {$plan} hosting for {$domain} is ready. Open My hosting to add your website and create mailboxes.", ['Domain' => $domain, 'Plan' => $plan, 'Paid until' => $until], '/my-hosting', 'Go to My hosting', 'You open cPanel from My hosting while you are signed in, so there is no password to keep and we never email one. If your website does not show at the domain yet, My hosting tells you what to set.');
+    }
+
+    private static function dayOf(string $time): string
+    {
+        $at = \DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $time, new \DateTimeZone('UTC'));
+        if ($at === false) {
+            throw new \InvalidArgumentException('Unreadable date.');
+        }
+
+        return $at->setTimezone(new \DateTimeZone(self::DISPLAY_TIMEZONE))->format('j M Y');
+    }
+
+    /** @param array<string, string> $rows */
+    private function goodNews(EmailAddress $to, string $name, string $template, string $key, string $subject, string $lead, array $rows, string $path, string $button, string $footer, ?string $title = null): EmailMessage
+    {
+        $link = $this->appUrl . $path;
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html($title ?? $subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $rows), $template, $key);
+    }
+
+    /**
      * Payments TF-11: a member of staff put a customer's credit on hold, or
      * lifted the hold. Never the note.
      *
@@ -1899,29 +1987,58 @@ final readonly class EmailTemplates
         return $value;
     }
 
-    /** @param array<string, string> $details label => value, escaped here */
+    /**
+     * The one look of every email (E-20): tables and inline styles only, because mail programs drop the rest.
+     * The mark is a picture of ours, the same for everyone; the name beside it is text, so the logo still reads
+     * when pictures are blocked.
+     *
+     * @param array<string, string> $details label => value, escaped here
+     */
     private function html(string $title, string $greeting, string $lead, string $button, string $link, string $footer, array $details = [], string $code = ''): string
     {
         $href = self::e($link);
         $action = $button === ''
             ? ''
-            : '<p style="margin:32px 0"><a href="' . $href . '" style="background:#2F6BFF;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;display:inline-block">' . self::e($button) . '</a></p>'
-                . '<p style="font-size:13px;color:#4a5568">Or paste this link into your browser:<br>' . $href . '</p>';
-        $codeBlock = $code === '' ? '' : '<p style="font-size:32px;font-weight:bold;letter-spacing:8px;margin:24px 0;font-family:Consolas,Menlo,monospace">' . self::e($code) . '</p>';
+            : '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 0"><tr><td style="background:#0B1F3A;border-radius:8px"><a href="' . $href . '" style="display:inline-block;padding:14px 28px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none">' . self::e($button) . '</a></td></tr></table>'
+                . '<p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#5B677A;word-break:break-all">Or paste this link into your browser:<br>' . $href . '</p>';
+        $codeBlock = $code === '' ? '' : '<p style="margin:24px 0 0;padding:20px;background:#F5F8FF;border-radius:10px;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:8px;text-align:center;font-family:Consolas,Menlo,monospace">' . self::e($code) . '</p>';
         $rows = '';
         foreach ($details as $label => $value) {
-            $rows .= '<tr><td style="padding:4px 16px 4px 0;color:#4a5568;white-space:nowrap">' . self::e($label) . '</td><td style="padding:4px 0">' . self::e($value) . '</td></tr>';
+            $line = $rows === '' ? '' : 'border-top:1px solid #DCE6FF;';
+            $rows .= '<tr><td style="' . $line . 'padding:12px 12px 12px 0;color:#5B677A;vertical-align:top;width:42%">' . self::e($label) . '</td><td style="' . $line . 'padding:12px 0;font-weight:600;text-align:right;vertical-align:top;word-break:break-word">' . self::e($value) . '</td></tr>';
         }
-        $table = $rows === '' ? '' : '<table role="presentation" style="margin:16px 0;font-size:14px">' . $rows . '</table>';
+        $table = $rows === '' ? '' : '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;background:#F5F8FF;border-radius:10px;font-size:14px;line-height:20px"><tr><td style="padding:6px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:20px">' . $rows . '</table></td></tr></table>';
+        $name = $this->productName === 'PaxofiCloud' ? 'Paxofi<span style="font-weight:500;color:#1F56E0"> Cloud</span>' : self::e($this->productName);
+        $mail = static fn (string $label, string $address): string => '<tr><td style="padding:3px 16px 3px 0">' . $label . '</td><td style="padding:3px 0"><a href="mailto:' . $address . '" style="color:#1F56E0;text-decoration:none">' . $address . '</a></td></tr>';
 
-        return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' . self::e($title) . '</title></head>'
-            . '<body style="margin:0;padding:24px;background:#f5f7fb;font-family:Arial,Helvetica,sans-serif;color:#0B1F3A">'
-            . '<table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px">'
-            . '<tr><td><p style="font-size:18px;font-weight:bold;margin:0 0 24px">' . self::e($this->productName) . '</p>'
-            . '<p>' . $greeting . '</p><p>' . $lead . '</p>' . $codeBlock . $table
+        return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>' . self::e($title) . '</title></head>'
+            . '<body style="margin:0;padding:0;background:#F3F6FB">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3F6FB;font-family:Inter,\'Segoe UI\',Roboto,Arial,sans-serif;color:#0B1F3A"><tr><td align="center" style="padding:24px 12px">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;text-align:left">'
+            // The line of the brand: blue, ending in the teal of the logo.
+            . '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="6" style="height:6px;line-height:6px;font-size:0;background:#2F6BFF;border-radius:12px 0 0 0">&nbsp;</td><td width="72" height="6" style="width:72px;height:6px;line-height:6px;font-size:0;background:#00BFA6;border-radius:0 12px 0 0">&nbsp;</td></tr></table></td></tr>'
+            . '<tr><td style="background:#ffffff;border-radius:0 0 12px 12px;padding:32px 28px 36px">'
+            . '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:10px"><img src="' . self::e($this->appUrl) . '/email/logo-mark.png" width="32" height="32" alt="" style="display:block;border:0"></td><td style="font-size:19px;line-height:32px;font-weight:bold">' . $name . '</td></tr></table>'
+            . '<h1 style="margin:32px 0 0;font-size:24px;line-height:32px;font-weight:bold;letter-spacing:-0.3px">' . self::e($title) . '</h1>'
+            . '<p style="margin:20px 0 0;font-size:15px;line-height:24px">' . $greeting . '</p><p style="margin:12px 0 0;font-size:15px;line-height:24px;color:#1B2433">' . $lead . '</p>' . $codeBlock . $table
             . $action
-            . '<p style="font-size:13px;color:#4a5568">' . self::e($footer) . '</p>'
-            . '</td></tr></table></body></html>';
+            . '<p style="margin:28px 0 0;padding:20px 0 0;border-top:1px solid #E6EBF3;font-size:13px;line-height:20px;color:#5B677A">' . self::e($footer) . '</p>'
+            . '</td></tr>'
+            . '<tr><td style="padding:24px 28px 8px;font-size:13px;line-height:20px;color:#5B677A">'
+            . '<p style="margin:0 0 8px;font-weight:600;color:#0B1F3A">We are here to help</p>'
+            . '<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:20px">'
+            . $mail('Support', self::SUPPORT_EMAIL) . $mail('Billing', self::BILLING_EMAIL) . $mail('General', self::GENERAL_EMAIL)
+            . '<tr><td style="padding:3px 16px 3px 0">Phone</td><td style="padding:3px 0"><a href="tel:' . str_replace(' ', '', self::PHONE) . '" style="color:#1F56E0;text-decoration:none">' . self::PHONE . '</a></td></tr></table>'
+            . '<p style="margin:16px 0 0;font-size:12px;line-height:18px">' . self::COMPANY . '<br>' . self::ADDRESS . '</p>'
+            . '</td></tr></table></td></tr></table></body></html>';
+    }
+
+    /** E-20: the same contact details at the end of the plain text. */
+    private static function signed(EmailMessage $message): EmailMessage
+    {
+        $contact = "\n\n--\nSupport: " . self::SUPPORT_EMAIL . "\nBilling: " . self::BILLING_EMAIL . "\nGeneral: " . self::GENERAL_EMAIL . "\nPhone: " . self::PHONE . "\n" . self::COMPANY . "\n" . self::ADDRESS;
+
+        return new EmailMessage($message->to, $message->subject, $message->textBody . $contact, $message->htmlBody, $message->tag, $message->idempotencyKey);
     }
 
     private static function firstName(string $raw): string

@@ -124,7 +124,9 @@ final class PaymentVerifierTest extends TestCase
             ['kind' => 'gateway_fee', 'payment' => self::ATTEMPT, 'minor' => 18_518, 'currency' => 'NGN'],
         ], $this->attempts->postings);
         self::assertSame([AuditEventType::PAYMENT_SUCCEEDED], $this->audit->types());
-        self::assertSame([], $this->outbox->queued, 'an ordinary payment sends no PY-12 email');
+        self::assertSame([['ada@example.ng', EmailTemplates::PAYMENT_RECEIVED]], array_map(static fn (array $q): array => [$q['to'], $q['template']], $this->outbox->queued), 'E-19: one receipt, and nothing for Billing');
+        self::assertSame(0, $this->verifier()->runOnce());
+        self::assertCount(1, $this->outbox->queued);
     }
 
     public function testASettledAttemptIsNeitherCheckedNorPostedAgain(): void
@@ -181,16 +183,16 @@ final class PaymentVerifierTest extends TestCase
         self::assertSame(['payment', 'overpayment'], array_column($this->attempts->postings, 'kind'), 'PT-07: never paid twice');
         self::assertSame([AuditEventType::PAYMENT_SUCCEEDED, AuditEventType::PAYMENT_CREDITED], $this->audit->types());
         self::assertSame(
-            [['ada@example.ng', EmailTemplates::PAYMENT_CREDITED], ['billing@paxofi.com', EmailTemplates::BILLING_PAYMENT_REVIEW]],
+            [['ada@example.ng', EmailTemplates::PAYMENT_RECEIVED], ['ada@example.ng', EmailTemplates::PAYMENT_CREDITED], ['billing@paxofi.com', EmailTemplates::BILLING_PAYMENT_REVIEW]],
             array_map(static fn (array $q): array => [$q['to'], $q['template']], $this->outbox->queued),
-            'PY-12: the customer and Billing are told, once',
+            'E-19 for the first payment; PY-12: the customer and Billing are told about the second, once',
         );
-        self::assertSame('Ada Obi', $this->outbox->queued[0]['parameters']['name']);
-        self::assertSame('flutterwave', $this->outbox->queued[1]['parameters']['gateway']);
+        self::assertSame('Ada Obi', $this->outbox->queued[1]['parameters']['name']);
+        self::assertSame('flutterwave', $this->outbox->queued[2]['parameters']['gateway']);
 
         $this->clock->advance('+1 day');
         $this->verifier()->runOnce();
-        self::assertCount(2, $this->outbox->queued);
+        self::assertCount(3, $this->outbox->queued);
     }
 
     public function testAnOpenPaymentIsCheckedAgainOnTheSchedule(): void

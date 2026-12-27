@@ -40,7 +40,7 @@ notice comes from an email that is sent as well.
 
 | ID | Risk | Handling |
 |---|---|---|
-| NB-R1 | Good news without an email, such as "your domain is registered", makes no notice yet | Comes with the email for it |
+| NB-R1 | Good news without an email, such as a finished domain transfer to us, makes no notice | Comes with the email for it; "payment received", "domain registered" and "hosting ready" have one (transactional email E-19) |
 | NB-R2 | Titles hold domain names and invoice numbers in readable form, unlike the sealed emails | Both are readable in the orders tables already; 90 days |
 | NB-R3 | Someone who changed their sign-in email keeps the notices of the old address | They belong to the person, not the address |
 | NB-R4 | An alert about one order goes to several roles, so a member moved from one of them to another still sees the title (an order number) | Both roles may open that order anyway |
@@ -50,3 +50,4 @@ notice comes from an email that is sent as well.
 | Date | Change |
 |---|---|
 | 27 Dec 2026 | Written before the code; the plan was approved by the CEO in chat. |
+| 27 Dec 2026 | Notices for a received payment, a registered domain and ready hosting, with their new emails (NB-R1). |
