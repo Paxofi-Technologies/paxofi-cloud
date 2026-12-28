@@ -67,7 +67,8 @@ final class MysqlProviderCredentialStore implements ProviderCredentialSource, Pr
     /**
      * Re-encrypts every credential still on an older key with the active key
      * (key rotation step 2). Each row is updated only if it has not changed
-     * since it was read, so concurrent writers are never overwritten.
+     * since it was read, so concurrent writers are never overwritten. The day
+     * the key was set (updated_at) stays: only its encryption is new.
      *
      * @return int number of credentials re-encrypted
      */
@@ -82,7 +83,7 @@ final class MysqlProviderCredentialStore implements ProviderCredentialSource, Pr
             $aad = self::toMetadata($row)->associatedData();
             $fresh = $this->cipher->encrypt($this->cipher->decrypt($envelope, $aad), $aad);
             $count += $this->connection->execute(
-                $this->sql('UPDATE {table} SET envelope = :fresh, key_id = :key_id WHERE id = :id AND envelope = :old'),
+                $this->sql('UPDATE {table} SET envelope = :fresh, key_id = :key_id, updated_at = updated_at WHERE id = :id AND envelope = :old'),
                 ['fresh' => $fresh, 'key_id' => SecretCipher::keyIdOf($fresh), 'id' => Row::string($row, 'id'), 'old' => $envelope],
             );
         }

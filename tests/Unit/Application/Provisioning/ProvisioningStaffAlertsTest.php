@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Application\Provisioning\WaitingJobs;
+use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Staff\StaffRole;
 use PaxofiCloud\Tests\Support\FailingRedis;
@@ -118,6 +119,18 @@ final class ProvisioningStaffAlertsTest extends TestCase
         self::assertSame(['manager@example.test', 'manager@example.test'], $this->recipients());
         self::assertSame(['server' => 'Web a', 'expires_on' => '2026-12-10', 'days' => '0', 'use' => 'all'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
         self::assertSame(EmailTemplates::HOSTING_TOKEN_EXPIRES, $this->outbox->queued[0]['template']);
+    }
+
+    /** Deploy pipeline SA-1: once a day for each key, to those who can enter one. */
+    public function testAKeyThatShouldBeReplacedIsAnnouncedOnceADay(): void
+    {
+        $alerts = $this->alerts();
+        foreach ([ProviderConnection::Paystack, ProviderConnection::Paystack, ProviderConnection::Namecheap] as $provider) {
+            $alerts->credentialReviewDue($provider, '2026-12-08', -4);
+        }
+        self::assertSame(['manager@example.test', 'manager@example.test'], $this->recipients());
+        self::assertSame(['provider' => 'paystack', 'review_on' => '2026-12-08', 'days' => '-1'], array_diff_key($this->outbox->queued[0]['parameters'], ['name' => 1]));
+        self::assertSame(EmailTemplates::CREDENTIAL_REVIEW_DUE, $this->outbox->queued[0]['template']);
     }
 
     public function testAJobThatNeedsStaffEmailsTheOperatorsAndManagersWithCodesOnly(): void

@@ -17,6 +17,7 @@ use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Domain\Provisioning\JobKind;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Domain\Staff\StaffRole;
@@ -53,6 +54,7 @@ final class ProvisioningStaffAlerts
     public const string HOSTING_DELETION = 'hosting_deletion';
     public const string HOSTING_HELD = 'hosting_held';
     public const string HOSTING_TOKEN = 'hosting_token';
+    public const string CREDENTIAL_REVIEW = 'credential_review';
     public const int HOURLY_CAP = 20;
     public const int SUMMARY_HOUR_UTC = 7;
     private const int CLAIM_SECONDS = 93600;
@@ -171,6 +173,25 @@ final class ProvisioningStaffAlerts
             $this->record(['alert' => self::HOSTING_TOKEN, 'server' => $serverId, 'days' => $daysLeft, 'members' => $sent]);
         } catch (\Throwable $e) {
             $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::HOSTING_TOKEN, 'error' => $e::class]);
+        }
+    }
+
+    /** THREAT-MODEL-DEPLOY-PIPELINE.md SA-1: a provider or payment gateway key should be replaced soon, or should have been. */
+    public function credentialReviewDue(ProviderConnection $provider, string $reviewOn, int $daysLeft): void
+    {
+        try {
+            $now = $this->utcNow();
+            if (!$this->claim(self::CREDENTIAL_REVIEW, $provider->value, $now)) {
+                return;
+            }
+            $sent = $this->send([Permission::ProviderCredentialsManage], EmailTemplates::CREDENTIAL_REVIEW_DUE, [
+                'provider' => $provider->value,
+                'review_on' => $reviewOn,
+                'days' => (string) max(-1, $daysLeft),
+            ]);
+            $this->record(['alert' => self::CREDENTIAL_REVIEW, 'provider' => $provider->value, 'days' => $daysLeft, 'members' => $sent]);
+        } catch (\Throwable $e) {
+            $this->logger->error('provisioning.staff_alert_failed', ['alert' => self::CREDENTIAL_REVIEW, 'error' => $e::class]);
         }
     }
 

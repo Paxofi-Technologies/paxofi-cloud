@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Application\Email;
 
 use PaxofiCloud\Application\Email\EmailAddress;
+use PaxofiCloud\Application\Email\EmailMessage;
 use PaxofiCloud\Application\Email\EmailTemplates;
 use PaxofiCloud\Domain\Hosting\RenewalReminder;
 use PaxofiCloud\Application\Staff\FounderBootstrap;
@@ -1128,6 +1129,22 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringContainsString('Nothing else stops.', $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => 'Web 1', 'expires_on' => '2027-06-30', 'days' => '3', 'use' => 'delete'], 'k')->textBody);
         $this->expectException(\InvalidArgumentException::class);
         $templates->render($to, EmailTemplates::HOSTING_TOKEN_EXPIRES, ['name' => 'Bola', 'server' => '<b>', 'expires_on' => '2027-06-30', 'days' => '3'], 'k');
+    }
+
+    /** Deploy pipeline SA-1: names the provider and the date, links to its page, never holds a key. */
+    public function testAKeyThatShouldBeReplaced(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.example');
+        $to = new EmailAddress('staff@example.ng');
+        $render = static fn (string $provider, string $days): EmailMessage => $templates->render($to, EmailTemplates::CREDENTIAL_REVIEW_DUE, ['name' => 'Bola', 'provider' => $provider, 'review_on' => '2027-06-30', 'days' => $days], 'k');
+        self::assertSame('Replace the Paystack key by 30 June 2027', $render('paystack', '30')->subject);
+        self::assertStringContainsString('within 30 days, by 30 June 2027', $render('paystack', '30')->textBody);
+        self::assertStringContainsString('https://admin.example/api-providers/payment-gateways', $render('paystack', '1')->textBody);
+        self::assertStringContainsString('https://admin.example/api-providers/domain-registrars', $render('namecheap', '0')->textBody);
+        self::assertStringContainsString('https://admin.example/api-providers/server-providers', $render('hetzner', '3')->textBody);
+        self::assertSame('The DomainNameAPI key is past its review date', $render('domainnameapi', '-1')->subject);
+        $this->expectException(\InvalidArgumentException::class);
+        $render('nobody', '3');
     }
 
     /** Provisioning PV-223, PV-T115: fixed My domains link, no token or price, name and stage checked. */

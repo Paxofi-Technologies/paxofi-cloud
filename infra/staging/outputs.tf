@@ -24,3 +24,8 @@ output "instance_id" {
   description = "Hetzner Cloud server ID."
   value       = hcloud_server.staging.id
 }
+
+output "deploy_access_expires_at" {
+  description = "When the deploy workflow's Access service token runs out (SA-2)."
+  value       = cloudflare_zero_trust_access_service_token.deploy.expires_at
+}

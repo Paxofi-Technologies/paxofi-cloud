@@ -142,6 +142,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | 2026-10-10 | Implementation: P-5 changed (secrets generated on host), P-13 and its residual risk added. Worker container and KEK delivery (P-6) arrive with the provisioning worker in Sprint 4. |
 | 2026-10-31 | P-14 and D-13: the compose file ships inside the php image and is checked and kept per version by the agent; cloud-init carries only the agent, so container changes no longer replace the staging server. The change itself needs one last infra apply. |
 | 2026-12-11 | P-15: the agent prints the fixed refusal code of `staff-bootstrap` and `staff-reset-sign-in` (CEO request after a founder bootstrap was refused with no reason shown). Takes effect after Infra Staging plan + apply replaces the host's agent. |
+| 28 Dec 2026 | §11 added: review of secrets, rotation and access (DEVOPS-03). Register and test built; SA-1 to SA-5 proposed. PR-R8 needs no new code. |
 
 ## 10. Production (added 19 Dec 2026; re-reviewed against live production 20 Dec 2026, §10.1)
 
@@ -183,5 +184,58 @@ payment depended on a control that this review found incomplete.
 | PR-R5 | **No restore proven yet.** The first encrypted backup reached the backup bucket at 02:33 UTC on 20 Dec; the restore drill has not run. | Unchanged rule: no real order before a successful restore drill (planned 6 Jan). | Open |
 | PR-R6 | **A host change has no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan), and the deploy agent has no verb that loads a backup; the restore drill only restores into a throwaway database in CI. A planned host change or a lost host needs a manual restore through break-glass (PR-8). | Procedure written in the PKDMS: *PaxofiCloud Production Server Maintenance (runbook)*. A reviewed agent `restore` verb, threat-modelled first, is recommended before the first planned host change. | Open (engineering) |
 | PR-R7 | **Security updates without reboots.** cloud-init turns on unattended security upgrades, but nothing reboots the host, so kernel and core library fixes wait for a reboot. | Monthly reboot window in the runbook (Docker `live-restore` is on; services return with the host). | Closed by runbook |
-| PR-R8 | **Credentials that expire or need rotation.** The production deploy's Access service token is created with a 90-day `duration` (`infra/production/main.tf`), so the one created on 20 Dec 2026 expires around 20 Mar 2027 and production deploys stop when it does. The infrastructure workflows have no action that replaces it (the code comment says "rotate by tainting", which needs a shell with the state). §7's manual 90-day rotation of the Hetzner API token also applies to the production token created on 20 Dec. | Before 1 Mar 2027: a reviewed change that lets the production infrastructure workflow replace only the service token, then rotate it; rotate the Hetzner token in the same window (runbook). Staging's token has the same limit. | Open (engineering, due 1 Mar 2027) |
+| PR-R8 | **Credentials that expire or need rotation.** The production deploy's Access service token is created with a 90-day `duration` (`infra/production/main.tf`), so the one created on 20 Dec 2026 expires around 20 Mar 2027 and production deploys stop when it does. The infrastructure workflows have no action that replaces it (the code comment says "rotate by tainting", which needs a shell with the state). §7's manual 90-day rotation of the Hetzner API token also applies to the production token created on 20 Dec. | Before 1 Mar 2027: delete the token in Cloudflare and run the infrastructure workflow, which makes a new one (the pinned provider drops a token that is gone from the state; read in its source, 28 Dec 2026, not tried yet), on staging first; rotate the Hetzner token in the same window (runbook). Staging's token has the same limit. | Open (engineering, due 1 Mar 2027) |
 | PR-R9 | **Release drift is expected.** `main` is two merged pull requests ahead of production (#292, #293); each reaches production only through PR-6. | None. | Closed |
+
+## 11. Secrets, rotation and access (DEVOPS-03, 28 Dec 2026)
+
+A review of every secret in the workflows, on the servers and in the admin
+console. The register, the emergency steps and the access review are in
+[SECRETS-AND-ACCESS.md](../engineering/SECRETS-AND-ACCESS.md), and
+`SecretsRegisterTest` keeps it complete.
+
+**Holds as designed.** Workflow tokens can only read the repository, apart from
+CodeQL writing its results. Each environment has its own secrets behind the
+CEO's approval. Provider and gateway keys are sealed on entry, encrypted at
+rest, and opened only by the worker that uses them, plus the payment webhook
+check for gateway keys. No secret is an argument, a log line or a file in the
+repository.
+
+**Gaps found**
+
+| ID | Threat | Before SA-1 to SA-4 |
+|---|---|---|
+| SA-T1 | D: a provider or gateway key passes its review date, or the provider lets it run out, and orders or payments stop | The review date is only shown in the admin console. Only hosting server tokens warn staff (HO-78) |
+| SA-T2 | I: a copy of the server's key files (a backup, a disk image) keeps opening the stored provider and gateway keys | The key ring supports a new key without downtime, but only by hand as root. For gateway keys the command that re-encrypts does not exist |
+| SA-T3 | D: the deploy token runs out and deploys stop (PR-R8) | A date in this document |
+
+**Design (approved by the CEO on 28 Dec 2026)**
+
+| ID | Decision |
+|---|---|
+| SA-1 | **Reminders for every key.** Security Admins get an email 30, 14 and 7 days before the review date of each stored provider and gateway key, then daily from 3 days before until it is replaced, and a notice in the staff bell (the console has no attention card). The rules of HO-78 are reused. Emails name the provider and the date, never the key. |
+| SA-2 | **Reminder for the deploy token.** The deploy workflow warns in its summary when the Access token has 21 days or less left, and fails nothing. |
+| SA-3 | **New encryption key without root.** A deploy agent command, `rotate-keys provider` or `rotate-keys payments`, makes a new key next to the old one, restarts the workers, re-encrypts every stored key, checks that none is left on the old one, and only then removes the old one. If a step fails, both keys stay and nothing is lost. The workflow runs it with the CEO's approval, as every deploy. |
+| SA-4 | **Re-encryption for gateway keys**, as `credentials:reencrypt` does for provider keys, run in the payments worker, the only place with both the key and the right to write. |
+| SA-5 | **Order.** SA-3 changes the deploy agent, and a changed agent replaces the server. It must be merged before the production server is built in January, or it waits for a planned replacement. Staging's server is replaced too. |
+
+**Not proposed.** Rotating database passwords, two-step keys, and the outbox and
+intake key pairs from a workflow: they are reachable only from inside the
+server, and after a break-in the server is rebuilt with new ones.
+
+**Built (28 Dec 2026).** SA-1: `CredentialReviewReminders`, hourly in the
+provider worker, which reads the dates of both tables and no key. SA-2: the
+infrastructure output `deploy_access_expires_at`, read by both deploy workflows;
+silent until the next infrastructure apply has stored it. SA-3: `rotate-keys` in
+the deploy agent, workflow actions `new-provider-keys` and `new-payment-keys`.
+SA-4: `payments:reencrypt`. Re-encryption keeps the day a key was set.
+
+**Tests.** `CredentialReviewRemindersTest` (each day of the schedule, a replaced
+key stops the emails, other environments ignored), `EmailTemplatesTest` and
+`ProvisioningStaffAlertsTest` (once a day, provider and date only),
+`CredentialsCliIntegrationTest` (gateway keys on their own ring),
+`test-deploy-agent.sh` (refused arguments; a row that cannot be opened keeps
+both keys and the next run finishes with the same new key; both payments
+services get it; no key in the log). Not tested: a worker that does not come
+back after the restart, and the whole path on a real server, which is to be
+run on staging first.

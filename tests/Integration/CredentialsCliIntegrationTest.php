@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use Paxofi\Core\CLI\CommandRegistry;
+use Paxofi\Core\CLI\CommandRunner;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Bootstrap\AppFactory;
@@ -15,9 +17,12 @@ use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Providers\CliProvider;
+use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
 use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
+use PaxofiCloud\Infrastructure\Secrets\StoredCredential;
 use PaxofiCloud\Tests\Support\ConsoleStreams;
 use PaxofiCloud\Tests\Support\FixedClock;
 
@@ -107,6 +112,31 @@ final class CredentialsCliIntegrationTest extends IntegrationTestCase
 
         // The old key can now be retired.
         self::assertSame(self::SECRET, $this->store($this->newKey, 'k2026')->load('hetzner-prod-customers')->reveal());
+    }
+
+    /** Deploy pipeline SA-4: the gateway keys have a ring, a table and a command of their own, and keep the day they were set. */
+    public function testPaymentsReencryptMovesTheGatewayKeysOnly(): void
+    {
+        $this->set(new ConsoleStreams(self::SECRET), $this->oldKey, 'k2025', ['hetzner-prod-customers', 'hetzner', 'prod', 'read-write', '2027-01-05']);
+        $gateways = fn (string $keys, string $active): MysqlProviderCredentialStore => new MysqlProviderCredentialStore($this->connection, $this->repository, new SecretCipher(KeyRing::fromEnvironment($keys, $active)), CredentialTable::PaymentGateways);
+        $gateways($this->oldKey, 'k2025')->save(new StoredCredential('paystack-prod', 'paystack', 'prod', 'read-write'), 'gateway-key-not-real', new \DateTimeImmutable('2027-01-05'));
+        $set = "UPDATE payment_gateway_credentials SET updated_at = '2026-01-05 10:00:00'";
+        $this->connection->execute($set);
+
+        putenv('PAYMENTS_CREDENTIAL_KEYS=' . $this->newKey . ',' . $this->oldKey);
+        putenv('PAYMENTS_CREDENTIAL_ACTIVE_KEY=k2026');
+        try {
+            $streams = new ConsoleStreams();
+            $registry = Resolve::get(AppFactory::create(self::basePath(), [new CliProvider($streams->console())])->container(), CommandRegistry::class);
+            self::assertSame(0, (new CommandRunner($registry))->run('payments:reencrypt', []), $streams->errors());
+        } finally {
+            putenv('PAYMENTS_CREDENTIAL_KEYS');
+            putenv('PAYMENTS_CREDENTIAL_ACTIVE_KEY');
+        }
+        self::assertStringContainsString('Re-encrypted 1 credential(s).', $streams->output());
+        self::assertSame('gateway-key-not-real', $gateways($this->newKey, 'k2026')->load('paystack-prod')->reveal());
+        self::assertSame([['updated_at' => '2026-01-05 10:00:00.000000']], $this->repository->fetchAll('SELECT updated_at FROM payment_gateway_credentials'));
+        self::assertSame(self::SECRET, $this->store($this->oldKey, 'k2025')->load('hetzner-prod-customers')->reveal(), 'The provider keys are not touched');
     }
 
     public function testReencryptStopsWhenAnOldKeyIsMissingFromTheRing(): void
