@@ -290,7 +290,7 @@ final class TenantIsolationRouteTest extends HostingIntegrationTestCase
         $ids = "'" . implode("','", [self::ALICE, self::ALICE_ID, ...array_values($theirs)]) . "'";
         $tables = [];
         foreach (self::rows("SELECT table_name AS t, column_name AS c FROM information_schema.columns
-            WHERE table_schema = DATABASE() AND data_type = 'char' AND character_maximum_length = 32") as $row) {
+            WHERE table_schema = DATABASE() AND data_type = 'char' AND character_maximum_length = 32 ORDER BY table_name, column_name") as $row) {
             self::assertIsString($row['t']);
             self::assertIsString($row['c']);
             $tables[$row['t']][] = '`' . $row['c'] . '` IN (' . $ids . ')';
