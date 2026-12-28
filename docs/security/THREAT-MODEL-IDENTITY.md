@@ -199,7 +199,7 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale; risk = L × I.
 |---|---|---|---|---|---|---|---|
 | T-29 | S | Phishing of staff credentials | 2 | 3 | *Changed 19 Oct 2026 (§6.20):* password + authenticator code + emailed code that names the device, location and IP signing in; admin origin behind Cloudflare Access; short staff sessions; passkeys (origin-bound, phishing-resistant) offered as the stronger option. Real-time relay phishing remains possible for code sign-in: residual risk R-5 | IAM-008 | `StaffCodeSignInTest` |
 | T-30 | S | Cloned authenticator | 1 | 3 | Sign-count regression rejects and alerts; attestation policy recorded per credential | IAM-008 | `WebAuthnSignCountTest` |
-| T-31 | E | Customer session reaches admin API | 2 | 3 | D-6 separate cookie, origin and Redis prefix; admin routes require a staff session | ACC-005 | `CustomerSessionRejectedOnAdminTest` |
+| T-31 | E | Customer session reaches admin API | 2 | 3 | D-6 separate cookie, origin and Redis prefix; admin routes require a staff session | ACC-005 | `TenantIsolationRouteTest` |
 | T-32 | E | Staff exceeds role (e.g. support issues refunds) | 2 | 3 | Deny-by-default permission map; every admin route declares its permission; CI fails if a route has none | ACC-005 | `AdminRoutePermissionCoverageTest` |
 | T-33 | E | Break-glass Super Admin abused | 1 | 3 | Super Admin credentials kept offline; every use alerts the CEO and is audited; no routine work under it | ACC-005 | runbook check (Sprint 11) |
 | T-34 | R | Staff denies an action | 2 | 2 | Every staff action audited with staff ID, permission used and correlation ID (D-14) | AUD-001 | `StaffActionAuditedTest` |
@@ -208,8 +208,8 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale; risk = L × I.
 
 | ID | STRIDE | Threat | L | I | Mitigation | Req | Test |
 |---|---|---|---|---|---|---|---|
-| T-35 | E | IDOR: customer changes an ID in the URL/body to reach another account's invoice, domain or server | 3 | 3 | D-13: account from session only; `AuthoritativeTenantAuthorizer`; repository queries always include `account_id`; 404 on mismatch | ACC-002 | **Generated per route** (`TenantIsolationRouteTest`) |
-| T-36 | E | A new route ships without an isolation test | 2 | 3 | CI enumerates the route table and fails if any tenant-scoped route lacks a negative test | ACC-003 | `TenantIsolationCoverageTest` |
+| T-35 | E | IDOR: customer changes an ID in the URL/body to reach another account's invoice, domain or server | 3 | 3 | D-13: account from session only; `AuthoritativeTenantAuthorizer`; repository queries always include `account_id`; 404 on mismatch | ACC-002 | **Every route** (`TenantIsolationRouteTest`, §6.37) |
+| T-36 | E | A new route ships without an isolation test | 2 | 3 | CI compares the route table with the isolation cases and fails when a signed-in route has neither a negative test nor a written reason (§6.37) | ACC-003 | `TenantIsolationCoverageTest` |
 | T-37 | I | Response reveals that another account's resource exists (403 vs 404) | 2 | 1 | Uniform 404 | ACC-002 | `TenantIsolationRouteTest` |
 | T-38 | E | Background job runs in the wrong tenant | 2 | 3 | Jobs carry account ID and re-authorize on execution; no ambient tenant state (PCF: no hidden global state) | ACC-002 | `JobTenantContextTest` (Sprint 4) |
 
@@ -218,7 +218,7 @@ Ratings: **L** likelihood and **I** impact on a 1–3 scale; risk = L × I.
 | ID | STRIDE | Threat | L | I | Mitigation | Req | Test |
 |---|---|---|---|---|---|---|---|
 | T-39 | T | Attacker or insider edits or deletes audit rows | 1 | 3 | D-14 grants + hash chain + daily external anchor; chain verification job alerts on break | AUD-002 | `AuditChainVerificationTest`, `AuditGrantsTest` |
-| T-40 | I | Secrets in logs (passwords, tokens, session IDs, TOTP secrets) | 2 | 3 | Central redaction by field name and value pattern before any log/audit write; request bodies of auth endpoints are never logged | AUD-004 | `LogRedactionTest` |
+| T-40 | I | Secrets in logs (passwords, tokens, session IDs, TOTP secrets) | 2 | 3 | Central redaction by field name and value pattern before any log line (`RedactingLogger`, §6.37); audit details are limited to named, checked fields; request bodies of auth endpoints are never logged | AUD-004 | `LogRedactionTest` |
 | T-41 | T | Log injection via crafted user-agent or name | 2 | 1 | Structured JSON logging only; no string concatenation | AUD-004 | `LogRedactionTest` |
 | T-42 | R | Client forges request IDs to confuse investigations | 2 | 1 | Server-generated ID; client value accepted only if it matches `^[A-Za-z0-9-]{8,64}$` and is stored separately | API-008 | `RequestIdTest` |
 | T-50 | S | Client forges location or device details (fake `cf-ipcity`, `User-Agent`) to mislead an investigation | 2 | 1 | The IP comes only from `CF-Connecting-IP` via nginx `real_ip` from the tunnel hop; location and device are recorded as *reported* (approximate), validated (length, characters, country `^[A-Z0-9]{2}$`) and never used for any security decision | AUD-001 | `ClientContextTest` |
@@ -458,10 +458,28 @@ A customer who has lost the authenticator and every recovery code cannot sign in
 
 **Tests:** without the permission, with a wrong code, for oneself, for an admin and for a waiting admin grant it is refused and nothing changes; the reply, logs and audit never hold the link; both limits; old password, passkey and sessions stop working; roles stay.
 
+### 6.37 Verification of isolation and authorization (SEC-02, 28 Dec 2026)
+
+A review of every customer route, then tests that repeat it on every change.
+
+- **Read.** Each of the 79 signed-in customer routes takes the account from the session and none takes it from the request. Every lookup by an ID a customer sends is limited to that account or identity in the query, or compares the stored owner (checkout reviews). Queries without that limit belong to workers, to staff tools behind the admin gate, or run on an object already loaded for the account.
+- **Found: the isolation tests this model requires (T-35, T-36) did not exist.** Now `TenantIsolationRouteTest` sends each route that names an object (44) as another customer, over the real HTTP stack and database. The answer must be the one for an object that does not exist, in status and body, and no row of the owner's may change. The owner then sends the same request and must get another answer, so a badly formed request cannot pass as a refusal. Removing the ownership check in two places made the test fail, as it should.
+- **New routes.** `TenantIsolationCoverageTest` fails until a new route is in `TenantIsolationCases`, with a case or a reason.
+- **Two answers are not 404**, and are the same for a foreign and a missing object: a hosting opening reads as expired, and an existing-domain code as not accepted.
+- **Sessions.** A customer session is refused on the staff console and a staff session on the customer API, under either cookie name (T-31).
+- **Found: central log redaction (T-40) did not exist.** No log call writes a secret, but the message of an unexpected error is logged and could carry an email address or a token. `RedactingLogger` now stands in front of the log stream for the web, the workers and the commands. It removes values by field name and by shape (email addresses, our 43-character tokens, bearer and basic credentials, gateway keys, authenticator links, passwords in URLs), and keeps a line whose text is not valid UTF-8, which was lost before.
+- **Limits.** Redaction by shape is a safety net and cannot know every secret; callers still leave them out. Names, postal addresses and phone numbers in an error message are not recognised.
+
 ## 7. Sprint 1 security test plan
 
 Every test below must exist and pass before the Identity epic can close. They
 are negative tests unless noted. Each Sprint 1 PR lists the tests it adds.
+
+These are the names planned before the code. Many of the behaviours are tested
+under another name, for example sessions in `SessionsTest`, `SignInTest` and
+`ApiWriteGuardMiddlewareTest`, two-step in `TotpTest`, `MfaSettingsTest` and
+`CompleteMfaSignInTest`, staff routes in `AdminRouteCoverageTest`, and the audit
+log in `AuditChainTest` and `RuntimeGrantsIntegrationTest`.
 
 | Area | Tests |
 |---|---|
@@ -470,7 +488,7 @@ are negative tests unless noted. Each Sprint 1 PR lists the tests it adds.
 | MFA | `TotpRfc6238VectorsTest` (positive), `TotpReplayTest`, `TotpThrottleTest`, `TotpSecretEncryptionTest`, `MfaRecoveryDelayTest` |
 | Sessions | `SessionFixationTest`, `SessionStorageHashTest`, `CsrfTest`, `StepUpRequiredTest`, `SessionRevocationTest`, `SessionTimeoutTest` |
 | Reset / email | `PasswordResetTokenTest`, `ResetLinkBaseUrlTest`, `ResetDoesNotBypassMfaTest`, `EmailChangeTest` |
-| Staff | `StaffWebAuthnOnlyTest`, `WebAuthnSignCountTest`, `CustomerSessionRejectedOnAdminTest`, `AdminRoutePermissionCoverageTest`, `StaffActionAuditedTest` |
+| Staff | `StaffWebAuthnOnlyTest`, `WebAuthnSignCountTest`, `TenantIsolationRouteTest`, `AdminRouteCoverageTest`, `StaffActionAuditedTest` |
 | Tenant isolation | `TenantIsolationRouteTest` (generated), `TenantIsolationCoverageTest` |
 | Audit / logs | `AuditChainVerificationTest`, `AuditGrantsTest`, `LogRedactionTest`, `RequestIdTest` |
 | Edge | `SecurityHeadersTest`, `CorsTest`, `RateLimitTest` |
@@ -673,6 +691,7 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | O-3 | Choice of breached-password source (hosted range API vs. downloaded offline corpus) — privacy and availability trade-off | Sprint 1 planning |
 | O-4 | **Resolved 2026-10-14:** Postmark primary, Resend secondary; see THREAT-MODEL-TRANSACTIONAL-EMAIL.md | Sprint 1 planning |
 | O-5 | A scheduled purge of `email_changes` rows (old addresses) after 180 days, run with the audit-context purge (§6.14) | Before the first production email change can be 180 days old (July 2027) |
+| O-6 | Suspending a customer: the status exists and blocks sign-in, but nothing sets it yet. The action that does must end the customer's live sessions, because only the session route checks the status | Before a suspend action is built |
 
 ## 10. Review log
 
@@ -713,4 +732,5 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-20 | §6.34 customer email change (IAM-015, launch plan A7): step-up, confirmation link to the new address, early notice and a 48-hour undo link to the old one, undo restores the address, ends every session and voids the password, old address reserved during the undo window, one change per 48 hours, domain unlock and transfer codes held for 48 hours; T-70 to T-75, R-7, O-5; T-28 updated. Written before the code. | Claude (security engineering) |
 | 2026-12-20 | §6.35 support-led two-step recovery (IAM-013, launch plan A8): `customer.mfa_reset` for Support, fresh staff code, two recorded identity checks and a ticket reference, 24-hour delay, email with a cancel link, cancel from the Security page or by staff, reset applied only at the next password sign-in after the delay; T-76 to T-80; T-16 and R-7 updated. Written before the code. | Claude (security engineering) |
 | 2026-12-22 | §6.35 amended (staff domain-control policy, provisioning §4.40): a second member approves every support-led two-step recovery (T-81, migration 0071), and domain control waits 48 hours after one completes (T-82). CEO approved in chat before the code. | Claude (security engineering) |
+| 2026-12-28 | §6.37 SEC-02 verification: isolation tests for every signed-in customer route (T-35, T-36), customer and staff sessions not interchangeable (T-31), and central log redaction (T-40), all three required by this model and missing until now; O-6 added. | Claude (security engineering) |
 | 2026-12-26 | §6.36 proposed: resetting a staff member's sign-in from the Staff page (CEO request), not for admins, who keep the GitHub action; T-83, T-84. Approved by the CEO in chat before the code ("Approve both designs, start building"), then built. | Claude (security engineering) |

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Integration;
 
 use Paxofi\Core\Contracts\HttpResponse;
+use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Http\HttpRuntime;
 use PaxofiCloud\Http\RequestFactory;
 use PaxofiCloud\Http\Middleware\SecurityHeadersMiddleware;
+use PaxofiCloud\Infrastructure\Logging\RedactingLogger;
 use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 
 /** Boots the real application (PCF kernel, providers, MySQL, Redis) without a web server. */
@@ -70,6 +72,12 @@ final class HttpIntegrationTest extends IntegrationTestCase
                 putenv($saved[$i] === false ? $name : $name . '=' . $saved[$i]);
             }
         }
+    }
+
+    public function testEveryLogLineGoesThroughTheFilter(): void
+    {
+        // THREAT-MODEL-IDENTITY T-40; what the filter takes out is in LogRedactionTest.
+        self::assertInstanceOf(RedactingLogger::class, AppFactory::create(self::basePath())->container()->get(Logger::class));
     }
 
     /** @param array<string, string> $server */
