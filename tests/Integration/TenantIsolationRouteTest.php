@@ -30,6 +30,7 @@ use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Http\StaffSessionCookie;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Email\OutboxSealer;
+use PaxofiCloud\Tests\Support\ApiContract;
 use PaxofiCloud\Tests\Support\TenantIsolationCases;
 
 /**
@@ -43,6 +44,26 @@ final class TenantIsolationRouteTest extends HostingIntegrationTestCase
 {
     private const string ORIGIN = 'https://cloud.example.test';
     private const string DOMAIN = 'simulate-verified-shop.com';
+
+    /** A request for the routes that name no object of the account; the rest send no fields. */
+    private const array REQUESTS = [
+        'GET /api/v1/domains/search' => ['name' => 'shop'],
+        'POST /api/v1/domains/check' => ['domains' => ['shop.com']],
+        'GET /api/v1/domains/check' => ['id' => '00000000000000000000000000000000'],
+        'POST /api/v1/account/mfa/totp/setup' => ['password' => TenantIsolationCases::PASSWORD],
+        'POST /api/v1/account/sessions/revoke-others' => ['password' => TenantIsolationCases::PASSWORD],
+        'POST /api/v1/account/email' => ['email' => 'new@example.test', 'password' => TenantIsolationCases::PASSWORD],
+        'POST /api/v1/account/billing' => ['full_name' => 'Alice Test', 'address_line1' => '9 Other Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000001'],
+        'GET /api/v1/credit/top-ups/options' => ['amount' => 500_000],
+        'POST /api/v1/credit/top-ups' => ['amount' => 500_000, 'gateway' => 'paystack'],
+        'POST /api/v1/cart/domains' => ['domain' => 'fresh-name-one.com'],
+        'POST /api/v1/cart/hosting' => ['plan' => 'business', 'cycle' => 'annual', 'domain' => 'simulate-verified-more.com', 'source' => 'outside'],
+        'GET /api/v1/hosting/domain-proof' => ['domain' => 'simulate-verified-next.com'],
+        'POST /api/v1/hosting/domain-proof' => ['domain' => 'simulate-verified-next.com', 'check' => false],
+        'GET /api/v1/domains/transfer-in' => ['domain' => 'fresh-name-one.com'],
+        'POST /api/v1/domains/transfer-in' => ['domain' => 'fresh-name-one.com', 'auth_code' => 'abcDEF123!', 'accept_terms' => false, 'contact_consent' => true],
+        'POST /api/v1/domains/existing' => ['domain' => 'some-old-name.com'],
+    ];
 
     private string $mallory;
     private string $malloryId;
@@ -105,6 +126,43 @@ final class TenantIsolationRouteTest extends HostingIntegrationTestCase
             }
         }
         self::assertSame([], $wrong);
+    }
+
+    /**
+     * docs/engineering/API-CONTRACT.md against real answers, one request per
+     * customer route: a good answer has the listed status and fields, and a
+     * refusal is a problem document with a listed code and status.
+     */
+    public function testEveryAnswerKeepsTheContract(): void
+    {
+        $alice = $this->session(self::ALICE_ID, self::ALICE);
+        $theirs = $this->objects($alice);
+        $routes = ApiContract::routes();
+        $errors = ApiContract::errors();
+        // Signing out ends the session, so it goes last.
+        uksort($routes, static fn (string $a, string $b): int => str_ends_with($a, '/sign-out') <=> str_ends_with($b, '/sign-out'));
+        $wrong = [];
+        $good = 0;
+        foreach ($routes as $route => $row) {
+            $response = $this->send($alice, $route, $this->fill(TenantIsolationCases::NAMES_AN_OBJECT[$route] ?? self::REQUESTS[$route] ?? [], $theirs));
+            $status = $response->status();
+            $body = json_decode($response->body(), true);
+            $seen = $route . ' answered ' . $status . ' ' . substr($response->body(), 0, 200);
+            if ($status >= 400) {
+                $code = is_array($body) && is_string($body['code'] ?? null) ? $body['code'] : '';
+                if ($status >= 500 || !str_starts_with((string) $response->header('content-type'), 'application/problem+json') || !in_array($status, $errors[$code] ?? [], true)) {
+                    $wrong[] = $seen;
+                }
+                continue;
+            }
+            ++$good;
+            $fields = is_array($body) ? array_map(strval(...), array_keys($body)) : [];
+            if (!in_array($status, $row['statuses'], true) || array_diff($fields, $row['returns']) !== [] || array_diff($row['returns'], $fields) !== []) {
+                $wrong[] = $seen;
+            }
+        }
+        self::assertSame([], $wrong);
+        self::assertGreaterThan(55, $good, 'most requests must reach a good answer, or this test compares little');
     }
 
     /** T-31: a customer's session is nothing to the staff console, and a staff member's is nothing to the customer API. */
