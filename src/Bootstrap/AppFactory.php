@@ -15,6 +15,7 @@ use PaxofiCloud\Infrastructure\Providers\HealthProvider;
 use PaxofiCloud\Infrastructure\Providers\HttpProvider;
 use PaxofiCloud\Infrastructure\Providers\CommerceProvider;
 use PaxofiCloud\Infrastructure\Providers\IdentityProvider;
+use PaxofiCloud\Infrastructure\Providers\LoggingProvider;
 use PaxofiCloud\Infrastructure\Providers\PathsProvider;
 
 /**
@@ -41,6 +42,8 @@ final class AppFactory
             // Order matters: PCF's infrastructure provider reads the configuration.
             ConfigurationProvider::fromBootstrap($configuration),
             new InfrastructureProvider(),
+            // After PCF's own: every log line goes through the filter (THREAT-MODEL-IDENTITY T-40).
+            new LoggingProvider(),
             new PathsProvider(new AppPaths($baseDirectory)),
             new HealthProvider(),
             new IdentityProvider(),
