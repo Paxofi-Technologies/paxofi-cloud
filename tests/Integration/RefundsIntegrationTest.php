@@ -38,6 +38,7 @@ use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 use PaxofiCloud\Infrastructure\Orders\MysqlAdminOrderSearch;
 use PaxofiCloud\Infrastructure\Orders\MysqlOrderStore;
+use PaxofiCloud\Infrastructure\Payments\CreditAvailability;
 use PaxofiCloud\Infrastructure\Payments\MysqlAccountCredit;
 use PaxofiCloud\Infrastructure\Payments\MysqlExternalRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
@@ -456,6 +457,92 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertSame(-10_750_000, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE), 'nothing paid out, the credit stays');
     }
 
+    /** A refund whose last check has passed with no answer (PS-2). */
+    private function unanswered(): \PaxofiCloud\Application\Payments\RefundOutcome
+    {
+        $refund = $this->request($this->paid('pay-key-00000000001', '4099260516'), 10_750_000);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')));
+        self::assertSame(RefundRefused::NOT_SETTLEABLE, $this->refusal(fn () => $this->refunds->settle($refund->refundId, true, self::BOLA, $this->now)), 'the checks have not ended');
+        self::assertNotNull($this->refunds->endChecks($refund->refundId, $this->now->modify('+30 days')));
+        self::assertNull($this->refunds->endChecks($refund->refundId, $this->now->modify('+31 days')), 'told once');
+
+        return $refund;
+    }
+
+    private function spendable(): int
+    {
+        return (new CreditAvailability(Resolve::get(AppFactory::create(self::basePath())->container(), Repository::class)))->available(self::ALICE, Currency::NGN);
+    }
+
+    /** PS-2. */
+    public function testAnUnansweredRefundStaysHeldUntilTwoMembersSayItWasNotPaid(): void
+    {
+        $refund = $this->unanswered();
+        self::assertSame(['submitted', null, '30'], array_values(self::row("SELECT state, next_check_at, checks FROM refunds WHERE id = '{$refund->refundId}'")));
+        self::assertSame(0, $this->spendable(), 'held back');
+        self::assertTrue($this->refunds->list(null, 10)[0]['needs_decision']);
+
+        self::assertSame(RefundState::Submitted, $this->refunds->settle($refund->refundId, false, self::BOLA, $this->now)->state);
+        self::assertSame(RefundRefused::OWN_ANSWER, $this->refusal(fn () => $this->refunds->settle($refund->refundId, false, self::BOLA, $this->now)));
+        self::assertSame(0, $this->spendable(), 'one person changes nothing');
+        self::assertSame(RefundState::Submitted, $this->refunds->settle($refund->refundId, true, self::CHIKA, $this->now)->state, 'a different answer waits for its own confirmation');
+        self::assertSame(['paid', 'Chika'], [$this->refunds->list(null, 10)[0]['settle_answer'], $this->refunds->list(null, 10)[0]['settle_by_name']]);
+        self::assertSame(RefundState::Submitted, $this->refunds->settle($refund->refundId, false, self::CHIKA, $this->now)->state, 'they may change their answer');
+        self::assertSame(RefundState::Failed, $this->refunds->settle($refund->refundId, false, self::BOLA, $this->now)->state);
+
+        self::assertSame(10_750_000, $this->spendable(), 'credit again');
+        $row = $this->refunds->list(null, 10)[0];
+        self::assertSame([false, 'staff_not_paid', 'Chika', 'Bola'], [$row['needs_decision'], $row['failure_reason'], $row['settle_by_name'], $row['settled_by_name']]);
+        self::assertSame(RefundRefused::NOT_SETTLEABLE, $this->refusal(fn () => $this->refunds->settle($refund->refundId, true, self::CHIKA, $this->now)));
+
+        // Sent again: a clean start, with nobody's old answer.
+        $this->refunds->retry($refund->refundId, $this->now);
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')));
+        self::assertSame([null, null, null, '0'], array_values(self::row("SELECT checks_ended_at, settle_answer, settled_by, checks FROM refunds WHERE id = '{$refund->refundId}'")));
+    }
+
+    /** PS-2. */
+    public function testTwoMembersSayingItWasPaidBookTheRefundOnce(): void
+    {
+        $refund = $this->unanswered();
+        $this->refunds->settle($refund->refundId, true, self::BOLA, $this->now);
+        self::assertSame(RefundState::Completed, $this->refunds->settle($refund->refundId, true, self::CHIKA, $this->now)->state);
+
+        self::assertNull($this->refunds->complete($refund->refundId, $this->now), 'a late answer from the gateway books nothing more');
+        self::assertSame(0, $this->ledger->balance(LedgerAccount::CustomerCredit, Currency::NGN, self::ALICE));
+        self::assertSame('partially_refunded', self::column('SELECT state FROM payment_attempts'));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
+    /** PS-2: the table itself refuses one person deciding alone. */
+    public function testTheTableRefusesOnePersonDecidingAlone(): void
+    {
+        $refund = $this->unanswered();
+        $this->refunds->settle($refund->refundId, true, self::BOLA, $this->now);
+        $this->expectException(PDOException::class);
+        $this->expectExceptionMessage('chk_refunds_settle_two_people');
+        self::pdo()->exec('UPDATE refunds SET settled_by = settle_by');
+    }
+
+    /** PS-2: failed here, completed at the gateway. */
+    public function testAFailedRefundThatWasPaidIsHeldAgainAndBooked(): void
+    {
+        $refund = $this->request($this->paid('pay-key-00000000001', '4099260516'), 10_750_000);
+        $container = AppFactory::create(self::basePath())->container();
+        $external = new MysqlExternalRefundStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class));
+        self::assertFalse($external->reopenOurs($refund->refundId, '3018284', $this->now), 'not failed');
+        self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now->modify('+120 seconds')));
+        self::assertNotNull($this->refunds->fail($refund->refundId, 'gateway_failed', $this->now));
+        self::assertSame(10_750_000, $this->spendable());
+
+        self::assertTrue($external->reopenOurs($refund->refundId, '3018284', $this->now->modify('+2 days')));
+        self::assertFalse($external->reopenOurs($refund->refundId, '3018284', $this->now->modify('+2 days')), 'once');
+        self::assertSame(0, $this->spendable(), 'held back at once');
+        self::assertSame('3018284', $this->refunds->dueForCheck($this->now->modify('+2 days'), 5)[0]->gatewayRefundId ?? null);
+        self::assertNotNull($this->refunds->complete($refund->refundId, $this->now->modify('+2 days')));
+        self::assertSame([], $this->ledger->verify()->problems);
+    }
+
     public function testOnlyApprovedGatewayRefundsAreClaimed(): void
     {
         $payment = $this->paid('pay-key-00000000001', '4099260516');
@@ -495,6 +582,9 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         self::assertFalse($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.processed', PaymentReference::generate($this->now), null), str_repeat('c', 64), $at), 'unknown payment');
         self::assertFalse($events->recordRefund(new RefundHint(Gateway::Flutterwave, 'refund.processed', null, '4099260516'), str_repeat('d', 64), $at), 'another gateway');
         self::assertSame(2, self::rowCount("SELECT COUNT(*) FROM gateway_events WHERE event = 'refund.processed'"));
+        self::assertNotNull($this->refunds->endChecks($refund->refundId, $at));
+        self::assertTrue($events->recordRefund(new RefundHint(Gateway::Paystack, 'refund.late', $payment, null), str_repeat('e', 64), $at));
+        self::assertSame('2026-12-08 10:05:00.000000', self::column("SELECT next_check_at FROM refunds WHERE id = '{$refund->refundId}'"), 'PS-2: a late event still brings a check');
         self::assertSame('submitted', self::column("SELECT state FROM refunds WHERE id = '{$refund->refundId}'"), 'an event never settles a refund (PY-30)');
     }
 
@@ -770,7 +860,7 @@ final class RefundsIntegrationTest extends IntegrationTestCase
         $refund = $this->request($payment, 10_750_000);
         self::assertNotNull($this->refunds->claim($refund->refundId, $this->now, $this->now));
 
-        foreach (['UPDATE refunds SET next_check_at = NULL', 'UPDATE refunds SET payout_tries = 4', 'UPDATE refunds SET checks = 8'] as $sql) {
+        foreach (['UPDATE refunds SET next_check_at = NULL', 'UPDATE refunds SET payout_tries = 4', 'UPDATE refunds SET checks = 31', 'UPDATE refunds SET settle_answer = \'paid\''] as $sql) {
             try {
                 self::pdo()->exec($sql);
                 self::fail("Expected the table to refuse: {$sql}");

@@ -200,24 +200,58 @@ final class RefundPayoutsTest extends TestCase
         self::assertSame('gateway_mismatch', $this->store->failureReason, 'another transaction');
     }
 
-    public function testTheScheduleEndsUnconfirmedAndBillingIsToldToCheckTheDashboard(): void
+    /** PS-2. */
+    public function testARefundWithNoFinalAnswerIsHeldForThirtyDaysThenWaitsForStaff(): void
     {
         $this->store->submit('3018284');
         $this->gateways->refundStatusAnswer = static fn (): GatewayRefund => self::gatewayRefund(GatewayRefundStatus::Pending);
-
+        $submitted = new \DateTimeImmutable('2026-12-09T10:00:00Z');
         $expected = [600, 3600, 21_600, 86_400, 259_200, 604_800];
+        for ($day = 8; $day <= 30; ++$day) {
+            $expected[] = $day * 86_400;
+        }
+
+        $seen = [];
         foreach ($expected as $i => $seconds) {
             $this->clock->setTo($this->store->nextCheckAt ?? throw new \LogicException());
             $this->payouts->runOnce();
-            self::assertSame($i + 1, $this->store->checks);
-            self::assertSame((new \DateTimeImmutable('2026-12-09T10:00:00Z'))->modify('+' . $seconds . ' seconds')->format(\DATE_ATOM), $this->store->nextCheckAt?->format(\DATE_ATOM));
+            $seen[] = ($this->store->nextCheckAt ?? throw new \LogicException())->getTimestamp() - $submitted->getTimestamp();
+            if ($i === 5) {
+                self::assertSame([], $this->outbox->queued, 'nobody is told before day 7');
+            }
         }
+        self::assertSame($expected, $seen);
+        self::assertSame(['payout_unanswered'], array_column(array_column($this->outbox->queued, 'parameters'), 'event'), 'once, at day 7');
+
         $this->clock->setTo($this->store->nextCheckAt ?? throw new \LogicException());
         $this->payouts->runOnce();
 
-        self::assertSame(['failed', 'unconfirmed'], [$this->store->state, $this->store->failureReason]);
-        self::assertSame('payout_unconfirmed', $this->outbox->queued[0]['parameters']['event']);
-        self::assertCount(7, $this->gateways->statusChecks);
+        self::assertSame(['submitted', null, null], [$this->store->state, $this->store->failureReason, $this->store->nextCheckAt], 'still held back');
+        self::assertCount(30, $this->gateways->statusChecks, 'bounded');
+        self::assertSame(['payout_unanswered', 'payout_needs_decision'], array_column(array_column($this->outbox->queued, 'parameters'), 'event'));
+        self::assertSame([AuditEventType::REFUND_UNANSWERED, AuditEventType::REFUND_CHECKS_ENDED], $this->audit->types());
+
+        // A webhook brings one more check; no answer changes nothing and tells nobody again.
+        $this->store->nextCheckAt = $this->clock->now();
+        $this->payouts->runOnce();
+        self::assertNull($this->store->nextCheckAt);
+        self::assertCount(2, $this->outbox->queued);
+        $this->store->nextCheckAt = $this->clock->now();
+        $this->gateways->refundStatusAnswer = static fn (): GatewayRefund => self::gatewayRefund(GatewayRefundStatus::Completed);
+        $this->payouts->runOnce();
+        self::assertSame('completed', $this->store->state, 'a late answer is still booked');
+    }
+
+    /** PS-2: a reopened refund was submitted long ago; a gateway that does not answer is not asked in a loop. */
+    public function testAnOldSubmissionIsNotCheckedInALoop(): void
+    {
+        $this->store->submit('3018284');
+        $this->gateways->refundStatusAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
+        $this->clock->setTo(new \DateTimeImmutable('2027-03-01T10:00:00Z'));
+
+        self::assertSame(1, $this->payouts->runOnce());
+        self::assertSame(0, $this->payouts->runOnce());
+        self::assertSame('2027-03-01T10:02:00+00:00', $this->store->nextCheckAt?->format(\DATE_ATOM));
     }
 
     public function testAGatewayFailureFailsTheRefund(): void
@@ -267,6 +301,7 @@ final class InMemoryRefundPayoutStore implements RefundPayoutStore
     public ?\DateTimeImmutable $nextCheckAt = null;
     public ?string $failureReason = null;
     public int $completions = 0;
+    private bool $checksEnded = false;
     private \DateTimeImmutable $submittedAt;
 
     public function __construct()
@@ -316,10 +351,25 @@ final class InMemoryRefundPayoutStore implements RefundPayoutStore
         return $this->state === 'submitted' && $this->nextCheckAt !== null && $this->nextCheckAt <= $now ? [$this->payout()] : [];
     }
 
-    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): void
+    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): ?RefundOutcome
     {
+        if ($this->state !== 'submitted') {
+            return null;
+        }
         $this->checks = $checksDone;
         $this->nextCheckAt = $nextCheckAt;
+
+        return $this->outcome(RefundState::Submitted);
+    }
+
+    public function endChecks(string $refundId, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        $first = !$this->checksEnded;
+        $this->checksEnded = true;
+        $this->checks = 30;
+        $this->nextCheckAt = null;
+
+        return $first ? $this->outcome(RefundState::Submitted) : null;
     }
 
     public function complete(string $refundId, \DateTimeImmutable $now): ?RefundOutcome

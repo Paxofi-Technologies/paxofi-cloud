@@ -292,6 +292,40 @@ final class RefundsTest extends TestCase
         $this->refunds->retry(self::SUPPORT, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'code' => self::CODE]);
     }
 
+    /** PS-2. */
+    public function testSayingWhetherAnUnansweredRefundWasPaidNeedsAnApproverAndAFreshCode(): void
+    {
+        $this->store->next = self::outcome(RefundState::Submitted, false);
+        $this->refunds->settle(self::BILLING, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'paid' => false, 'code' => self::CODE]);
+        $this->store->next = self::outcome(RefundState::Failed, false);
+        $this->refunds->settle(self::BILLING_TWO, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'paid' => false, 'code' => self::CODE]);
+        $this->store->next = self::outcome(RefundState::Completed, false);
+        $this->refunds->settle(self::BILLING_TWO, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'paid' => true, 'code' => self::CODE]);
+
+        self::assertSame([['settle', self::REFUND_ID, false, self::BILLING], ['settle', self::REFUND_ID, false, self::BILLING_TWO], ['settle', self::REFUND_ID, true, self::BILLING_TWO]], $this->store->decisions);
+        self::assertSame(3, $this->codeChecks);
+        self::assertSame([AuditEventType::REFUND_ANSWER_GIVEN, AuditEventType::REFUND_ANSWER_CONFIRMED, AuditEventType::REFUND_ANSWER_CONFIRMED], $this->audit->types());
+        self::assertSame(['said_not_paid', 'confirmed_not_paid', 'confirmed_paid'], array_values(array_unique(array_column(array_column($this->outbox->queued, 'parameters'), 'event'))));
+        self::assertSame([], $this->templatesTo('owner@example.ng'));
+
+        $this->expectException(StaffPermissionDenied::class);
+        $this->refunds->settle(self::SUPPORT, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'paid' => true, 'code' => self::CODE]);
+    }
+
+    /** PS-2: only true or false, never a word that PHP would read as true. */
+    public function testAnAnswerThatIsNotYesOrNoIsRefused(): void
+    {
+        foreach (['no', 'false', 1, 0, null] as $paid) {
+            try {
+                $this->refunds->settle(self::BILLING, AuditFixtures::client(), ['refund_id' => self::REFUND_ID, 'paid' => $paid, 'code' => self::CODE]);
+                self::fail('refused');
+            } catch (RefundRefused $e) {
+                self::assertSame(RefundRefused::INVALID, $e->reason);
+            }
+        }
+        self::assertSame([], $this->store->decisions);
+    }
+
     public function testCancelNeedsNoCodeAndSaysWhetherTheMemberMayCancelAny(): void
     {
         $this->store->next = self::outcome(RefundState::Cancelled, true, null);
@@ -405,13 +439,15 @@ final class RefundsTest extends TestCase
 
     public function testTheListMarksTheMembersOwnRefundsAndHidesStaffIds(): void
     {
-        $this->store->rows = [['id' => self::REFUND_ID, 'requested_by' => self::BILLING], ['id' => 'abcdefabcdefabcdefabcdefabcdef02', 'requested_by' => self::BILLING_TWO]];
+        $this->store->rows = [['id' => self::REFUND_ID, 'requested_by' => self::BILLING, 'settle_by' => null], ['id' => 'abcdefabcdefabcdefabcdefabcdef02', 'requested_by' => self::BILLING_TWO, 'settle_by' => self::BILLING]];
 
         $page = $this->refunds->list(self::BILLING, AuditFixtures::client(), 'pending_approval');
 
         self::assertTrue($page['can_approve']);
         self::assertSame(['NGN' => 50_000_000, 'USD' => 50_000], $page['threshold_minor']);
         self::assertSame([true, false], array_column($page['refunds'], 'mine'));
+        self::assertSame([false, true], array_column($page['refunds'], 'settle_mine'));
+        self::assertArrayNotHasKey('settle_by', $page['refunds'][1]);
         self::assertArrayNotHasKey('requested_by', $page['refunds'][0]);
         self::assertSame(RefundState::PendingApproval, $this->store->listedState);
     }

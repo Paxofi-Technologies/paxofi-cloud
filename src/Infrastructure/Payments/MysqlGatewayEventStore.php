@@ -57,8 +57,8 @@ final readonly class MysqlGatewayEventStore implements GatewayEventStore
                     ['now' => $at, 'now2' => $at, 'reference' => $hint->reference->value, 'gateway' => $hint->gateway->value],
                 );
                 // PY-12: an attempt already closed as failed or abandoned may still have been paid
-                // (late payment). It gets exactly one more check: unknown, due now, on its last
-                // scheduled check, so a non-success answer closes it again.
+                // (late payment). It is unknown and due now, on its last scheduled check, so a
+                // non-success answer closes it again; no answer at all gets the daily checks (PS-1).
                 $this->connection->execute(
                     "UPDATE payment_attempts SET state = 'unknown', checks = :last, next_check_at = :now, state_changed_at = :now2
                      WHERE reference = :reference AND gateway = :gateway AND state IN ('failed', 'abandoned') AND checkout_url IS NOT NULL",
@@ -109,7 +109,7 @@ final readonly class MysqlGatewayEventStore implements GatewayEventStore
                 );
                 // PY-30: only a reason to ask the gateway now; the fetched refund decides.
                 $this->connection->execute(
-                    "UPDATE refunds SET next_check_at = :now WHERE attempt_id = :attempt AND state = 'submitted' AND next_check_at > :now2",
+                    "UPDATE refunds SET next_check_at = :now WHERE attempt_id = :attempt AND state = 'submitted' AND (next_check_at IS NULL OR next_check_at > :now2)",
                     ['now' => $at, 'now2' => $at, 'attempt' => $attemptId],
                 );
                 // Payments §13 (ER-1): also look for refunds on this payment made outside PaxofiCloud.

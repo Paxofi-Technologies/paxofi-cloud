@@ -47,7 +47,7 @@ final readonly class RuntimeGrants
         'seller_details' => ['SELECT', 'INSERT', 'UPDATE (legal_name, address, rc_number, tin, vat_number, email, updated_by, updated_at)'],
         'payment_fee_settings' => ['SELECT', 'INSERT', 'UPDATE (enabled, percent_bp, flat_minor, flat_waived_below_minor, cap_minor, updated_by, updated_at)'],
         // Refunds (payments PY-22 to PY-25): amount, destination and requester are written once; only the state and decision columns move.
-        'refunds' => ['SELECT', 'INSERT', 'UPDATE (state, approved_by, approved_at, closed_by, closed_at, gateway_refund_id, submitted_at, checks, next_check_at, payout_tries, failure_reason, completed_at, state_changed_at)'],
+        'refunds' => ['SELECT', 'INSERT', 'UPDATE (state, approved_by, approved_at, closed_by, closed_at, gateway_refund_id, submitted_at, checks, next_check_at, checks_ended_at, settle_answer, settle_by, settle_at, settled_by, payout_tries, failure_reason, completed_at, state_changed_at)'],
         // Credit notes (PY-24, INV-004): issued once, never changed or removed.
         'credit_notes' => ['SELECT', 'INSERT'],
         // Refunds made outside PaxofiCloud (payments §13): a check per payment; a sighting is written once, then only its status moves.

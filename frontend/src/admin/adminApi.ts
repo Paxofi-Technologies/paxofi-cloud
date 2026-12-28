@@ -1843,6 +1843,8 @@ export interface AdminOrderRow {
   needsStaff: boolean;
   /** A refund on this order failed, so the money may not have gone back even if the invoice says refunded. */
   refundFailed: boolean;
+  /** A refund got no final answer from the gateway; two staff members say whether it was paid (payments PS-2). */
+  refundUndecided: boolean;
 }
 
 export interface AdminOrderFilters {
@@ -1886,6 +1888,7 @@ function orderRow(raw: unknown): AdminOrderRow | null {
     outsideRefund: o.outside_refund === true,
     needsStaff: o.needs_staff === true,
     refundFailed: o.refund_failed === true,
+    refundUndecided: o.refund_undecided === true,
   };
 }
 
@@ -2487,6 +2490,13 @@ export interface AdminRefund {
   mine: boolean;
   /** Payments ER-11: records a refund already made in the gateway's dashboard; approving books it and pays nothing. */
   outside: boolean;
+  /** Payments PS-2: no answer from the gateway after 30 days; two members say whether it was paid. */
+  needsDecision: boolean;
+  settleAnswer: 'paid' | 'not_paid' | null;
+  settleByName: string | null;
+  /** The signed-in member gave the answer, so another member must confirm it. */
+  settleMine: boolean;
+  settledByName: string | null;
 }
 
 export interface AdminRefunds {
@@ -2541,6 +2551,11 @@ function refundRow(raw: unknown): AdminRefund | null {
     completedAt: nullableString(r.completed_at),
     mine: r.mine === true,
     outside: r.outside === true,
+    needsDecision: r.needs_decision === true,
+    settleAnswer: r.settle_answer === 'paid' || r.settle_answer === 'not_paid' ? r.settle_answer : null,
+    settleByName: nullableString(r.settle_by_name),
+    settleMine: r.settle_mine === true,
+    settledByName: nullableString(r.settled_by_name),
   };
 }
 
@@ -2663,6 +2678,10 @@ export const changeCreditHold = (csrfToken: string, action: 'hold' | 'lift', bod
 /** Approve, reject or retry: each needs the member's own fresh code. */
 export const decideRefund = (csrfToken: string, action: 'approve' | 'reject' | 'retry', refundId: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/refunds/${action}`, { refund_id: refundId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** PS-2: what this member saw in the gateway dashboard about a refund with no answer. */
+export const settleRefund = (csrfToken: string, refundId: string, paid: boolean, code: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/refunds/settle`, { refund_id: refundId, paid, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** ER-11: books a completed outside refund as a refund with a credit note; nothing is paid out. */
 export const recordOutsideRefund = (

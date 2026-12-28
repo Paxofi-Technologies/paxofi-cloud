@@ -35,6 +35,11 @@ final class RefundRefused extends \RuntimeException
     /** ER-11: the outside refund is not completed at the gateway, or is already recorded. */
     public const string NOT_RECORDABLE = 'not_recordable';
 
+    /** PS-2: only a refund whose checks have ended without an answer is decided by staff. */
+    public const string NOT_SETTLEABLE = 'not_settleable';
+    /** PS-2: this member already gave this answer; a different member must confirm it. */
+    public const string OWN_ANSWER = 'own_answer';
+
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {
         parent::__construct('Refund refused: ' . $reason);

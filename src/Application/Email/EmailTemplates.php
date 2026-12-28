@@ -137,7 +137,12 @@ final readonly class EmailTemplates
         'payout_failed' => 'could not be paid out by the gateway, so the amount stays as the customer\'s account credit; retry it from Refunds if the payout should still be made',
         'record_requested' => 'was made in the gateway\'s dashboard; a staff member asked to record it in PaxofiCloud, and a second staff member with refund approval must approve that on the Refunds page. Approving books it; nothing more is paid',
         'recorded_outside' => 'was made in the gateway\'s dashboard and has now been recorded in PaxofiCloud; nothing more is paid',
-        'payout_unconfirmed' => 'was sent to the gateway but its result could not be confirmed, so it is recorded as failed and the amount as the customer\'s account credit; check the gateway dashboard before any retry',
+        'payout_unanswered' => 'was sent to the gateway 7 days ago and still has no final answer. The amount is held back, so it cannot be spent as credit, and we check once a day until day 30. You can already look it up in the gateway dashboard',
+        'payout_needs_decision' => 'has had no final answer from the gateway for 30 days. The amount stays held back. Look the payment up in the gateway dashboard, then say on the Refunds page whether the refund was paid; two staff members must give the same answer',
+        'said_paid' => 'has no answer from the gateway, and a staff member found in its dashboard that it was paid. A second staff member with refund approval must check the dashboard and confirm it on the Refunds page',
+        'said_not_paid' => 'has no answer from the gateway, and a staff member found in its dashboard that it was not paid. A second staff member with refund approval must check the dashboard and confirm it on the Refunds page',
+        'confirmed_paid' => 'was confirmed as paid by two staff members and is now booked as completed',
+        'confirmed_not_paid' => 'was confirmed as not paid by two staff members, so it is recorded as failed and the amount is the customer\'s account credit again; it can be sent again from Refunds',
     ];
 
     /** Roles the founder bootstrap can add (§6.23), with how they read. */
@@ -1523,6 +1528,9 @@ final readonly class EmailTemplates
             'mismatch' => $topUp
                 ? 'to top up did not match the amount or currency asked for, so no credit was added and the money is in unallocated receipts. Contact the customer to apply or refund it.'
                 : 'did not match the invoice amount or currency, so the invoice is still unpaid and the money is in unallocated receipts. Contact the customer to apply or refund it.',
+            // PS-1: the gateway gave no answer, so nothing is known about the money.
+            'unanswered' => 'could not be confirmed: the gateway has given no answer we can use so far. The payment stays open and we ask again once a day for 7 days. If the customer says they paid, look the reference up in the gateway dashboard.',
+            'unanswered_closed' => 'was closed without an answer: the gateway gave none we can use in 7 more days of checks. Look the reference up in the gateway dashboard. If it was paid there, contact the customer and refund it there.',
             default => throw new \InvalidArgumentException('Unknown payment review kind.'),
         };
         $gateway = Gateway::tryFrom($parameters['gateway'] ?? '')?->label() ?? throw new \InvalidArgumentException('Unknown gateway.');
@@ -1532,6 +1540,7 @@ final readonly class EmailTemplates
         $link = $this->adminUrl . '/audit-log';
         $subject = $topUp ? 'Top-up' : 'Invoice';
         $lead = "A {$gateway} payment {$what}";
+        $received = str_starts_with($parameters['kind'], 'unanswered') ? 'not known' : $paid;
         $text = <<<TXT
             Hi {$name},
 
@@ -1539,7 +1548,7 @@ final readonly class EmailTemplates
 
             {$subject}: {$invoice}
             Reference: {$reference}
-            Received: {$paid}
+            Received: {$received}
             {$subject} amount: {$expected}
 
             {$link}
@@ -1554,7 +1563,7 @@ final readonly class EmailTemplates
             'Open the audit log',
             $link,
             'Search the audit log for the reference to see the payment events.',
-            [$subject => $invoice, 'Reference' => $reference, 'Received' => $paid, $subject . ' amount' => $expected],
+            [$subject => $invoice, 'Reference' => $reference, 'Received' => $received, $subject . ' amount' => $expected],
         ), self::BILLING_PAYMENT_REVIEW, $key);
     }
 
@@ -1896,6 +1905,8 @@ final readonly class EmailTemplates
         $topUp = $what === 'top-up';
         $link = $this->adminUrl . ($topUp ? '/customer-credit' : '/orders');
         $facts = [ucfirst($what) => $invoice, 'Gateway' => $gateway];
+        $title = 'Refund made outside PaxofiCloud';
+        $footer = 'You get this email because you hold the Billing role or manage staff. Make refunds in PaxofiCloud, not from the gateway dashboard.';
         switch ($parameters['kind'] ?? '') {
             case 'detected':
                 $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
@@ -1917,6 +1928,15 @@ final readonly class EmailTemplates
             case 'unverified':
                 $lead = "{$gateway} reported a refund on a payment for {$what} {$invoice} that PaxofiCloud did not make. {$gateway} refunds cannot be looked up automatically: check the {$gateway} dashboard and record it by hand.";
                 break;
+            case 'reopened':
+                // PS-2: one of our own refunds.
+                $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+                $title = 'Failed refund was paid';
+                $footer = 'You get this email because you hold the Billing role or manage staff.';
+                $link = $this->adminUrl . '/refunds';
+                $lead = "Our refund of {$amount} for {$what} {$invoice} was recorded as failed, but {$gateway} now says it was paid. The amount is held back again and the refund is being checked and booked. If the customer has already spent it as credit, their credit is overspent: contact them.";
+                $facts += ['Amount' => $amount];
+                break;
             default:
                 throw new \InvalidArgumentException('Unknown outside refund kind.');
         }
@@ -1926,13 +1946,13 @@ final readonly class EmailTemplates
         }
         $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n{$link}\n\n{$this->productName}";
 
-        return new EmailMessage($to, 'Refund made outside PaxofiCloud: ' . $invoice, $text, $this->html(
-            'Refund made outside PaxofiCloud',
+        return new EmailMessage($to, $title . ': ' . $invoice, $text, $this->html(
+            $title,
             sprintf('Hi %s,', self::e($name)),
             self::e($lead),
-            $topUp ? 'Open customer credit' : 'Open orders',
+            str_ends_with($link, '/refunds') ? 'Open refunds' : ($topUp ? 'Open customer credit' : 'Open orders'),
             $link,
-            'You get this email because you hold the Billing role or manage staff. Make refunds in PaxofiCloud, not from the gateway dashboard.',
+            $footer,
             $facts,
         ), self::BILLING_EXTERNAL_REFUND, $key);
     }

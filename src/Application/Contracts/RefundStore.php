@@ -24,7 +24,8 @@ use PaxofiCloud\Domain\Payments\RefundState;
  * @phpstan-type RefundRow array{id: string, state: string, destination: string, reason: string, note: ?string, amount_minor: int, currency: string,
  *     needs_approval: bool, payment_reference: ?string, gateway: ?string, invoice_number: ?string, order_id: ?string, order_number: ?string, topup_number: ?string,
  *     requested_by: ?string, requested_by_name: string, automatic: bool, requested_at: string, approved_by_name: ?string, approved_at: ?string,
- *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool, credit_on_hold: bool}
+ *     closed_by_name: ?string, closed_at: ?string, credit_note_number: ?string, failure_reason: ?string, completed_at: ?string, outside: bool, credit_on_hold: bool,
+ *     needs_decision: bool, settle_answer: ?string, settle_by: ?string, settle_by_name: ?string, settle_at: ?string, settled_by_name: ?string}
  */
 interface RefundStore
 {
@@ -56,6 +57,17 @@ interface RefundStore
      * @throws RefundRefused
      */
     public function retry(string $refundId, \DateTimeImmutable $now): RefundOutcome;
+
+    /**
+     * PS-2: a member of staff says, after looking in the gateway dashboard,
+     * whether a refund with no answer after its last check was paid. It takes
+     * effect when a different member gives the same answer: paid → completed
+     * and booked, not paid → `failed` (`staff_not_paid`) and the amount is
+     * credit again. A different answer replaces the one before it and waits.
+     *
+     * @throws RefundRefused not_found, not_settleable or own_answer
+     */
+    public function settle(string $refundId, bool $paid, string $staffId, \DateTimeImmutable $now): RefundOutcome;
 
     /**
      * Newest first; only refunds in the given state when one is given.

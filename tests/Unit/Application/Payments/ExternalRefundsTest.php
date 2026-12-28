@@ -121,6 +121,52 @@ final class ExternalRefundsTest extends TestCase
         self::assertSame([1, '2026-12-09T17:00:00+00:00'], $this->store->rescheduled);
     }
 
+    /** PS-2. */
+    public function testAFailedRefundTheGatewayPaidGoesBackToBeBooked(): void
+    {
+        $this->store->ours = [['id' => self::OUR_REFUND, 'state' => 'failed', 'amount_minor' => 500_000, 'gateway_refund_id' => null]];
+        $note = 'PaxofiCloud refund ' . self::OUR_REFUND;
+        foreach ([
+            self::listed('1111', GatewayRefundStatus::Pending, 500_000, $note),
+            self::listed('1111', GatewayRefundStatus::Completed, 400_000, $note),
+            self::listed('1111', GatewayRefundStatus::Completed, 500_000, $note, currency: Currency::USD),
+        ] as $other) {
+            $this->due();
+            $this->gateways->refundsForAnswer = static fn (): array => [$other];
+            $this->external->runOnce();
+        }
+        self::assertSame([], $this->store->reopened, 'only the same amount, completed');
+
+        $this->due();
+        $this->gateways->refundsForAnswer = static fn (): array => [self::listed('1111', GatewayRefundStatus::Completed, 500_000, $note)];
+        $this->external->runOnce();
+        $this->due();
+        $this->external->runOnce();
+
+        self::assertSame([[self::OUR_REFUND, '1111']], $this->store->reopened);
+        self::assertSame([], $this->store->recorded, 'ours, not an outside refund');
+        self::assertSame([AuditEventType::REFUND_REOPENED], $this->audit->types());
+        self::assertSame(['name' => 'Bola Ade', 'invoice' => 'PXC-2026-000002', 'gateway' => 'paystack', 'kind' => 'reopened', 'amount_minor' => '500000', 'currency' => 'NGN'], $this->outbox->queued[0]['parameters']);
+        self::assertCount(1, $this->outbox->queued);
+    }
+
+    /** PS-2: an earlier try paid after the retry was booked is money we did not record. */
+    public function testASecondPayoutOfABookedRefundIsReported(): void
+    {
+        $this->due();
+        $this->store->ours = [['id' => self::OUR_REFUND, 'state' => 'completed', 'amount_minor' => 500_000, 'gateway_refund_id' => '2222']];
+        $note = 'PaxofiCloud refund ' . self::OUR_REFUND;
+        $this->gateways->refundsForAnswer = static fn (): array => [
+            self::listed('2222', GatewayRefundStatus::Completed, 500_000, $note),
+            self::listed('1111', GatewayRefundStatus::Completed, 500_000, $note),
+        ];
+
+        $this->external->runOnce();
+
+        self::assertSame([1111 => 'completed'], $this->store->recorded);
+        self::assertSame('detected', $this->outbox->queued[0]['parameters']['kind'] ?? null);
+    }
+
     public function testRefundsOnAnotherTransactionOrInAnotherCurrencyAreIgnored(): void
     {
         $this->due();
@@ -200,6 +246,11 @@ final class ExternalRefundsTest extends TestCase
         $unverified = $templates->render($to, EmailTemplates::BILLING_EXTERNAL_REFUND, ['name' => 'Bola', 'invoice' => 'PXC-2026-000002', 'gateway' => 'flutterwave', 'kind' => 'unverified'], 'k2');
         self::assertStringContainsString('check the Flutterwave dashboard', $unverified->textBody);
 
+        $reopened = $templates->render($to, EmailTemplates::BILLING_EXTERNAL_REFUND, ['name' => 'Bola', 'invoice' => 'PXC-2026-000002', 'gateway' => 'paystack', 'kind' => 'reopened', 'amount_minor' => '500000', 'currency' => 'NGN'], 'k4');
+        self::assertSame('Failed refund was paid: PXC-2026-000002', $reopened->subject);
+        self::assertStringContainsString('https://admin.paxofi.com/refunds', $reopened->textBody);
+        self::assertStringNotContainsString('outside PaxofiCloud', $reopened->textBody . $reopened->htmlBody);
+
         $this->expectException(\InvalidArgumentException::class);
         $templates->render($to, EmailTemplates::BILLING_EXTERNAL_REFUND, ['name' => 'Bola', 'invoice' => 'PXC-2026-000002', 'gateway' => 'paystack', 'kind' => 'detected', 'amount_minor' => '1', 'currency' => 'NGN', 'status' => 'pending', 'gateway_refund_id' => '<b>'], 'k3');
     }
@@ -216,6 +267,8 @@ final class FakeExternalRefundStore implements ExternalRefundStore
     /** @var array{0?: int, 1?: ?string} */
     public array $rescheduled = [];
     public ?\DateTimeImmutable $alertedAt = null;
+    /** @var list<array{string, string}> */
+    public array $reopened = [];
 
     public function dueChecks(\DateTimeImmutable $now, int $limit): array
     {
@@ -228,6 +281,20 @@ final class FakeExternalRefundStore implements ExternalRefundStore
     public function ourRefunds(string $attemptId): array
     {
         return $this->ours;
+    }
+
+    public function reopenOurs(string $refundId, string $gatewayRefundId, \DateTimeImmutable $now): bool
+    {
+        foreach ($this->ours as $i => $our) {
+            if ($our['id'] === $refundId && $our['state'] === 'failed') {
+                $this->ours[$i] = ['id' => $refundId, 'state' => 'submitted', 'amount_minor' => $our['amount_minor'], 'gateway_refund_id' => $gatewayRefundId];
+                $this->reopened[] = [$refundId, $gatewayRefundId];
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function record(ExternalRefundCheck $check, GatewayRefund $refund, \DateTimeImmutable $now): string

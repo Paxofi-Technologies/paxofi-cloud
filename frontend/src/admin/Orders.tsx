@@ -370,6 +370,12 @@ export function OrdersPage({
                               <Badge tone="danger">Refund failed</Badge>
                             </>
                           )}
+                          {order.refundUndecided && (
+                            <>
+                              <br />
+                              <Badge tone="warning">Refund needs a decision</Badge>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))}

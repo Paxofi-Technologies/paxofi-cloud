@@ -18,7 +18,7 @@ use PaxofiCloud\Application\Contracts\InvoiceExpiryStore;
  * expires and the invoice's issue entry is reversed, so the receivable is
  * gone. Only invoices with no open payment attempt are touched; open
  * attempts are settled first by the scheduled checks (at most 24 hours after
- * they started), so a payment on its way is never thrown away. A payment
+ * they started, or 7 days more when the gateway gives no answer, PS-1), so a payment on its way is never thrown away. A payment
  * that still succeeds afterwards is real money and goes to the customer's
  * credit (PY-12), and the order is not revived (PT-13).
  */

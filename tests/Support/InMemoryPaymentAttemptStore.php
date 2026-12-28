@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Payments\AttemptToVerify;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
 use PaxofiCloud\Application\Payments\PayableInvoice;
+use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Domain\Orders\InvoiceStatus;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentAttemptState;
@@ -222,7 +223,7 @@ final class InMemoryPaymentAttemptStore implements PaymentAttemptStore
     public function checkNow(string $accountId, string $attemptId, \DateTimeImmutable $now): bool
     {
         $a = $this->attempts[$attemptId] ?? null;
-        if ($a === null || $a['attempt']->accountId !== $accountId || !in_array($a['state'], ['pending', 'unknown'], true) || ($a['next'] !== null && $a['next'] <= $now)) {
+        if ($a === null || $a['attempt']->accountId !== $accountId || !in_array($a['state'], ['pending', 'unknown'], true) || ($a['next'] !== null && $a['next'] <= $now) || $a['checks'] >= count(PaymentVerifier::SCHEDULE_SECONDS)) {
             return false;
         }
         $this->attempts[$attemptId]['next'] = $now;

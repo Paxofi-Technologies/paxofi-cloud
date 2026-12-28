@@ -15,6 +15,7 @@ use PaxofiCloud\Application\Payments\AttemptToVerify;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\NewPaymentAttempt;
 use PaxofiCloud\Application\Payments\PayableInvoice;
+use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Domain\Ledger\Postings;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Orders\InvoiceStatus;
@@ -289,8 +290,9 @@ final readonly class MysqlPaymentAttemptStore implements PaymentAttemptStore
         return $this->connection->execute(
             "UPDATE payment_attempts SET next_check_at = :now
              WHERE id = :id AND account_id = :account AND state IN ('pending', 'unknown')
-               AND (next_check_at IS NULL OR next_check_at > :now2)",
-            ['now' => $at, 'now2' => $at, 'id' => $attemptId, 'account' => $accountId],
+               AND (next_check_at IS NULL OR next_check_at > :now2) AND checks < :scheduled",
+            // PS-1: the customer cannot use up the daily checks of a payment the gateway has not answered about.
+            ['now' => $at, 'now2' => $at, 'id' => $attemptId, 'account' => $accountId, 'scheduled' => count(PaymentVerifier::SCHEDULE_SECONDS)],
         ) === 1;
     }
 

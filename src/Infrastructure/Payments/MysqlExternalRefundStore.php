@@ -75,6 +75,19 @@ final readonly class MysqlExternalRefundStore implements ExternalRefundStore
         ));
     }
 
+    public function reopenOurs(string $refundId, string $gatewayRefundId, \DateTimeImmutable $now): bool
+    {
+        $at = self::time($now);
+
+        // One statement: only one caller moves it, and a refund that was never sent has no submission time.
+        return $this->connection->execute(
+            "UPDATE refunds SET state = 'submitted', failure_reason = NULL, gateway_refund_id = :gateway_refund, checks = 0, next_check_at = :due, checks_ended_at = NULL,
+                 settle_answer = NULL, settle_by = NULL, settle_at = NULL, settled_by = NULL, state_changed_at = :at
+             WHERE id = :id AND state = 'failed' AND destination = 'gateway' AND submitted_at IS NOT NULL",
+            ['gateway_refund' => $gatewayRefundId, 'due' => $at, 'at' => $at, 'id' => $refundId],
+        ) === 1;
+    }
+
     public function record(ExternalRefundCheck $check, GatewayRefund $refund, \DateTimeImmutable $now): string
     {
         $amount = $refund->amount ?? throw new \InvalidArgumentException('An outside refund needs its amount.');

@@ -55,6 +55,11 @@ final class StubRefundStore implements RefundStore
         return $this->decide(['retry', $refundId]);
     }
 
+    public function settle(string $refundId, bool $paid, string $staffId, \DateTimeImmutable $now): RefundOutcome
+    {
+        return $this->decide(['settle', $refundId, $paid, $staffId]);
+    }
+
     public function list(?RefundState $state, int $limit): array
     {
         $this->listedState = $state;

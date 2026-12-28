@@ -327,6 +327,8 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         $rows = $this->repository->fetchAll(
             'SELECT r.id, r.state, r.destination, r.reason, r.note, r.amount_minor, r.currency, r.needs_approval, r.requested_by, r.requested_via, r.requested_at,
                     r.approved_at, r.closed_at, r.failure_reason, r.completed_at,
+                    (r.state = \'submitted\' AND r.checks_ended_at IS NOT NULL) AS needs_decision, r.settle_answer, r.settle_by, r.settle_at,
+                    sa.full_name AS settle_by_name, sb.full_name AS settled_by_name,
                     a.reference, a.gateway, i.number AS invoice_number, o.id AS order_id, o.number AS order_number, t.number AS topup_number,
                     rq.full_name AS requested_by_name, ap.full_name AS approved_by_name, cl.full_name AS closed_by_name, cn.number AS credit_note_number,
                     EXISTS (SELECT 1 FROM external_refunds x WHERE x.refund_id = r.id) AS outside,
@@ -339,6 +341,8 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
              LEFT JOIN staff_members rq ON rq.id = r.requested_by
              LEFT JOIN staff_members ap ON ap.id = r.approved_by
              LEFT JOIN staff_members cl ON cl.id = r.closed_by
+             LEFT JOIN staff_members sa ON sa.id = r.settle_by
+             LEFT JOIN staff_members sb ON sb.id = r.settled_by
              LEFT JOIN credit_notes cn ON cn.refund_id = r.id
              WHERE (:any_state = 1 OR r.state = :state)
              ORDER BY r.requested_at DESC, r.id DESC LIMIT 200',
@@ -376,6 +380,13 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             'completed_at' => self::nullableAtom($r, 'completed_at'),
             'outside' => Row::int($r, 'outside') === 1,
             'credit_on_hold' => Row::int($r, 'credit_on_hold') === 1,
+            // PS-2: no answer after the last check; two members of staff say whether it was paid.
+            'needs_decision' => Row::int($r, 'needs_decision') === 1,
+            'settle_answer' => self::nullableString($r, 'settle_answer'),
+            'settle_by' => self::nullableString($r, 'settle_by'),
+            'settle_by_name' => self::nullableString($r, 'settle_by_name'),
+            'settle_at' => self::nullableAtom($r, 'settle_at'),
+            'settled_by_name' => self::nullableString($r, 'settled_by_name'),
         ], $rows);
     }
 
@@ -812,7 +823,8 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             RefundState::Approved->to(RefundState::Submitted);
             // PY-27: committed before the gateway is called; the one call follows.
             $updated = $this->connection->execute(
-                "UPDATE refunds SET state = 'submitted', submitted_at = :at, checks = 0, next_check_at = :first, payout_tries = payout_tries + 1,
+                "UPDATE refunds SET state = 'submitted', submitted_at = :at, checks = 0, next_check_at = :first, checks_ended_at = NULL,
+                     settle_answer = NULL, settle_by = NULL, settle_at = NULL, settled_by = NULL, payout_tries = payout_tries + 1,
                      gateway_refund_id = NULL, failure_reason = NULL, state_changed_at = :changed
                  WHERE id = :id AND state = 'approved' AND destination = 'gateway' AND payout_tries < 3",
                 ['at' => $at, 'first' => self::utc($firstCheckAt), 'changed' => $at, 'id' => $refundId],
@@ -854,12 +866,29 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
         return $payouts;
     }
 
-    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): void
+    public function reschedule(string $refundId, int $checksDone, \DateTimeImmutable $nextCheckAt): ?RefundOutcome
     {
-        $this->connection->execute(
+        $updated = $this->connection->execute(
             "UPDATE refunds SET checks = :checks, next_check_at = :next WHERE id = :id AND state = 'submitted' AND checks = :before",
             ['checks' => $checksDone, 'next' => self::utc($nextCheckAt), 'id' => $refundId, 'before' => $checksDone - 1],
         );
+
+        return $updated === 1 ? self::outcome($this->refundRow($refundId, false), RefundState::Submitted) : null;
+    }
+
+    public function endChecks(string $refundId, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        $first = $this->connection->execute(
+            "UPDATE refunds SET checks = 30, next_check_at = NULL, checks_ended_at = :at WHERE id = :id AND state = 'submitted' AND checks_ended_at IS NULL",
+            ['at' => self::utc($now), 'id' => $refundId],
+        );
+        if ($first === 1) {
+            return self::outcome($this->refundRow($refundId, false), RefundState::Submitted);
+        }
+        // A webhook brought one more check after the last: still no answer, so it waits for staff again.
+        $this->connection->execute("UPDATE refunds SET next_check_at = NULL WHERE id = :id AND state = 'submitted' AND checks_ended_at IS NOT NULL", ['id' => $refundId]);
+
+        return null;
     }
 
     public function complete(string $refundId, \DateTimeImmutable $now): ?RefundOutcome
@@ -876,29 +905,41 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             if (Row::string($row, 'state') !== RefundState::Submitted->value) {
                 return null;
             }
-            RefundState::Submitted->to(RefundState::Completed);
-            $at = self::utc($now);
-            $updated = $this->connection->execute(
-                "UPDATE refunds SET state = 'completed', completed_at = :at, next_check_at = NULL, state_changed_at = :changed WHERE id = :id AND state = 'submitted'",
-                ['at' => $at, 'changed' => $at, 'id' => $refundId],
-            );
-            if ($updated !== 1) {
-                return null;
-            }
-            $amount = new Money(Row::int($row, 'amount_minor'), Currency::fromCode(Row::string($row, 'currency')));
-            // PY-25/PT-51: DR the customer's credit / CR the gateway's clearing account, once (unique source key).
-            $this->ledger->postInCurrentTransaction(Postings::refundPaid(
-                bin2hex(random_bytes(16)),
-                $refundId,
-                Row::string($row, 'account_id'),
-                Gateway::from(Row::string($attempt, 'gateway')),
-                $amount,
-                $now,
-            ));
-            $this->markAttemptRefunded(Row::string($attempt, 'id'), self::returnable($attempt), $now);
 
-            return self::outcome($row, RefundState::Completed, amount: $amount);
+            return $this->markCompleted($row, $attempt, $now);
         });
+    }
+
+    /**
+     * PY-29: books a submitted refund as paid, inside the caller's transaction with both rows locked.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $attempt
+     */
+    private function markCompleted(array $row, array $attempt, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        RefundState::Submitted->to(RefundState::Completed);
+        $at = self::utc($now);
+        $updated = $this->connection->execute(
+            "UPDATE refunds SET state = 'completed', completed_at = :at, next_check_at = NULL, state_changed_at = :changed WHERE id = :id AND state = 'submitted'",
+            ['at' => $at, 'changed' => $at, 'id' => Row::string($row, 'id')],
+        );
+        if ($updated !== 1) {
+            return null;
+        }
+        $amount = new Money(Row::int($row, 'amount_minor'), Currency::fromCode(Row::string($row, 'currency')));
+        // PY-25/PT-51: DR the customer's credit / CR the gateway's clearing account, once (unique source key).
+        $this->ledger->postInCurrentTransaction(Postings::refundPaid(
+            bin2hex(random_bytes(16)),
+            Row::string($row, 'id'),
+            Row::string($row, 'account_id'),
+            Gateway::from(Row::string($attempt, 'gateway')),
+            $amount,
+            $now,
+        ));
+        $this->markAttemptRefunded(Row::string($attempt, 'id'), self::returnable($attempt), $now);
+
+        return self::outcome($row, RefundState::Completed, amount: $amount);
     }
 
     public function fail(string $refundId, string $reason, \DateTimeImmutable $now): ?RefundOutcome
@@ -920,15 +961,56 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             if (!in_array($state, [RefundState::Approved, RefundState::Submitted], true)) {
                 return null;
             }
-            $state->to(RefundState::Failed);
-            $at = self::utc($now);
-            $updated = $this->connection->execute(
-                "UPDATE refunds SET state = 'failed', failure_reason = :reason, next_check_at = NULL, state_changed_at = :at
-                 WHERE id = :id AND state IN ('approved', 'submitted')",
-                ['reason' => $reason, 'at' => $at, 'id' => $refundId],
-            );
 
-            return $updated === 1 ? self::outcome($row, RefundState::Failed) : null;
+            return $this->markFailed($row, $reason, $now);
+        });
+    }
+
+    /**
+     * Inside the caller's transaction, with the refund row locked; nothing is posted.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function markFailed(array $row, string $reason, \DateTimeImmutable $now): ?RefundOutcome
+    {
+        RefundState::from(Row::string($row, 'state'))->to(RefundState::Failed);
+        $at = self::utc($now);
+        $updated = $this->connection->execute(
+            "UPDATE refunds SET state = 'failed', failure_reason = :reason, next_check_at = NULL, state_changed_at = :at
+             WHERE id = :id AND state IN ('approved', 'submitted')",
+            ['reason' => $reason, 'at' => $at, 'id' => Row::string($row, 'id')],
+        );
+
+        return $updated === 1 ? self::outcome($row, RefundState::Failed) : null;
+    }
+
+    public function settle(string $refundId, bool $paid, string $staffId, \DateTimeImmutable $now): RefundOutcome
+    {
+        $attemptId = $this->attemptOf($refundId);
+
+        /** @var RefundOutcome */
+        return $this->transactions->transaction(function () use ($attemptId, $refundId, $paid, $staffId, $now): RefundOutcome {
+            [$row, $attempt] = $this->lockWithAttempt($refundId, $attemptId);
+            if (Row::string($row, 'state') !== RefundState::Submitted->value || self::nullableString($row, 'checks_ended_at') === null) {
+                throw new RefundRefused(RefundRefused::NOT_SETTLEABLE);
+            }
+            $answer = $paid ? 'paid' : 'not_paid';
+            $sameAnswer = self::nullableString($row, 'settle_answer') === $answer;
+            if ($sameAnswer && self::nullableString($row, 'settle_by') === $staffId) {
+                throw new RefundRefused(RefundRefused::OWN_ANSWER);
+            }
+            if (!$sameAnswer) {
+                $this->connection->execute(
+                    "UPDATE refunds SET settle_answer = :answer, settle_by = :by, settle_at = :at WHERE id = :id AND state = 'submitted' AND checks_ended_at IS NOT NULL",
+                    ['answer' => $answer, 'by' => $staffId, 'at' => self::utc($now), 'id' => $refundId],
+                );
+
+                return self::outcome($row, RefundState::Submitted);
+            }
+            $this->connection->execute("UPDATE refunds SET settled_by = :by WHERE id = :id AND state = 'submitted'", ['by' => $staffId, 'id' => $refundId]);
+
+            return ($paid ? $this->markCompleted($row, $attempt, $now) : $this->markFailed($row, 'staff_not_paid', $now))
+                ?? throw new RefundRefused(RefundRefused::NOT_SETTLEABLE);
         });
     }
 
@@ -966,7 +1048,8 @@ final readonly class MysqlRefundStore implements RefundStore, RefundPayoutStore,
             ['id' => $attemptId],
         )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
         $row = $this->repository->fetchAll(
-            'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by, payout_tries
+            'SELECT id, account_id, attempt_id, invoice_id, destination, state, amount_minor, currency, reason, needs_approval, requested_by, payout_tries,
+                    checks_ended_at, settle_answer, settle_by
              FROM refunds WHERE id = :id FOR UPDATE',
             ['id' => $refundId],
         )[0] ?? throw new RefundRefused(RefundRefused::NOT_FOUND);
