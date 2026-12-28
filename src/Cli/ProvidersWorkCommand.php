@@ -20,6 +20,7 @@ use PaxofiCloud\Application\Monitoring\ServiceDownAlerts;
 use PaxofiCloud\Application\Domains\DomainLookupTestWorker;
 use PaxofiCloud\Application\Domains\LookupSelfTest;
 use PaxofiCloud\Application\Domains\RegistrarCheckWorker;
+use PaxofiCloud\Application\Providers\CredentialReviewReminders;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
 use PaxofiCloud\Application\Provisioning\ProvisioningWorker;
 use Paxofi\Core\Contracts\Command;
@@ -79,6 +80,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingCreditRenewalRun)|null $hostingCreditRenewals renewal invoices paid from account credit (THREAT-MODEL-HOSTING.md HO-46), every 15 minutes
      * @param (\Closure(): HostingSuspensionRun)|null $hostingSuspensions stopping unpaid hosting, bringing it back and ending it (THREAT-MODEL-HOSTING.md HO-50 to HO-56), every loop
      * @param (\Closure(): HostingDeletionRun)|null $hostingDeletions deleting ended accounts that staff approved, one at a time (THREAT-MODEL-HOSTING.md HO-86 to HO-91)
+     * @param (\Closure(): CredentialReviewReminders)|null $credentialReviews warnings before a stored key's review date (THREAT-MODEL-DEPLOY-PIPELINE.md SA-1), once an hour
      */
     public function __construct(
         private \Closure $intake,
@@ -105,6 +107,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingCreditRenewals = null,
         private ?\Closure $hostingSuspensions = null,
         private ?\Closure $hostingDeletions = null,
+        private ?\Closure $credentialReviews = null,
     ) {
     }
 
@@ -291,6 +294,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // What was sent is stored before the call, so it is looked at and never sent again (HO-89).
                     $this->console->error('Hosting deletions failed: ' . $e::class);
+                }
+            }
+            if ($this->credentialReviews !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers when it last looked.
+                    $credentialReviews ??= ($this->credentialReviews)();
+                    $credentialReviews->runIfDue();
+                } catch (\Throwable $e) {
+                    // The next hour looks again; the admin console shows the date meanwhile.
+                    $this->console->error('Credential review reminders failed: ' . $e::class);
                 }
             }
             if ($this->hostingAccounts !== null && !$once && time() >= $nextAccountReading) {

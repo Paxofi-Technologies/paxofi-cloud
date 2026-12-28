@@ -12,16 +12,18 @@ use PaxofiCloud\Infrastructure\Secrets\InvalidKeyRing;
  * `bin/paxoficloud credentials:reencrypt` — key rotation step 2: re-encrypts
  * every credential still on an older key with the active key. Idempotent;
  * exits 1 if any credential is still on another key afterwards.
+ * `payments:reencrypt` does the same for the payment gateway keys, in the
+ * payments worker (THREAT-MODEL-DEPLOY-PIPELINE.md SA-4).
  */
 final readonly class CredentialsReencryptCommand implements Command
 {
-    public function __construct(private CredentialStoreAccess $access, private Console $console)
+    public function __construct(private CredentialStoreAccess $access, private Console $console, private string $name = 'credentials:reencrypt')
     {
     }
 
     public function name(): string
     {
-        return 'credentials:reencrypt';
+        return $this->name;
     }
 
     public function execute(array $arguments): int

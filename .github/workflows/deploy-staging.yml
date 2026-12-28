@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release this commit; status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in and email a fresh setup link (STAGING_SIGN_IN_RESET_EMAIL secret)"
+        description: "deploy = build and release this commit; status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in and email a fresh setup link (STAGING_SIGN_IN_RESET_EMAIL secret); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
         type: choice
-        options: [deploy, status, staff-bootstrap, staff-reset-sign-in]
+        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, new-provider-keys, new-payment-keys]
         default: deploy
 
 permissions:
@@ -118,12 +118,18 @@ jobs:
           host="$(tofu output -raw deploy_ssh_host)"
           id="$(tofu output -raw deploy_access_client_id)"
           secret="$(tofu output -raw deploy_access_client_secret)"
+          expires="$(tofu output -raw deploy_access_expires_at 2>/dev/null || true)"
           echo "::add-mask::$host"; echo "::add-mask::$id"; echo "::add-mask::$secret"
           {
             echo "DEPLOY_SSH_HOST=$host"
             echo "TUNNEL_SERVICE_TOKEN_ID=$id"
             echo "TUNNEL_SERVICE_TOKEN_SECRET=$secret"
           } >> "$GITHUB_ENV"
+          # SA-2: a warning only; without the date (no infrastructure run since) it stays silent.
+          if [[ "$expires" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
+            left=$(( ($(date -u -d "${expires%%T*}" +%s) - $(date -u +%s)) / 86400 ))
+            if [ "$left" -le 21 ]; then echo "::warning::The Cloudflare Access token for deploys runs out on ${expires%%T*}, in $left days. Replace it (docs/engineering/SECRETS-AND-ACCESS.md, part 4) or deploys stop."; fi
+          fi
           rm -f backend.hcl
 
       - name: Configure SSH through Cloudflare Access
@@ -350,6 +356,13 @@ jobs:
             64) echo "::error::This staging host's deploy agent predates staff-reset-sign-in. Run Infra Staging plan + apply (replaces the server), deploy, then try again."; exit 64 ;;
             *) exit "$rc" ;;
           esac
+
+      # SA-3: the old key goes only after every stored key opens with the new one.
+      - name: Replace an encryption key
+        if: inputs.action == 'new-provider-keys' || inputs.action == 'new-payment-keys'
+        env:
+          RING: ${{ inputs.action == 'new-payment-keys' && 'payments' || 'provider' }}
+        run: ssh -F "$RUNNER_TEMP/ssh_config" staging rotate-keys "$RING"
 
       - name: Status
         if: always() && env.DEPLOY_SSH_HOST != ''

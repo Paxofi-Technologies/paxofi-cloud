@@ -137,6 +137,7 @@ Run these on a worker host, which has the key variables. The web tier does not.
 | `credentials:set <id> <provider> <env> <access> <review-due-on>` | Stores or replaces a token, encrypted. The token is read from **standard input only**. | 0 stored; 1 invalid input, missing keys, or a metadata change |
 | `credentials:list` | Lists ID, provider, environment, access level, key ID and review date. It never prints the token or the ciphertext. | 0 all fine; 2 a review is overdue or a row is on an old key |
 | `credentials:reencrypt` | Rotation step 2: re-encrypts every row that is on an older key. | 0 done; 1 a key is missing or rows remain |
+| `payments:reencrypt` | The same for payment gateway keys, in the payments worker. | 0 done; 1 a key is missing or rows remain |
 
 How `credentials:set` handles its input:
 - `<env>` is `dev`, `staging` or `prod`, and `<access>` is `read-only` or `read-write`.
@@ -152,7 +153,12 @@ read -rs TOKEN && printf '%s\n' "$TOKEN" | bin/paxoficloud credentials:set hetzn
 
 Changing a credential's provider, environment or access level is refused. Create a new credential ID instead. This stops a read-only slot from being quietly upgraded to read/write.
 
-## Rotating the KEK (no downtime)
+## Rotating the KEK
+
+On staging and production, run the deploy workflow with `new-provider-keys` or
+`new-payment-keys`. The deploy agent's `rotate-keys` does the steps below and
+keeps both keys if one fails (THREAT-MODEL-DEPLOY-PIPELINE.md §11, SA-3, SA-4).
+By hand, for example on a development machine:
 
 1. Generate a new entry (for example `k2026b`) and **prepend** it to
    `PROVIDER_CREDENTIAL_KEYS`, keeping the old entry. Set
@@ -164,8 +170,8 @@ Changing a credential's provider, environment or access level is refused. Create
    `k2026b` in the KEY column.
 4. Remove the old entry from `PROVIDER_CREDENTIAL_KEYS` and deploy again.
 
-These steps need root on the worker host, and the command covers provider keys
-only, not payment gateway keys (THREAT-MODEL-DEPLOY-PIPELINE.md §11, SA-3, SA-4).
+For gateway keys the variables are `PAYMENTS_CREDENTIAL_KEYS` and
+`PAYMENTS_CREDENTIAL_ACTIVE_KEY`, and the command is `payments:reencrypt`.
 
 ## Rotating a provider token
 

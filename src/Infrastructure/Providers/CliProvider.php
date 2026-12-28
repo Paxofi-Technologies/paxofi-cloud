@@ -20,6 +20,7 @@ use PaxofiCloud\Application\Hosting\HostingRenewalInvoices;
 use PaxofiCloud\Application\Hosting\HostingTokenReminders;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
+use PaxofiCloud\Application\Providers\CredentialReviewReminders;
 use PaxofiCloud\Application\Provisioning\ProvisioningCustomerNotices;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
@@ -293,6 +294,7 @@ use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Secrets\InvalidKeyRing;
 use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStatus;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
@@ -339,6 +341,13 @@ final readonly class CliProvider implements Provider
             $registry->register(new CredentialsSetCommand($credentials, $console, $clock));
             $registry->register(new CredentialsListCommand($credentials, $console, $clock));
             $registry->register(new CredentialsReencryptCommand($credentials, $console));
+            $registry->register(new CredentialsReencryptCommand(new CredentialStoreAccess(static fn (): MysqlProviderCredentialStore => new MysqlProviderCredentialStore(
+                Resolve::get($c, Connection::class),
+                Resolve::get($c, Repository::class),
+                new SecretCipher(KeyRing::fromNamedProcessEnvironment('PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY', '(payments worker only)')
+                    ?? throw new InvalidKeyRing('PAYMENTS_CREDENTIAL_KEYS and PAYMENTS_CREDENTIAL_ACTIVE_KEY must be set (payments worker only).')),
+                CredentialTable::PaymentGateways,
+            )), $console, 'payments:reencrypt'));
             // Outbox retention (email E-16): built only when it runs, in the mail worker or by mail:purge.
             $retention = static fn (): EmailRetention => new EmailRetention(
                 new MysqlEmailRetention(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
@@ -1117,7 +1126,12 @@ final readonly class CliProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
                 new SystemClock(),
                 Resolve::get($c, Logger::class),
-            ), hostingSuspensions: static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv), hostingDeletions: static fn (): HostingDeletionRun => self::hostingDeletions($c, $appEnv)));
+            ), hostingSuspensions: static fn (): HostingSuspensionRun => self::hostingSuspensions($c, $appEnv), hostingDeletions: static fn (): HostingDeletionRun => self::hostingDeletions($c, $appEnv), credentialReviews: static fn (): CredentialReviewReminders => new CredentialReviewReminders(
+                new MysqlProviderCredentialStatus(Resolve::get($c, Repository::class)),
+                ProviderConnection::environmentFor($appEnv),
+                new SystemClock(),
+                self::provisioningAlerts($c)->credentialReviewDue(...),
+            )));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {

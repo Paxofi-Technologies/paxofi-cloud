@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5)"
+        description: "deploy = build and release the head of main (it must have passed a staging deploy); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
         type: choice
-        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, hosting-writes-on, hosting-writes-off, hosting-deletions-on, hosting-deletions-off, backup-now]
+        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, hosting-writes-on, hosting-writes-off, hosting-deletions-on, hosting-deletions-off, backup-now, new-provider-keys, new-payment-keys]
         default: status
 
 permissions:
@@ -151,6 +151,7 @@ jobs:
           host="$(tofu output -raw deploy_ssh_host)"
           id="$(tofu output -raw deploy_access_client_id)"
           secret="$(tofu output -raw deploy_access_client_secret)"
+          expires="$(tofu output -raw deploy_access_expires_at 2>/dev/null || true)"
           known="$(tofu output -raw deploy_ssh_known_host)"
           [[ "$known" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || { echo "::error::the pinned host key in the state is missing or malformed"; exit 1; }
           echo "::add-mask::$host"; echo "::add-mask::$id"; echo "::add-mask::$secret"
@@ -160,6 +161,11 @@ jobs:
             echo "TUNNEL_SERVICE_TOKEN_ID=$id"
             echo "TUNNEL_SERVICE_TOKEN_SECRET=$secret"
           } >> "$GITHUB_ENV"
+          # SA-2: a warning only; without the date (no infrastructure run since) it stays silent.
+          if [[ "$expires" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
+            left=$(( ($(date -u -d "${expires%%T*}" +%s) - $(date -u +%s)) / 86400 ))
+            if [ "$left" -le 21 ]; then echo "::warning::The Cloudflare Access token for deploys runs out on ${expires%%T*}, in $left days. Replace it (docs/engineering/SECRETS-AND-ACCESS.md, part 4) or deploys stop."; fi
+          fi
           rm -f backend.hcl
 
       - name: Configure SSH through Cloudflare Access
@@ -436,6 +442,13 @@ jobs:
       - name: Back up now
         if: inputs.action == 'backup-now'
         run: ssh -F "$RUNNER_TEMP/ssh_config" production backup-now
+
+      # SA-3: the old key goes only after every stored key opens with the new one.
+      - name: Replace an encryption key
+        if: inputs.action == 'new-provider-keys' || inputs.action == 'new-payment-keys'
+        env:
+          RING: ${{ inputs.action == 'new-payment-keys' && 'payments' || 'provider' }}
+        run: ssh -F "$RUNNER_TEMP/ssh_config" production rotate-keys "$RING"
 
       - name: Status
         if: always() && env.DEPLOY_SSH_HOST != ''

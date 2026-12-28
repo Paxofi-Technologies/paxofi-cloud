@@ -201,19 +201,19 @@ rest, and opened only by the worker that uses them, plus the payment webhook
 check for gateway keys. No secret is an argument, a log line or a file in the
 repository.
 
-**Gaps**
+**Gaps found**
 
-| ID | Threat | Today |
+| ID | Threat | Before SA-1 to SA-4 |
 |---|---|---|
 | SA-T1 | D: a provider or gateway key passes its review date, or the provider lets it run out, and orders or payments stop | The review date is only shown in the admin console. Only hosting server tokens warn staff (HO-78) |
 | SA-T2 | I: a copy of the server's key files (a backup, a disk image) keeps opening the stored provider and gateway keys | The key ring supports a new key without downtime, but only by hand as root. For gateway keys the command that re-encrypts does not exist |
 | SA-T3 | D: the deploy token runs out and deploys stop (PR-R8) | A date in this document |
 
-**Design (proposed, needs the CEO's approval before the build)**
+**Design (approved by the CEO on 28 Dec 2026)**
 
 | ID | Decision |
 |---|---|
-| SA-1 | **Reminders for every key.** Security Admins get an email 30, 14 and 7 days before the review date of each stored provider and gateway key, then daily from 3 days before until it is replaced, and the item shows on the attention card. The rules of HO-78 are reused. Emails name the provider and the date, never the key. |
+| SA-1 | **Reminders for every key.** Security Admins get an email 30, 14 and 7 days before the review date of each stored provider and gateway key, then daily from 3 days before until it is replaced, and a notice in the staff bell (the console has no attention card). The rules of HO-78 are reused. Emails name the provider and the date, never the key. |
 | SA-2 | **Reminder for the deploy token.** The deploy workflow warns in its summary when the Access token has 21 days or less left, and fails nothing. |
 | SA-3 | **New encryption key without root.** A deploy agent command, `rotate-keys provider` or `rotate-keys payments`, makes a new key next to the old one, restarts the workers, re-encrypts every stored key, checks that none is left on the old one, and only then removes the old one. If a step fails, both keys stay and nothing is lost. The workflow runs it with the CEO's approval, as every deploy. |
 | SA-4 | **Re-encryption for gateway keys**, as `credentials:reencrypt` does for provider keys, run in the payments worker, the only place with both the key and the right to write. |
@@ -223,7 +223,19 @@ repository.
 intake key pairs from a workflow: they are reachable only from inside the
 server, and after a break-in the server is rebuilt with new ones.
 
-**Tests.** SA-1: each day of the schedule, a replaced key stops the emails, no
-key in an email. SA-3: a failure at each step leaves both keys and readable
-rows; the agent refuses any other argument. SA-4: rows changed at the same time
-are not overwritten.
+**Built (28 Dec 2026).** SA-1: `CredentialReviewReminders`, hourly in the
+provider worker, which reads the dates of both tables and no key. SA-2: the
+infrastructure output `deploy_access_expires_at`, read by both deploy workflows;
+silent until the next infrastructure apply has stored it. SA-3: `rotate-keys` in
+the deploy agent, workflow actions `new-provider-keys` and `new-payment-keys`.
+SA-4: `payments:reencrypt`. Re-encryption keeps the day a key was set.
+
+**Tests.** `CredentialReviewRemindersTest` (each day of the schedule, a replaced
+key stops the emails, other environments ignored), `EmailTemplatesTest` and
+`ProvisioningStaffAlertsTest` (once a day, provider and date only),
+`CredentialsCliIntegrationTest` (gateway keys on their own ring),
+`test-deploy-agent.sh` (refused arguments; a row that cannot be opened keeps
+both keys and the next run finishes with the same new key; both payments
+services get it; no key in the log). Not tested: a worker that does not come
+back after the restart, and the whole path on a real server, which is to be
+run on staging first.

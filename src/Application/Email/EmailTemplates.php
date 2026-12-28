@@ -103,6 +103,7 @@ final readonly class EmailTemplates
     public const string HOSTING_SUSPENSIONS_HELD = 'hosting-suspensions-held';
     /** To staff: a hosting server's token runs out soon (THREAT-MODEL-HOSTING.md HO-78). */
     public const string HOSTING_TOKEN_EXPIRES = 'hosting-token-expires';
+    public const string CREDENTIAL_REVIEW_DUE = 'credential-review-due';
     public const string DOMAIN_TRANSFER_CODE = 'domain-transfer-code';
     public const string DOMAIN_TRANSFER_OUT = 'domain-transfer-out';
     /** PV-330: look for the registrar's email and confirm the registrant address. */
@@ -245,7 +246,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -283,6 +284,7 @@ final readonly class EmailTemplates
             self::HOSTING_CREDIT_RENEWAL => $this->hostingCreditRenewal($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_SUSPENSIONS_HELD => $this->hostingSuspensionsHeld($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_TOKEN_EXPIRES => $this->hostingTokenExpires($to, $name, $parameters, $idempotencyKey),
+            self::CREDENTIAL_REVIEW_DUE => $this->credentialReviewDue($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_AUTO_RENEW => $this->domainAutoRenew($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_CODE => $this->domainTransferCode($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
@@ -2446,6 +2448,47 @@ final readonly class EmailTemplates
             TXT;
 
         return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($what), 'Open Server providers', $link, 'You get this alert at most once a day for each server.'), self::HOSTING_TOKEN_EXPIRES, $key);
+    }
+
+    /** @param array<string, string> $parameters provider, review_on, days (-1 once it has passed); never the key */
+    private function credentialReviewDue(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $provider = ProviderConnection::tryFrom($parameters['provider'] ?? '');
+        $review = $parameters['review_on'] ?? '';
+        $days = $parameters['days'] ?? '';
+        if ($provider === null || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $review) !== 1 || preg_match('/^(?:-1|\d{1,3})$/D', $days) !== 1) {
+            throw new \InvalidArgumentException('Unreadable credential review alert.');
+        }
+        $label = preg_replace('/ \([^)]*\)$/D', '', $provider->label()) ?? $provider->label();
+        $date = (new \DateTimeImmutable($review))->format('j F Y');
+        $subject = $days === '-1' ? "The {$label} key is past its review date" : "Replace the {$label} key by {$date}";
+        $when = match ($days) {
+            '-1' => "should have been replaced by {$date}",
+            '0' => "should be replaced today, {$date}",
+            '1' => "should be replaced by tomorrow, {$date}",
+            default => "should be replaced within {$days} days, by {$date}",
+        };
+        $what = "The key PaxofiCloud uses for {$label} {$when}. Create a new key at the provider and enter it under API providers. Once it works, cancel the old key at the provider. If the provider has set an expiry date on the old key, our work with {$label} stops on that day.";
+        [$page, $button] = match ($provider->category()) {
+            'domains' => ['domain-registrars', 'Open Domain registrars'],
+            'payments' => ['payment-gateways', 'Open Payment gateways'],
+            default => ['server-providers', 'Open Server providers'],
+        };
+        $link = $this->adminUrl . '/api-providers/' . $page;
+        $text = <<<TXT
+            Hi {$name},
+
+            {$what}
+
+            {$link}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($what), $button, $link, 'You get this alert at most once a day for each key.'), self::CREDENTIAL_REVIEW_DUE, $key);
     }
 
     /**

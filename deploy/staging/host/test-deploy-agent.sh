@@ -192,6 +192,39 @@ grep -q 'staff-reset-sign-in: refused: not_active (' <<<"$reset_out" || fail "st
 grep -qF 'first-admin@example.invalid' <<<"$reset_out" && fail "staff-reset-sign-in printed the email address"
 grep -qF 'first-admin@example.invalid' "$root/var/log/paxoficloud/deploy.log" && fail "the reset address reached the deploy log"
 
+echo "== new encryption keys for the stored provider and gateway keys (SA-3)"
+run rotate-keys 2>/dev/null && fail "rotate-keys ran without a key ring"
+run "rotate-keys identity" 2>/dev/null && fail "rotate-keys accepted an unknown key ring"
+ring="$root/etc/paxoficloud/provider-credential-keys.env"
+in_worker() { docker exec -i "$(docker ps --filter "name=paxoficloud-$1-1" --format '{{.Names}}' | head -n1)" php bin/paxoficloud "${@:2}"; }
+key_of() { sed -n 's/^PROVIDER_CREDENTIAL_KEYS=\([^,]*\).*/\1/p' "$ring"; }
+printf 'agent-test-token-0123456789\n' | in_worker provider-worker credentials:set hetzner-staging hetzner staging read-write "$(date -u -d '+200 days' +%F)" >/dev/null || fail "test setup: no credential stored"
+first="$(key_of)"
+run "rotate-keys provider" 2>/dev/null || fail "rotate-keys provider failed"
+second="$(key_of)"
+grep -qE '^PROVIDER_CREDENTIAL_KEYS=k2:[A-Za-z0-9+/]{43}=$' "$ring" && grep -qx 'PROVIDER_CREDENTIAL_ACTIVE_KEY=k2' "$ring" || fail "the provider ring is not the new key alone"
+[ "$(stat -c %a "$ring")" = 600 ] || fail "the rotated provider ring is not 0600"
+in_worker provider-worker credentials:list | has 'hetzner-staging.* k2 ' || fail "the stored key is not on the new encryption key"
+# A row the old key cannot open: nothing may be lost, and a second run goes on with the same new key.
+printf 'PROVIDER_CREDENTIAL_KEYS=k2:%s\nPROVIDER_CREDENTIAL_ACTIVE_KEY=k2\n' "$(openssl rand -base64 32)" > "$ring"
+run "rotate-keys provider" 2>/dev/null && fail "rotate-keys reported success although a row could not be read"
+third="$(key_of)"
+grep -qE '^PROVIDER_CREDENTIAL_KEYS=k3:[^,]+,k2:[^,]+$' "$ring" || fail "a failed rotation did not keep both keys"
+printf 'PROVIDER_CREDENTIAL_KEYS=%s,%s\nPROVIDER_CREDENTIAL_ACTIVE_KEY=k3\n' "$third" "$second" > "$ring"
+run "rotate-keys provider" 2>/dev/null || fail "rotate-keys did not go on after a failure"
+[ "$(sed -n 's/^PROVIDER_CREDENTIAL_KEYS=//p' "$ring")" = "$third" ] || fail "the second run did not keep the same new key"
+in_worker provider-worker credentials:list | has 'hetzner-staging.* k3 ' || fail "the stored key is not on the third encryption key"
+before="$(cat "$root/etc/paxoficloud/payments-credential-keys.env")"
+run "rotate-keys payments" 2>/dev/null || fail "rotate-keys payments failed"
+grep -qE '^PAYMENTS_CREDENTIAL_KEYS=k2:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-credential-keys.env" || fail "the payments ring is not the new key alone"
+for service in payments-worker payments-web; do
+  [ "$(docker exec "$(docker ps --filter "name=paxoficloud-$service-1" --format '{{.Names}}' | head -n1)" printenv PAYMENTS_CREDENTIAL_ACTIVE_KEY)" = k2 ] || fail "$service did not get the new payments key"
+done
+for value in "$first" "$second" "$third" "$before" agent-test-token-0123456789; do
+  value="$(head -n1 <<<"$value")"; grep -qF -- "${value##*:}" "$root/var/log/paxoficloud/deploy.log" && fail "a key reached the deploy log"
+done
+[ "$(health)" = '{"status":"healthy"}' ] || fail "the site is not healthy after new keys"
+
 echo "== second release and pruning"
 for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$A" "$repo:$C"; done
 run "release $C" 2>/dev/null || fail "release C failed"
@@ -294,4 +327,4 @@ APP_VERSION="$P" PAXOFICLOUD_ENV_DIR="$root/etc/paxoficloud" COMPOSE_PROFILES=ma
   docker compose -p paxoficloud -f "$here/../../production/compose.yaml" down -v >/dev/null 2>&1 || true
 rm -rf "$root"; root="$staging_root"; export PAXOFICLOUD_ROOT="$root"
 
-echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, keeps the app on the runtime database user, and on a production host takes the production compose file and drives the write switches"
+echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, keeps the app on the runtime database user, and on a production host takes the production compose file and drives the write switches, and replaces the encryption keys without losing a stored key"

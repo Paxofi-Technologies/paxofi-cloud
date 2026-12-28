@@ -59,7 +59,9 @@ One set for each environment. A new value takes effect at the next deploy or inf
 ## 2. Set by a Security Admin in API providers
 
 The admin page seals the value, so no one can read it back. Each has a review
-date, at most a year ahead.
+date, at most a year ahead. Security Admins get an email and a bell notice 30,
+14 and 7 days before that date, then every day from 3 days before until the key
+is replaced. Hosting server tokens have the same reminders.
 
 | Secret | Opens | Cancel at |
 |---|---|---|
@@ -82,36 +84,43 @@ container receives only the files it needs.
 | `identity-keys.env` | Two-step keys. **Losing it breaks every authenticator code** | Web | §5 |
 | `outbox-secret.env`, `outbox-public.env` | Key pair of queued email | Mail worker; the public half everywhere | §5 |
 | `credential-intake-secret.env`, `credential-intake-public.env` | Opens newly entered provider keys | Provider worker; the public half in the web | §5 |
-| `provider-credential-keys.env` | Encrypts stored provider keys | Provider worker | §5 |
+| `provider-credential-keys.env` | Encrypts stored provider keys | Provider worker | Deploy workflow, `new-provider-keys` |
 | `payments-intake-secret.env`, `payments-intake-public.env` | Opens newly entered gateway keys | Payments worker; the public half in the web | §5 |
-| `payments-credential-keys.env` | Encrypts stored gateway keys | Payments worker, payment webhooks | §5 |
+| `payments-credential-keys.env` | Encrypts stored gateway keys | Payments worker, payment webhooks | Deploy workflow, `new-payment-keys` |
 | `mail-providers.env`, `web.env`, `backup.env` | Copies of the values in §1 | Mail worker; web; backup script | §1 |
 | `registrar-writes.env`, `dns-writes.env`, `hosting-writes.env`, `hosting-deletions.env` | Not a secret: the on and off switches | Workers | Deploy workflow |
+
+**A new encryption key.** Run the deploy workflow of the environment with
+`new-provider-keys` or `new-payment-keys`, once a year and after a leak of the
+server's files. It makes the new key, re-encrypts every stored key and only then
+removes the old one. If it fails, both keys stay: run it again. The provider or
+payments worker restarts twice, for a few seconds. Backups made earlier still
+open with the old key, so after a leak also replace the keys at the providers.
 
 ## 4. Made by the infrastructure workflow
 
 | Secret | Opens | Runs out | Replace |
 |---|---|---|---|
-| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Delete it in Cloudflare, then run the infrastructure workflow: `plan` must show only this token added and the policy that names it changed, then `apply`. Deploys stop in between. **To be tried on staging first** |
+| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Delete it in Cloudflare, then run the infrastructure workflow: `plan` must show only this token added and the policy that names it changed, then `apply`. Deploys stop in between. **To be tried on staging first.** Every deploy run warns from 21 days before |
 | Tunnel token | Answering for the website's address | Never | §5 |
 | Server host key | Proves to the deploy that it is our server | Never | With a server replacement |
 
 ## 5. What cannot be replaced from the workflows yet
 
 Today these need someone with root on the server or a shell with the
-infrastructure state. The design that closes them is
+infrastructure state. Why they stay so is in
 [THREAT-MODEL-DEPLOY-PIPELINE.md](../security/THREAT-MODEL-DEPLOY-PIPELINE.md) §11.
 
 | What | In an emergency today |
 |---|---|
-| Encryption keys on the server | Replace the keys they protect at the provider: an encryption key without its stored values opens nothing |
 | Database and Redis passwords, two-step keys, outbox and intake keys | Reachable only from inside the server. If the server was broken into, build a new one from a backup, without restoring the key files. Provider and gateway keys must then be entered again, and staff and customers must set up two-step again |
 | Tunnel token, deploy key, host key | Delete the tunnel in Cloudflare to cut the server off, then build a new server |
 | State passphrase | Replace what the state holds (tunnel, service token, host key) and the state bucket keys |
 
 ## 6. Who has access: review every three months
 
-Next review: before the production launch in January 2027, then every quarter.
+Last review: 28 Dec 2026, by the CEO, who reported the access as correct.
+Next review: March 2027, and when the second Security Admin is added at launch.
 Remove a leaver the same day, in every row.
 
 | Where | Look for |
