@@ -6,6 +6,10 @@ Authoritative product and architecture specifications remain in Notion. ClickUp 
 
 Do not copy uncontrolled product requirements into this repository.
 
+## Architecture
+
+- [Architecture decision register](architecture/README.md) — every decision record, its status, the baseline principles and what is still to be decided.
+
 ## Engineering references
 
 - [PCF developer reference](engineering/PCF-DEVELOPER-REFERENCE.md) — the Paxofi Core Framework v1.1.0 API surface as implemented, and the capabilities PaxofiCloud must build on top of it.
