@@ -76,6 +76,15 @@ final class DomainContactWorkerTest extends TestCase
         self::assertSame(['change', 'domain', 'attempt'], array_keys($event->details), 'PV-327: never the contact');
     }
 
+    public function testAContactThatDoesNotOpenGoesToStaffAndNothingIsSent(): void
+    {
+        $id = $this->queue();
+        $this->store->unreadable = true;
+        $changer = new ScriptedContactChanger('domainnameapi', false, []);
+        $this->worker([$changer])->runOnce();
+        self::assertSame([JobState::NeedsStaff, 'contact_unreadable'], [$this->store->changes[$id]['state'], $this->store->changes[$id]['code']], 'PV-391');
+    }
+
     public function testARegistryRefusalFailsForTheCustomerAndKeepsTheOldContact(): void
     {
         $id = $this->queue();

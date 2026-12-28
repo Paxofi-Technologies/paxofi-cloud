@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Contacts;
 
-/** A change the worker holds under a lease (PV-325). The contact is read from its own table. */
+/** A change the worker holds under a lease (PV-325). The contact is read from its own table; null when it does not open (PV-391). */
 final readonly class ClaimedContactChange
 {
     public function __construct(
@@ -16,7 +16,7 @@ final readonly class ClaimedContactChange
         public string $domain,
         public string $registrar,
         public bool $simulated,
-        public DomainContact $contact,
+        public ?DomainContact $contact,
         public int $attempt,
         public string $leaseToken,
     ) {

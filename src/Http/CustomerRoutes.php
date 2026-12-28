@@ -114,8 +114,8 @@ final class CustomerRoutes
         'GET /api/v1/domains/transfer-out' => 'domains.view',
         'POST /api/v1/domains/lock' => 'domains.manage',
         'POST /api/v1/domains/transfer-code' => 'domains.manage',
-        // Provisioning §4.38: owner or admin only for a change, checked again in DomainContacts (PV-322).
-        'GET /api/v1/domains/contact' => 'domains.view',
+        // Provisioning PV-389: read by members who manage domains. A change is for the owner or an admin, checked again in DomainContacts (PV-322).
+        'GET /api/v1/domains/contact' => 'domains.manage',
         'POST /api/v1/domains/contact' => 'domains.manage',
         'GET /api/v1/domains/transfers' => 'domains.view',
         // THREAT-MODEL-EXISTING-DOMAINS.md ED-10: a code to the domain owner's email.

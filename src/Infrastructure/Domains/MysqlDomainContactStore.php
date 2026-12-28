@@ -25,7 +25,8 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
  * to PV-327). A request is checked and written under the lock of the
  * domain's own row, as name server changes are. The job row carries no
  * contact: the contact is written once to `domain_registrant_contacts`
- * with the job's id, in the same transaction (PV-327). Every state change
+ * with the job's id, in the same transaction (PV-327), sealed by
+ * ContactVault (PV-390). Every state change
  * is a conditional update on the expected state and, for the worker, its lease.
  */
 final readonly class MysqlDomainContactStore implements DomainContactStore
@@ -33,8 +34,6 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
     private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
-
-    private const string CONTACT_COLUMNS = 'full_name, company, email, phone, address_line1, address_line2, city, region, postcode, country';
 
     /**
      * The domain, its open abuse hold, its newest change, the contact of its
@@ -44,7 +43,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
     private const string STATE = "SELECT d.id, d.name, d.registrar, d.simulated, h.id AS hold_id,
             (SELECT MAX(da.finished_at) FROM domain_assignments da WHERE da.domain_id = d.id AND da.kind = 'link' AND da.state = 'done') AS staff_linked_at,
             c.id AS change_id, c.state AS change_state, c.last_code AS change_code, c.requested_at AS change_at,
-            rc.full_name, rc.company, rc.email, rc.phone, rc.address_line1, rc.address_line2, rc.city, rc.region, rc.postcode, rc.country,
+            rc.change_id AS contact_change_id, rc.sealed,
             i.bill_to_name, i.bill_to_company, i.bill_to_line1, i.bill_to_line2, i.bill_to_city, i.bill_to_region, i.bill_to_postcode,
             i.bill_to_country, i.bill_to_phone, idn.email AS owner_email
         FROM domains d
@@ -66,6 +65,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
         private Connection $connection,
         private Repository $repository,
         private TransactionManager $transactions,
+        private ContactVault $vault,
     ) {
     }
 
@@ -82,8 +82,9 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
             self::nullable($row, 'change_code'),
             self::time(Row::string($row, 'change_at')),
         ) : null;
-        $changed = is_string($row['full_name'] ?? null);
-        $contact = $changed ? self::changed($row) : self::invoice($row);
+        // PV-391: a stored contact that does not open is never replaced by the invoice contact.
+        $changed = is_string($row['sealed'] ?? null);
+        $contact = $changed ? $this->vault->open(Row::string($row, 'sealed'), Row::string($row, 'contact_change_id')) : self::invoice($row);
         $linkedAt = self::nullable($row, 'staff_linked_at');
 
         return new DomainContactState(
@@ -155,24 +156,14 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
                     'changed' => $at,
                 ],
             );
-            $c = $change->contact;
             $this->connection->execute(
-                'INSERT INTO domain_registrant_contacts (change_id, domain_id, account_id, ' . self::CONTACT_COLUMNS . ', created_at)
-                 VALUES (:change, :domain, :account, :full_name, :company, :email, :phone, :line1, :line2, :city, :region, :postcode, :country, :at)',
+                'INSERT INTO domain_registrant_contacts (change_id, domain_id, account_id, sealed, created_at)
+                 VALUES (:change, :domain, :account, :sealed, :at)',
                 [
                     'change' => $id,
                     'domain' => $state->domainId,
                     'account' => $change->accountId,
-                    'full_name' => $c->fullName,
-                    'company' => $c->company,
-                    'email' => $c->email,
-                    'phone' => $c->phone,
-                    'line1' => $c->addressLine1,
-                    'line2' => $c->addressLine2,
-                    'city' => $c->city,
-                    'region' => $c->region,
-                    'postcode' => $c->postcode,
-                    'country' => $c->country,
+                    'sealed' => $this->vault->seal($change->contact, $id),
                     'at' => $at,
                 ],
             );
@@ -221,7 +212,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
                 "SELECT c.id, c.domain_id, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated,
-                    rc.full_name, rc.company, rc.email, rc.phone, rc.address_line1, rc.address_line2, rc.city, rc.region, rc.postcode, rc.country
+                    rc.sealed
                  FROM domain_contact_changes c JOIN domains d ON d.id = c.domain_id JOIN domain_registrant_contacts rc ON rc.change_id = c.id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                  ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
@@ -254,7 +245,7 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
                 Row::string($row, 'name'),
                 Row::string($row, 'registrar'),
                 Row::int($row, 'simulated') === 1,
-                self::changed($row),
+                $this->vault->open(Row::string($row, 'sealed'), Row::string($row, 'id')),
                 $attempt,
                 $token,
             );
@@ -281,23 +272,6 @@ final readonly class MysqlDomainContactStore implements DomainContactStore
                 'token' => $change->leaseToken,
             ],
         ) === 1;
-    }
-
-    /** @param array<string, mixed> $row */
-    private static function changed(array $row): DomainContact
-    {
-        return DomainContact::stored(
-            Row::string($row, 'full_name'),
-            self::nullable($row, 'company'),
-            Row::string($row, 'email'),
-            Row::string($row, 'phone'),
-            Row::string($row, 'address_line1'),
-            self::nullable($row, 'address_line2'),
-            Row::string($row, 'city'),
-            Row::string($row, 'region'),
-            Row::string($row, 'postcode'),
-            Row::string($row, 'country'),
-        );
     }
 
     /**

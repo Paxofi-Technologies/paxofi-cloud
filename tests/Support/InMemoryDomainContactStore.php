@@ -21,6 +21,8 @@ final class InMemoryDomainContactStore implements DomainContactStore
     public array $domains = [];
     /** @var array<string, array{domain: string, account: string, contact: DomainContact, state: JobState, code: ?string, attempts: int, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, at: \DateTimeImmutable, email_changed: bool}> */
     public array $changes = [];
+    /** PV-391: the stored contacts no longer open. */
+    public bool $unreadable = false;
 
     public function domain(string $id, string $accountId, string $name, string $registrar = 'domainnameapi', bool $simulated = true, ?DomainContact $invoice = null): void
     {
@@ -101,7 +103,7 @@ final class InMemoryDomainContactStore implements DomainContactStore
             $this->changes[$id] = ['state' => JobState::Running, 'attempts' => $c['attempts'] + 1, 'token' => $token, 'until' => $now->modify('+' . $leaseSeconds . ' seconds'), 'next' => null] + $c;
             $d = $this->domains[$c['domain']];
 
-            return new ClaimedContactChange($id, $c['domain'], $c['account'], 'c1000000000000000000000000000001', $d['name'], $d['registrar'], $d['simulated'], $c['contact'], $c['attempts'] + 1, $token);
+            return new ClaimedContactChange($id, $c['domain'], $c['account'], 'c1000000000000000000000000000001', $d['name'], $d['registrar'], $d['simulated'], $this->unreadable ? null : $c['contact'], $c['attempts'] + 1, $token);
         }
 
         return null;

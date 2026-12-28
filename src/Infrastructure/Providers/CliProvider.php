@@ -291,6 +291,7 @@ use PaxofiCloud\Application\Email\EmailRetention;
 use PaxofiCloud\Infrastructure\Email\MysqlEmailDeliveryStats;
 use PaxofiCloud\Application\Email\EmailDeliveryFailed;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
+use PaxofiCloud\Infrastructure\Domains\ContactVault;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
@@ -950,7 +951,7 @@ final readonly class CliProvider implements Provider
                     ),
                     // PV-325: registrant contact changes; the contact is read from its own table, never the job row.
                     contacts: new DomainContactWorker(
-                        new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), ContactVault::fromProcessEnvironment(Resolve::get($c, Logger::class))),
                         new SystemClock(),
                         $contactChangers,
                         Resolve::get($c, AuditTrail::class),
@@ -959,7 +960,7 @@ final readonly class CliProvider implements Provider
                     ),
                     // PV-330: day 1 and day 7 reminders to confirm the registrant email; our records only, no registrar call.
                     verification: new RegistrantVerificationReminders(
-                        new MysqlVerificationReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                        new MysqlVerificationReminderStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), ContactVault::fromProcessEnvironment(Resolve::get($c, Logger::class))),
                         Resolve::get($c, EmailOutbox::class),
                         new SystemClock(),
                         Resolve::get($c, Logger::class),

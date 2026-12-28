@@ -51,6 +51,10 @@ listing="$(tar -tzf "$work/secrets.tar.gz")"
 for f in app.env owner.env mysql.env identity-keys.env provider-credential-keys.env payments-credential-keys.env outbox-secret.env outbox-public.env; do
   grep -qx "./$f" <<<"$listing" || fail "secrets archive lacks $f"
 done
+# Backups from before migration 0095 hold no encrypted contacts and no key for them (PV-390).
+if [ "$(gzip -dc "$work/database.sql.gz" | grep -c '^  `sealed` text')" -gt 0 ]; then
+  grep -qx "./contact-data-keys.env" <<<"$listing" || fail "secrets archive lacks contact-data-keys.env"
+fi
 echo "secrets archive: $(wc -l <<<"$listing") entries, all required key files present"
 
 echo "== import into a throwaway MySQL"

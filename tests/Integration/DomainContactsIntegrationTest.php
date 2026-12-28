@@ -11,20 +11,24 @@ use PaxofiCloud\Application\Domains\Contacts\ContactChangeRequestResult;
 use PaxofiCloud\Application\Domains\Contacts\DomainContact;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactWorker;
 use PaxofiCloud\Application\Domains\Contacts\NewContactChange;
+use PaxofiCloud\Application\Identity\AccountOwner;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
+use PaxofiCloud\Infrastructure\Domains\ContactVault;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainContactStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
+use PaxofiCloud\Infrastructure\Identity\MysqlAccountOwners;
+use PaxofiCloud\Infrastructure\Migrations\Migration;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
 
 /**
- * Migration 0069 and MysqlDomainContactStore on MySQL 8.4
- * (THREAT-MODEL-PROVISIONING.md §4.38, PV-322 to PV-327, PV-330, PV-336).
+ * Migrations 0069 and 0095 and MysqlDomainContactStore on MySQL 8.4
+ * (THREAT-MODEL-PROVISIONING.md §4.38, PV-322 to PV-327, PV-330, PV-336; §4.47).
  */
 final class DomainContactsIntegrationTest extends IntegrationTestCase
 {
@@ -38,6 +42,8 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
     private const string REAL = 'f4000000000000000000000000000003';
     private const array AVAILABLE = ['namecheap:simulated'];
 
+    private Repository $repository;
+    private Migrator $migrator;
     private MysqlDomainContactStore $store;
     private MysqlVerificationReminderStore $reminders;
     private MysqlDomainAbuseHoldStore $holds;
@@ -51,12 +57,18 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
         $repository = Resolve::get($container, Repository::class);
         $connection = Resolve::get($container, Connection::class);
         $transactions = Resolve::get($container, TransactionManager::class);
-        (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
-        $this->store = new MysqlDomainContactStore($connection, $repository, $transactions);
-        $this->reminders = new MysqlVerificationReminderStore($connection, $repository, $transactions);
+        $this->repository = $repository;
+        $this->migrator = new Migrator($connection, $repository, new MysqlAdvisoryLock($repository));
+        $this->migrator->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
+        $this->store = new MysqlDomainContactStore($connection, $repository, $transactions, ContactVault::fromProcessEnvironment());
+        $this->reminders = new MysqlVerificationReminderStore($connection, $repository, $transactions, ContactVault::fromProcessEnvironment());
         $this->holds = new MysqlDomainAbuseHoldStore($connection, $repository, $transactions);
         $this->now = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
+        $this->seed();
+    }
 
+    private function seed(): void
+    {
         $pdo = self::pdo();
         foreach ([self::ALICE, self::BOB] as $account) {
             $pdo->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', 'T')")->execute([$account]);
@@ -117,7 +129,7 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
         self::assertTrue($this->store->state(self::ALICE, self::DOMAIN)?->fromInvoice, 'still the invoice contact while the change is open');
 
         $claimed = $this->store->claim($this->now, DomainContactWorker::LEASE_SECONDS);
-        self::assertSame(['new@example.org', 'Lekki', 'contact-test.com'], [$claimed?->contact->email, $claimed?->contact->city, $claimed?->domain]);
+        self::assertSame(['new@example.org', 'Lekki', 'contact-test.com'], [$claimed?->contact?->email, $claimed?->contact?->city, $claimed?->domain]);
         self::assertNotNull($claimed);
         self::assertTrue($this->store->finish($claimed, JobState::Succeeded, null, null, $this->now));
 
@@ -169,19 +181,96 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
         self::assertGreaterThan(86000, $limited->retryAfter);
     }
 
-    public function testTheDatabaseRefusesABadContact(): void
+    /** PV-390: a copy of the database shows nothing of the contact, and refuses one that is not sealed. */
+    public function testTheContactIsStoredSealed(): void
     {
-        $this->add(self::contact(['email' => 'new@example.org']));
-        $insert = self::pdo()->prepare("INSERT INTO domain_registrant_contacts (change_id, domain_id, account_id, full_name, email, phone, address_line1, city, region, postcode, country, created_at)
-            SELECT id, domain_id, account_id, ?, ?, ?, '1 Street', 'Ikeja', 'Lagos', '100001', 'NG', NOW(6) FROM domain_contact_changes LIMIT 1");
-        foreach ([['Ada <script>', 'a@example.ng', '+2348000000000'], ['Ada', 'not-an-email', '+2348000000000'], ['Ada', 'a@example.ng', '08000000000']] as $bad) {
+        $this->add(self::contact(['email' => 'new@example.org', 'company' => 'Obi & Sons']));
+        $rows = self::pdo()->query('SELECT * FROM domain_registrant_contacts');
+        self::assertNotFalse($rows);
+        $row = $rows->fetch(\PDO::FETCH_ASSOC);
+        self::assertIsArray($row);
+        self::assertSame(['change_id', 'domain_id', 'account_id', 'sealed', 'created_at'], array_keys($row));
+        $stored = (string) json_encode($row);
+        foreach (['new@example.org', 'Ada', 'Obi', '+234', '2348', 'Ikeja', 'Street'] as $clear) {
+            self::assertStringNotContainsString($clear, $stored);
+        }
+        self::assertStringStartsWith('v1.t1.', is_string($row['sealed']) ? $row['sealed'] : '');
+
+        $insert = self::pdo()->prepare('UPDATE domain_registrant_contacts SET sealed = ?');
+        foreach (['', 'new@example.org', str_repeat('Ada Obi ', 30), 'v1.t1.short'] as $bad) {
             try {
-                $insert->execute($bad);
-                self::fail('The database took ' . json_encode($bad));
+                $insert->execute([$bad]);
+                self::fail('The database took ' . $bad);
             } catch (\PDOException $e) {
-                self::assertStringContainsString('chk_domain_registrant_contacts', $e->getMessage());
+                self::assertStringContainsString('chk_domain_registrant_contacts_sealed', $e->getMessage());
             }
         }
+    }
+
+    /** PV-391: a contact that does not open is never replaced by the invoice contact, and its change goes to staff. */
+    public function testAContactThatDoesNotOpenIsNeverGuessed(): void
+    {
+        $this->add(self::contact(['email' => 'new@example.org']));
+        $this->succeed();
+        $this->add(self::contact(['email' => 'later@example.org']));
+        $sealed = self::pdo()->query("SELECT rc.sealed FROM domain_registrant_contacts rc JOIN domain_contact_changes c ON c.id = rc.change_id WHERE c.state = 'succeeded'");
+        self::assertNotFalse($sealed);
+        self::pdo()->prepare("UPDATE domain_registrant_contacts rc JOIN domain_contact_changes c ON c.id = rc.change_id SET rc.sealed = ? WHERE c.state = 'queued'")->execute([$sealed->fetchColumn()]);
+        $claimed = $this->store->claim($this->now, DomainContactWorker::LEASE_SECONDS);
+        self::assertNotNull($claimed);
+        self::assertNull($claimed->contact, 'copied from another change');
+        self::assertTrue($this->store->finish($claimed, JobState::Succeeded, null, null, $this->now));
+
+        $state = $this->store->state(self::ALICE, self::DOMAIN);
+        self::assertNotNull($state);
+        self::assertNull($state->contact);
+        self::assertFalse($state->fromInvoice);
+        $due = $this->reminders->due($this->now->modify('+2 days'), 100);
+        self::assertSame(['ada@example.ng', null, ''], [$due[0]->ownerEmail ?? null, $due[0]->registrantEmail ?? null, $due[0]->registrantName ?? null]);
+    }
+
+    /** PV-392: a simulated row in clear goes and its open change closes; a real one stops the migration. */
+    public function testTheMigrationRemovesSimulatedContactsAndStopsAtARealOne(): void
+    {
+        self::resetDatabase();
+        $all = (new MigrationLoader())->load(self::basePath() . '/migrations');
+        $before = array_values(array_filter($all, static fn (Migration $m): bool => $m->version < '0095'));
+        self::assertCount(94, $before);
+        $this->migrator->migrate($before);
+        $this->seed();
+        $pdo = self::pdo();
+        foreach ([[self::DOMAIN, 'a'], [self::REAL, 'b']] as [$domain, $id]) {
+            $pdo->prepare("INSERT INTO domain_contact_changes (id, domain_id, account_id, actor_id, email_changed, requested_at, state, attempts, next_attempt_at, state_changed_at)
+                VALUES (REPEAT(?, 32), ?, ?, ?, 1, NOW(6), 'queued', 0, NOW(6), NOW(6))")->execute([$id, $domain, self::ALICE, self::IDENTITY]);
+            $pdo->prepare("INSERT INTO domain_registrant_contacts (change_id, domain_id, account_id, full_name, email, phone, address_line1, city, region, postcode, country, created_at)
+                VALUES (REPEAT(?, 32), ?, ?, 'Ada', 'a@example.ng', '+2348000000000', '1 Street', 'Ikeja', 'Lagos', '100001', 'NG', NOW(6))")->execute([$id, $domain, self::ALICE]);
+        }
+        try {
+            $this->migrator->migrate($all);
+            self::fail('A real contact was dropped.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('0095', $e->getMessage());
+        }
+        $kept = $pdo->query('SELECT GROUP_CONCAT(full_name, domain_id) FROM domain_registrant_contacts');
+        self::assertNotFalse($kept);
+        self::assertSame('Ada' . self::REAL, $kept->fetchColumn(), 'the real contact is still there, whole');
+
+        $pdo->exec('DELETE FROM domain_registrant_contacts');
+        $this->migrator->migrate($all);
+        $state = $this->store->state(self::ALICE, self::DOMAIN);
+        self::assertTrue($state?->fromInvoice);
+        self::assertSame(['failed', 'contact_removed'], [$state->change?->state->value, $state->change?->code]);
+        self::assertSame(ContactChangeRequestResult::ADDED, $this->add(self::contact(['city' => 'Yaba']))->result);
+    }
+
+    /** PV-387: the oldest active owner. */
+    public function testTheAccountOwnerIsFound(): void
+    {
+        $owners = new MysqlAccountOwners($this->repository);
+        self::assertEquals(new AccountOwner(self::IDENTITY, 'ada@example.ng'), $owners->ownerOf(self::ALICE));
+        self::assertNull($owners->ownerOf(self::BOB));
+        self::pdo()->exec("UPDATE account_members SET role = 'admin'");
+        self::assertNull($owners->ownerOf(self::ALICE));
     }
 
     /** PV-330: a change that gave a new address restarts the 15 days and reminds that address too. */

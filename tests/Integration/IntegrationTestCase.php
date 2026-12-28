@@ -30,6 +30,11 @@ abstract class IntegrationTestCase extends TestCase
             putenv('MFA_SECRET_ACTIVE_KEY=t1');
             putenv('MFA_RECOVERY_KEY=' . base64_encode(str_repeat("\x22", 32)));
         }
+        // Fixed, test-only contact key (provisioning PV-390) unless the run provides its own.
+        if (getenv('CONTACT_DATA_KEYS') === false) {
+            putenv('CONTACT_DATA_KEYS=t1:' . base64_encode(str_repeat("\x33", 32)));
+            putenv('CONTACT_DATA_ACTIVE_KEY=t1');
+        }
     }
 
     protected static function env(string $key): string

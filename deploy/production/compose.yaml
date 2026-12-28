@@ -58,6 +58,7 @@ services:
       # Turnstile keys (§6.12) and MFA keys (§6.13): the web tier only.
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/web.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/identity-keys.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/contact-data-keys.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-public.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/payments-intake-public.env"
     environment: &app-environment
@@ -111,6 +112,7 @@ services:
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-public.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-secret.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/provider-credential-keys.env"
+      - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/contact-data-keys.env"
       # Write switches (DR-4, ADR-003): provider worker only, absent = off.
       - path: "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/registrar-writes.env"
         required: false

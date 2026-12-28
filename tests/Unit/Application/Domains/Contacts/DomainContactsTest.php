@@ -10,16 +10,20 @@ use PaxofiCloud\Application\Contracts\RecentEmailChanges;
 use PaxofiCloud\Application\Domains\Contacts\DomainContact;
 use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactsRefused;
+use PaxofiCloud\Application\Domains\Contacts\RegistrantNotices;
 use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Application\Email\EmailTemplates;
+use PaxofiCloud\Application\Identity\AccountOwner;
 use PaxofiCloud\Domain\Identity\CustomerRole;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Tests\Support\InMemoryAccountOwners;
 use PaxofiCloud\Tests\Support\InMemoryAccountRoles;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainContactStore;
 use PaxofiCloud\Tests\Support\InMemoryIdentityStore;
 use PaxofiCloud\Tests\Support\MutableClock;
+use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\RecordingOutbox;
 use PHPUnit\Framework\TestCase;
 
@@ -52,10 +56,14 @@ final class DomainContactsTest extends TestCase
         $this->audit = new InMemoryAuditLog();
         $this->outbox = new RecordingOutbox();
         $identities = new InMemoryIdentityStore();
-        $identities->identities[self::OWNER] = [
-            'id' => self::OWNER, 'email' => 'owner@example.ng', 'lookup' => (new EmailAddress('owner@example.ng'))->hash(), 'full_name' => 'Ada Obi',
-            'phone' => '+2348012345678', 'password_hash' => 'x', 'status' => 'active', 'terms' => '2026-10-01', 'verified_at' => null, 'account_id' => self::ACCOUNT,
-        ];
+        foreach ([self::OWNER => 'owner@example.ng', self::TECH => 'member@example.ng'] as $id => $email) {
+            $identities->identities[$id] = [
+                'id' => $id, 'email' => $email, 'lookup' => (new EmailAddress($email))->hash(), 'full_name' => 'Ada Obi',
+                'phone' => '+2348012345678', 'password_hash' => 'x', 'status' => 'active', 'terms' => '2026-10-01', 'verified_at' => null, 'account_id' => self::ACCOUNT,
+            ];
+        }
+        $owners = new InMemoryAccountOwners();
+        $owners->owners[self::ACCOUNT] = new AccountOwner(self::OWNER, 'owner@example.ng');
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-21T09:00:00Z'));
         $this->recent = new class () extends \stdClass implements RecentEmailChanges {
             public bool $changed = false;
@@ -73,6 +81,8 @@ final class DomainContactsTest extends TestCase
             DomainContacts::availableIn('staging'),
             AuditFixtures::alerts($identities, $this->outbox),
             $this->recent,
+            owners: $owners,
+            registrants: new RegistrantNotices($this->outbox, new RecordingLogger()),
         );
     }
 
@@ -119,8 +129,40 @@ final class DomainContactsTest extends TestCase
         self::assertSame(AuditEventType::DOMAIN_CONTACT_CHANGE_REQUESTED, $event->type);
         self::assertSame(['actor', 'domain', 'change', 'email_changed', 'contact_consent'], array_keys($event->details), 'PV-327: never the contact');
         self::assertStringNotContainsString('new@example.ng', json_encode($this->audit->events, JSON_THROW_ON_ERROR));
-        self::assertSame([EmailTemplates::SECURITY_CHANGE], array_column($this->outbox->queued, 'template'));
         self::assertSame('domain_contact_changed', $this->outbox->queued[0]['parameters']['change'] ?? null);
+        self::assertSame([
+            [EmailTemplates::SECURITY_CHANGE, 'owner@example.ng', ''],
+            [EmailTemplates::DOMAIN_CONTACT_NOTICE, 'ada@example.ng', 'current'],
+            [EmailTemplates::DOMAIN_CONTACT_NOTICE, 'new@example.ng', 'new'],
+        ], $this->mail(), 'PV-387, PV-388');
+    }
+
+    /** @return list<array{string, string, string}> template, address, which contact */
+    private function mail(): array
+    {
+        return array_map(static fn (array $m): array => [$m['template'], $m['to'], $m['parameters']['to'] ?? ''], $this->outbox->queued);
+    }
+
+    public function testTheOwnerIsToldWhenAnAdminAsks(): void
+    {
+        $this->roles->set(self::ACCOUNT, self::TECH, CustomerRole::Admin);
+        $this->service->request(self::TECH, self::ACCOUNT, ClientContext::ip('203.0.113.9'), self::input(['city' => 'Ikeja']));
+        self::assertSame([
+            [EmailTemplates::SECURITY_CHANGE, 'member@example.ng', ''],
+            [EmailTemplates::SECURITY_CHANGE, 'owner@example.ng', ''],
+            [EmailTemplates::DOMAIN_CONTACT_NOTICE, 'ada@example.ng', 'current'],
+        ], $this->mail(), 'PV-387, PV-388: the same address is told once');
+        // PV-388: the contact's email carries the domain and nothing about who asked or the details.
+        self::assertSame(['name' => '', 'domain' => 'example.com', 'to' => 'current'], $this->outbox->queued[2]['parameters']);
+    }
+
+    public function testTheOwnersOwnAddressGetsOneEmailAndARefusalNone(): void
+    {
+        $this->refusal(self::input(['email' => 'nope']));
+        self::assertSame([], $this->outbox->queued);
+        $this->store->domain(self::DOMAIN, self::ACCOUNT, 'example.com', invoice: DomainContact::fromInput(['email' => 'Owner@example.ng'] + DomainContactTest::valid()));
+        $this->service->request(self::OWNER, self::ACCOUNT, ClientContext::ip('203.0.113.9'), self::input(['email' => 'owner@example.ng', 'city' => 'Ikeja']));
+        self::assertSame([[EmailTemplates::SECURITY_CHANGE, 'owner@example.ng', '']], $this->mail(), 'PV-388');
     }
 
     public function testOnlyTheOwnerOrAnAdminMayChangeIt(): void

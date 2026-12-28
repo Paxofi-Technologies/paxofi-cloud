@@ -177,7 +177,7 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `GET /api/v1/domains/transfer-out` | domains.view | `domain_id` | 200 | `transfer_out` |
 | `POST /api/v1/domains/lock` | domains.manage | `domain_id`, `locked`, `password`, `code` or `recovery_code` | 202 | `transfer_out` |
 | `POST /api/v1/domains/transfer-code` | domains.manage | `domain_id`, `password`, `code` or `recovery_code` | 202 | `transfer_out` |
-| `GET /api/v1/domains/contact` | domains.view | `domain_id` | 200 | `contact`, `countries` |
+| `GET /api/v1/domains/contact` | domains.manage | `domain_id` | 200 | `contact`, `countries` |
 | `POST /api/v1/domains/contact` | domains.manage | `domain_id`, `contact`, `contact_consent`, `password`, `code` or `recovery_code` | 202 | `contact` |
 | `GET /api/v1/domains/transfers` | domains.view | nothing | 200 | `transfers` |
 | `POST /api/v1/domains/existing` | domains.manage | `domain` | 202 | `claim_id` |

@@ -373,7 +373,7 @@ Staging finding: a Super Admin grant was requested for a member, but the only st
 | `payments.make` | start and check a payment | ✓ | ✓ | ✓ | – | – |
 | `orders.place` | cart, checkout review, place order | ✓ | ✓ | – | – | – |
 | `orders.cancel` | cancel an unpaid order | ✓ | ✓ | – | – | – |
-| `domains.manage` | change WHOIS privacy | ✓ | ✓ | – | ✓ | – |
+| `domains.manage` | change WHOIS privacy, read a domain's owner contact (provisioning PV-389) | ✓ | ✓ | – | ✓ | – |
 | `hosting.view` | My hosting list | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `hosting.manage` | open cPanel and mailboxes (THREAT-MODEL-HOSTING.md HO-33) | ✓ | ✓ | – | ✓ | – |
 | `account.billing_details` | save billing details (the invoice and registrant contact) | ✓ | – | – | – | – |

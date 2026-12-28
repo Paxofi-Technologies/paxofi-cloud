@@ -188,6 +188,12 @@ describe('MyDomainsScreen owner contact (THREAT-MODEL-PROVISIONING.md §4.38, PV
     expect(await within(dialog).findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(container.ownerDocument.querySelector('img[src="x"]')).toBeNull();
   });
+
+  it('is not offered to a member who cannot manage domains (PV-389)', async () => {
+    const fetchImpl = server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain()] }) });
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={fetchImpl} onFindDomains={() => {}} canManage={false} />);
+    expect(within(await rowOf()).queryByRole('button', { name: 'Owner contact for example.com' })).toBeNull();
+  });
 });
 
 describe('domainContacts helpers', () => {

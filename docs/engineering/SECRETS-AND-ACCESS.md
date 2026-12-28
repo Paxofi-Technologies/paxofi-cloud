@@ -82,6 +82,7 @@ container receives only the files it needs.
 | `app.env`, `mysql.env`, `redis.env` | Database and Redis passwords | Application containers, MySQL, Redis | §5 |
 | `owner.env` | The database owner's password | Deploy agent only | §5 |
 | `identity-keys.env` | Two-step keys. **Losing it breaks every authenticator code** | Web | §5 |
+| `contact-data-keys.env` | Encrypts the domain owner contacts changed here. **Losing it makes the stored contacts unreadable**; the registrar still has them | Web, provider worker | §5. Add a new key, make it active and **keep the old one listed**: stored contacts stay under the key that sealed them |
 | `outbox-secret.env`, `outbox-public.env` | Key pair of queued email | Mail worker; the public half everywhere | §5 |
 | `credential-intake-secret.env`, `credential-intake-public.env` | Opens newly entered provider keys | Provider worker; the public half in the web | §5 |
 | `provider-credential-keys.env` | Encrypts stored provider keys | Provider worker | Deploy workflow, `new-provider-keys` |
@@ -113,7 +114,7 @@ infrastructure state. Why they stay so is in
 
 | What | In an emergency today |
 |---|---|
-| Database and Redis passwords, two-step keys, outbox and intake keys | Reachable only from inside the server. If the server was broken into, build a new one from a backup, without restoring the key files. Provider and gateway keys must then be entered again, and staff and customers must set up two-step again |
+| Database and Redis passwords, two-step keys, contact key, outbox and intake keys | Reachable only from inside the server. If the server was broken into, build a new one from a backup, without restoring the key files. Provider and gateway keys must then be entered again, staff and customers must set up two-step again, and the stored domain owner contacts can no longer be read |
 | Tunnel token, deploy key, host key | Delete the tunnel in Cloudflare to cut the server off, then build a new server |
 | State passphrase | Replace what the state holds (tunnel, service token, host key) and the state bucket keys |
 
