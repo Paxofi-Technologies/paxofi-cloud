@@ -38,6 +38,6 @@ Checked in the code on 28 Dec 2026:
 
 ## Consequences
 
-- No code or data changes. The SRS wording (§7.1) still has to change through change control.
+- No code or data changes. The SRS wording still has to change through change control: §7.1, and requirement API-001, which says "string IDs (ULID)".
 - **Security:** both formats are too random to guess. Random ones also hide creation time.
 - **Review** when a table reaches tens of millions of rows and inserts become slow. That table can then change on its own.
