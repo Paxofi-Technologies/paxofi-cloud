@@ -212,6 +212,8 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
     {
         $this->add(self::contact(['email' => 'new@example.org']));
         $this->succeed();
+        // Later, so that which change is the latest does not depend on the random IDs.
+        $this->now = $this->now->modify('+1 minute');
         $this->add(self::contact(['email' => 'later@example.org']));
         $sealed = self::pdo()->query("SELECT rc.sealed FROM domain_registrant_contacts rc JOIN domain_contact_changes c ON c.id = rc.change_id WHERE c.state = 'succeeded'");
         self::assertNotFalse($sealed);
