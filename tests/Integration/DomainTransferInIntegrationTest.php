@@ -7,16 +7,21 @@ namespace PaxofiCloud\Tests\Integration;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
+use Paxofi\Core\Http\Request;
+use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Billing\BillingDetails;
 use PaxofiCloud\Application\Checkout\NewOrder;
 use PaxofiCloud\Application\Checkout\NewOrderLine;
 use PaxofiCloud\Application\Domains\TransferIn\TransferInView;
+use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Application\Provisioning\TransferIn\TransferredDomain;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Billing\TaxRate;
 use PaxofiCloud\Domain\Money\BasisPoints;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
+use PaxofiCloud\Http\Controllers\DomainTransfersController;
+use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainTransfersIn;
 use PaxofiCloud\Infrastructure\Ledger\MysqlLedger;
@@ -118,6 +123,22 @@ final class DomainTransferInIntegrationTest extends IntegrationTestCase
             [$line->domain(), $line->registrar(), $line->sealedAuthCode, $line->sentAt, $line->recorded, $line->line->privacy]);
         self::assertTrue($this->transfers->openTransfer(self::NAME));
         self::assertNull($this->transfers->holder(self::NAME));
+    }
+
+    /** PV-263: the order reaches its checks behind the real database lock, whose names are short. */
+    public function testAnOrderTakesTheDatabaseLockForItsName(): void
+    {
+        self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([self::ALICE, self::IDENTITY]);
+        $container = AppFactory::create(self::basePath())->container();
+        $session = Resolve::get($container, Sessions::class)->issue(self::IDENTITY, self::ALICE, ClientContext::from('198.18.7.7', 'test', null, null, null, 'test'));
+        $answer = Resolve::get($container, DomainTransfersController::class)->place(new Request(
+            'POST',
+            '/api/v1/domains/transfer-in',
+            ['cookie' => SessionCookie::NAME . '=' . $session->sessionId, 'x-csrf-token' => $session->csrfToken, 'idempotency-key' => 'key-0000000000000009'],
+            json_encode(['domain' => self::NAME, 'auth_code' => 'abcDEF123!', 'accept_terms' => true, 'contact_consent' => true], JSON_THROW_ON_ERROR),
+        ));
+        self::assertSame(422, $answer->status(), $answer->body());
+        self::assertStringContainsString('"code":"billing_details_required"', $answer->body());
     }
 
     public function testASentTransferIsRecordedOncePurgedAndShownCompleted(): void

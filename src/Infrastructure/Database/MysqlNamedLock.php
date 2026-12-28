@@ -34,7 +34,7 @@ final readonly class MysqlNamedLock implements ExclusiveLock
 
     private static function check(string $name): void
     {
-        if (preg_match('/^[a-z][a-z0-9:_-]{0,63}$/', $name) !== 1) {
+        if (preg_match(self::NAME, $name) !== 1) {
             throw new \InvalidArgumentException('Lock names are short lower-case codes.');
         }
     }
