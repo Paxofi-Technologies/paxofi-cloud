@@ -165,7 +165,8 @@ final class DomainTransferInTest extends TestCase
         $details = json_encode($event->details, JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('alice-shop.com', $details, 'PV-271');
         self::assertStringNotContainsString(self::CODE, $details);
-        self::assertSame(['acquire transfer-in:' . hash('sha256', 'alice-shop.com'), 'release transfer-in:' . hash('sha256', 'alice-shop.com')], $this->lock->log);
+        $name = 'transfer-in:' . substr(hash('sha256', 'alice-shop.com'), 0, 48);
+        self::assertSame(['acquire ' . $name, 'release ' . $name], $this->lock->log);
     }
 
     public function testTheSameKeyReplaysAndAnotherDomainWithItIsRefused(): void

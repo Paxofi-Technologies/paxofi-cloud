@@ -16,6 +16,9 @@ final class RecordingLock implements ExclusiveLock
 
     public function acquire(string $name): bool
     {
+        if (preg_match(self::NAME, $name) !== 1) {
+            throw new \InvalidArgumentException('The database refuses the lock name ' . $name);
+        }
         $this->log[] = 'acquire ' . $name;
         if ($this->busy || in_array($name, $this->held, true)) {
             return false;

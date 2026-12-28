@@ -160,7 +160,7 @@ final readonly class DomainTransferIn
             throw new DomainTransferInRefused(DomainTransferInRefused::TOO_MANY, $retry);
         }
         // PV-263: the open-transfer check and the insert run under one lock per name.
-        $lockName = 'transfer-in:' . hash('sha256', $domain);
+        $lockName = 'transfer-in:' . substr(hash('sha256', $domain), 0, 48);
         if (!$this->lock->acquire($lockName)) {
             throw new DomainTransferInRefused(DomainTransferInRefused::BUSY, 2);
         }
