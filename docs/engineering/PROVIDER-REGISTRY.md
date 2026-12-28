@@ -99,6 +99,13 @@ Transport faults carry a `ProviderErrorClass`: `RETRYABLE`,
 `NON_RETRYABLE_INPUT`, `NON_RETRYABLE_ACCOUNT`, `PROVIDER_CAPACITY` or
 `UNKNOWN`. Only the first and the fourth are retryable.
 
+`ProviderErrorContractTest` gives every registrar and gateway the same seven
+faults (a timeout, 401, 429, 500, a 502 page, an unreadable 200 and an empty
+200). None may report a success or a refusal, and none may let provider text
+out. One exception is approved: DomainNameAPI and Spaceship answer name server
+and privacy changes with an empty 2xx, so there the status alone counts
+(PV-119, PV-172, PV-207). Making the same change twice is harmless.
+
 ## 5. Health
 
 - **Breakers.** Five failures in a row open a registrar's breaker for 5
