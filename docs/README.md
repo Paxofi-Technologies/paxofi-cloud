@@ -21,6 +21,7 @@ Do not copy uncontrolled product requirements into this repository.
 
 ## Security
 
+- [Provider registry](engineering/PROVIDER-REGISTRY.md) — what each registrar and payment gateway can do, its limits, health checks and what happens when it is down.
 - [Secrets and access register](engineering/SECRETS-AND-ACCESS.md) — every secret, what it opens, what to do in a leak, and the quarterly access review.
 - [CI security gates](engineering/SECURITY-GATES.md) — gitleaks, Semgrep (with PaxofiCloud rules) and the architecture layering test; what each blocks and how to respond.
 
