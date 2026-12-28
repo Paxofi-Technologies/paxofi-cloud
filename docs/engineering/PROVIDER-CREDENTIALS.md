@@ -164,6 +164,9 @@ Changing a credential's provider, environment or access level is refused. Create
    `k2026b` in the KEY column.
 4. Remove the old entry from `PROVIDER_CREDENTIAL_KEYS` and deploy again.
 
+These steps need root on the worker host, and the command covers provider keys
+only, not payment gateway keys (THREAT-MODEL-DEPLOY-PIPELINE.md §11, SA-3, SA-4).
+
 ## Rotating a provider token
 
 Create the new token at the provider (least privilege, SEC-005). Save it under
