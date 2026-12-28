@@ -33,6 +33,8 @@ final readonly class PaymentNotices
 {
     public const string CREDITED = 'credited';
     public const string MISMATCH = 'mismatch';
+    public const string UNANSWERED = 'unanswered';
+    public const string UNANSWERED_CLOSED = 'unanswered_closed';
     private const string TOPPED_UP = 'topped_up';
     private const string RECEIVED = 'received';
 
@@ -89,6 +91,12 @@ final readonly class PaymentNotices
     public function mismatched(AttemptToVerify $attempt, ?Money $paid): void
     {
         $this->send($attempt, self::MISMATCH, $paid === null || $paid->minorUnits <= 0 ? null : EmailTemplates::PAYMENT_AMOUNT_MISMATCH, $paid);
+    }
+
+    /** PS-1: the gateway gave no answer; Billing only, because we do not know whether the customer paid. */
+    public function unanswered(AttemptToVerify $attempt, bool $closed): void
+    {
+        $this->send($attempt, $closed ? self::UNANSWERED_CLOSED : self::UNANSWERED, null, null);
     }
 
     private function send(AttemptToVerify $attempt, string $kind, ?string $customerTemplate, ?Money $paid): void

@@ -29,7 +29,8 @@ enum RefundState: string
             self::PendingApproval => [self::Approved, self::Completed, self::Rejected, self::Cancelled],
             self::Approved => [self::Submitted, self::Completed, self::Failed],
             self::Submitted => [self::Completed, self::Failed],
-            self::Failed => [self::Approved],
+            // Submitted again when the gateway says a failed refund was paid after all (payments PS-2).
+            self::Failed => [self::Approved, self::Submitted],
             self::Completed, self::Rejected, self::Cancelled => [],
         };
     }

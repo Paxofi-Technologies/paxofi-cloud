@@ -251,6 +251,75 @@ final class PaymentVerifierTest extends TestCase
         self::assertCount(5, $this->gateways->verified, 'bounded: exactly five checks');
     }
 
+    /**
+     * Runs `$times` checks, each when it is due, and returns the state after each.
+     *
+     * @return list<string>
+     */
+    private function runDue(int $times): array
+    {
+        $seen = [];
+        for ($i = 0; $i < $times; ++$i) {
+            $this->clock->setTo($this->attempts->attempts[self::ATTEMPT]['next'] ?? throw new \LogicException('Nothing is due.'));
+            $this->verifier()->runOnce();
+            $seen[] = $this->state();
+        }
+
+        return $seen;
+    }
+
+    /** @return list<string> */
+    private function billingKinds(): array
+    {
+        return array_map(static fn (array $q): string => $q['to'] . ' ' . ($q['parameters']['kind'] ?? ''), $this->outbox->queued);
+    }
+
+    /** PS-1. */
+    public function testAGatewayThatNeverAnswersIsAskedForSevenMoreDaysAndBillingHearsTwice(): void
+    {
+        $this->gateways->verifyAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
+
+        self::assertSame(array_fill(0, 4, 'unknown'), $this->runDue(4));
+        self::assertSame([], $this->billingKinds(), 'nobody is told before the last scheduled check');
+        self::assertSame(['unknown'], $this->runDue(1));
+        self::assertSame(['billing@paxofi.com unanswered'], $this->billingKinds(), 'Billing only: we do not know whether the customer paid');
+        self::assertSame([AuditEventType::PAYMENT_UNANSWERED], $this->audit->types());
+        self::assertEquals($this->created->modify('+2 days'), $this->attempts->attempts[self::ATTEMPT]['next']);
+
+        self::assertSame(array_fill(0, 6, 'unknown'), $this->runDue(6));
+        self::assertCount(1, $this->outbox->queued, 'one email, not one a day');
+        self::assertSame(['abandoned'], $this->runDue(1));
+        self::assertEquals($this->created->modify('+8 days'), $this->clock->now());
+        self::assertSame(['billing@paxofi.com unanswered', 'billing@paxofi.com unanswered_closed'], $this->billingKinds());
+        self::assertSame([AuditEventType::PAYMENT_UNANSWERED, AuditEventType::PAYMENT_ABANDONED], $this->audit->types());
+        self::assertCount(12, $this->gateways->verified, 'bounded');
+    }
+
+    /** PS-1. */
+    public function testAnAnswerInTheExtraDaysSettlesThePayment(): void
+    {
+        $this->gateways->verifyAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
+        $this->runDue(6);
+        $this->answer(PaymentOutcome::Succeeded, Money::of(1_234_500, 'NGN'));
+        self::assertSame(['succeeded'], $this->runDue(1));
+
+        $this->setUp();
+        $this->gateways->verifyAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
+        $this->runDue(6);
+        $this->answer(PaymentOutcome::NotFound);
+        self::assertSame(['abandoned'], $this->runDue(1), 'the gateway answered: closed at once');
+        self::assertCount(1, $this->outbox->queued, 'no second email');
+    }
+
+    /** PS-1: the customer's page cannot use up the daily checks. */
+    public function testTheCustomerCannotBringTheExtraChecksForward(): void
+    {
+        $this->gateways->verifyAnswer = static fn (): \Throwable => new GatewayUnavailable('transport');
+        $this->runDue(5);
+
+        self::assertFalse($this->attempts->checkNow(self::ACCOUNT, self::ATTEMPT, $this->clock->now()));
+    }
+
     public function testAnAnswerAboutAnotherReferenceIsNotTrusted(): void
     {
         $this->gateways->verifyAnswer = fn (): GatewayVerification => new GatewayVerification(

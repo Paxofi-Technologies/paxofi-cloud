@@ -363,6 +363,11 @@ final class PaymentAttemptStoreIntegrationTest extends IntegrationTestCase
         self::assertTrue($this->attempts->checkNow(self::ALICE, $attempt->id, $at));
         self::assertCount(1, $this->attempts->dueForCheck($at, 10));
         self::assertFalse($this->attempts->checkNow(self::ALICE, $attempt->id, $at->modify('+1 second')), 'already due: never pushed later');
+
+        // PS-1: the daily checks of an unanswered payment are not the customer's to use up.
+        self::assertTrue($this->attempts->rescheduled($attempt->id, 0, $this->now->modify('+2 days'), true, $at));
+        self::pdo()->exec('UPDATE payment_attempts SET checks = 5');
+        self::assertFalse($this->attempts->checkNow(self::ALICE, $attempt->id, $at));
     }
 
     public function testAWebhookIsRecordedOnceAndMakesTheAttemptDueNow(): void

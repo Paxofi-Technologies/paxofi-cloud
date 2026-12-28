@@ -914,6 +914,28 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringNotContainsString('href="https://cloud.paxofi.com', $message->htmlBody);
     }
 
+    /** Payments PS-1, PS-2: we say that we do not know, never an amount received. */
+    public function testUnansweredPaymentsAndRefundsSayWhatToDo(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $to = new EmailAddress('billing@paxofi.com');
+        $payment = [
+            'name' => 'Bola', 'gateway' => 'paystack', 'invoice' => 'PXC-2026-000042', 'reference' => self::REFERENCE,
+            'paid_minor' => '0', 'paid_currency' => 'NGN', 'expected_minor' => '1234500', 'expected_currency' => 'NGN',
+        ];
+        foreach (['unanswered' => 'stays open', 'unanswered_closed' => 'closed without an answer'] as $kind => $words) {
+            $message = $templates->render($to, EmailTemplates::BILLING_PAYMENT_REVIEW, ['kind' => $kind] + $payment, 'k1');
+            self::assertStringContainsString($words, $message->textBody);
+            self::assertStringContainsString('Received: not known', $message->textBody);
+            self::assertStringNotContainsString('NGN 0.00', $message->textBody . $message->htmlBody);
+        }
+        $refund = ['name' => 'Bola', 'invoice' => 'PXC-2026-000042', 'amount_minor' => '500000', 'currency' => 'NGN', 'destination' => 'gateway', 'reason' => 'customer_request'];
+        $waiting = $templates->render($to, EmailTemplates::BILLING_REFUND, ['event' => 'payout_needs_decision', 'actor_name' => ''] + $refund, 'k2');
+        self::assertSame('Refund payout needs decision: PXC-2026-000042', $waiting->subject);
+        self::assertStringContainsString('two staff members must give the same answer', $waiting->textBody);
+        self::assertStringContainsString('Staff member: Bola Ade.', $templates->render($to, EmailTemplates::BILLING_REFUND, ['event' => 'said_paid', 'actor_name' => 'Bola Ade'] + $refund, 'k3')->textBody);
+    }
+
     /** PT-25: nothing that is not a strict invoice number, reference, amount, currency or fixed code is ever printed. */
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedPaymentParameters')]
     public function testMalformedPaymentParametersAreRefused(string $template, string $field, string $value): void

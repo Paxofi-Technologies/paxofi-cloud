@@ -21,6 +21,13 @@ interface ExternalRefundStore
     public function ourRefunds(string $attemptId): array;
 
     /**
+     * PS-2: the gateway lists one of our `failed` refunds as completed. It goes back to `submitted`, due
+     * now, with that gateway refund ID: held back again, then booked by the normal check. False when it
+     * is not a failed refund that was once sent.
+     */
+    public function reopenOurs(string $refundId, string $gatewayRefundId, \DateTimeImmutable $now): bool;
+
+    /**
      * Records an outside refund the gateway listed on the payment, or updates its status.
      *
      * @return 'new'|'changed'|'same'
