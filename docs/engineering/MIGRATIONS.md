@@ -17,8 +17,9 @@ bin/paxoficloud migrate:status   # exit 0 = up to date, 2 = pending, 1 = history
 3. **Prefer one schema change per file.** MySQL commits DDL immediately, so a
    file that fails half-way cannot be rolled back automatically.
 4. Money columns are `BIGINT` minor units plus a `CHAR(3)` currency. IDs are
-   application-generated (ULID, `CHAR(26)`), never `AUTO_INCREMENT` for
-   tenant data. Use `utf8mb4` / `utf8mb4_0900_ai_ci` and `InnoDB`.
+   application-generated: `bin2hex(random_bytes(16))` in a `CHAR(32)` ASCII
+   column ([ADR-008](../architecture/ADR-008-RECORD-IDENTIFIERS.md)), never
+   `AUTO_INCREMENT` for tenant data. Use `utf8mb4` / `utf8mb4_0900_ai_ci` and `InnoDB`.
 5. Every tenant-owned table has an `account_id` column and an index that
    starts with it (tenant isolation, threat model D-13).
 

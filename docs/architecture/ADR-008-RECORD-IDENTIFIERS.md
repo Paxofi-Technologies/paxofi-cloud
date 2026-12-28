@@ -1,0 +1,37 @@
+# ADR-008: Random 128-bit record identifiers, with ULIDs only for payment references
+
+- **Status:** Proposed. Waiting for a CEO decision, because the code differs from the approved SRS.
+- **Scope:** Primary keys and the identifiers seen in the API (SRS §7.1, §6.4).
+- **Date:** 2026-12-28
+- **Differs from the plan:** the SRS and the Roadmap say identifiers are ULIDs (26 characters, starting with the time). The code uses random identifiers instead. No earlier record explains the change; this one makes it visible.
+
+## Context
+
+Checked in the code on 28 Dec 2026:
+
+- Record identifiers are 128 random bits written as 32 hexadecimal characters: `bin2hex(random_bytes(16))`, stored as `CHAR(32)` ASCII. This is true of every main table, from the first one that customers use (migration 0002) onwards.
+- ULIDs are used in one place: the payment reference `PXC-<ULID>` that Paystack and Flutterwave see (`PaymentReference`).
+- Four internal tables use database counters (`AUTO_INCREMENT`), among them the job history and email delivery events.
+- No migration has a `CHAR(26)` column. `MIGRATIONS.md` still told engineers to use one; it is corrected together with this record.
+
+## Decision proposed
+
+1. **Keep random 128-bit identifiers** for records, created by the application.
+2. **Keep ULIDs for payment references**, where support staff and the gateways gain from an order in time.
+3. **Database counters only for internal rows** that are never shown to a customer or put in a customer address.
+4. Lists are sorted by a time column, with the identifier only to break ties. Nothing may treat a record identifier as a time.
+5. An identifier is never a permission. Access is always checked against the account (threat model D-13).
+
+## Alternatives
+
+| Option | For | Against |
+|---|---|---|
+| **Random identifiers (proposed)** | In place and tested; reveal nothing, not even when a record was made | New rows land in random places in the index, which slows very large tables |
+| Move everything to ULIDs, as the SRS says | Faster inserts in very large tables; sort by time | Changes over 200 columns and every link between them, on live money and domain records, for no gain a customer would see. Shows when each record was created |
+| ULIDs for new tables only | No migration | Two formats for good, with mistakes likely wherever they meet |
+
+## Consequences
+
+- No code or data changes. If approved, the SRS wording changes through change control.
+- **Security:** both formats are too random to guess. Random ones also hide creation time.
+- **Review** when a table reaches tens of millions of rows and inserts become slow. That table can then change on its own.
