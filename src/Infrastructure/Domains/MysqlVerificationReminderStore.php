@@ -50,6 +50,7 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
         private Connection $connection,
         private Repository $repository,
         private TransactionManager $transactions,
+        private ContactVault $vault,
     ) {
     }
 
@@ -58,7 +59,7 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
         $at = self::utc($now);
         $rows = $this->repository->fetchAll(
             'SELECT d.id, d.name, d.registrar, ' . self::START . " AS started_at, idn.email, idn.full_name,
-                rc.email AS registrant_email, rc.full_name AS registrant_name
+                rc.change_id AS contact_change_id, rc.sealed
              FROM domains d
              LEFT JOIN identities idn ON idn.id = (
                 SELECT m.identity_id FROM account_members m JOIN identities i2 ON i2.id = m.identity_id
@@ -83,8 +84,8 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
         foreach ($rows as $row) {
             $email = $row['email'] ?? null;
             $name = $row['full_name'] ?? null;
-            $registrantEmail = $row['registrant_email'] ?? null;
-            $registrantName = $row['registrant_name'] ?? null;
+            // PV-391: a contact that does not open is left out; the account owner is still reminded.
+            $registrant = is_string($row['sealed'] ?? null) ? $this->vault->open($row['sealed'], Row::string($row, 'contact_change_id')) : null;
             $due[] = new UnverifiedDomain(
                 Row::string($row, 'id'),
                 Row::string($row, 'name'),
@@ -92,8 +93,8 @@ final readonly class MysqlVerificationReminderStore implements VerificationRemin
                 new \DateTimeImmutable(Row::string($row, 'started_at'), new \DateTimeZone('UTC')),
                 is_string($email) && $email !== '' ? $email : null,
                 is_string($name) ? $name : '',
-                is_string($registrantEmail) && $registrantEmail !== '' ? $registrantEmail : null,
-                is_string($registrantName) ? $registrantName : '',
+                $registrant?->email,
+                $registrant->fullName ?? '',
             );
         }
 

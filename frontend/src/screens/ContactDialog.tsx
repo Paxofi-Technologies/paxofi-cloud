@@ -48,7 +48,7 @@ type Errors = { [K in ContactField | 'password' | 'factor']?: string | undefined
 
 /**
  * The owner contact of a domain (THREAT-MODEL-PROVISIONING.md §4.38): read by
- * any member who can see domains, changed by the owner or an admin after
+ * members who manage domains (PV-389), changed by the owner or an admin after
  * their password (and code) again (PV-322, PV-323). The transfer-lock
  * warning is shown before the confirm button (PV-326).
  */

@@ -454,17 +454,19 @@ export function MyDomainsScreen({
                 <button type="button" className="pc-tool" aria-label={`DNS records for ${d.name}`} onClick={() => setDnsFor(d)}>
                   <ListIcon /> DNS records
                 </button>
-                <button
-                  type="button"
-                  className="pc-tool"
-                  aria-label={`Owner contact for ${d.name}`}
-                  onClick={() => {
-                    setNotice(null);
-                    setContactFor(d);
-                  }}
-                >
-                  <UserIcon /> Owner contact
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    className="pc-tool"
+                    aria-label={`Owner contact for ${d.name}`}
+                    onClick={() => {
+                      setNotice(null);
+                      setContactFor(d);
+                    }}
+                  >
+                    <UserIcon /> Owner contact
+                  </button>
+                )}
                 <button type="button" className="pc-tool" aria-label={`Transfer out ${d.name}`} onClick={() => setTransferOutFor(d)}>
                   <TransferIcon /> Transfer out
                 </button>

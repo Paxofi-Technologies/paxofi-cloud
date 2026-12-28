@@ -109,6 +109,9 @@ final readonly class DomainContactWorker
 
     private function send(DomainContactChanger $changer, ClaimedContactChange $change): JobOutcome
     {
+        if ($change->contact === null) {
+            return JobOutcome::needsStaff('contact_unreadable');
+        }
         $registrant = Registrant::fromContact($change->contact);
 
         return $registrant === null ? JobOutcome::needsStaff('registrant_invalid') : $changer->changeContacts($change->domain, $registrant);

@@ -114,6 +114,8 @@ final readonly class EmailTemplates
     public const string DOMAIN_LINKED = 'domain-linked';
     /** THREAT-MODEL-EXISTING-DOMAINS.md ED-10: to the owner's email at the registrar. */
     public const string DOMAIN_CLAIM_CODE = 'domain-claim-code';
+    /** Provisioning PV-388: to a domain's owner contact, who may have no account here. */
+    public const string DOMAIN_CONTACT_NOTICE = 'domain-contact-notice';
     /** PV-339: the hold categories in plain words; never the reporter or the evidence. */
     public const array ABUSE_CATEGORIES = [
         'phishing' => 'phishing',
@@ -251,7 +253,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -295,6 +297,7 @@ final readonly class EmailTemplates
             self::DOMAIN_TRANSFER_OUT => $this->domainTransferOut($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_LINKED => $this->domainLinked($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_CLAIM_CODE => $this->domainClaimCode($to, $name, $parameters, $idempotencyKey),
+            self::DOMAIN_CONTACT_NOTICE => $this->domainContactNotice($to, $parameters, $idempotencyKey),
             self::DOMAIN_ABUSE_HOLD => $this->domainAbuseHold($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_VERIFICATION_REMINDER => $this->domainVerificationReminder($to, $name, $parameters, $idempotencyKey),
             self::STAFF_SECURITY_CHANGE => $this->staffSecurityChange($to, $name, $parameters, $idempotencyKey),
@@ -2809,6 +2812,51 @@ final readonly class EmailTemplates
             $footer,
             ['Domain' => $domain],
         ), self::DOMAIN_LINKED, $key);
+    }
+
+    /**
+     * PV-388: to the domain's owner contact, before and after a change. Says
+     * nothing about who asked, the account or the details.
+     *
+     * @param array<string, string> $parameters
+     */
+    private function domainContactNotice(EmailAddress $to, array $parameters, string $key): EmailMessage
+    {
+        $domain = $parameters['domain'] ?? '';
+        $why = match ($parameters['to'] ?? '') {
+            'current' => 'your email address is the owner contact of',
+            'new' => 'your email address was given as the new owner contact of',
+            default => throw new \InvalidArgumentException('Unreadable domain contact email.'),
+        };
+        if (!DomainNames::isValid($domain)) {
+            throw new \InvalidArgumentException('Unreadable domain contact email.');
+        }
+        $subject = "A change of owner contact for {$domain}";
+        $lead = "You are getting this because {$why} {$domain}, a domain managed with {$this->productName}. A change of the domain's owner contact details was asked for.";
+        $footer = 'If you expected this, there is nothing to do. If you did not, contact our support team straight away and quote the domain name.';
+        $text = <<<TXT
+            Hi there,
+
+            {$lead}
+
+            {$footer}
+
+            {$this->productName}:
+
+            {$this->appUrl}
+
+            {$this->productName}
+            TXT;
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            'Hi there,',
+            self::e($lead),
+            'Go to ' . $this->productName,
+            $this->appUrl,
+            $footer,
+            ['Domain' => $domain],
+        ), self::DOMAIN_CONTACT_NOTICE, $key);
     }
 
     /**

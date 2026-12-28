@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Domains\Verification\UnverifiedDomain;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Database\RuntimeGrants;
+use PaxofiCloud\Infrastructure\Domains\ContactVault;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlVerificationReminderStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
@@ -47,7 +48,7 @@ final class VerificationRemindersIntegrationTest extends IntegrationTestCase
         $connection = Resolve::get($container, Connection::class);
         $transactions = Resolve::get($container, TransactionManager::class);
         (new Migrator($connection, $repository, new MysqlAdvisoryLock($repository)))->migrate((new MigrationLoader())->load(self::basePath() . '/migrations'));
-        $this->store = new MysqlVerificationReminderStore($connection, $repository, $transactions);
+        $this->store = new MysqlVerificationReminderStore($connection, $repository, $transactions, ContactVault::fromProcessEnvironment());
         $this->now = new \DateTimeImmutable('2026-12-21 09:00:00 UTC');
 
         $pdo = self::pdo();

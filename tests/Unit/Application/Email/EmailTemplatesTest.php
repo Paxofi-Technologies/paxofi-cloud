@@ -1295,6 +1295,27 @@ final class EmailTemplatesTest extends TestCase
         $templates->render($to, EmailTemplates::DOMAIN_CLAIM_CODE, ['name' => '', 'domain' => 'example.com', 'code' => '12345'], 'k');
     }
 
+    /** Provisioning PV-388: names the domain, says what to do, and nothing about the account or the details. */
+    public function testTheOwnerContactOfADomainIsToldOfAChange(): void
+    {
+        $templates = new EmailTemplates('https://app.paxoficloud.test');
+        $to = new EmailAddress('contact@example.ng');
+        foreach (['current' => 'is the owner contact of example.com', 'new' => 'was given as the new owner contact of example.com'] as $kind => $why) {
+            $mail = $templates->render($to, EmailTemplates::DOMAIN_CONTACT_NOTICE, ['name' => '', 'domain' => 'example.com', 'to' => $kind], 'k');
+            self::assertSame('A change of owner contact for example.com', $mail->subject);
+            foreach ([$why, 'Hi there', 'If you did not, contact our support team'] as $text) {
+                self::assertStringContainsString($text, $mail->textBody);
+            }
+        }
+        foreach ([['to' => 'someone', 'domain' => 'example.com'], ['to' => 'new', 'domain' => 'evil.com/login']] as $bad) {
+            try {
+                $templates->render($to, EmailTemplates::DOMAIN_CONTACT_NOTICE, $bad, 'kb');
+                self::fail('rendered a contact email it should refuse: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
+
     /** THREAT-MODEL-EXISTING-DOMAINS.md ED-12, ED-18: both sides hear of a link, and the customer of its end. */
     public function testDomainLinkedTellsEachSideWhatChanged(): void
     {

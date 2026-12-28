@@ -154,7 +154,10 @@ use PaxofiCloud\Infrastructure\Time\SystemClock;
 use PaxofiCloud\Application\Contracts\AccountCredit;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenew;
 use PaxofiCloud\Application\Domains\AutoRenew\DomainAutoRenewStore;
+use PaxofiCloud\Application\Domains\Contacts\RegistrantNotices;
+use PaxofiCloud\Infrastructure\Domains\ContactVault;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAutoRenewStore;
+use PaxofiCloud\Infrastructure\Identity\MysqlAccountOwners;
 use PaxofiCloud\Infrastructure\Payments\MysqlAccountCredit;
 
 /** Catalogue, pricing, cart and checkout wiring (Sprint 2; commerce threat model). */
@@ -439,6 +442,8 @@ final class CommerceProvider implements Provider
                 // PV-345: held for 48 hours after an owner address change (T-70) or a support-led two-step recovery (T-81).
                 new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                // PV-387: the account owner is told as well as the member who asked.
+                new MysqlAccountOwners(Resolve::get($c, Repository::class)),
             ), Resolve::get($c, MfaSettings::class), new DomainRestoreRequests(
                 // Restore requests (THREAT-MODEL-PROVISIONING.md §4.28): a row and a staff alert, no money, no registrar call.
                 $domains,
@@ -464,17 +469,22 @@ final class CommerceProvider implements Provider
         $container->singleton(DomainContactsController::class, static function (Container $c): DomainContactsController {
             $env = Resolve::get($c, Configuration::class)->get('app.env');
 
+            $vault = ContactVault::fromProcessEnvironment(Resolve::get($c, Logger::class));
+
             return new DomainContactsController(new DomainContacts(
-                new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new MysqlDomainContactStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $vault),
                 Resolve::get($c, AccountRoles::class),
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
-                // PV-328, PV-333, OS-1: confirmed calls only, and only while the registrar's contact switch is on.
-                self::switchedOn($c, OperatingSwitch::ContactChanges, DomainContacts::availableIn(is_string($env) ? $env : '')),
+                // PV-328, PV-333, OS-1: confirmed calls only, and only while the registrar's contact switch is on. PV-391: none without a key to store the contact.
+                $vault->isOpen() ? self::switchedOn($c, OperatingSwitch::ContactChanges, DomainContacts::availableIn(is_string($env) ? $env : '')) : [],
                 Resolve::get($c, SignInAlerts::class),
                 // PV-323, T-70: held for 48 hours after the owner's address changed; PV-345, T-81: or after a support-led two-step recovery.
                 new MysqlEmailChangeStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
                 new MysqlMfaResetStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                // PV-387, PV-388: the account owner and the domain's contacts are told.
+                new MysqlAccountOwners(Resolve::get($c, Repository::class)),
+                new RegistrantNotices(Resolve::get($c, EmailOutbox::class), Resolve::get($c, Logger::class)),
             ), Resolve::get($c, Sessions::class), Resolve::get($c, MfaSettings::class));
         });
         // THREAT-MODEL-EXISTING-DOMAINS.md ED-10: leaves the claim for the provider worker, which alone knows what we hold.

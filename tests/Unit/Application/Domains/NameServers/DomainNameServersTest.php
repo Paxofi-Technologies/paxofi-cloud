@@ -10,9 +10,11 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServers;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServersRefused;
 use PaxofiCloud\Application\Email\EmailAddress;
+use PaxofiCloud\Application\Identity\AccountOwner;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FlagRecentSignInChanges;
+use PaxofiCloud\Tests\Support\InMemoryAccountOwners;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainNameServerStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
@@ -100,6 +102,33 @@ final class DomainNameServersTest extends TestCase
         $flags->recovered[self::ACCOUNT] = false;
         $ask();
         self::assertSame(AuditEventType::DOMAIN_NAMESERVERS_CHANGE_REQUESTED, array_slice($this->audit->events, -1)[0]->type ?? null);
+    }
+
+    /** PV-387: when someone else asks, the account owner hears of it too. */
+    public function testTheAccountOwnerIsToldWhenAnotherMemberAsks(): void
+    {
+        $owner = 'd1000000000000000000000000000009';
+        $identities = new InMemoryIdentityStore();
+        foreach ([self::ME => 'ada@example.ng', $owner => 'owner@example.ng'] as $id => $email) {
+            $identities->identities[$id] = [
+                'id' => $id, 'email' => $email, 'lookup' => (new EmailAddress($email))->hash(), 'full_name' => 'Ada Okafor',
+                'phone' => '+2348012345678', 'password_hash' => 'x', 'status' => 'active', 'terms' => '2026-10-01', 'verified_at' => null, 'account_id' => self::ACCOUNT,
+            ];
+        }
+        $owners = new InMemoryAccountOwners();
+        $this->service = new DomainNameServers(
+            new InMemoryDomainNameServerStore($this->domains),
+            $this->domains,
+            $this->clock,
+            AuditFixtures::trail($this->audit),
+            AuditFixtures::alerts($identities, $this->outbox),
+            owners: $owners,
+        );
+        $owners->owners[self::ACCOUNT] = new AccountOwner($owner, 'owner@example.ng');
+        $this->ask();
+        self::assertSame(['ada@example.ng', 'owner@example.ng'], array_column($this->outbox->queued, 'to'));
+        self::assertSame([DomainNameServers::SECURITY_CHANGE, DomainNameServers::SECURITY_CHANGE], array_column(array_column($this->outbox->queued, 'parameters'), 'change'));
+        self::assertStringNotContainsString('example.com', (string) json_encode($this->outbox->queued));
     }
 
     public function testARequestIsQueuedAuditedAndTheMemberIsEmailed(): void

@@ -74,6 +74,7 @@ final class CustomerRoleMiddlewareTest extends TestCase
         $all = ['owner', 'admin', 'billing', 'technical', 'read_only'];
         yield 'domains list' => ['GET', '/api/v1/domains', $all];
         yield 'change privacy' => ['POST', '/api/v1/domains/privacy', ['owner', 'admin', 'technical']];
+        yield 'read an owner contact (provisioning PV-389)' => ['GET', '/api/v1/domains/contact', ['owner', 'admin', 'technical']];
         yield 'place order' => ['POST', '/api/v1/checkout/orders', ['owner', 'admin']];
         yield 'cart' => ['GET', '/api/v1/cart', ['owner', 'admin']];
         yield 'pay' => ['POST', '/api/v1/payments', ['owner', 'admin', 'billing']];

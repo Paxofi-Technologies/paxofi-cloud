@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Integration;
 
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainReads;
+use PaxofiCloud\Infrastructure\Domains\ContactVault;
 use PaxofiCloud\Infrastructure\Domains\MysqlRenewalGuardStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlSharedEmailStore;
 use Paxofi\Core\Contracts\Connection;
@@ -378,7 +379,7 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
         $id = $this->linked();
         $now = $this->clock->now();
         $locks = new MysqlDomainLocks($this->connection, $this->repository, $this->transactions, $this->domains);
-        $contacts = new MysqlDomainContactStore($this->connection, $this->repository, $this->transactions);
+        $contacts = new MysqlDomainContactStore($this->connection, $this->repository, $this->transactions, ContactVault::fromProcessEnvironment());
         $nameServers = new MysqlDomainNameServerStore($this->connection, $this->repository, $this->transactions, $this->domains);
         $zones = new MysqlDnsZoneStore($this->connection, $this->repository, $this->transactions, $this->domains);
         $holds = new MysqlDomainAbuseHoldStore($this->connection, $this->repository, $this->transactions);
@@ -393,7 +394,7 @@ final class DomainAssignmentsIntegrationTest extends IntegrationTestCase
         self::assertNotNull($owned);
         self::assertSame(DnsEditPlan::ELSEWHERE, DnsEditPlan::unavailable($owned, $now));
         self::assertSame([], $locks->neverLocked(['dynadot:simulated'], 10));
-        self::assertSame([], (new MysqlVerificationReminderStore($this->connection, $this->repository, $this->transactions))->due($now, 10));
+        self::assertSame([], (new MysqlVerificationReminderStore($this->connection, $this->repository, $this->transactions, ContactVault::fromProcessEnvironment()))->due($now, 10));
         self::assertEquals(0, self::column('SELECT COUNT(*) FROM domain_auto_renew'));
 
         // Privacy: the first choice is always sent, as we do not know the present one.

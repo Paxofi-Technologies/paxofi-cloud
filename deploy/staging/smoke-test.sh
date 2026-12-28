@@ -55,6 +55,8 @@ has() { local input; input="$(cat)"; grep -q "$@" <<<"$input"; }
   # Cloudflare's documented always-pass test keys (§6.12); never real ones.
   printf 'TURNSTILE_SITE_KEY=1x00000000000000000000AA\nTURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n' > "$env_dir/web.env"
   printf 'MFA_SECRET_KEYS=k1:%s\nMFA_SECRET_ACTIVE_KEY=k1\nMFA_RECOVERY_KEY=%s\n' "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" > "$env_dir/identity-keys.env"
+  # Registrant contact key ring (provisioning PV-390): php and the provider worker.
+  printf 'CONTACT_DATA_KEYS=k1:%s\nCONTACT_DATA_ACTIVE_KEY=k1\n' "$(openssl rand -base64 32)" > "$env_dir/contact-data-keys.env"
   # Provider connections (PC-1, PC-6): intake key pair and the provider-credential KEK.
   intake="$(docker run --rm --entrypoint php "paxoficloud-php:$APP_VERSION" -r '$k = sodium_crypto_box_keypair(); echo base64_encode(sodium_crypto_box_publickey($k)), " ", base64_encode(sodium_crypto_box_secretkey($k));')"
   printf 'CREDENTIAL_INTAKE_PUBLIC_KEY=%s\n' "${intake% *}" > "$env_dir/credential-intake-public.env"
@@ -222,6 +224,13 @@ test "$("${compose[@]}" exec -T php id -u)" != 0 || fail "php runs as root"
 test "$("${compose[@]}" exec -T redis id -u)" != 0 || fail "redis runs as root"
 # D-07: the web tier never holds the provider-credential KEK.
 "${compose[@]}" exec -T php env | has '^PROVIDER_CREDENTIAL' && fail "KEK present in the php container"
+# PV-390: the contact key ring is for the web tier and the provider worker only.
+for service in php provider-worker; do
+  "${compose[@]}" exec -T "$service" env | has '^CONTACT_DATA_KEYS=.' || fail "$service lacks the contact data key ring"
+done
+for service in nginx redis payments-worker payments-web; do
+  "${compose[@]}" exec -T "$service" env | has '^CONTACT_DATA_' && fail "$service holds the contact data key ring"
+done
 # P-5/D-04: secret values live only in env files. They must never appear in a
 # container's command, entrypoint or labels (visible to `docker inspect`).
 for service in php nginx mysql redis provider-worker payments-worker payments-web; do
@@ -231,7 +240,7 @@ for service in php nginx mysql redis provider-worker payments-worker payments-we
   while IFS='=' read -r _ value; do
     [ -n "$value" ] || continue
     grep -qF -- "$value" <<<"$config" && fail "a secret value appears in the $service container definition"
-  done < <(grep -hE "^(DB|MYSQL|REDIS)_PASSWORD=|^EMAIL_OUTBOX_SECRET_KEY=|^POSTMARK_SERVER_TOKEN=|^SMTP_PASSWORD_B64=|^TURNSTILE_SECRET_KEY=|^MFA_(SECRET_KEYS|RECOVERY_KEY)=|^CREDENTIAL_INTAKE_SECRET_KEY=|^PROVIDER_CREDENTIAL_KEYS=|^PAYMENTS_INTAKE_SECRET_KEY=|^PAYMENTS_CREDENTIAL_KEYS=" "$env_dir"/*.env)
+  done < <(grep -hE "^(DB|MYSQL|REDIS)_PASSWORD=|^EMAIL_OUTBOX_SECRET_KEY=|^POSTMARK_SERVER_TOKEN=|^SMTP_PASSWORD_B64=|^TURNSTILE_SECRET_KEY=|^MFA_(SECRET_KEYS|RECOVERY_KEY)=|^CONTACT_DATA_KEYS=|^CREDENTIAL_INTAKE_SECRET_KEY=|^PROVIDER_CREDENTIAL_KEYS=|^PAYMENTS_INTAKE_SECRET_KEY=|^PAYMENTS_CREDENTIAL_KEYS=" "$env_dir"/*.env)
 done
 # Code inside the image is not writable by the PHP user.
 "${compose[@]}" exec -T php sh -c 'test ! -w /app/src && test ! -w /app/vendor' || fail "application code is writable"

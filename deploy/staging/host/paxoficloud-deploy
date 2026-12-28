@@ -175,7 +175,7 @@ random_secret() { head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40;
 ensure_secrets() {
   local version="$1" f keys
   install -d -m 0700 "$ENV_DIR"
-  for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env; do
+  for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env contact-data-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env; do
     [ -e "$ENV_DIR/$f" ] || install -m 0600 /dev/null "$ENV_DIR/$f"
   done
   if [ ! -s "$ENV_DIR/app.env" ]; then
@@ -199,6 +199,12 @@ ensure_secrets() {
     printf 'MFA_SECRET_KEYS=k1:%s\nMFA_SECRET_ACTIVE_KEY=k1\nMFA_RECOVERY_KEY=%s\n' \
       "$(head -c 32 /dev/urandom | base64 -w0)" "$(head -c 32 /dev/urandom | base64 -w0)" > "$ENV_DIR/identity-keys.env"
     log "generated MFA keys (values not logged)"
+  fi
+  if [ ! -s "$ENV_DIR/contact-data-keys.env" ]; then
+    # Registrant contact key ring (provisioning threat model PV-390): 32 random
+    # bytes, mounted into the php and provider-worker containers only.
+    printf 'CONTACT_DATA_KEYS=k1:%s\nCONTACT_DATA_ACTIVE_KEY=k1\n' "$(head -c 32 /dev/urandom | base64 -w0)" > "$ENV_DIR/contact-data-keys.env"
+    log "generated contact data key (value not logged)"
   fi
   if [ ! -s "$ENV_DIR/outbox-public.env" ]; then
     # Email outbox key pair (E-3): the web tier gets the public half only.

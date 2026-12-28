@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
+use PaxofiCloud\Application\Contracts\AccountOwners;
 use PaxofiCloud\Application\Contracts\AccountRoles;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\RecentEmailChanges;
@@ -48,6 +49,8 @@ final readonly class DomainContacts
         private ?SignInAlerts $alerts = null,
         private ?RecentEmailChanges $emailChanges = null,
         private ?RecentRecoveries $recoveries = null,
+        private ?AccountOwners $owners = null,
+        private ?RegistrantNotices $registrants = null,
     ) {
     }
 
@@ -143,8 +146,14 @@ final readonly class DomainContacts
             'email_changed' => $result->emailChanged,
             'contact_consent' => true,
         ]);
-        // The member who asked is told, naming no domain and no contact.
+        // The member who asked and the account owner are told, naming no domain and no contact (PV-387).
         $this->alerts?->securityChanged($identityId, $client, self::SECURITY_CHANGE);
+        $owner = $this->owners?->ownerOf($accountId);
+        if ($owner !== null && $owner->identityId !== $identityId) {
+            $this->alerts?->securityChanged($owner->identityId, $client, self::SECURITY_CHANGE);
+        }
+        // PV-388: and the domain's contact before and after.
+        $this->registrants?->changeRequested($state->name, $state->contact?->email, $contact->email, $owner?->email);
 
         $after = $this->store->state($accountId, $domainId) ?? throw new DomainContactsRefused(DomainContactsRefused::NOT_FOUND);
 
