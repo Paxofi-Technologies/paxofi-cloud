@@ -15,6 +15,7 @@ Reviewed: 28 Dec 2026 ([ClickUp task](https://app.clickup.com/t/86bbupn2c)).
 | [ADR-007](ADR-007-SESSIONS-IN-REDIS.md) | Sign-in sessions are kept on the server, in Redis | Accepted |
 | [ADR-008](ADR-008-RECORD-IDENTIFIERS.md) | Records have random 128-bit identifiers; only payment references are ULIDs | Accepted |
 | [ADR-009](ADR-009-FORWARD-ONLY-MIGRATIONS.md) | Database migrations only go forward | Accepted |
+| [ADR-010](ADR-010-PRODUCTION-TOPOLOGY.md) | Production runs on one replaceable server, rebuilt from code and a backup | Accepted |
 
 ## Rules
 
@@ -47,7 +48,6 @@ The [Notion register v1.0](https://app.notion.com/p/3d04cb59f25781fd8724f696c221
 
 | Topic | Now | Needed |
 |---|---|---|
-| Production topology | Described in `infra/`, `deploy/production` and the deploy pipeline threat model | An ADR before production is rebuilt |
 | Data retention | Periods are in SRS §7.3 and in several threat models | An ADR once the lawyer and accountant confirm the periods. The SRS says 6 years for audit events; the code keeps them with no end date (`AUDIT-LOG.md`) |
 | Email and SMS providers | Email: `THREAT-MODEL-TRANSACTIONAL-EMAIL.md` E-1 and E-14. SMS: not chosen | An ADR when an SMS provider is chosen (Sprint 8, SRS D6) |
 | Customer VPS | `THREAT-MODEL-VPS-PROVIDERS.md` | An ADR before Sprint 7 code if the design changes a principle above |
