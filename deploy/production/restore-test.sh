@@ -4,7 +4,10 @@
 # complete, imports into a fresh MySQL and passes the application's own
 # integrity checks. It never touches the production host or database.
 #
-#   restore-test.sh <backup.pxbk> <age-identity-file> <php-image>
+#   restore-test.sh <backup.pxbk> <age-identity-file> <php-image> [<object name>]
+#
+# With the object name (daily/20270106.pxbk), the time inside the backup must
+# match it, so an old backup under a new name is refused (§13, RS-4).
 #
 # Steps: decrypt with the age identity; check the manifest's SHA-256 of both
 # parts; check the secrets archive holds the key files a restore needs; start
@@ -27,6 +30,7 @@ if [ "$(wc -w <<<"$mysql_image")" -ne 1 ] || [ "$(wc -w <<<"$redis_image")" -ne 
   echo "Expected one pinned MySQL and one pinned Redis image in $compose" >&2
   exit 1
 fi
+object="${4:-}"
 tag="pxrestore-$$"
 work="$(mktemp -d)"
 
@@ -45,6 +49,11 @@ head -n 1 "$work/manifest.txt" | grep -qx 'paxoficloud-backup v1' || fail "unkno
 grep -E '^(created|release)=' "$work/manifest.txt"
 (cd "$work" && grep -E '  (database\.sql\.gz|secrets\.tar\.gz)$' manifest.txt | sha256sum -c --quiet -) || fail "a part does not match its checksum"
 gzip -dc "$work/database.sql.gz" | tail -n 1 | grep -q '^-- Dump completed' || fail "the database dump is incomplete"
+
+if [ -n "$object" ]; then
+  named="${object#*/}"
+  [[ "$(sed -n 's/^created=//p' "$work/manifest.txt")" == "${named%.pxbk}"* ]] || fail "the backup inside $object was made at another time than its name says"
+fi
 
 echo "== the secrets a restore needs are present"
 listing="$(tar -tzf "$work/secrets.tar.gz")"
@@ -66,10 +75,11 @@ docker run -d --name "$tag-mysql" --network "$tag" \
   --sql-mode=STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,ONLY_FULL_GROUP_BY >/dev/null
 docker run -d --name "$tag-redis" --network "$tag" "$redis_image" >/dev/null
 for _ in $(seq 1 60); do
-  docker exec -e MYSQL_PWD="$owner_pw" "$tag-mysql" mysql -u paxoficloud -e 'SELECT 1' paxoficloud >/dev/null 2>&1 && break
+  # Over TCP: the image's first, temporary server answers only on its socket.
+  docker exec -e MYSQL_PWD="$owner_pw" "$tag-mysql" mysql -h 127.0.0.1 -u paxoficloud -e 'SELECT 1' paxoficloud >/dev/null 2>&1 && break
   sleep 2
 done
-gzip -dc "$work/database.sql.gz" | docker exec -i -e MYSQL_PWD="$owner_pw" "$tag-mysql" mysql -u paxoficloud paxoficloud \
+gzip -dc "$work/database.sql.gz" | docker exec -i -e MYSQL_PWD="$owner_pw" "$tag-mysql" mysql --binary-mode --default-character-set=utf8mb4 -h 127.0.0.1 -u paxoficloud paxoficloud \
   || fail "the dump did not import"
 tables="$(docker exec -e MYSQL_PWD="$owner_pw" "$tag-mysql" mysql -N -u paxoficloud -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'paxoficloud'" 2>/dev/null)"
 echo "imported tables: $tables"

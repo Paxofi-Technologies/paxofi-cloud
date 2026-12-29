@@ -182,7 +182,7 @@ payment depended on a control that this review found incomplete.
 | PR-R3 | **The schedule is slower than designed.** GitHub runs this repository's 5-minute schedule only every 4 to 5 hours (20 Dec: 00:53, 05:53, 11:35, 16:18, 20:11 UTC); scheduled workflows are best effort. Once on, PR-11 detects an outage within hours, not minutes. | Keep PR-11 as the certificate and readiness check, and add an independent outside monitor of `/health/ready` (1 to 5 minute interval, email alert) before the public launch. Choosing the service and its account is the CEO's. | Open (CEO) |
 | PR-R4 | **No backup heartbeat.** `BACKUP_HEARTBEAT_URL` is not set, so a missed or failed hourly backup alerts nobody (PR-10). | Set it before the first real order (7 Jan). | Open (CEO) |
 | PR-R5 | **No restore proven yet.** The first encrypted backup reached the backup bucket at 02:33 UTC on 20 Dec; the restore drill has not run. | Unchanged rule: no real order before a successful restore drill (planned 6 Jan). | Open |
-| PR-R6 | **A host change has no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan), and the deploy agent has no verb that loads a backup; the restore drill only restores into a throwaway database in CI. A planned host change or a lost host needs a manual restore through break-glass (PR-8). | Procedure written in the PKDMS: *PaxofiCloud Production Server Maintenance (runbook)*. A reviewed agent `restore` verb, threat-modelled first, is recommended before the first planned host change. | Open (engineering) |
+| PR-R6 | **A host change had no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan). | §13: the `restore` action loads a named backup into a new, empty server. | Built 29 Dec 2026; still to be tried on the new production server before any customer uses it |
 | PR-R7 | **Security updates without reboots.** cloud-init turns on unattended security upgrades, but nothing reboots the host, so kernel and core library fixes wait for a reboot. | Monthly reboot window in the runbook (Docker `live-restore` is on; services return with the host). | Closed by runbook |
 | PR-R8 | **Credentials that expire or need rotation.** The production deploy's Access service token is created with a 90-day `duration` (`infra/production/main.tf`), so the one created on 20 Dec 2026 expires around 20 Mar 2027 and production deploys stop when it does. The infrastructure workflows have no action that replaces it (the code comment says "rotate by tainting", which needs a shell with the state). §7's manual 90-day rotation of the Hetzner API token also applies to the production token created on 20 Dec. | Before 1 Mar 2027: delete the token in Cloudflare and run the infrastructure workflow, which makes a new one (the pinned provider drops a token that is gone from the state; read in its source, 28 Dec 2026, not tried yet), on staging first; rotate the Hetzner token in the same window (runbook). Staging's token has the same limit. | Open (engineering, due 1 Mar 2027) |
 | PR-R9 | **Release drift is expected.** `main` is two merged pull requests ahead of production (#292, #293); each reaches production only through PR-6. | None. | Closed |
@@ -283,15 +283,15 @@ refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
 `MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
 server. A run on staging comes before production.
 
-## 13. Loading a backup into a new production server (DEVOPS-05, proposed 29 Dec 2026, not built)
+## 13. Loading a backup into a new production server (DEVOPS-05, approved by the CEO 29 Dec 2026, built the same day)
 
 NFR-003 asks for full service within 4 hours of losing the server. Backups are made
-every hour (PR-10) and the drill proves that one can be read, but nothing loads
-one into a new server (PR-R6). Today that is hand work through break-glass.
+every hour (PR-10) and the drill proves that one can be read, but nothing loaded
+one into a new server (PR-R6): that was hand work through break-glass.
 
 **Threats**
 
-| ID | Threat | Today |
+| ID | Threat | Before this section |
 |---|---|---|
 | RS-T1 | D: the server is lost and hand work under pressure takes longer than 4 hours, or fails | Written steps only, never tried |
 | RS-T2 | T: a restore overwrites a live database | No command exists |
@@ -304,23 +304,27 @@ one into a new server (PR-R6). Today that is hand work through break-glass.
 | ID | Decision |
 |---|---|
 | RS-1 | **One new agent command, `restore`, on a production host that has never had a release.** If a release is recorded or a database volume exists, it refuses and changes nothing (RS-T2). There is no option to force it. |
-| RS-2 | **The backup is decrypted on the GitHub runner, as in the drill, and sent through the existing protected connection.** The private key never reaches the server. The CEO adds it for the run and deletes it straight after (RS-T3). |
+| RS-2 | **The backup is decrypted on the GitHub runner, as in the drill, and sent through the existing protected connection.** The private key never reaches the server. The CEO adds it for the run and deletes it straight after (RS-T3). The backup is loaded before the backup settings are delivered, so the hourly job cannot save a half-loaded database. |
 | RS-3 | **The whole drill runs first, on the same file, in the same job.** Only a file that passes is sent. |
-| RS-4 | **The CEO names the backup and approves the run.** The job prints its name, time, release and size first. The bucket's own write rights stay the control against a planted file; the audit chain and ledger checks must also pass (RS-T4). |
-| RS-5 | **Only known files are accepted:** the list of key files in `/etc/paxoficloud`, by exact name, with mode 0600. No path, link or other name is unpacked. |
-| RS-6 | **Everything real is off afterwards:** registrations, hosting changes, hosting deletions and DNS changes, and the mail and payments workers wait. Switch files inside the backup are not restored (RS-T5). |
+| RS-4 | **The CEO names the backup and approves the run.** The job prints its name, time, release and size first, and refuses a file whose own time does not match its name. The bucket's own write rights stay the control against a planted file; the audit chain and ledger checks must also pass (RS-T4). |
+| RS-5 | **Only known files are accepted:** the list of key files in `/etc/paxoficloud`, by exact name, with mode 0600. No path, link or other name is unpacked. Each key file may hold only its own settings with plain values, because the server reads one of them with a shell. |
+| RS-6 | **Everything real is off afterwards:** registrations, hosting changes, hosting deletions and DNS changes, and the mail and payments workers wait, also through later releases. Switch files inside the backup are not restored (RS-T5). |
 | RS-7 | **Then a normal release** of the backup's own release or a newer one: it migrates, sets the table rights and runs the outside checks. |
-| RS-8 | **A short written check before switching on:** compare domains with the registrars and payments with the gateways from the backup's time onwards, then turn each part on with the existing actions. |
+| RS-8 | **A short written check before switching on:** compare domains with the registrars and payments with the gateways from the backup's time onwards, then start the two workers with `restore-finish` and turn the switches on with the existing actions. |
 | RS-9 | **A `restore` action in the production deploy workflow,** and the runbook's step 6 is rewritten to use it. |
+| RS-10 | **A failed load leaves the server empty,** by removing only what that run made, so it can be tried again. |
 
-**What remains.** Up to one hour of data is lost (the CEO's decision D4; NFR-002
+**What remains.** Emails that were waiting when the backup was made are sent when
+the workers start, also if the old server had already sent them (at most one
+hour's worth). Up to one hour of data is lost (the CEO's decision D4; NFR-002
 asks for 15 minutes and stays open). Somebody with write access to the backup
-bucket and a copy of an old backup could offer that old backup; the printed time
-shows it. The DNS primary has its own backup and written steps (`infra/dns/README.md`).
+bucket can still delete or withhold newer backups; the printed time shows how old
+the loaded one is. They could also make up a whole backup that passes every
+check (RS-T4), which is why the bucket's token is kept to the backup job. The DNS primary has its own backup and written steps (`infra/dns/README.md`).
 
 **Order.** The agent reaches a server only when the server is built, so this
 must be merged before production is rebuilt in January. It is tried in
-`test-deploy-agent.sh` with real images, then once on the new production server
+`deploy/production/test-restore.sh` with real images, then once on the new production server
 before any customer uses it, with the restore time written down against the 4 hours.
 
 **Tests.** A backup made by the real backup script loads into an empty host and a

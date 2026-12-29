@@ -51,16 +51,12 @@ jobs:
           BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
           BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
           PCF_READ_TOKEN: ${{ secrets.PCF_READ_TOKEN }}
-          OBJECT: ${{ inputs.object }}
         run: |
           set -euo pipefail
           missing=0
           for name in BACKUP_AGE_IDENTITY BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY PCF_READ_TOKEN; do
             if [ -z "${!name:-}" ]; then echo "::error::$name is not set in the production environment"; missing=1; fi
           done
-          if [ -n "$OBJECT" ] && ! [[ "$OBJECT" =~ ^(hourly/[0-9]{8}T[0-9]{6}Z|daily/[0-9]{8})\.pxbk$ ]]; then
-            echo "::error::object must look like daily/20270106.pxbk or hourly/20270106T010203Z.pxbk"; missing=1
-          fi
           exit "$missing"
 
       - name: Install age
@@ -76,16 +72,8 @@ jobs:
           OBJECT: ${{ inputs.object }}
         run: |
           set -euo pipefail
-          umask 077
-          s3() { printf 'user = "%s:%s"\n' "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" \
-            | curl -fsS -m 600 --retry 3 -K - --aws-sigv4 "aws:amz:auto:s3" -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" "$@"; }
-          object="$OBJECT"
-          if [ -z "$object" ]; then
-            object="$(s3 "$BACKUP_S3_ENDPOINT/$BACKUP_S3_BUCKET?list-type=2&prefix=daily/" | grep -oE '<Key>daily/[0-9]{8}\.pxbk</Key>' | sed -E 's#</?Key>##g' | sort | tail -n 1)"
-            [ -n "$object" ] || { echo "::error::no daily backup found"; exit 1; }
-          fi
-          s3 -o "$RUNNER_TEMP/backup.pxbk" "$BACKUP_S3_ENDPOINT/$BACKUP_S3_BUCKET/$object"
-          echo "Downloaded $object ($(stat -c %s "$RUNNER_TEMP/backup.pxbk") bytes)"
+          object="$(deploy/production/download-backup.sh "$OBJECT" "$RUNNER_TEMP/backup.pxbk")"
+          echo "BACKUP_OBJECT=$object" >> "$GITHUB_ENV"
 
       - name: Install runtime dependencies only (requires PCF)
         shell: bash
@@ -108,7 +96,7 @@ jobs:
           set -euo pipefail
           umask 077
           printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$RUNNER_TEMP/identity.txt"
-          deploy/production/restore-test.sh "$RUNNER_TEMP/backup.pxbk" "$RUNNER_TEMP/identity.txt" "paxoficloud-php:$GITHUB_SHA"
+          deploy/production/restore-test.sh "$RUNNER_TEMP/backup.pxbk" "$RUNNER_TEMP/identity.txt" "paxoficloud-php:$GITHUB_SHA" "$BACKUP_OBJECT"
 
       - name: Remove the identity and the backup from the runner
         if: always()

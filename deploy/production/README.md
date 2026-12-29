@@ -19,5 +19,7 @@ checklist is `docs/engineering/PRODUCTION-GO-LIVE.md`; the design is in
   `switch hosting-deletions on|off` (production only) write or remove the one-line
   file that only the provider worker reads, then recreate that worker.
 - **Backups.** `host/paxoficloud-backup` (installed by cloud-init, hourly
-  timer) and `restore-test.sh` (used by the Restore Drill workflow). See
-  PRODUCTION-GO-LIVE §5.
+  timer) and `restore-test.sh` (used by the Restore Drill workflow and before every
+  restore). `restore <sha>` and `restore-finish` load a backup into a new, empty
+  server (pipeline threat model §13); `test-restore.sh` loses a server and brings
+  it back with real images. See PRODUCTION-GO-LIVE §5.

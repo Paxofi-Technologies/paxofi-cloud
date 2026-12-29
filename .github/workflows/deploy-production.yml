@@ -10,6 +10,8 @@ name: PaxofiCloud Production Deploy
 #   first use.
 # - The customer host is public: it is verified and ZAP-scanned without Access.
 # - Two extra actions drive the registrar write switch (PRODUCTION-GO-LIVE §3).
+# - restore loads one backup into a new, empty server (§13). It needs the age
+#   PRIVATE key as the secret BACKUP_AGE_IDENTITY for that run only.
 #
 # One job on purpose: the images contain the private PCF source, so they are
 # never uploaded as workflow artifacts (downloadable on a public repository).
@@ -18,10 +20,15 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release the head of main (it must have passed a staging deploy); rollback = go back once to the release before this one, when the database allows it (THREAT-MODEL-DEPLOY-PIPELINE.md §12); status = print the host, switch and mail status; staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
+        description: "deploy = build and release the head of main (it must have passed a staging deploy); rollback = go back once to the release before this one, when the database allows it (THREAT-MODEL-DEPLOY-PIPELINE.md §12); status = print the host, switch and mail status; restore = load the backup named below into a NEW, empty server and release the head of main on it (§13); restore-finish = after the written check, start the mail and payments workers that wait after a restore (§13); staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
         type: choice
-        options: [deploy, rollback, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, hosting-writes-on, hosting-writes-off, hosting-deletions-on, hosting-deletions-off, backup-now, new-provider-keys, new-payment-keys]
+        options: [deploy, rollback, restore, restore-finish, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, hosting-writes-on, hosting-writes-off, hosting-deletions-on, hosting-deletions-off, backup-now, new-provider-keys, new-payment-keys]
         default: status
+      backup:
+        description: "Only for restore: the backup to load, e.g. hourly/20270106T010203Z.pxbk or daily/20270106.pxbk"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -46,7 +53,7 @@ jobs:
     name: Production ${{ inputs.action }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     # Approval by the environment's required reviewer gates every run (P-3).
     environment: production
     env:
@@ -80,10 +87,22 @@ jobs:
           done
           exit "$missing"
 
+      # §13 (RS-2, RS-4): asked for by name, never "the newest".
+      - name: Check what a restore needs
+        if: inputs.action == 'restore'
+        shell: bash
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BACKUP_AGE_IDENTITY" ]; then echo "::error::BACKUP_AGE_IDENTITY is not set in the production environment"; exit 1; fi
+          if [ -z "$BACKUP" ]; then echo "::error::Name the backup to load, e.g. hourly/20270106T010203Z.pxbk"; exit 1; fi
+
       # Promotion: production only runs a commit that staging already ran
       # successfully (release, health checks and ZAP baseline).
       - name: The commit passed a staging deploy
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,7 +122,7 @@ jobs:
           echo "Staging deploy of ${GITHUB_SHA} passed; promoting it."
 
       - name: Install runtime dependencies only (requires PCF)
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         env:
           PCF_READ_TOKEN: ${{ secrets.PCF_READ_TOKEN }}
@@ -115,7 +134,7 @@ jobs:
             "$COMPOSER_IMAGE" install --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
 
       - name: Build images
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         run: |
           set -euo pipefail
@@ -123,10 +142,30 @@ jobs:
           docker build -q -f docker/production/nginx.Dockerfile --build-arg APP_REVISION="$GITHUB_SHA" -t "paxoficloud-nginx:$GITHUB_SHA" .
 
       - name: Smoke-test the exact images being deployed
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         env:
           SMOKE_ENV: production
         run: APP_VERSION="$GITHUB_SHA" deploy/staging/smoke-test.sh
+
+      # §13 (RS-3, RS-4): the whole drill, on the same file, before the server is
+      # touched. It prints the backup's time and release.
+      - name: Download the backup and run the restore drill on it
+        if: inputs.action == 'restore'
+        shell: bash
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          deploy/production/download-backup.sh "$BACKUP" "$RUNNER_TEMP/backup.pxbk" >/dev/null
+          printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$RUNNER_TEMP/identity.txt"
+          deploy/production/restore-test.sh "$RUNNER_TEMP/backup.pxbk" "$RUNNER_TEMP/identity.txt" "paxoficloud-php:$GITHUB_SHA" "$BACKUP"
 
       - name: Install OpenTofu (checksum verified)
         shell: bash
@@ -192,18 +231,35 @@ jobs:
           CONFIG
 
       - name: Ship images
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         run: |
           set -euo pipefail
           docker save "paxoficloud-php:$GITHUB_SHA" "paxoficloud-nginx:$GITHUB_SHA" | gzip -1 \
             | ssh -F "$RUNNER_TEMP/ssh_config" production load
 
+      # §13 (RS-1, RS-2): before the backup settings are delivered, so no hourly
+      # backup can run on a half-loaded database. Decrypted here; the private key
+      # never reaches the server.
+      - name: Load the backup into the new server
+        if: inputs.action == 'restore'
+        shell: bash
+        run: |
+          set -uo pipefail
+          age -d -i "$RUNNER_TEMP/identity.txt" "$RUNNER_TEMP/backup.pxbk" | ssh -F "$RUNNER_TEMP/ssh_config" production restore "$GITHUB_SHA"
+          rc=$?
+          rm -f "$RUNNER_TEMP/identity.txt" "$RUNNER_TEMP/backup.pxbk"
+          case "$rc" in
+            0) echo "::notice::The backup is loaded. Delete the BACKUP_AGE_IDENTITY secret now. Real changes, email and payments wait: do the written check (PRODUCTION-GO-LIVE §5), then run restore-finish." ;;
+            64) echo "::error::This production host's deploy agent predates restore. It arrives when Production Infrastructure next builds the server."; exit 64 ;;
+            *) echo "::error::The backup was not loaded; the line above says why. The server's data was not changed."; exit "$rc" ;;
+          esac
+
       # Email provider tokens and SMTP credentials reach the host over the
       # Access-gated tunnel on stdin and go only to the mail worker (email
       # threat model E-6, E-13).
       - name: Deliver mail worker secrets
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         env:
           POSTMARK_SERVER_TOKEN: ${{ secrets.POSTMARK_SERVER_TOKEN }}
@@ -255,7 +311,7 @@ jobs:
       # Hosts whose agent predates `web-secrets` refuse the verb (exit 64): the
       # deploy continues with Turnstile off and asks for an infra apply.
       - name: Deliver web tier secrets
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         env:
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
@@ -289,7 +345,7 @@ jobs:
       # PR-10: the hourly backup job's settings. The age PUBLIC key encrypts on
       # the host; the private key is never in this environment.
       - name: Deliver backup settings
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         shell: bash
         env:
           BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
@@ -310,7 +366,7 @@ jobs:
           } | ssh -F "$RUNNER_TEMP/ssh_config" production backup-config
 
       - name: Release (migrate, start, health check, automatic rollback)
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'restore'
         run: ssh -F "$RUNNER_TEMP/ssh_config" production release "$GITHUB_SHA"
 
       # §12: the agent decides the version (the recorded previous release) and
@@ -331,7 +387,7 @@ jobs:
 
       # The customer host is public: checked exactly as a customer reaches it.
       - name: Verify the customer portal through Cloudflare
-        if: inputs.action == 'deploy' || inputs.action == 'rollback'
+        if: inputs.action == 'deploy' || inputs.action == 'restore' || inputs.action == 'rollback'
         shell: bash
         run: |
           set -euo pipefail
@@ -346,7 +402,7 @@ jobs:
 
       # The staff console stays behind Access; CI passes with its service token.
       - name: Verify the staff console through Cloudflare
-        if: inputs.action == 'deploy' || inputs.action == 'rollback'
+        if: inputs.action == 'deploy' || inputs.action == 'restore' || inputs.action == 'rollback'
         shell: bash
         run: |
           set -euo pipefail
@@ -363,7 +419,7 @@ jobs:
       # customer host after each release. The staff console was scanned on
       # staging from the same commit (promotion check above).
       - name: OWASP ZAP baseline against the customer portal
-        if: inputs.action == 'deploy' || inputs.action == 'rollback'
+        if: inputs.action == 'deploy' || inputs.action == 'restore' || inputs.action == 'rollback'
         run: deploy/staging/zap-scan.sh "https://cloud.paxofi.com/" "$RUNNER_TEMP/zap-production"
 
       # First staff Security Admin (identity threat model §6.19). The address is
@@ -466,10 +522,15 @@ jobs:
           RING: ${{ inputs.action == 'new-payment-keys' && 'payments' || 'provider' }}
         run: ssh -F "$RUNNER_TEMP/ssh_config" production rotate-keys "$RING"
 
+      # §13 (RS-8): after the written check.
+      - name: Start the mail and payments workers again
+        if: inputs.action == 'restore-finish'
+        run: ssh -F "$RUNNER_TEMP/ssh_config" production restore-finish
+
       - name: Status
         if: always() && env.DEPLOY_SSH_HOST != ''
         run: ssh -F "$RUNNER_TEMP/ssh_config" production status || true
 
       - name: Remove credentials from the runner
         if: always()
-        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/ssh_config" "$RUNNER_TEMP/known_hosts" infra/production/backend.hcl
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/ssh_config" "$RUNNER_TEMP/known_hosts" "$RUNNER_TEMP/identity.txt" "$RUNNER_TEMP/backup.pxbk" infra/production/backend.hcl
