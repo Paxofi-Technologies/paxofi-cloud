@@ -164,9 +164,9 @@ final class WriteProtectionRouteTest extends SignedInRouteTestCase
     private function openForBusiness(): void
     {
         putenv('CREDENTIAL_INTAKE_PUBLIC_KEY=' . base64_encode(sodium_crypto_box_publickey(sodium_crypto_box_keypair())));
-        foreach (['paystack', 'flutterwave'] as $gateway) {
+        foreach (['paystack-dev' => 'paystack', 'flutterwave-dev' => 'flutterwave'] as $id => $gateway) {
             self::pdo()->prepare("INSERT INTO payment_gateway_credentials (id, provider, environment, access_level, envelope, key_id, review_due_on) VALUES (?, ?, 'dev', 'read-write', 'x', 'k1', '2027-10-01')")
-                ->execute([$gateway . '-dev', $gateway]);
+                ->execute([$id, $gateway]);
         }
         self::pdo()->exec("UPDATE operating_switches SET is_on = 1, order_level = IF(order_level IS NULL, NULL, 'on')");
         self::pdo()->exec("INSERT INTO operating_switches (switch_key, scope, is_on, changed_at, changed_by) VALUES ('top_up', '', 1, NOW(6), 'test'), ('transfers_in', 'domainnameapi', 1, NOW(6), 'test')
