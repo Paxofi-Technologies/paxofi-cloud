@@ -219,6 +219,12 @@ repository.
 | SA-4 | **Re-encryption for gateway keys**, as `credentials:reencrypt` does for provider keys, run in the payments worker, the only place with both the key and the right to write. |
 | SA-5 | **Order.** SA-3 changes the deploy agent, and a changed agent replaces the server. It must be merged before the production server is built in January, or it waits for a planned replacement. Staging's server is replaced too. |
 
+**Addition (29 Dec 2026)**
+
+| ID | Decision |
+|---|---|
+| SA-6 | **The deploy token is replaced by the workflow.** The action `renew-deploy-token` replaces only the Access token and the policy that admits it, and refuses any other plan. The new token is admitted before the old one is deleted, so deploys are not locked out. It needs the CEO's approval like every infrastructure run, and in production it runs from `main` only. The token keeps its 90 days. Before this, the token had to be deleted by hand first. Test: `infra/tests/renew-deploy-token-test.sh`, on the real code against a stand-in Cloudflare. |
+
 **Not proposed.** Rotating database passwords, two-step keys, and the outbox and
 intake key pairs from a workflow: they are reachable only from inside the
 server, and after a break-in the server is rebuilt with new ones.

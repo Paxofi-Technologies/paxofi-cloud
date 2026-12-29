@@ -102,7 +102,7 @@ open with the old key, so after a leak also replace the keys at the providers.
 
 | Secret | Opens | Runs out | Replace |
 |---|---|---|---|
-| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Delete it in Cloudflare, then run the infrastructure workflow: `plan` must show only this token added and the policy that names it changed, then `apply`. Deploys stop in between. **To be tried on staging first.** Every deploy run warns from 21 days before |
+| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Run the environment's infrastructure workflow with `renew-deploy-token`. It makes a new token, changes the policy to it and only then deletes the old one, so do not run it during a deploy. If it stops halfway, run it again. Then run a deploy to prove it. **To be tried on staging first.** After a leak, delete the token in Cloudflare first: deploys stop until the renewal has run. Every deploy run warns from 21 days before |
 | Tunnel token | Answering for the website's address | Never | §5 |
 | Server host key | Proves to the deploy that it is our server | Never | With a server replacement |
 
@@ -147,18 +147,18 @@ without a fixed address is replaced.
 
 | Provider | Least access | Works only from | Worst case if stolen |
 |---|---|---|---|
-| `domainnameapi` | The provider offers no smaller key | No documented limit; ask the provider | Spends the reseller balance; changes any domain held there |
+| `domainnameapi` | The provider offers no smaller key | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the reseller balance; changes any domain held there |
 | `namecheap` | The provider offers no smaller key | **Our address, required by Namecheap** | Only from our own server: spends the balance, changes domains |
 | `dynadot` | The provider offers no smaller key | Our address, if set in the account: optional there, **required here** | Without the limit: spends the balance, changes domains |
-| `spaceship` | Exactly `domains:read`, `domains:write`, `contacts:write`, `domains:billing` | No documented limit | Spends the balance, changes name servers and privacy; has no transfer right |
-| `go54` | The provider offers no smaller key; the go54 team issues it | No documented limit; ask the provider | Spends the reseller balance; changes any `.ng` domain held there |
+| `spaceship` | Exactly `domains:read`, `domains:write`, `contacts:write`, `domains:billing` | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the balance, changes name servers and privacy; has no transfer right |
+| `go54` | The provider offers no smaller key; the go54 team issues it | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the reseller balance; changes any `.ng` domain held there |
 | `hetzner` | Read & Write on one project that holds nothing else | No documented limit | Creates and deletes servers of that project only |
 | `vultr` | A sub-user key with only the rights in use | Our address, in the user's API access list | Servers of the account, as far as the sub-user's rights go |
 | `powerdns` | One key; it has no smaller form | Our private network; the API has no public address | Only from inside: changes the records of every domain on our DNS servers |
 | `whm` | A reseller user, never `root`, without `kill-acct` | Our address (`whitelist_ip`) | Only from our own server: creates, changes and suspends accounts; cannot delete |
 | `whmdel` | Only `kill-acct` and reading accounts and backups | Our address (`whitelist_ip`) | Only from our own server: deletes hosting accounts |
 | `paystack` | The full secret key today. Paystack also offers restricted keys, which our code does not take yet | Our address, in the dashboard's IP list (up to 10 IPv4 addresses) | Without the limit: refunds, and payouts from the Paystack balance. Keep the approval code for transfers on |
-| `flutterwave` | No documented smaller key | Not documented; look in the dashboard and ask the provider | Refunds, and payouts from the Flutterwave balance |
+| `flutterwave` | No documented smaller key | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Refunds, and payouts from the Flutterwave balance |
 
 Keep every reseller and gateway balance as small as the business allows: it is
 the most a stolen key can spend at once.
