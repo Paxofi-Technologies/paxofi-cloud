@@ -719,7 +719,7 @@ final class EmailTemplatesTest extends TestCase
         $stale = $templates->render(new EmailAddress('olu@example.ng'), EmailTemplates::SERVICE_DOWN, [
             'name' => 'Olu', 'service' => 'ns2', 'outcome' => 'old_data', 'code' => '0', 'failures' => '3', 'time' => '2026-12-12T10:00:00Z',
         ], 'k5');
-        self::assertSame('Service down: DNS server ns2.paxoficloud.com', $stale->subject);
+        self::assertSame('Service down: DNS server ns2.paxofi.cloud', $stale->subject);
         self::assertStringContainsString('the last 3 checks in a row failed, and on the last one the server answered with old data', $stale->textBody);
         self::assertStringContainsString("Customers' domains keep working while at least one of our other DNS servers answers", $stale->textBody);
 

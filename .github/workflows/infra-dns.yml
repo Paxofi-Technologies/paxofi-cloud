@@ -182,7 +182,7 @@ jobs:
             {
               echo "### Name server addresses to register"
               echo "| Name | IPv4 | IPv6 |"; echo "|---|---|---|"
-              tofu output -json name_servers | jq -r 'to_entries[] | "| \(.key).paxoficloud.com | \(.value.ipv4) | \(.value.ipv6) |"'
+              tofu output -json name_servers | jq -r 'to_entries[] | "| \(.key).paxofi.cloud | \(.value.ipv4) | \(.value.ipv6) |"'
               echo; echo "### DNS API certificate authority (public)"
               echo '```'; tofu output -raw api_ca_certificate; echo '```'
             } >> "$GITHUB_STEP_SUMMARY"

@@ -38,7 +38,7 @@ Everything else is already there from the production setup.
    four servers, three fixed IPv4 addresses and one 10 GB volume.
 3. The run's summary page shows the addresses of `ns1` to `ns3` and the DNS
    API's CA certificate.
-4. At the registrar of `paxoficloud.com`, register the child name servers
+4. At the registrar of `paxofi.cloud`, register the child name servers
    (also called host records or glue) `ns1`, `ns2` and `ns3` with those
    addresses, and add the matching A and AAAA records in that domain's DNS.
 5. If production did not exist yet, the run says so. After production is built,

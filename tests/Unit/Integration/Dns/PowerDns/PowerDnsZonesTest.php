@@ -88,7 +88,7 @@ final class PowerDnsZonesTest extends TestCase
         self::assertSame([
             'name' => 'example.com.',
             'kind' => 'Master',
-            'nameservers' => ['ns1.paxoficloud.com.', 'ns2.paxoficloud.com.', 'ns3.paxoficloud.com.'],
+            'nameservers' => ['ns1.paxofi.cloud.', 'ns2.paxofi.cloud.', 'ns3.paxofi.cloud.'],
             'soa_edit_api' => 'DEFAULT',
         ], $this->body());
         self::assertSame(self::BASE, $this->transport->sent[0]['baseUrl']);

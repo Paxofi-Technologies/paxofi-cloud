@@ -12,7 +12,7 @@ namespace PaxofiCloud\Application\Domains\Dns;
 final class OurNameServers
 {
     /** Host names without the final dot, as DOMAIN_DEFAULT_NAMESERVERS lists them. */
-    public const array HOSTS = ['ns1.paxoficloud.com', 'ns2.paxoficloud.com', 'ns3.paxoficloud.com'];
+    public const array HOSTS = ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'];
 
     /** @param list<string> $hosts lower-case host names, as NameServers::fromSetting() returns them */
     public static function anyIn(array $hosts): bool

@@ -13,7 +13,7 @@ use PaxofiCloud\Application\Domains\Dns\OurNameServers;
  */
 final readonly class PaxofiHosts
 {
-    public const array SUFFIXES = ['paxoficloud.com', 'paxofi.com'];
+    public const array SUFFIXES = ['paxoficloud.com', 'paxofi.com', 'paxofi.cloud'];
     /** Live names that are always ours, besides the name servers and the app's own host. */
     public const array LIVE = ['paxoficloud.com', 'www.paxoficloud.com', 'paxofi.com', 'www.paxofi.com'];
 
