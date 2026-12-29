@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Docs;
 
+use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PHPUnit\Framework\TestCase;
 
 /** Every secret a workflow or a server uses is in docs/engineering/SECRETS-AND-ACCESS.md, and nothing there is gone. */
@@ -33,6 +34,13 @@ final class SecretsRegisterTest extends TestCase
 
         self::assertGreaterThan(15, count($used));
         self::assertSame($used, $registered);
+    }
+
+    public function testEveryProviderHasARowSayingWhatItsKeyCanDo(): void
+    {
+        preg_match_all('/^\| `([a-z0-9]+)` \|(?: [^|]+ \|){3}$/m', self::section('## 7. What each provider key can do', '**If a provider itself'), $rows);
+
+        self::assertSame(array_map(static fn (ProviderConnection $p): string => $p->value, ProviderConnection::cases()), $rows[1]);
     }
 
     /** @return list<string> */

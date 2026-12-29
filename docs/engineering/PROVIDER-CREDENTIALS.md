@@ -26,11 +26,12 @@ PROVIDER_CREDENTIAL_ACTIVE_KEY="k2026a"
 
 ## Entering a credential in the admin console (preferred)
 
-Security Admins set or replace the DomainNameAPI, Namecheap, Dynadot, Spaceship, Hetzner and Vultr credentials on the
+Security Admins set or replace every provider credential on the
 **API providers** pages of the admin console: **API providers → Domain registrars** (DomainNameAPI,
-Namecheap; addresses `/api-providers/domain-registrars`, old `/provider-connections` links land here) and
-**API providers → Server providers** (Hetzner, Vultr; `/api-providers/server-providers`). Every field shows
-where in the provider's own dashboard to find its value. For Namecheap, **API user** and **User name** are
+Namecheap, Dynadot, Spaceship, go54; addresses `/api-providers/domain-registrars`, old `/provider-connections` links land here) and
+**API providers → Server providers** (Hetzner, Vultr, PowerDNS, cPanel servers; `/api-providers/server-providers`). Every field shows
+where in the provider's own dashboard to find its value. The least access each key may have is in
+[SECRETS-AND-ACCESS.md](SECRETS-AND-ACCESS.md) §7. For Namecheap, **API user** and **User name** are
 both the Namecheap account username (not the email address). See
 `docs/security/THREAT-MODEL-PROVIDER-CONNECTIONS.md` for the design.
 
@@ -94,8 +95,8 @@ travel to Namecheap only in the POST body, never in a URL.
 Dynadot takes two values (THREAT-MODEL-DOMAIN-PRICING.md, DY-2): the **API key** and the **API
 secret**, both from Tools > API in the Dynadot account. Use the production key, not the sandbox
 key. The key is sent as a bearer token; the secret never leaves the provider worker and only signs
-each request. Dynadot no longer requires an IP whitelist for the RESTful API; if the account has
-one, add the staging server's IPv4 address to it.
+each request. Dynadot no longer requires an IP whitelist for the RESTful API, but
+set one with the server's IPv4 address: a stolen key is then useless elsewhere.
 
 Spaceship takes two values (THREAT-MODEL-DOMAIN-PRICING.md, SP-1, SP-2): the **API key** and the
 **API secret**, from API Manager in the Spaceship account. Create a key for PaxofiCloud with
@@ -107,6 +108,10 @@ without `domains:write` still registers domains, but every Spaceship privacy cha
 with the code `registrar_unauthorised` until the key is replaced.
 Never enter a full-access key. The secret is shown once, when the key is created. Both values travel only in
 request headers (`X-API-Secret`, `X-API-Key`).
+
+go54 (THREAT-MODEL-DOMAIN-PRICING.md, GO-2) takes two values: the **reseller account email** and the
+**API key**, which the go54 team issues on request. The key never travels: it only makes a token that
+changes every hour.
 
 PowerDNS, our own DNS servers (ADR-003 rule 6, domain management DM-17), takes one value: the
 **API key** set as `api-key` on the hidden primary, at least 32 printable characters with no
