@@ -278,7 +278,7 @@ not run side by side, although OPS-006 asks for no interruption.
 **Tests.** `test-deploy-agent.sh` (real images): go back after a good release; a
 second run is refused; a marked migration refuses it and changes nothing; a
 previous release that does not start brings the newer one back; a right the
-newer release took away is there again after going back;  an argument is
+newer release took away is there again after going back; an argument is
 refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
 `MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
 server. A run on staging comes before production.
