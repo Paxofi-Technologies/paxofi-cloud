@@ -34,7 +34,7 @@ final class LedgerIntegrationTest extends IntegrationTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        self::resetDatabase();
+        self::emptyDatabase();
         $container = AppFactory::create(self::basePath())->container();
         $repository = Resolve::get($container, Repository::class);
         $connection = Resolve::get($container, Connection::class);

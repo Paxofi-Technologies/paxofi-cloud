@@ -234,7 +234,7 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
     /** PV-392: a simulated row in clear goes and its open change closes; a real one stops the migration. */
     public function testTheMigrationRemovesSimulatedContactsAndStopsAtARealOne(): void
     {
-        self::resetDatabase();
+        self::emptyDatabase();
         $all = (new MigrationLoader())->load(self::basePath() . '/migrations');
         $before = array_values(array_filter($all, static fn (Migration $m): bool => $m->version < '0095'));
         self::assertCount(94, $before);
