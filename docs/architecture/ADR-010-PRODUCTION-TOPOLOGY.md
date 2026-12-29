@@ -1,6 +1,6 @@
 # ADR-010: Production runs on one replaceable server
 
-- **Status:** Proposed. Records how production was built in December 2026, for the CEO to confirm before it is rebuilt in January 2027.
+- **Status:** Accepted by the CEO on 29 Dec 2026. Records how production was built in December 2026, before it is rebuilt in January 2027.
 - **Scope:** Where production runs and how its parts are separated (SRS NFR-002, NFR-003, OPS-006). Customer DNS servers are ADR-003; hosting servers are separate machines. Details: `docs/security/THREAT-MODEL-DEPLOY-PIPELINE.md` §10, `infra/production/`, `deploy/production/`.
 - **Date:** 2026-12-29
 
