@@ -142,6 +142,8 @@ open_backup | run "restore $(printf 'c%.0s' {1..40})" 2>/dev/null && fail "resto
 
 echo "== a database that does not load leaves the server empty, so it can be tried again"
 { gzip -dc "$box/db" | sed -n '1,60p'; echo 'THIS IS NOT SQL;'; echo '-- Dump completed'; } | gzip > "$box/parts/database.sql.gz"
+# WK-6: a backup from before the webhook ring is not refused for lacking it; this one gets as far as its broken database.
+rm "$box/keys/payments-webhook-keys.env"
 pack | run "restore $A" 2>"$box/out" && fail "a broken database was accepted"
 grep -q 'the host is empty again' "$box/out" || { cat "$box/out" >&2; fail "the half-loaded database was not cleared"; }
 [ -z "$(docker volume ls -q --filter name=^paxoficloud_)" ] && [ ! -e "$(env_dir)/app.env" ] && [ ! -e "$PAXOFICLOUD_ROOT/var/lib/paxoficloud/restore-hold" ] || fail "a failed restore left something behind"

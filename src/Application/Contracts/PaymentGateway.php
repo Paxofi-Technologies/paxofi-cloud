@@ -10,10 +10,7 @@ use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
-use PaxofiCloud\Application\Payments\WebhookHint;
-use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
@@ -39,17 +36,6 @@ interface PaymentGateway
 
     /** @throws GatewayUnavailable */
     public function verify(PaymentReference $reference): GatewayVerification;
-
-    /**
-     * Checks a webhook's signature over the raw body before reading it. Null
-     * when the event is genuine but not one we act on. A refund event is a
-     * RefundHint (PY-30).
-     *
-     * @param array<string, string> $headers lower-case names
-     * @throws WebhookRejected
-     * @throws GatewayUnavailable when the credential cannot be loaded
-     */
-    public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null;
 
     /**
      * Asks the gateway once to refund part or all of the payout's

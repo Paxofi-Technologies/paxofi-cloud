@@ -190,7 +190,7 @@ random_secret() { head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40;
 ensure_secrets() {
   local version="$1" f keys
   install -d -m 0700 "$ENV_DIR"
-  for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env contact-data-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env; do
+  for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env contact-data-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env payments-webhook-keys.env; do
     [ -e "$ENV_DIR/$f" ] || install -m 0600 /dev/null "$ENV_DIR/$f"
   done
   if [ ! -s "$ENV_DIR/app.env" ]; then
@@ -253,6 +253,12 @@ ensure_secrets() {
     # Payments key ring (PY-3): 32 random bytes, payments worker only.
     printf 'PAYMENTS_CREDENTIAL_KEYS=k1:%s\nPAYMENTS_CREDENTIAL_ACTIVE_KEY=k1\n' "$(head -c 32 /dev/urandom | base64 -w0)" > "$ENV_DIR/payments-credential-keys.env"
     log "generated payments credential key (value not logged)"
+  fi
+  if [ ! -s "$ENV_DIR/payments-webhook-keys.env" ]; then
+    # Webhook key ring (WK-1): opens only what checks a gateway's webhooks.
+    # A new one loses nothing: the payments worker writes the copies again (WK-4).
+    printf 'PAYMENTS_WEBHOOK_KEYS=k1:%s\nPAYMENTS_WEBHOOK_ACTIVE_KEY=k1\n' "$(head -c 32 /dev/urandom | base64 -w0)" > "$ENV_DIR/payments-webhook-keys.env"
+    log "generated payments webhook key (value not logged)"
   fi
   if [ ! -s "$ENV_DIR/payments-intake-public.env" ]; then
     # Payments intake key pair (PY-3): the web tier gets the public half only.
@@ -605,11 +611,25 @@ cmd_rotate_keys() {
   write_ring "$prefix" "$file" "${keys%%,*}" "$active"
   recreate "$current" "${services[@]}" || die "rotate-keys: every row is on $active and the old key is gone, but ${services[*]} did not come back; check the host"
   log "rotate-keys: $which key is now $active; the old key is gone from this host"
+  if [ "$which" = payments ]; then rotate_webhook_ring "$current"; fi
+}
+# WK-5: the webhook copies can always be made again from the entries, so the new
+# ring simply replaces the old one. The worker, started first, writes them; until
+# then payments-web answers 503 and the gateway sends again.
+rotate_webhook_ring() {
+  local file="$ENV_DIR/payments-webhook-keys.env" active
+  active="$(sed -n 's/^PAYMENTS_WEBHOOK_ACTIVE_KEY=k\([0-9]\{1,6\}\)$/\1/p' "$file" 2>/dev/null)"
+  active="k$((10#${active:-0} + 1))"
+  printf 'PAYMENTS_WEBHOOK_KEYS=%s:%s\nPAYMENTS_WEBHOOK_ACTIVE_KEY=%s\n' "$active" "$(head -c 32 /dev/urandom | base64 -w0)" "$active" | put_ring "$file"
+  recreate "$1" payments-worker && recreate "$1" payments-web || die "rotate-keys: the webhook key is now $active, but payments-worker or payments-web did not come back; check the host"
+  log "rotate-keys: webhook key is now $active (value not logged)"
 }
 write_ring() {
+  printf '%s_CREDENTIAL_KEYS=%s\n%s_CREDENTIAL_ACTIVE_KEY=%s\n' "$1" "$3" "$1" "$4" | put_ring "$2"
+}
+put_ring() {
   local tmp; tmp="$(mktemp "$ENV_DIR/.ring.XXXXXX")"
-  printf '%s_CREDENTIAL_KEYS=%s\n%s_CREDENTIAL_ACTIVE_KEY=%s\n' "$1" "$3" "$1" "$4" > "$tmp"
-  chmod 0600 "$tmp"; mv -f "$tmp" "$2"
+  cat > "$tmp"; chmod 0600 "$tmp"; mv -f "$tmp" "$1"
 }
 recreate() { compose "$1" up -d --no-deps --force-recreate --wait --wait-timeout 120 "${@:2}" >>"$LOG_FILE" 2>&1; }
 
@@ -671,6 +691,7 @@ restored_names() {
     payments-intake-public.env) echo 'PAYMENTS_INTAKE_PUBLIC_KEY' ;;
     payments-intake-secret.env) echo 'PAYMENTS_INTAKE_SECRET_KEY' ;;
     payments-credential-keys.env) echo 'PAYMENTS_CREDENTIAL_KEYS|PAYMENTS_CREDENTIAL_ACTIVE_KEY' ;;
+    payments-webhook-keys.env) echo 'PAYMENTS_WEBHOOK_KEYS|PAYMENTS_WEBHOOK_ACTIVE_KEY' ;;
     *) return 1 ;;
   esac
 }

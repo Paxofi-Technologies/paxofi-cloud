@@ -225,7 +225,7 @@ final class ProviderErrorContractTest extends TestCase
         }, JSON_THROW_ON_ERROR)]);
 
         return match ($gateway) {
-            Gateway::Paystack => new PaystackClient($transport, $credentials, 'paystack-staging', GatewayMode::Test, new FixedClock(new \DateTimeImmutable('2026-12-29T12:00:00Z'))),
+            Gateway::Paystack => new PaystackClient($transport, $credentials, 'paystack-staging', GatewayMode::Test),
             Gateway::Flutterwave => new FlutterwaveClient($transport, $credentials, 'flutterwave-staging', GatewayMode::Test),
         };
     }

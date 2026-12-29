@@ -24,8 +24,7 @@ final class GatewayCredential
     private function __construct(
         private readonly string $credentialId,
         private readonly string $secretKey,
-        private readonly ?string $webhookHash,
-        private readonly ?string $signingSecret,
+        private readonly ?string $webhookSecret,
     ) {
     }
 
@@ -63,7 +62,7 @@ final class GatewayCredential
             throw new GatewayUnavailable('key_mode_mismatch');
         }
 
-        return new self($stored->credentialId, $key, is_string($hash) ? $hash : null, $signing);
+        return new self($stored->credentialId, $key, is_string($hash) ? $hash : $signing);
     }
 
     /** The secret key as the transport's bearer credential. */
@@ -72,27 +71,18 @@ final class GatewayCredential
         return new ProviderCredential($this->credentialId, $this->secretKey);
     }
 
-    /** Paystack's webhook signing secret (RK-4); null while the old test key is stored. */
-    public function signingSecret(): ?string
+    /**
+     * What checks this gateway's webhooks (WK-1): Paystack's signing secret or
+     * Flutterwave's secret hash. Null for the old Paystack test key (WK-8).
+     */
+    public function webhookSecret(): ?string
     {
-        return $this->signingSecret;
-    }
-
-    /** The old test key, which signs the deprecated header itself (RK-7). */
-    public function oldSigningKey(): string
-    {
-        return $this->signingSecret === null ? $this->secretKey : throw new \LogicException('A signing secret is stored (RK-6).');
-    }
-
-    /** Flutterwave's static secret hash, sent back in `verif-hash`. */
-    public function webhookHash(): string
-    {
-        return $this->webhookHash ?? throw new GatewayUnavailable('credential_invalid');
+        return $this->webhookSecret;
     }
 
     public function __debugInfo(): array
     {
-        return ['credentialId' => $this->credentialId, 'secretKey' => '[redacted]', 'webhookHash' => '[redacted]', 'signingSecret' => '[redacted]'];
+        return ['credentialId' => $this->credentialId, 'secretKey' => '[redacted]', 'webhookSecret' => '[redacted]'];
     }
 
     public function __serialize(): array

@@ -7,8 +7,6 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
-use PaxofiCloud\Application\Payments\WebhookHint;
-use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\GatewayMode;
@@ -174,25 +172,5 @@ final class FlutterwaveClientTest extends TestCase
         }
         $this->transport->expectRaw('GET', '/transactions/verify_by_reference', 400, '{"status":"error","message":"No transaction was found"}');
         self::assertSame(PaymentOutcome::NotFound, $this->client()->verify(self::reference())->outcome);
-    }
-
-    public function testWebhookNeedsTheExactSecretHash(): void
-    {
-        $body = '{"event":"charge.completed","data":{"id":288200108,"tx_ref":"' . self::REF . '","status":"successful"}}';
-
-        $hint = $this->client()->webhookHint($body, ['verif-hash' => self::HASH]);
-        self::assertInstanceOf(WebhookHint::class, $hint);
-        self::assertSame(self::REF, $hint->reference->value);
-        foreach ([[[], 'signature_missing'], [['verif-hash' => self::HASH . 'x'], 'signature_invalid'], [['verif-hash' => strtoupper(self::HASH)], 'signature_invalid']] as [$headers, $reason]) {
-            try {
-                $this->client()->webhookHint($body, $headers);
-                self::fail('accepted');
-            } catch (WebhookRejected $e) {
-                self::assertSame($reason, $e->reason);
-            }
-        }
-        self::assertNull($this->client()->webhookHint('{"event":"transfer.completed","data":{"tx_ref":"' . self::REF . '"}}', ['verif-hash' => self::HASH]));
-        $this->expectExceptionObject(new WebhookRejected('malformed'));
-        $this->client()->webhookHint('{not json', ['verif-hash' => self::HASH]);
     }
 }
