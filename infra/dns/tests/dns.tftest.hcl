@@ -168,6 +168,25 @@ run "same_location_twice" {
   expect_failures = [var.public_locations]
 }
 
+run "primary_in_helsinki" {
+  command = plan
+  variables {
+    primary_location = "hel1"
+  }
+  assert {
+    condition     = hcloud_server.primary.location == "hel1" && hcloud_volume.primary.location == "hel1"
+    error_message = "The primary and its volume must be in the same location."
+  }
+}
+
+run "primary_outside_the_network" {
+  command = plan
+  variables {
+    primary_location = "ash"
+  }
+  expect_failures = [var.primary_location]
+}
+
 run "short_api_key" {
   command = plan
   variables {

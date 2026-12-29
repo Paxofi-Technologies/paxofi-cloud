@@ -4,7 +4,8 @@
 #   roll.sh apply   network, addresses and the hidden primary first, then ns1,
 #                   ns2 and ns3 in turn. A server is touched only while every
 #                   other existing public server passes the outside check, and
-#                   the next one only after this one passes it.
+#                   the next one only after this one passes it. A new server
+#                   whose location is sold out is left for a later run.
 # Run by the workflow after `tofu init`. Its output goes to a PUBLIC log:
 # resource names, actions and results only.
 set -euo pipefail
@@ -16,9 +17,10 @@ logs="$(mktemp -d)"
 trap 'rm -rf "$logs" tfplan' EXIT
 servers=(ns1 ns2 ns3)
 
-run_tofu() { # run_tofu <what> <arguments>
+run_tofu() { # run_tofu <what> <arguments>; 75 when $may_be_sold_out is yes and Hetzner has no server left
   local what="$1"; shift
   if ! tofu "$@" -no-color > "$logs/tofu.log" 2>&1; then
+    if [ "${may_be_sold_out:-no}" = yes ] && grep -q '(resource_unavailable' "$logs/tofu.log"; then return 75; fi
     echo "::error::$what failed. Redacted summary (IDs, IPs, hosts and URLs removed):"
     ./error-summary.sh "$logs/tofu.log"
     exit 1
@@ -88,6 +90,7 @@ else
 fi
 
 step=2
+sold_out=()
 for server in "${servers[@]}"; do
   echo "$step. $server"; step=$((step + 1))
   make_plan "-target=hcloud_server.public[\"$server\"]"
@@ -97,9 +100,21 @@ for server in "${servers[@]}"; do
     exit 1
   fi
   others_healthy "$server"
-  run_tofu "tofu apply" apply -lock-timeout=5m tfplan
+  # Only a server that does not exist yet can wait: a replaced one is already gone.
+  may_be_sold_out=no; exists "$server" || may_be_sold_out=yes
+  if run_tofu "tofu apply" apply -lock-timeout=5m tfplan; then :; else
+    [ $? = 75 ] || exit 1
+    echo "::warning::$server: Hetzner has none of this server type left in its location. Going on without it."
+    sold_out+=("$server"); continue
+  fi
   healthy "$server" 900 || { echo "::error::$server does not pass the check. Stopped before the next server."; exit 1; }
 done
+
+may_be_sold_out=no
+if [ "${#sold_out[@]}" -gt 0 ]; then
+  echo "::error::Not finished: ${sold_out[*]} could not be created because Hetzner is sold out there. Everything else is in place. Run apply again when it is back in stock."
+  exit 1
+fi
 
 echo "$step. Everything matches the code"
 make_plan

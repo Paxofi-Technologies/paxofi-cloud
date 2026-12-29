@@ -46,9 +46,12 @@ Everything else is already there from the production setup.
    `hcloud_server_network.production[0]`.
 6. Connect the application: `docs/engineering/PRODUCTION-GO-LIVE.md` §3a.
 
-If Hetzner has no servers of the default type in a location, the run stops and
-says so. Set the environment variable `DNS_SERVER_TYPE` (for example `cpx22`)
-and run `apply` again; it continues where it stopped.
+If Hetzner is sold out of the server type in a public server's location, that
+server is skipped. The others are built, and the run ends as failed and names
+what is missing. Run `apply` again later, or set the environment variable
+`DNS_SERVER_TYPE` (for example `cpx22`), which changes all four servers. The
+hidden primary must exist first. Before the first build only,
+`DNS_PRIMARY_LOCATION` (for example `hel1`) puts it in another location.
 
 ## Changing the servers
 

@@ -32,6 +32,8 @@ case "$cmd" in
     (IFS=,; echo "{\"planned_values\":{\"outputs\":{\"production_connected\":{\"value\":$connected}}},\"resource_changes\":[${list[*]:-}]}") ;;
   apply)
     t="$(cat "$LAB/target")"
+    if grep -qx "$t" "$LAB/sold-out"; then echo "Error: error during placement (resource_unavailable, 0123)"; exit 1; fi
+    if grep -qx "$t" "$LAB/refused"; then echo "Error: something else (invalid_input, 0123)"; exit 1; fi
     for s in primary ns1 ns2 ns3; do
       [ "$t" = "$s" ] || continue
       if grep -qx "$s" "$LAB/pending"; then echo "apply $s" >> "$LAB/events"; touch "$LAB/state-$s"; sed -i "/^$s\$/d" "$LAB/pending"; fi
@@ -49,7 +51,7 @@ chmod +x "$lab/bin/"*
 
 roll() { LAB="$lab" PATH="$lab/bin:$PATH" DNS_CHECK="$lab/bin/check" ROLL_STALE_WAIT=0 "$lab/infra/roll.sh" "$@" > "$lab/out" 2>&1; }
 applied() { grep '^apply' "$lab/events" 2>/dev/null | cut -d' ' -f2 | tr '\n' ' ' || true; }
-reset() { rm -f "$lab"/state-* "$lab/risky" "$lab/no-production" "$lab/unplugged"; : > "$lab/events"; : > "$lab/broken"; printf '%s\n' primary ns1 ns2 ns3 > "$lab/pending"; }
+reset() { rm -f "$lab"/state-* "$lab/risky" "$lab/no-production" "$lab/unplugged"; : > "$lab/events"; : > "$lab/broken"; : > "$lab/sold-out"; : > "$lab/refused"; printf '%s\n' primary ns1 ns2 ns3 > "$lab/pending"; }
 expect() { [ "$1" = "$2" ] || { echo "FAIL: $3: got '$1', wanted '$2'"; cat "$lab/out"; exit 1; }; echo "ok: $3"; }
 
 reset; roll plan; expect "$(applied)" "" "plan changes nothing"
@@ -75,6 +77,23 @@ roll apply; expect "$(noted) $(applied)" "1 primary ns1 ns2 ns3 " "the servers a
 reset; roll apply; : > "$lab/events"; touch "$lab/no-production" "$lab/unplugged"
 if roll apply; then echo "FAIL: production was disconnected"; exit 1; fi
 expect "$(applied)" "" "a run that would disconnect production is refused"
+
+reset; printf 'ns1\nns2\n' > "$lab/sold-out"
+if roll apply; then echo "FAIL: an unfinished build passed"; exit 1; fi
+expect "$(applied)$(grep -c 'Not finished: ns1 ns2 ' "$lab/out")" "primary ns3 1" "sold-out servers are left for later and the run says so"
+: > "$lab/sold-out"; : > "$lab/events"; roll apply; expect "$(applied)" "ns1 ns2 " "a later run adds the missing servers"
+
+reset; roll apply; echo ns1 > "$lab/pending"; echo ns1 > "$lab/sold-out"; : > "$lab/events"; printf 'ns2\n' >> "$lab/pending"
+if roll apply; then echo "FAIL: a lost server was ignored"; exit 1; fi
+expect "$(applied)" "" "a server that cannot be replaced stops the rollout"
+
+reset; echo primary > "$lab/sold-out"
+if roll apply; then echo "FAIL: a missing primary was ignored"; exit 1; fi
+expect "$(applied)" "" "nothing is built without the primary"
+
+reset; echo ns1 > "$lab/refused"
+if roll apply; then echo "FAIL: another error was ignored"; exit 1; fi
+expect "$(applied)" "primary " "any other error still stops the rollout"
 
 reset; touch "$lab/risky"
 if roll apply; then echo "FAIL: a plan deleting the data volume was applied"; exit 1; fi

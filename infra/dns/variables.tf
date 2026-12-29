@@ -62,9 +62,15 @@ variable "zone_name" {
 }
 
 variable "primary_location" {
-  description = "Hetzner location of the hidden primary."
+  description = "Hetzner location of the hidden primary. Override with the production variable DNS_PRIMARY_LOCATION before the first build only: its volume cannot move."
   type        = string
   default     = "nbg1"
+
+  # The private network covers these three.
+  validation {
+    condition     = contains(["nbg1", "fsn1", "hel1"], var.primary_location)
+    error_message = "primary_location must be nbg1, fsn1 or hel1."
+  }
 }
 
 variable "public_locations" {
