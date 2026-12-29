@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "infra/production/**"
+      - "infra/renew-deploy-token.sh"
+      - "infra/tests/**"
       - "deploy/staging/host/paxoficloud-deploy"
       - "deploy/production/host/**"
       - ".github/workflows/infra-production.yml"
@@ -11,15 +13,17 @@ on:
     branches: [main]
     paths:
       - "infra/production/**"
+      - "infra/renew-deploy-token.sh"
+      - "infra/tests/**"
       - "deploy/staging/host/paxoficloud-deploy"
       - "deploy/production/host/**"
       - ".github/workflows/infra-production.yml"
   workflow_dispatch:
     inputs:
       action:
-        description: "plan = show changes only; apply = plan and then apply. There is no destroy action for production."
+        description: "plan = show changes only; apply = plan and then apply. renew-deploy-token = replace the 90-day pass the deploys use. There is no destroy action for production."
         type: choice
-        options: [plan, apply]
+        options: [plan, apply, renew-deploy-token]
         default: plan
 
 permissions:
@@ -69,6 +73,9 @@ jobs:
         run: |
           tofu init -backend=false -lockfile=readonly
           tofu validate
+
+      - name: Renewing the deploy token never locks the deploys out
+        run: infra/tests/renew-deploy-token-test.sh production
 
   deploy:
     name: Production ${{ inputs.action }}
@@ -157,7 +164,13 @@ jobs:
       # This repository is public, so its Actions logs are public too. Full
       # plan/apply output would publish the origin IP and provider resource
       # IDs; the logs show only resource addresses, actions and the summary.
+      - name: Renew the deploy token (summary only)
+        if: inputs.action == 'renew-deploy-token'
+        working-directory: infra/production
+        run: ../renew-deploy-token.sh
+
       - name: Plan (summary only)
+        if: inputs.action != 'renew-deploy-token'
         working-directory: infra/production
         shell: bash
         run: |

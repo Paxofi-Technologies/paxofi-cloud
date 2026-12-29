@@ -105,7 +105,12 @@ resource "cloudflare_dns_record" "ssh" {
 resource "cloudflare_zero_trust_access_service_token" "deploy" {
   account_id = local.account_id
   name       = "${local.name}-deploy"
-  duration   = "2160h" # 90 days; rotate by tainting this resource
+  duration   = "2160h" # 90 days; replaced by the action renew-deploy-token
+
+  # The new token exists, and the policy admits it, before the old one goes.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "cloudflare_zero_trust_access_policy" "deploy" {
