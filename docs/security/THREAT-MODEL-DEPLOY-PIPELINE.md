@@ -282,3 +282,48 @@ newer release took away is there again after going back; an argument is
 refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
 `MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
 server. A run on staging comes before production.
+
+## 13. Loading a backup into a new production server (DEVOPS-05, proposed 29 Dec 2026, not built)
+
+NFR-003 asks for full service within 4 hours of losing the server. Backups are made
+every hour (PR-10) and the drill proves that one can be read, but nothing loads
+one into a new server (PR-R6). Today that is hand work through break-glass.
+
+**Threats**
+
+| ID | Threat | Today |
+|---|---|---|
+| RS-T1 | D: the server is lost and hand work under pressure takes longer than 4 hours, or fails | Written steps only, never tried |
+| RS-T2 | T: a restore overwrites a live database | No command exists |
+| RS-T3 | I: the backup private key, which opens every backup, stays on the server or in GitHub | The key is in GitHub only during a drill |
+| RS-T4 | T: a false or altered backup is loaded. Anyone can encrypt to the public key, so decrypting does not prove where a file came from | The drill checks checksums, which the file itself carries |
+| RS-T5 | T/R: work done after the backup is done again: a domain registered twice, an email sent twice, a payment missing | Nothing pauses the workers |
+
+**Design**
+
+| ID | Decision |
+|---|---|
+| RS-1 | **One new agent command, `restore`, on a production host that has never had a release.** If a release is recorded or a database volume exists, it refuses and changes nothing (RS-T2). There is no option to force it. |
+| RS-2 | **The backup is decrypted on the GitHub runner, as in the drill, and sent through the existing protected connection.** The private key never reaches the server. The CEO adds it for the run and deletes it straight after (RS-T3). |
+| RS-3 | **The whole drill runs first, on the same file, in the same job.** Only a file that passes is sent. |
+| RS-4 | **The CEO names the backup and approves the run.** The job prints its name, time, release and size first. The bucket's own write rights stay the control against a planted file; the audit chain and ledger checks must also pass (RS-T4). |
+| RS-5 | **Only known files are accepted:** the list of key files in `/etc/paxoficloud`, by exact name, with mode 0600. No path, link or other name is unpacked. |
+| RS-6 | **Everything real is off afterwards:** registrations, hosting changes, hosting deletions and DNS changes, and the mail and payments workers wait. Switch files inside the backup are not restored (RS-T5). |
+| RS-7 | **Then a normal release** of the backup's own release or a newer one: it migrates, sets the table rights and runs the outside checks. |
+| RS-8 | **A short written check before switching on:** compare domains with the registrars and payments with the gateways from the backup's time onwards, then turn each part on with the existing actions. |
+| RS-9 | **A `restore` action in the production deploy workflow,** and the runbook's step 6 is rewritten to use it. |
+
+**What remains.** Up to one hour of data is lost (the CEO's decision D4; NFR-002
+asks for 15 minutes and stays open). Somebody with write access to the backup
+bucket and a copy of an old backup could offer that old backup; the printed time
+shows it. The DNS primary has its own backup and written steps (`infra/dns/README.md`).
+
+**Order.** The agent reaches a server only when the server is built, so this
+must be merged before production is rebuilt in January. It is tried in
+`test-deploy-agent.sh` with real images, then once on the new production server
+before any customer uses it, with the restore time written down against the 4 hours.
+
+**Tests.** A backup made by the real backup script loads into an empty host and a
+customer, a stored provider key and an audit entry are readable; refused on a host
+with a release, on an existing volume, on a changed checksum, on an extra file
+name and on staging; all switches are off and the workers wait afterwards.
