@@ -19,6 +19,10 @@
 #   release <sha>      take <sha>'s compose file out of its php image and
 #                      check it (P-14), migrate, start <sha>, health-check;
 #                      roll back to the previous version and ITS compose file
+#   rollback           goes back once to the release before this one, without
+#                      migrating (§12). Refused when the database has moved
+#                      too far; on production real registrations and hosting
+#                      changes go off first and stay off
 #   staff-bootstrap    stdin: EMAIL= and NAME= lines; invites the first staff
 #                      Security Admin (identity threat model §6.19). Refused by
 #                      the app once an active staff manager exists, except
@@ -434,6 +438,7 @@ cmd_release() {
 
   log "release $version FAILED health check"
   if [ -n "$current" ] && [ "$current" != "$version" ]; then
+    older_grants "$current" || log "release: the access rights of $current could not be put back"
     if start_version "$current" && healthy; then
       log "rolled back to $current"
     else
@@ -441,6 +446,70 @@ cmd_release() {
     fi
   fi
   exit 1
+}
+
+# §12 (RB-2): the runtime user's table rights as release $1 defines them. A newer
+# release may have taken one away that $1 needs; tables $1 does not know get none.
+older_grants() { as_owner "$1" db:grants "$RUNTIME_DB_USER" --older-release >>"$LOG_FILE" 2>&1; }
+
+# §12 (RB-1 to RB-6): back to the release recorded as `previous`, never to a
+# version somebody names. Nothing is migrated: the running release, which holds
+# every applied migration file, says whether the older one can live with this
+# database. Everything up to that answer changes nothing.
+cmd_rollback() {
+  local current previous newest out reasons name status=0
+  current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
+  previous="$(cat "$STATE_DIR/previous" 2>/dev/null || true)"
+  [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "rollback: no release is running"
+  [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$current" ] || die "rollback: there is no previous release to go back to; nothing changed"
+  image_exists "paxoficloud-php:$previous" && image_exists "paxoficloud-nginx:$previous" && [ -f "$(compose_file "$previous")" ] \
+    || die "rollback: the images or compose file of $previous are gone; nothing changed"
+  newest="$(newest_migration "$previous")" || die "rollback: cannot read the migrations of $previous; nothing changed"
+
+  out="$(mktemp)"; chmod 600 "$out"
+  as_owner "$current" migrate:rollback-check "$newest" >"$out" 2>&1 || status=$?
+  cat "$out" >>"$LOG_FILE"
+  # Migration file names only (they are public); any other output stays in the host log.
+  reasons="$(grep -oE '^rollback blocked by [0-9]{4,8}_[a-z0-9_]{1,190}$' "$out" | sed 's/.* //' | paste -sd ' ' -)" || true
+  rm -f "${out:?}"
+  case "$status" in
+    0) ;;
+    2) log "rollback: refused: $previous cannot run on this database any more (${reasons:-reason not recognised}); nothing changed. Release a corrected version instead"; exit 2 ;;
+    *) die "rollback: could not check the database (exit $status); nothing changed" ;;
+  esac
+
+  log "rollback from $current to $previous"
+  if [ "$DEPLOY_ENV" = production ]; then
+    # RB-5: the worker stops first, so nothing real is sent while the versions change.
+    for name in registrar-writes hosting-writes hosting-deletions; do rm -f "${ENV_DIR:?}/${name:?}.env"; done
+    compose "$current" stop provider-worker >>"$LOG_FILE" 2>&1 \
+      || die "rollback: the switches are off but the provider worker did not stop; $current is still serving"
+    log "rollback: real registrations and hosting changes are off, and stay off until they are turned on again"
+  fi
+
+  if older_grants "$previous" && start_version "$previous" && healthy; then
+    printf '%s\n' "$previous" > "$STATE_DIR/current"
+    rm -f "${STATE_DIR:?}/previous"
+    log "rollback OK: $previous is serving"
+    return 0
+  fi
+  log "rollback to $previous FAILED: its access rights or its health check"
+  as_owner "$current" db:grants "$RUNTIME_DB_USER" >>"$LOG_FILE" 2>&1 || log "rollback: the access rights of $current could not be put back"
+  if start_version "$current" && healthy; then
+    log "rollback: $current is serving again"
+  else
+    log "rollback: $current DID NOT COME BACK EITHER: manual intervention required"
+  fi
+  exit 1
+}
+
+# The highest migration number in a release image, read without running it.
+newest_migration() {
+  local id list
+  id="$(docker create "paxoficloud-php:$1" true)" || return 1
+  list="$(docker cp "$id:/app/migrations" - 2>/dev/null | tar -t 2>/dev/null)" || list=""
+  docker rm "$id" >/dev/null 2>&1 || true
+  sed -nE 's#^migrations/([0-9]{4,8})_[a-z0-9_]+\.sql$#\1#p' <<<"$list" | sort -n | tail -n 1 | grep .
 }
 
 prune_images() {
@@ -604,6 +673,7 @@ case "${args[0]:-}:${#args[@]}" in
   mail-secrets:1) install -d -m 0700 "$ENV_DIR"; cmd_mail_secrets ;;
   web-secrets:1)  install -d -m 0700 "$ENV_DIR"; cmd_web_secrets ;;
   release:2) cmd_release "${args[1]}" ;;
+  rollback:1) cmd_rollback ;;
   staff-bootstrap:1) cmd_staff_bootstrap ;;
   staff-reset-sign-in:1) cmd_staff_reset_sign_in ;;
   switch:3)  cmd_switch "${args[1]}" "${args[2]}" ;;
@@ -611,5 +681,5 @@ case "${args[0]:-}:${#args[@]}" in
   backup-config:1) install -d -m 0700 "$ENV_DIR"; cmd_backup_config ;;
   backup-now:1) cmd_backup_now ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes|hosting-writes|hosting-deletions> <on|off> | rotate-keys <provider|payments> | backup-config | backup-now | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | rollback | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes|hosting-writes|hosting-deletions> <on|off> | rotate-keys <provider|payments> | backup-config | backup-now | status" >&2; exit 64 ;;
 esac

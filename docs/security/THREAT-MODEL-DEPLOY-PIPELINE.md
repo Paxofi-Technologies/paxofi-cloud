@@ -87,7 +87,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | P-5 | Runtime secrets (DB and Redis passwords) are generated **on the host** by the deploy agent on the first release, written to `/etc/paxoficloud/*.env` (owner `deploy`, mode 0600) and passed to containers through `env_file`. They never pass through CI and are never put in images, logs or the repository. *(Changed during implementation: generating them on the host removes them from GitHub entirely.)* |
 | P-6 | The KEK (`PROVIDER_CREDENTIAL_*`) goes **only** to the worker container. The web container never receives it (VPS threat model D-5). |
 | P-7 | Deploy sequence: load images → `migrate:status` → `migrate` → start the new containers → health check `/health/ready`. If any step fails: automatic rollback to the previous image and a non-zero exit. |
-| P-8 | Migrations are forward-only and additive (MIGRATIONS.md), so a rollback of the code never needs a rollback of the schema. |
+| P-8 | Migrations are forward-only and additive (MIGRATIONS.md), so a rollback of the code never needs a rollback of the schema. *(Not always true since migration 0095; see §12.)* |
 | P-9 | Containers: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`. MySQL and Redis are on an internal Docker network with no published ports. |
 | P-10 | The host blocks container access to the cloud metadata address (169.254.169.254) with a `DOCKER-USER` iptables rule, so the tunnel token in user data cannot be read from inside a container. |
 | P-11 | Logs print step names and results only: no env files, no `docker inspect`, no IPs. The repository is public, so its Actions logs are public too. |
@@ -239,3 +239,46 @@ both keys and the next run finishes with the same new key; both payments
 services get it; no key in the log). Not tested: a worker that does not come
 back after the restart, and the whole path on a real server, which is to be
 run on staging first.
+
+## 12. Going back to the previous release (DEVOPS-02, 29 Dec 2026)
+
+OPS-006 asks for a one-command rollback. Before this section the agent went back by itself
+only when a new release failed its health check. A release that started well and
+turned out to be wrong had no way back except a corrected release through staging.
+
+**Gaps found**
+
+| ID | Threat | Before |
+|---|---|---|
+| RB-T1 | D/T: a release passes its health check but charges, shows or registers something wrong, and keeps running while a fix is prepared | No command and no written steps. `release <older sha>` is no way back: once the newer release has migrated, the runner refuses the older one because an applied migration is missing from its files |
+| RB-T2 | D: old code runs on a database it no longer understands | P-8 says migrations only add. That is no longer always true: 0095 removes the columns that older code reads, in the same release as the code that stopped using them. OPS-007 asks for two releases; no check enforces it. The automatic rollback has the same weakness, because the health check does not read those tables |
+| RB-T3 | T: after going back, the worker repeats or misreads work that the newer release left half done, with real money or a registrar | Nothing pauses the workers |
+| RB-T4 | E: a way to choose any older version would bring back a fixed security hole | Not possible today, and must stay so |
+
+**Design (approved by the CEO on 29 Dec 2026)**
+
+| ID | Decision |
+|---|---|
+| RB-1 | **One new agent command, `rollback`, with no arguments.** It goes only to the release recorded as `previous`, whose images and compose file the host already keeps. Nobody can choose a version (RB-T4). |
+| RB-2 | **It never migrates.** It starts the previous containers on the current database, then runs the same health check as a release. If that fails, it starts the newer release again and reports failure. The runtime user's table rights (identity §6.22) are set to the older release's own policy first, because the newer one may have taken a right away; tables the older release does not know get no access. The automatic return after a failed release does the same. |
+| RB-3 | **It refuses when the database has moved too far.** A migration that older code cannot live with carries the line `-- rollback: no`. The current release holds every applied file, so it is asked which of them the previous release lacks; one marked `no` stops the rollback before anything changes. The message says a corrected release is needed. |
+| RB-4 | **A test decides which migrations need the mark.** A new migration that does more than create tables, add ordinary indexes or add columns older code can leave out must carry `-- rollback: no` or a `-- rollback: yes` with its reason, or CI fails. MIGRATIONS.md gains the two-release rule of OPS-007. Applied files cannot be edited, so for files without the line the same rule decides on the server: anything more than an addition stops the rollback. |
+| RB-5 | **Real registrations and hosting changes go off first** in production and stay off. Staff check the open work, and the CEO turns them on again with the existing actions. Payments already made keep being recorded. |
+| RB-6 | **Once only.** After a rollback there is no `previous`, so a second run cannot return to the bad release. The next normal release starts the count again. |
+| RB-7 | **A `rollback` action in both deploy workflows**, with the CEO's approval as for every run, followed by the same outside checks as a release. The agent log records it. |
+| RB-8 | **Order.** A changed agent replaces the server and empties its database (§8 of the maintenance runbook), so this must be merged before production is rebuilt in January. On staging it goes in with the replacement already planned, or it waits for the next one. |
+
+**What remains.** The automatic return after a failed health check does not ask
+the database first: the older release is still the better of two bad choices.
+The DNS switch is not touched. Data the newer release wrote stays as it is. A security fix is
+undone if it was part of the newer release, so the operator reads its notes first.
+There is a short interruption, as with every release: containers are replaced,
+not run side by side, although OPS-006 asks for no interruption.
+
+**Tests.** `test-deploy-agent.sh` (real images): go back after a good release; a
+second run is refused; a marked migration refuses it and changes nothing; a
+previous release that does not start brings the newer one back; a right the
+newer release took away is there again after going back; an argument is
+refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
+`MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
+server. A run on staging comes before production.

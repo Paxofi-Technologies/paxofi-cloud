@@ -216,6 +216,20 @@ Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HO
 - Place one real order for a cheap domain with registrations switched on (§3)
   and watch its job on the order page until it succeeds.
 
+## 4a. When a release turns out to be wrong
+
+A release that fails its health check goes back by itself. For one that starts
+well and is wrong, run **PaxofiCloud Production Deploy** with `action: rollback`:
+
+1. Read the notes of the newer release first: a security fix in it is undone too.
+2. Approve the run. It goes back one release, and only once. Real registrations
+   and hosting changes go off. "Refused" means nothing changed and the database
+   no longer fits the older release: release a corrected version instead.
+3. Check the portal, the staff console and open orders. What the newer release
+   saved is still there.
+4. Turn `registrar-writes-on` and `hosting-writes-on` (and `hosting-deletions-on`
+   if it was on) on again when the open work looks right.
+
 ## 5. Backups and monitoring
 
 Production does not take its first real order before a backup has been

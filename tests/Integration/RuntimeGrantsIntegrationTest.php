@@ -576,6 +576,22 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         (new RuntimeGrants($connection, $repository))->apply(self::USER);
     }
 
+    /** Deploy pipeline §12, RB-2: going back to a release that does not know a newer table. */
+    public function testAnOlderReleaseGetsItsOwnRightsBackAndNoneOnANewerTable(): void
+    {
+        self::pdo()->exec('CREATE TABLE pc_itest_unlisted (id INT PRIMARY KEY)');
+        self::root()->exec("GRANT SELECT ON `paxoficloud`.`pc_itest_unlisted` TO '" . self::USER . "'@'%'");
+        self::root()->exec("GRANT SELECT ON `paxoficloud`.`accounts` TO '" . self::USER . "'@'%'");
+        [$connection, $repository] = self::owner();
+        $result = (new RuntimeGrants($connection, $repository))->apply(self::USER, olderRelease: true);
+
+        self::assertSame(count(RuntimeGrants::POLICY) + 1, $result['tables']);
+        $app = self::runtime();
+        $app->exec("INSERT INTO accounts (id, type, name) VALUES (REPEAT('d', 32), 'personal', 'T')");
+        self::assertDenied($app, 'SELECT * FROM pc_itest_unlisted');
+        self::assertDenied($app, 'DELETE FROM audit_events');
+    }
+
     public function testReapplyingRemovesPrivilegesGrantedOutsideThePolicy(): void
     {
         self::root()->exec("GRANT UPDATE, DELETE ON `paxoficloud`.`audit_events` TO '" . self::USER . "'@'%'");

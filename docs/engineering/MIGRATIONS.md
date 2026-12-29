@@ -6,6 +6,7 @@ OPS-007).
 ```bash
 bin/paxoficloud migrate          # apply pending migrations in order
 bin/paxoficloud migrate:status   # exit 0 = up to date, 2 = pending, 1 = history broken
+bin/paxoficloud migrate:rollback-check NNNN  # may a release that ends at NNNN run here? 0 = yes, 2 = no
 ```
 
 ## Writing a migration
@@ -20,7 +21,22 @@ bin/paxoficloud migrate:status   # exit 0 = up to date, 2 = pending, 1 = history
    application-generated: `bin2hex(random_bytes(16))` in a `CHAR(32)` ASCII
    column ([ADR-008](../architecture/ADR-008-RECORD-IDENTIFIERS.md)), never
    `AUTO_INCREMENT` for tenant data. Use `utf8mb4` / `utf8mb4_0900_ai_ci` and `InnoDB`.
-5. Every tenant-owned table has an `account_id` column and an index that
+5. **Remove in two releases** (OPS-007). First a release whose code no longer
+   uses the column or table; the migration that removes it goes into a later one.
+   Then the release before each migration can still run after it.
+6. **Say whether older code still works.** A migration that does more than
+   create tables, add ordinary indexes or add columns older code can leave out
+   needs one of these on a line of its own:
+
+   ```sql
+   -- rollback: no
+   -- rollback: yes, no release has read this column since 0101
+   ```
+
+   `no` stops the deploy agent from going back past it (deploy threat model
+   §12). `RollbackSafetyTest` fails without a line. Think of new values too:
+   older code may not know a state that a widened check now allows.
+7. Every tenant-owned table has an `account_id` column and an index that
    starts with it (tenant isolation, threat model D-13).
 
 ## Rules the runner enforces

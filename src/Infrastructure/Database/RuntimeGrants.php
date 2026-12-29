@@ -229,10 +229,14 @@ final readonly class RuntimeGrants
     }
 
     /**
+     * With $olderRelease (deploy pipeline threat model §12, RB-2) a table this
+     * release does not know, added by the newer one, is not a reason to refuse:
+     * it gets no access at all.
+     *
      * @return array{tables: int, granted: int}
      * @throws GrantsRefused
      */
-    public function apply(string $runtimeUser): array
+    public function apply(string $runtimeUser, bool $olderRelease = false): array
     {
         if (preg_match(self::IDENTIFIER, $runtimeUser) !== 1) {
             throw new GrantsRefused('runtime user name must match ' . self::IDENTIFIER);
@@ -249,7 +253,7 @@ final readonly class RuntimeGrants
             ),
         );
         $unknown = array_values(array_diff($tables, array_keys(self::POLICY)));
-        if ($unknown !== []) {
+        if ($unknown !== [] && !$olderRelease) {
             throw new GrantsRefused('tables without a runtime grant policy: ' . implode(', ', array_map(self::safe(...), $unknown)));
         }
 
@@ -263,7 +267,7 @@ final readonly class RuntimeGrants
             $statements[] = 'REVOKE IF EXISTS GRANT OPTION ON ' . $level . ' FROM ' . $user . ' IGNORE UNKNOWN USER';
         }
         foreach ($tables as $table) {
-            $privileges = self::POLICY[$table];
+            $privileges = self::POLICY[$table] ?? [];
             if ($privileges === []) {
                 continue;
             }
