@@ -27,7 +27,9 @@ case "$cmd" in
       list+=("{\"address\":\"$n\",\"type\":\"hcloud_server\",\"change\":{\"actions\":$a}}")
     done
     [ -e "$LAB/risky" ] && list+=('{"address":"hcloud_volume.primary","type":"hcloud_volume","change":{"actions":["delete","create"]}}')
-    (IFS=,; echo "{\"resource_changes\":[${list[*]:-}]}") ;;
+    [ -e "$LAB/unplugged" ] && list+=('{"address":"hcloud_server_network.production[0]","type":"hcloud_server_network","change":{"actions":["delete"]}}')
+    connected=true; [ -e "$LAB/no-production" ] && connected=false
+    (IFS=,; echo "{\"planned_values\":{\"outputs\":{\"production_connected\":{\"value\":$connected}}},\"resource_changes\":[${list[*]:-}]}") ;;
   apply)
     t="$(cat "$LAB/target")"
     for s in primary ns1 ns2 ns3; do
@@ -47,7 +49,7 @@ chmod +x "$lab/bin/"*
 
 roll() { LAB="$lab" PATH="$lab/bin:$PATH" DNS_CHECK="$lab/bin/check" ROLL_STALE_WAIT=0 "$lab/infra/roll.sh" "$@" > "$lab/out" 2>&1; }
 applied() { grep '^apply' "$lab/events" 2>/dev/null | cut -d' ' -f2 | tr '\n' ' ' || true; }
-reset() { rm -f "$lab"/state-* "$lab/risky"; : > "$lab/events"; : > "$lab/broken"; printf '%s\n' primary ns1 ns2 ns3 > "$lab/pending"; }
+reset() { rm -f "$lab"/state-* "$lab/risky" "$lab/no-production" "$lab/unplugged"; : > "$lab/events"; : > "$lab/broken"; printf '%s\n' primary ns1 ns2 ns3 > "$lab/pending"; }
 expect() { [ "$1" = "$2" ] || { echo "FAIL: $3: got '$1', wanted '$2'"; cat "$lab/out"; exit 1; }; echo "ok: $3"; }
 
 reset; roll plan; expect "$(applied)" "" "plan changes nothing"
@@ -64,6 +66,15 @@ expect "$(applied)" "primary ns1 ns2 " "a server that fails its check stops the 
 
 reset; roll apply; printf 'ns1\nns2\nns3\n' > "$lab/pending"; : > "$lab/events"; roll apply
 expect "$(tr '\n' ',' < "$lab/events" | grep -o 'apply ns1,check ns1.*apply ns2,check ns2.*apply ns3,check ns3' >/dev/null && echo yes)" yes "each server is checked before the next is replaced"
+
+noted() { grep -c 'no production server yet' "$lab/out" || true; }
+reset; roll apply; expect "$(noted)" 0 "says nothing when production is connected"
+reset; touch "$lab/no-production"; roll plan; expect "$(noted)" 1 "a plan says that production is missing"
+roll apply; expect "$(noted) $(applied)" "1 primary ns1 ns2 ns3 " "the servers are built without production, and it is said"
+
+reset; roll apply; : > "$lab/events"; touch "$lab/no-production" "$lab/unplugged"
+if roll apply; then echo "FAIL: production was disconnected"; exit 1; fi
+expect "$(applied)" "" "a run that would disconnect production is refused"
 
 reset; touch "$lab/risky"
 if roll apply; then echo "FAIL: a plan deleting the data volume was applied"; exit 1; fi

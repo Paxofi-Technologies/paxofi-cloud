@@ -50,7 +50,7 @@ variable "backup" {
 }
 
 variable "production_server_name" {
-  description = "Name of the existing production server that joins the private network (infra/production)."
+  description = "Name of the production server that joins the private network once it exists (infra/production)."
   type        = string
   default     = "paxoficloud-production"
 }

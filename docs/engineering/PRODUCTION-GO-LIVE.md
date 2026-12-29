@@ -141,7 +141,9 @@ parking name servers and go54 uses its default.
 The provider worker writes DNS zones and records to the hidden PowerDNS primary
 only when all of these are in place. Until then, a DNS change on a real domain
 stops at "needs staff" and nothing is sent. The servers themselves are created
-with the **PaxofiCloud DNS Servers** workflow (`infra/dns/README.md`).
+with the **PaxofiCloud DNS Servers** workflow (`infra/dns/README.md`). If they
+were built before production, run that workflow with `apply` once more now: it
+connects production to their private network.
 
 1. **Private API address.** The PowerDNS API listens only on the private
    network, behind a TLS proxy on the private host name `pdns-api.paxofi.com`

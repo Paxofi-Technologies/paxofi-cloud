@@ -7,7 +7,9 @@ and their fixed addresses. What runs on them is in `deploy/dns/`. Design:
 `docs/security/THREAT-MODEL-DNS-SERVERS.md`.
 
 Its state is separate from `infra/production`. The only production resource
-here is the production server's connection to the private network.
+here is the production server's connection to the private network. The DNS
+servers can be built before production: they answer, but nothing can change a
+zone until production is connected.
 
 ## One-time setup (CEO)
 
@@ -39,7 +41,10 @@ Everything else is already there from the production setup.
 4. At the registrar of `paxoficloud.com`, register the child name servers
    (also called host records or glue) `ns1`, `ns2` and `ns3` with those
    addresses, and add the matching A and AAAA records in that domain's DNS.
-5. Connect the application: `docs/engineering/PRODUCTION-GO-LIVE.md` §3a.
+5. If production did not exist yet, the run says so. After production is built,
+   run `plan` and `apply` once more: the only change is
+   `hcloud_server_network.production[0]`.
+6. Connect the application: `docs/engineering/PRODUCTION-GO-LIVE.md` §3a.
 
 If Hetzner has no servers of the default type in a location, the run stops and
 says so. Set the environment variable `DNS_SERVER_TYPE` (for example `cpx22`)

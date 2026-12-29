@@ -41,6 +41,13 @@ make_plan() {
   fi
 }
 
+# Says so when the DNS servers run without production (last full plan).
+production_note() {
+  if [ "$(jq -r '.planned_values.outputs.production_connected.value' "$logs/plan.json")" = false ]; then
+    echo "::notice::There is no production server yet, so nothing can change DNS. After it is built, run this workflow with apply once more to connect it."
+  fi
+}
+
 address_of() { tofu output -json name_servers 2>/dev/null | jq -r --arg ns "$1" '.[$ns].ipv4 // empty'; }
 exists() { tofu state list 2>/dev/null | grep -qxF "hcloud_server.public[\"$1\"]"; }
 healthy() { # healthy <server> <seconds to wait>
@@ -61,6 +68,7 @@ if [ "$mode" = plan ]; then
   echo "Planned changes:"
   make_plan
   [ -n "$changes" ] || echo "  none"
+  production_note
   exit 0
 fi
 
@@ -101,4 +109,5 @@ if grep -q 'hcloud_server\.' <<<"$changes"; then
 fi
 run_tofu "tofu apply" apply -lock-timeout=5m tfplan
 for server in "${servers[@]}"; do healthy "$server" 120 || { echo "::error::$server is not healthy after the rollout."; exit 1; }; done
+production_note
 echo "Done: ns1, ns2 and ns3 are answering with current data."
