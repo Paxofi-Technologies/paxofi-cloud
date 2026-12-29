@@ -438,6 +438,7 @@ cmd_release() {
 
   log "release $version FAILED health check"
   if [ -n "$current" ] && [ "$current" != "$version" ]; then
+    older_grants "$current" || log "release: the access rights of $current could not be put back"
     if start_version "$current" && healthy; then
       log "rolled back to $current"
     else
@@ -446,6 +447,10 @@ cmd_release() {
   fi
   exit 1
 }
+
+# §12 (RB-2): the runtime user's table rights as release $1 defines them. A newer
+# release may have taken one away that $1 needs; tables $1 does not know get none.
+older_grants() { as_owner "$1" db:grants "$RUNTIME_DB_USER" --older-release >>"$LOG_FILE" 2>&1; }
 
 # §12 (RB-1 to RB-6): back to the release recorded as `previous`, never to a
 # version somebody names. Nothing is migrated: the running release, which holds
@@ -482,13 +487,14 @@ cmd_rollback() {
     log "rollback: real registrations and hosting changes are off, and stay off until they are turned on again"
   fi
 
-  if start_version "$previous" && healthy; then
+  if older_grants "$previous" && start_version "$previous" && healthy; then
     printf '%s\n' "$previous" > "$STATE_DIR/current"
     rm -f "${STATE_DIR:?}/previous"
     log "rollback OK: $previous is serving"
     return 0
   fi
-  log "rollback to $previous FAILED health check"
+  log "rollback to $previous FAILED: its access rights or its health check"
+  as_owner "$current" db:grants "$RUNTIME_DB_USER" >>"$LOG_FILE" 2>&1 || log "rollback: the access rights of $current could not be put back"
   if start_version "$current" && healthy; then
     log "rollback: $current is serving again"
   else

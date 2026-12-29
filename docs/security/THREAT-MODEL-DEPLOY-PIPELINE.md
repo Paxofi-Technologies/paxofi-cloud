@@ -260,7 +260,7 @@ turned out to be wrong had no way back except a corrected release through stagin
 | ID | Decision |
 |---|---|
 | RB-1 | **One new agent command, `rollback`, with no arguments.** It goes only to the release recorded as `previous`, whose images and compose file the host already keeps. Nobody can choose a version (RB-T4). |
-| RB-2 | **It never migrates.** It starts the previous containers on the current database, then runs the same health check as a release. If that fails, it starts the newer release again and reports failure. |
+| RB-2 | **It never migrates.** It starts the previous containers on the current database, then runs the same health check as a release. If that fails, it starts the newer release again and reports failure. The runtime user's table rights (identity §6.22) are set to the older release's own policy first, because the newer one may have taken a right away; tables the older release does not know get no access. The automatic return after a failed release does the same. |
 | RB-3 | **It refuses when the database has moved too far.** A migration that older code cannot live with carries the line `-- rollback: no`. The current release holds every applied file, so it is asked which of them the previous release lacks; one marked `no` stops the rollback before anything changes. The message says a corrected release is needed. |
 | RB-4 | **A test decides which migrations need the mark.** A new migration that does more than create tables, add ordinary indexes or add columns older code can leave out must carry `-- rollback: no` or a `-- rollback: yes` with its reason, or CI fails. MIGRATIONS.md gains the two-release rule of OPS-007. Applied files cannot be edited, so for files without the line the same rule decides on the server: anything more than an addition stops the rollback. |
 | RB-5 | **Real registrations and hosting changes go off first** in production and stay off. Staff check the open work, and the CEO turns them on again with the existing actions. Payments already made keep being recorded. |
@@ -277,7 +277,8 @@ not run side by side, although OPS-006 asks for no interruption.
 
 **Tests.** `test-deploy-agent.sh` (real images): go back after a good release; a
 second run is refused; a marked migration refuses it and changes nothing; a
-previous release that does not start brings the newer one back; an argument is
+previous release that does not start brings the newer one back; a right the
+newer release took away is there again after going back;  an argument is
 refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
 `MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
 server. A run on staging comes before production.

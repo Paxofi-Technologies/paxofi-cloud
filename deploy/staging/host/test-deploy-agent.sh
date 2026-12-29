@@ -261,13 +261,27 @@ if run rollback 2>/dev/null; then fail "a second rollback was accepted"; fi
 
 # E only adds a table, so A can live with it. G removes a column, so E cannot live with G.
 E=$(printf 'e%.0s' {1..40}); G=$(printf '9%.0s' {1..40})
-one="printf 'CREATE TABLE agent_test_one (id INT NOT NULL PRIMARY KEY, spare INT NULL);' > migrations/9001_agent_test_one.sql"
+# As every release must, both give their new table a runtime grant policy. They also take away a right A has.
+policy="sed -i \"s/^        'accounts' => self::CRUD,/        'accounts' => ['SELECT'], 'agent_test_one' => self::CRUD,/\" src/Infrastructure/Database/RuntimeGrants.php && grep -q agent_test_one src/Infrastructure/Database/RuntimeGrants.php"
+one="$policy && printf 'CREATE TABLE agent_test_one (id INT NOT NULL PRIMARY KEY, spare INT NULL);' > migrations/9001_agent_test_one.sql"
+# May the runtime user do $1 on table $2? (0 = yes)
+granted() {
+  docker exec "$(docker ps --filter name=paxoficloud-php-1 --format '{{.Names}}')" php -r '
+    $db = new PDO(getenv("DB_DSN"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));
+    $held = implode("\n", $db->query("SHOW GRANTS")->fetchAll(PDO::FETCH_COLUMN));
+    exit(preg_match("/^GRANT [^\n]*\\b" . $argv[1] . "\\b[^\n]* ON `[^`]+`\\.`" . $argv[2] . "`/m", $held) === 1 ? 0 : 1);' "$1" "$2"
+}
+granted UPDATE accounts || fail "test setup: A should be allowed to update accounts"
 two="printf 'ALTER TABLE agent_test_one DROP COLUMN spare;' > migrations/9002_agent_test_two.sql"
 derive "$E" <<<"RUN $one"
 run "release $E" 2>/dev/null || fail "release E failed"
+granted UPDATE accounts && fail "test setup: E should have taken the right away"
+granted SELECT agent_test_one || fail "test setup: E should read its own table"
 if run "release $A" 2>/dev/null; then fail "test setup: a normal release of A should be refused after E migrated"; fi
 run rollback 2>/dev/null || fail "rollback over an added table failed"
 [ "$(serving)" = "paxoficloud-php:$A" ] && [ "$(health)" = '{"status":"healthy"}' ] || fail "A is not serving after going back over an added table"
+granted UPDATE accounts || fail "going back did not return the access rights of A"
+granted SELECT agent_test_one && fail "A was given access to a table it does not know"
 run "release $E" 2>/dev/null || fail "E could not be released again after a rollback"
 derive "$G" <<<"RUN $one && $two"
 run "release $G" 2>/dev/null || fail "release G failed"
