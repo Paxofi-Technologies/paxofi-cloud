@@ -104,5 +104,5 @@ which empties its database, so the workflow refuses to apply it. Do it as
 planned maintenance: take and check a backup, lift delete protection on
 purpose, apply, restore, verify. The procedure, with routine maintenance
 (reboots, token rotation, restore drills), is the PKDMS page *PaxofiCloud
-Production Server Maintenance (runbook)*. The deploy agent has no `restore`
-verb yet, so the restore step is manual (threat model §10.1, PR-R6).
+Production Server Maintenance (runbook)*. The restore step is the `restore`
+action of **PaxofiCloud Production Deploy** (PRODUCTION-GO-LIVE §5).

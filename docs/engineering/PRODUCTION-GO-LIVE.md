@@ -257,7 +257,7 @@ restored successfully.
   2. On your own computer: `age-keygen -o paxoficloud-backup.key`. The public
      key (`age1…`) goes into `BACKUP_AGE_RECIPIENT`. The private key file goes
      into the company password manager and a second offline copy; it is never
-     stored in GitHub except during a drill. Losing it makes every backup
+     stored in GitHub except during a drill or a restore. Losing it makes every backup
      unreadable.
   3. Optional, recommended: a free dead-man's-switch check (for example
      healthchecks.io) with a 1-hour period and 30-minute grace; its ping URL
@@ -270,6 +270,28 @@ restored successfully.
   decrypts, checks checksums and the key files, imports into a throwaway
   MySQL and runs `migrate:status`, `audit:verify` and `ledger:verify`. It
   never touches the production host.
+- **Loading a backup into a new server** (server lost or replaced on purpose;
+  design: `THREAT-MODEL-DEPLOY-PIPELINE.md` §13; target: serving within 4 hours):
+  1. Run **PaxofiCloud Production Infrastructure** (`plan`, then `apply`) to
+     build the new, empty server. If its address changed, update it at the
+     registrars and payment gateways that keep a list.
+  2. In the backup bucket, find the newest `hourly/` file made before the
+     problem started. Write its name and time down.
+  3. Add the backup private key as the production secret `BACKUP_AGE_IDENTITY`.
+  4. Run **PaxofiCloud Production Deploy** with `restore` and the file's name.
+     It runs the whole drill on the file, loads it, releases the head of main
+     and checks the site. It refuses a server that has had a release. If the
+     load succeeded but the release failed, fix the cause and run `deploy`.
+  5. Delete the secret `BACKUP_AGE_IDENTITY`.
+  6. **Check before anything real starts.** From the backup's time onwards,
+     compare new and renewed domains with each registrar, and payments and
+     refunds with Paystack and Flutterwave. Write down what is missing here:
+     domains go in through *Existing domains*, and a payment that is known only
+     at the gateway needs a decision for each customer.
+  7. Run `restore-finish`: emails and payments start again. Emails that waited
+     at the backup's time go out now, some for the second time.
+  8. Turn `registrar-writes-on`, `hosting-writes-on` and, if it was on,
+     `hosting-deletions-on` on again, then run `backup-now`.
 - **Uptime:** **PaxofiCloud Production Uptime** checks every 5 minutes that
   `https://cloud.paxofi.com/health/ready` is healthy, the portal serves and the
   certificate has more than 14 days left. Set the repository variable
@@ -289,3 +311,4 @@ restored successfully.
 | 20 Dec 2026 | §3: the admin-console switches under the deploy setting. |
 | 24 Dec 2026 | §3a: the DNS servers are created by the DNS Servers workflow; the API host name is `pdns-api.paxofi.com`; the key is the production secret `DNS_API_KEY`. |
 | 26 Dec 2026 | §3b: connecting a cPanel hosting server and the `HOSTING_WRITES` switch. |
+| 29 Dec 2026 | §5: loading a backup into a new server. |

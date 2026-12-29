@@ -42,6 +42,12 @@
 #                      PUBLIC key, optional heartbeat URL); all format-checked
 #   backup-now         production only: runs one backup now (PR-10) and prints
 #                      the object names and size
+#   restore <sha>      production only, on a host that never had a release (§13).
+#                      stdin: the tar inside one decrypted backup. Loads the
+#                      database and the key files with <sha>'s compose file;
+#                      a normal release of <sha> then starts the site
+#   restore-finish     production only: starts the mail and payments workers,
+#                      which wait after a restore
 #   status             current/previous version and container health
 #
 # Runtime secrets (DB/Redis passwords, the email outbox key pair, the MFA keys) are generated
@@ -101,9 +107,14 @@ app_refusal() {
   esac
 }
 
+# RS-6: after a restore the mail and payments workers wait for `restore-finish`.
+HOLD_FILE="$STATE_DIR/restore-hold"
+held() { [ -e "$HOLD_FILE" ]; }
+
 # The mail worker (compose profile "mail") runs only once a provider token exists.
 mail_profile() {
   local f="$ENV_DIR/mail-providers.env"
+  if held; then return 0; fi
   if grep -Eqs '^(POSTMARK_SERVER_TOKEN|RESEND_API_KEY|BREVO_API_KEY)=.' "$f" \
      || { grep -Eqs '^BREVO_SMTP_LOGIN=.' "$f" && grep -Eqs '^BREVO_SMTP_KEY=.' "$f"; } \
      || { grep -Eqs '^SMTP_HOST=.' "$f" && grep -Eqs '^SMTP_PASSWORD_B64=.' "$f"; }; then echo mail; fi
@@ -393,7 +404,9 @@ healthy() {
 
 start_version() {
   local version="$1"
-  compose "$version" up -d --wait --wait-timeout 180 --remove-orphans >>"$LOG_FILE" 2>&1
+  local -a hold=()
+  if held; then hold=(--scale payments-worker=0); fi
+  compose "$version" up -d --wait --wait-timeout 180 --remove-orphans "${hold[@]}" >>"$LOG_FILE" 2>&1
 }
 
 cmd_load() {
@@ -571,6 +584,7 @@ cmd_rotate_keys() {
     payments) prefix=PAYMENTS; ring="payments-credential-keys"; worker="payments-worker"; verb="payments:reencrypt"; services=(payments-worker payments-web) ;;
     *) die "rotate-keys: unknown key ring" ;;
   esac
+  if [ "$which" = payments ] && held; then die "rotate-keys: the payments worker waits after a restore; run restore-finish first"; fi
   current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
   [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "rotate-keys: no release is running"
   file="$ENV_DIR/$ring.env"
@@ -639,10 +653,149 @@ cmd_backup_now() {
   log "backup-now: $(cat "$STATE_DIR/backup-last" 2>/dev/null)"
 }
 
+# RS-5: the key files a restore puts back, each with the only names it may hold.
+# owner.env is read by a shell (as_owner), so names and values are both checked.
+restored_names() {
+  case "$1" in
+    app.env) echo 'DB_USERNAME|DB_PASSWORD|REDIS_PASSWORD' ;;
+    owner.env) echo 'DB_USERNAME|DB_PASSWORD' ;;
+    mysql.env) echo 'MYSQL_RANDOM_ROOT_PASSWORD|MYSQL_DATABASE|MYSQL_USER|MYSQL_PASSWORD|MYSQL_APP_PASSWORD' ;;
+    redis.env) echo 'REDIS_PASSWORD' ;;
+    identity-keys.env) echo 'MFA_SECRET_KEYS|MFA_SECRET_ACTIVE_KEY|MFA_RECOVERY_KEY' ;;
+    contact-data-keys.env) echo 'CONTACT_DATA_KEYS|CONTACT_DATA_ACTIVE_KEY' ;;
+    outbox-public.env) echo 'EMAIL_OUTBOX_PUBLIC_KEY' ;;
+    outbox-secret.env) echo 'EMAIL_OUTBOX_SECRET_KEY' ;;
+    credential-intake-public.env) echo 'CREDENTIAL_INTAKE_PUBLIC_KEY' ;;
+    credential-intake-secret.env) echo 'CREDENTIAL_INTAKE_SECRET_KEY' ;;
+    provider-credential-keys.env) echo 'PROVIDER_CREDENTIAL_KEYS|PROVIDER_CREDENTIAL_ACTIVE_KEY' ;;
+    payments-intake-public.env) echo 'PAYMENTS_INTAKE_PUBLIC_KEY' ;;
+    payments-intake-secret.env) echo 'PAYMENTS_INTAKE_SECRET_KEY' ;;
+    payments-credential-keys.env) echo 'PAYMENTS_CREDENTIAL_KEYS|PAYMENTS_CREDENTIAL_ACTIVE_KEY' ;;
+    *) return 1 ;;
+  esac
+}
+REQUIRED_KEY_FILES="app.env owner.env mysql.env redis.env identity-keys.env outbox-public.env outbox-secret.env provider-credential-keys.env payments-credential-keys.env"
+
+# §13 (RS-1 to RS-6): loads one backup into a host that has never had a
+# release. Every check comes before the first change; a failure after that
+# removes only what this run made, so it can be run again.
+RESTORE_WORK="" RESTORE_UNDO=""
+restore_cleanup() {
+  local status=$? name
+  trap - EXIT
+  if [ -n "$RESTORE_UNDO" ]; then
+    # These volumes and files did not exist before this run (checked in cmd_restore).
+    compose "$RESTORE_UNDO" down -v >>"$LOG_FILE" 2>&1 || log "restore: the half-loaded database could not be removed"
+    for name in "$RESTORE_WORK"/keys/*.env; do rm -f "${ENV_DIR:?}/$(basename "$name")"; done
+    rm -f "${HOLD_FILE:?}"
+    log "restore: nothing was kept; the host is empty again"
+  fi
+  [ -z "$RESTORE_WORK" ] || rm -rf "${RESTORE_WORK:?}"
+  exit "$status"
+}
+
+cmd_restore() {
+  local version="$1" work names name allowed list created release mysql_id tables
+  local LC_ALL=C
+  [ "$DEPLOY_ENV" = production ] || die "restore: only allowed on the production host"
+  [[ "$version" =~ ^[0-9a-f]{40}$ ]] || die "restore: version must be a 40-character git SHA"
+  # RS-1: never over existing data, and no option to force it.
+  if [ -e "$STATE_DIR/current" ] || [ -e "$STATE_DIR/previous" ]; then die "restore: this host has had a release; nothing changed"; fi
+  if held; then die "restore: a backup is already loaded on this host; run deploy instead; nothing changed"; fi
+  list="$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")$(docker volume ls -q --filter "name=^${PROJECT}_")$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" \
+    || die "restore: Docker is not reachable; nothing changed"
+  [ -z "$list" ] || die "restore: this host already holds a database or containers; nothing changed"
+  if [ -s "$ENV_DIR/app.env" ] || [ -s "$ENV_DIR/mysql.env" ]; then die "restore: this host already has its own keys; nothing changed"; fi
+  image_exists "paxoficloud-php:$version" && image_exists "paxoficloud-nginx:$version" || die "restore: images for $version are not loaded; nothing changed"
+
+  work="$(mktemp -d "$STATE_DIR/.restore.XXXXXX")"; RESTORE_WORK="$work"
+  trap restore_cleanup EXIT
+  mkdir "$work/keys"
+  head -c "$MAX_IMAGE_STREAM_BYTES" > "$work/backup.tar"
+  # Parts are read by exact name to standard output, so no path or link in the
+  # archive is ever created on this host.
+  list="$(tar -tf "$work/backup.tar" 2>/dev/null | sort)" || die "restore: the input is not a backup; nothing changed"
+  [ "$list" = "$(printf 'database.sql.gz\nmanifest.txt\nsecrets.tar.gz')" ] || die "restore: the backup does not hold exactly its three parts; nothing changed"
+  for name in manifest.txt database.sql.gz secrets.tar.gz; do
+    tar -xOf "$work/backup.tar" "$name" > "$work/$name" || die "restore: $name cannot be read; nothing changed"
+  done
+  rm -f "$work/backup.tar"
+  [ "$(head -n 1 "$work/manifest.txt")" = 'paxoficloud-backup v1' ] || die "restore: unknown backup format; nothing changed"
+  created="$(sed -nE 's/^created=([0-9]{8}T[0-9]{6}Z)$/\1/p' "$work/manifest.txt")"
+  release="$(sed -nE 's/^release=([0-9a-f]{40})$/\1/p' "$work/manifest.txt")"
+  [ -n "$created" ] && [ -n "$release" ] || die "restore: the backup does not name its time and release; nothing changed"
+  for name in database.sql.gz secrets.tar.gz; do
+    [ "$(sed -nE "s/^([0-9a-f]{64})  $name\$/\1/p" "$work/manifest.txt")" = "$(sha256sum < "$work/$name" | cut -d' ' -f1)" ] \
+      || die "restore: $name does not match its checksum; nothing changed"
+  done
+  [[ "$(gzip -dc "$work/database.sql.gz" 2>/dev/null | tail -n 1)" == '-- Dump completed'* ]] || die "restore: the database dump is incomplete; nothing changed"
+
+  list="$(tar -tzf "$work/secrets.tar.gz" 2>/dev/null)" || die "restore: the key files cannot be read; nothing changed"
+  [ -z "$(sort <<<"$list" | uniq -d)" ] || die "restore: a key file is there twice; nothing changed"
+  while IFS= read -r name; do
+    case "$name" in
+      # Settings that the deploy delivers again, write switches (RS-6: they stay
+      # off) and unfinished temporary files: known, and left out.
+      ./|./mail-providers.env|./web.env|./backup.env|./registrar-writes.env|./dns-writes.env|./hosting-writes.env|./hosting-deletions.env) continue ;;
+    esac
+    [[ "$name" =~ ^\./\.[a-z-]{1,40}\.[A-Za-z0-9]{6}$ ]] && continue
+    names="$(restored_names "${name#./}")" || die "restore: the backup holds a file this server does not know; nothing changed"
+    tar -xOzf "$work/secrets.tar.gz" "$name" > "$work/keys/${name#./}" || die "restore: a key file cannot be read; nothing changed"
+    # An empty file is one the old server had not filled yet.
+    if grep -Evq "^($names)=[A-Za-z0-9+/=:,_-]{0,1024}\$" "$work/keys/${name#./}"; then
+      die "restore: ${name#./} holds something unexpected; nothing changed"
+    fi
+  done <<<"$list"
+  for name in $REQUIRED_KEY_FILES; do [ -s "$work/keys/$name" ] || die "restore: the backup lacks $name; nothing changed"; done
+  grep -qx "DB_USERNAME=$RUNTIME_DB_USER" "$work/keys/app.env" || die "restore: the backup is from before the runtime database user; nothing changed"
+  extract_compose "$version"
+
+  log "restore: loading backup $created of release $release for $version"
+  RESTORE_UNDO="$version"
+  printf 'backup=%s release=%s\n' "$created" "$release" > "$HOLD_FILE"
+  install -d -m 0700 "$ENV_DIR"
+  # RS-6; and no hourly backup of a half-loaded database: the deploy sends its settings again.
+  for name in registrar-writes dns-writes hosting-writes hosting-deletions backup; do rm -f "${ENV_DIR:?}/${name:?}.env"; done
+  for name in "$work"/keys/*.env; do install -m 0600 "$name" "$ENV_DIR/$(basename "$name")"; done
+  ensure_secrets "$version"
+  compose "$version" up -d --wait --wait-timeout 180 mysql redis >>"$LOG_FILE" 2>&1 || die "restore: mysql/redis did not become healthy"
+  mysql_id="$(compose "$version" ps -q mysql)" && [ -n "$mysql_id" ] || die "restore: the mysql container is not running"
+  # As the schema owner, whose password stays inside the container. --binary-mode
+  # turns off the client's own commands, so the dump can only be SQL.
+  gzip -dc "$work/database.sql.gz" | docker exec -i "$mysql_id" sh -c \
+    'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --binary-mode --default-character-set=utf8mb4 -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE"' \
+    >>"$LOG_FILE" 2>&1 || die "restore: the database did not load"
+  tables="$(docker exec "$mysql_id" sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -N -h 127.0.0.1 -u "$MYSQL_USER" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()" "$MYSQL_DATABASE"' 2>>"$LOG_FILE")" || tables=0
+  [[ "$tables" =~ ^[1-9][0-9]*$ ]] || die "restore: no tables were loaded"
+  RESTORE_UNDO=""
+  log "restore OK: backup $created loaded ($tables tables); every switch is off, and the mail and payments workers wait for restore-finish"
+}
+
+# RS-8: after the written check, the two workers that wait start again.
+cmd_restore_finish() {
+  local current hold mail_id
+  [ "$DEPLOY_ENV" = production ] || die "restore-finish: only allowed on the production host"
+  held || die "restore-finish: nothing waits; no restore is open"
+  current="$(cat "$STATE_DIR/current" 2>/dev/null || true)"
+  [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "restore-finish: no release is running; run deploy first"
+  hold="$(cat "$HOLD_FILE")"
+  rm -f "${HOLD_FILE:?}"
+  if start_version "$current" && healthy; then
+    log "restore-finish: the mail and payments workers of $current are running"
+    return 0
+  fi
+  printf '%s\n' "$hold" > "$HOLD_FILE"
+  compose "$current" stop payments-worker >>"$LOG_FILE" 2>&1 || true
+  mail_id="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=mail-worker")"
+  [ -z "$mail_id" ] || docker stop "$mail_id" >>"$LOG_FILE" 2>&1 || true
+  die "restore-finish: the workers did not come up healthy; they wait again; check the host"
+}
+
 cmd_status() {
   printf 'environment=%s\ncurrent=%s\nprevious=%s\n' "$DEPLOY_ENV" "$(cat "$STATE_DIR/current" 2>/dev/null || echo none)" "$(cat "$STATE_DIR/previous" 2>/dev/null || echo none)"
   if [ "$DEPLOY_ENV" = production ]; then
     printf 'registrar-writes=%s dns-writes=%s hosting-writes=%s hosting-deletions=%s\n' "$(switch_state registrar-writes)" "$(switch_state dns-writes)" "$(switch_state hosting-writes)" "$(switch_state hosting-deletions)"
+    if held; then printf 'restored: %s; the mail and payments workers wait for restore-finish\n' "$(head -c 200 "$HOLD_FILE")"; fi
     # The last backup's result line: object names, size and release only.
     printf 'last backup: %s\n' "$(head -c 300 "$STATE_DIR/backup-last" 2>/dev/null || echo none)"
   fi
@@ -680,6 +833,8 @@ case "${args[0]:-}:${#args[@]}" in
   rotate-keys:2) cmd_rotate_keys "${args[1]}" ;;
   backup-config:1) install -d -m 0700 "$ENV_DIR"; cmd_backup_config ;;
   backup-now:1) cmd_backup_now ;;
+  restore:2) cmd_restore "${args[1]}" ;;
+  restore-finish:1) cmd_restore_finish ;;
   status:1)  cmd_status ;;
-  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | rollback | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes|hosting-writes|hosting-deletions> <on|off> | rotate-keys <provider|payments> | backup-config | backup-now | status" >&2; exit 64 ;;
+  *)         log "refused command"; echo "usage: load | mail-secrets | web-secrets | release <sha> | rollback | staff-bootstrap | staff-reset-sign-in | switch <registrar-writes|dns-writes|hosting-writes|hosting-deletions> <on|off> | rotate-keys <provider|payments> | backup-config | backup-now | restore <sha> | restore-finish | status" >&2; exit 64 ;;
 esac
