@@ -18,7 +18,18 @@ final class ContactVaultTest extends TestCase
     private const string CHANGE = 'c1000000000000000000000000000001';
     private const string OTHER = 'c1000000000000000000000000000002';
 
+    /** The database tests set a key for the whole process, and the tests run in any order. */
+    protected function setUp(): void
+    {
+        self::noKeys();
+    }
+
     protected function tearDown(): void
+    {
+        self::noKeys();
+    }
+
+    private static function noKeys(): void
     {
         putenv('CONTACT_DATA_KEYS');
         putenv('CONTACT_DATA_ACTIVE_KEY');
