@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release this commit; status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in and email a fresh setup link (STAGING_SIGN_IN_RESET_EMAIL secret); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
+        description: "deploy = build and release this commit; rollback = go back once to the release before this one, when the database allows it (THREAT-MODEL-DEPLOY-PIPELINE.md §12); status = only print the host and mail status; staff-bootstrap = invite the first staff Security Admin (STAGING_FIRST_ADMIN_EMAIL secret, STAGING_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in and email a fresh setup link (STAGING_SIGN_IN_RESET_EMAIL secret); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
         type: choice
-        options: [deploy, status, staff-bootstrap, staff-reset-sign-in, new-provider-keys, new-payment-keys]
+        options: [deploy, rollback, status, staff-bootstrap, staff-reset-sign-in, new-provider-keys, new-payment-keys]
         default: deploy
 
 permissions:
@@ -252,15 +252,31 @@ jobs:
         if: inputs.action == 'deploy'
         run: ssh -F "$RUNNER_TEMP/ssh_config" staging release "$GITHUB_SHA"
 
+      # §12: the agent decides the version (the recorded previous release) and
+      # refuses when the older code cannot live with the database.
+      - name: Go back to the previous release
+        if: inputs.action == 'rollback'
+        shell: bash
+        run: |
+          set -uo pipefail
+          ssh -F "$RUNNER_TEMP/ssh_config" staging rollback
+          rc=$?
+          case "$rc" in
+            0) echo "::notice::Staging is back on the previous release." ;;
+            2) echo "::error::Refused, nothing changed: the older release cannot run on this database any more. Release a corrected version instead."; exit 2 ;;
+            64) echo "::error::This staging host's deploy agent predates rollback. It arrives when Infra Staging next replaces the server."; exit 64 ;;
+            *) exit "$rc" ;;
+          esac
+
       # The site is behind Access (viewers by email); CI passes with its service token.
       - name: Verify through Cloudflare
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'rollback'
         shell: bash
         run: |
           set -euo pipefail
           for i in $(seq 1 20); do
             if [ "$(curl -s --max-time 10 -H "CF-Access-Client-Id: $TUNNEL_SERVICE_TOKEN_ID" -H "CF-Access-Client-Secret: $TUNNEL_SERVICE_TOKEN_SECRET" https://cloud-staging.paxofi.com/health/ready)" = '{"status":"healthy"}' ]; then
-              echo "Staging is serving $GITHUB_SHA"; exit 0
+              echo "Staging is serving"; exit 0
             fi
             sleep 6
           done
@@ -269,7 +285,7 @@ jobs:
 
       # The staff console host answers /health too (same nginx); CI passes its Access gate with the service token.
       - name: Verify the staff admin host through Cloudflare
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'rollback'
         shell: bash
         run: |
           set -euo pipefail
@@ -292,7 +308,7 @@ jobs:
       # alert. The step name is checked by deploy-production.yml (promotion),
       # so keep it unchanged.
       - name: OWASP ZAP baseline against staging
-        if: inputs.action == 'deploy'
+        if: inputs.action == 'deploy' || inputs.action == 'rollback'
         shell: bash
         run: |
           set -euo pipefail

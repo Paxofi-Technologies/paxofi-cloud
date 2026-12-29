@@ -279,6 +279,7 @@ use PaxofiCloud\Cli\MailPurgeCommand;
 use PaxofiCloud\Cli\MailStatusCommand;
 use PaxofiCloud\Cli\MailWorkCommand;
 use PaxofiCloud\Cli\MigrateCommand;
+use PaxofiCloud\Cli\MigrateRollbackCheckCommand;
 use PaxofiCloud\Cli\MigrateStatusCommand;
 use PaxofiCloud\Infrastructure\Audit\MysqlAuditChain;
 use PaxofiCloud\Infrastructure\Container\Resolve;
@@ -338,6 +339,7 @@ final readonly class CliProvider implements Provider
             $registry = new CommandRegistry();
             $registry->register(new MigrateCommand($migrator, $loader, $directory, $console));
             $registry->register(new MigrateStatusCommand($migrator, $loader, $directory, $console));
+            $registry->register(new MigrateRollbackCheckCommand($migrator, $loader, $directory, $console));
             $registry->register(new DbGrantsCommand(new RuntimeGrants(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)), $console));
             $registry->register(new CredentialsSetCommand($credentials, $console, $clock));
             $registry->register(new CredentialsListCommand($credentials, $console, $clock));
