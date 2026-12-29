@@ -251,9 +251,10 @@
 
 /* ---------- Staff console home ---------- */
 /* The welcome banner. The dark layer on the left keeps the words readable over the picture. */
-.pc-hero { display: grid; align-content: end; justify-items: start; gap: var(--pc-space-2); min-height: clamp(19rem, 24vw, 22.5rem); padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); background: linear-gradient(90deg, rgba(11, 31, 58, 0.92) 0%, rgba(11, 31, 58, 0.72) 40%, rgba(11, 31, 58, 0) 68%), url('../site/images/lagos-evening.svg') right bottom / cover no-repeat, var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); }
+.pc-hero { display: grid; align-content: end; justify-items: start; gap: var(--pc-space-2); min-height: clamp(19rem, 24vw, 22.5rem); padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); background: linear-gradient(90deg, rgba(11, 31, 58, 0.92) 0%, rgba(11, 31, 58, 0.72) 40%, rgba(11, 31, 58, 0) 68%), url('../site/images/staff-crew.svg') right bottom / cover no-repeat, var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); }
 .pc-hero h1 { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 3rem); line-height: var(--pc-font-lineHeight-tight); letter-spacing: -0.02em; color: inherit; overflow-wrap: anywhere; }
-.pc-hero p { max-width: 34rem; overflow-wrap: anywhere; }
+.pc-hero > * { max-width: 52%; }
+.pc-hero p { overflow-wrap: anywhere; }
 .pc-hero p:empty { display: none; }
 .pc-hero__day { font-weight: var(--pc-font-weight-semibold); }
 .pc-hero section { margin-top: var(--pc-space-2); }
@@ -268,8 +269,8 @@
 .pc-tile__icon { grid-row: span 2; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--pc-radius-md); background: var(--pc-color-blue-50); color: var(--pc-color-blue-700); }
 .pc-tile__label { font-weight: var(--pc-font-weight-semibold); }
 .pc-tile__about { font-size: var(--pc-font-size-sm); color: var(--pc-semantic-text-secondary); }
-/* On a phone the words sit under the picture's skyline, on a solid enough ground. */
-@media (max-width: 560px) { .pc-hero { min-height: 22rem; padding: var(--pc-space-5); background: linear-gradient(0deg, rgb(11, 31, 58) 52%, rgba(11, 31, 58, 0) 75%), url('../site/images/lagos-evening.svg') 88% top / auto 15rem no-repeat, var(--pc-semantic-surface-inverse); } }
+/* On a phone the picture is on top and the words are below it. */
+@media (max-width: 560px) { .pc-hero { min-height: 0; padding: 12.5rem var(--pc-space-5) var(--pc-space-5); background: linear-gradient(180deg, rgba(11, 31, 58, 0) 10rem, rgb(11, 31, 58) 12rem), url('../site/images/staff-crew.svg') right top / auto 12rem no-repeat, var(--pc-semantic-surface-inverse); } .pc-hero > * { max-width: none; } }
 
 /* The invoice to pay next: the one thing on the page that asks for action. */
 .pc-card.pc-card--due { border-top: 4px solid var(--pc-semantic-nav-marker); }
