@@ -136,9 +136,11 @@ final class DnsZoneCleanupIntegrationTest extends IntegrationTestCase
         $this->store->recordDepartures($this->now);
 
         // Every one of our domains is searched, the servers' domain included.
+        $move = $pdo->prepare("UPDATE dns_records SET content = ? WHERE id = 'a1000000000000000000000000000001'");
         foreach (PaxofiHosts::SUFFIXES as $suffix) {
-            $pdo->prepare("UPDATE dns_records SET content = ? WHERE id = 'a1000000000000000000000000000001'")->execute(['old-site.' . $suffix]);
-            self::assertCount(1, $this->store->recordsNamingUs(100), $suffix);
+            $host = 'old-site.' . $suffix;
+            $move->execute([$host]);
+            self::assertCount(1, $this->store->recordsNamingUs(100), $host);
         }
         $pdo->exec("UPDATE dns_records SET content = 'old-site.paxoficloud.com' WHERE id = 'a1000000000000000000000000000001'");
 
