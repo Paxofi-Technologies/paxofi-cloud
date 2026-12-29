@@ -24,15 +24,25 @@ it('shows the staff member their alerts, opens only pages they may open, and kee
   render(<AdminApp path="/" fetchImpl={fetchImpl as unknown as typeof fetch} credentials={null} />);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }));
+  expect(screen.getByText('You have 2 new alerts.')).toBeInTheDocument();
   expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByText('Notifications')).toBeNull();
   // Orders needs customer.view: the alert is marked as read, but the page stays.
   await userEvent.click(screen.getByRole('button', { name: /needs a person/ }));
   expect(window.location.pathname).toBe('/');
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+  expect(screen.getByText('You have 1 new alert.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'See all' }));
   expect(window.location.pathname).toBe('/notifications');
   expect(screen.getByText(/^Alerts for your role from the last 90 days/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /set up their sign-in/ }));
   expect(window.location.pathname).toBe('/staff');
   expect(posts).toEqual([row(2, '', '').id, row(1, '', '').id]);
+});
+
+it('says on the overview when the alerts could not be read, instead of "none"', async () => {
+  const fetchImpl = vi.fn((path: string) => Promise.resolve(path === '/admin-api/v1/auth/session' ? json(200, { staff: STAFF, csrf_token: 'c'.repeat(43) }) : json(503, { code: 'x' })));
+  render(<AdminApp path="/" fetchImpl={fetchImpl as unknown as typeof fetch} credentials={null} />);
+
+  expect(await screen.findByText('Your alerts could not be checked. Try again in a moment.')).toBeInTheDocument();
+  expect(screen.queryByText('You have no new alerts.')).toBeNull();
 });
