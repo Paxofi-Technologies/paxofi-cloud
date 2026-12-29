@@ -176,15 +176,23 @@ final class ProviderConnectionCatalogueTest extends TestCase
 
     public function testGatewaySecretsAreAlwaysJsonAndOnlySecretKeysAreAccepted(): void
     {
-        $key = 'sk_test_' . str_repeat('0a1b2c3d', 5);
-        self::assertSame(['secret_key' => $key], json_decode(ProviderConnection::Paystack->secretFrom(['secret_key' => $key]), true));
-        foreach (['pk_test_' . str_repeat('0a1b2c3d', 5), 'FLWSECK_TEST-' . str_repeat('0a1b2c3d', 4) . '-X', $key . "\n"] as $bad) {
+        $key = 'rk_test_' . str_repeat('0a1b2c3d', 5);
+        $signing = 'whsec_' . str_repeat('0a1b2c3d', 5);
+        $both = ['secret_key' => $key, 'webhook_signing_secret' => $signing];
+        self::assertSame($both, json_decode(ProviderConnection::Paystack->secretFrom($both), true));
+        foreach (['sk_test_' . str_repeat('0a1b2c3d', 5), 'sk_live_' . str_repeat('0a1b2c3d', 5), 'pk_test_' . str_repeat('0a1b2c3d', 5), 'FLWSECK_TEST-' . str_repeat('0a1b2c3d', 4) . '-X', $key . "\n"] as $bad) {
             try {
-                ProviderConnection::Paystack->secretFrom(['secret_key' => $bad]);
+                ProviderConnection::Paystack->secretFrom(['secret_key' => $bad, 'webhook_signing_secret' => $signing]);
                 self::fail('accepted ' . substr($bad, 0, 8));
             } catch (InvalidConnectionFields $e) {
                 self::assertSame('secret_key', $e->getMessage());
             }
+        }
+        try {
+            ProviderConnection::Paystack->secretFrom(['secret_key' => $key, 'webhook_signing_secret' => $key]);
+            self::fail('accepted a key as the signing secret');
+        } catch (InvalidConnectionFields $e) {
+            self::assertSame('webhook_signing_secret', $e->getMessage());
         }
         try {
             ProviderConnection::Flutterwave->secretFrom(['secret_key' => 'FLWSECK_TEST-' . str_repeat('0a1b2c3d', 4) . '-X', 'webhook_secret_hash' => 'too-short']);

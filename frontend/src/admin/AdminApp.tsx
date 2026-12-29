@@ -1888,7 +1888,7 @@ function CredentialForm({
     }
     if (result.kind === 'invalid') {
       if (result.errors.secret_key === 'wrong_key_mode') {
-        setProblem('That key is for the wrong mode. Staging takes TEST secret keys only; production takes LIVE secret keys only.');
+        setProblem('That key is for the wrong mode. Staging takes TEST keys only; production takes LIVE keys only.');
         return;
       }
       const field = Object.keys(result.errors)[0] ?? '';

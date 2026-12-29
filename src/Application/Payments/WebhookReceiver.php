@@ -51,7 +51,7 @@ final readonly class WebhookReceiver
         } catch (WebhookRejected $e) {
             $this->rejected($gateway, $e->reason, $client);
 
-            return in_array($e->reason, ['signature_missing', 'signature_invalid'], true) ? 401 : 400;
+            return in_array($e->reason, ['signature_missing', 'signature_invalid', 'signature_expired'], true) ? 401 : 400;
         } catch (GatewayUnavailable $e) {
             $this->logger->error('payments.webhook_unavailable', ['gateway' => $gateway->value, 'reason' => $e->reason]);
 

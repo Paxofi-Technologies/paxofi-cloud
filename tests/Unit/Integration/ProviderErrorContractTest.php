@@ -220,12 +220,12 @@ final class ProviderErrorContractTest extends TestCase
     {
         $body = str_repeat('0a1b2c3d', $gateway === Gateway::Paystack ? 5 : 4);
         $credentials = new StaticCredentialSource([$gateway->value . '-staging' => json_encode(match ($gateway) {
-            Gateway::Paystack => ['secret_key' => 'sk_test_' . $body],
+            Gateway::Paystack => ['secret_key' => 'rk_test_' . $body, 'webhook_signing_secret' => 'whsec_' . $body],
             Gateway::Flutterwave => ['secret_key' => 'FLWSECK_TEST-' . $body . '-X', 'webhook_secret_hash' => str_repeat('hash', 8)],
         }, JSON_THROW_ON_ERROR)]);
 
         return match ($gateway) {
-            Gateway::Paystack => new PaystackClient($transport, $credentials, 'paystack-staging', GatewayMode::Test),
+            Gateway::Paystack => new PaystackClient($transport, $credentials, 'paystack-staging', GatewayMode::Test, new FixedClock(new \DateTimeImmutable('2026-12-29T12:00:00Z'))),
             Gateway::Flutterwave => new FlutterwaveClient($transport, $credentials, 'flutterwave-staging', GatewayMode::Test),
         };
     }

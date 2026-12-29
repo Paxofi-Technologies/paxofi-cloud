@@ -66,7 +66,7 @@ is replaced. Hosting server tokens have the same reminders.
 | Secret | Opens | Cancel at |
 |---|---|---|
 | DomainNameAPI, Namecheap, Dynadot, Spaceship and go54 keys | Domains and the reseller balance | The registrar's API settings. DomainNameAPI: My Account → Reseller Settings → Integration Information |
-| Paystack secret key | Payments and refunds | Paystack → Settings → API Keys & Webhooks |
+| Paystack restricted key and webhook signing secret | Payments, refunds and checking webhooks | Paystack → API configuration |
 | Flutterwave secret key and webhook hash | Payments and refunds | Flutterwave → Settings → API keys, and Webhooks |
 | Hetzner and Vultr keys | Servers | The provider's API page |
 | PowerDNS key | See `DNS_API_KEY` | See `DNS_API_KEY` |
@@ -157,7 +157,7 @@ without a fixed address is replaced.
 | `powerdns` | One key; it has no smaller form | Our private network; the API has no public address | Only from inside: changes the records of every domain on our DNS servers |
 | `whm` | A reseller user, never `root`, without `kill-acct` | Our address (`whitelist_ip`) | Only from our own server: creates, changes and suspends accounts; cannot delete |
 | `whmdel` | Only `kill-acct` and reading accounts and backups | Our address (`whitelist_ip`) | Only from our own server: deletes hosting accounts |
-| `paystack` | The full secret key today. Paystack also offers restricted keys, which our code does not take yet | Our address, in the dashboard's IP list (up to 10 IPv4 addresses) | Without the limit: refunds, and payouts from the Paystack balance. Keep the approval code for transfers on |
+| `paystack` | A restricted key: Transactions and Disputes & Refunds, both Write. The full secret key is refused | Our address, in the dashboard's IP list (up to 10 IPv4 addresses) | Without the limit: refunds to whoever paid, and answers to bank disputes. No payouts. Keep the approval code for transfers on |
 | `flutterwave` | No documented smaller key | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Refunds, and payouts from the Flutterwave balance |
 
 Keep every reseller and gateway balance as small as the business allows: it is

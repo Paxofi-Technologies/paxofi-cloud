@@ -31,6 +31,8 @@ enum ProviderConnection: string
     public const int SECRET_MAX_BYTES = 2048;
     /** ADR-003 rule 6: the PowerDNS API key we set on the hidden primary (printable characters, no spaces). */
     public const string POWERDNS_KEY_FORMAT = '/^[\x21-\x7E]{32,256}$/D';
+    /** Paystack's webhook signing secret (RK-1). */
+    public const string PAYSTACK_SIGNING_FORMAT = '/^whsec_[A-Za-z0-9+\/=_-]{16,200}$/D';
     /** GO-2: the go54 reseller account email (sent as the `username` header, so no control characters or spaces). */
     public const string GO54_USERNAME_FORMAT = '/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/D';
     public const string GO54_KEY_FORMAT = '/^[\x21-\x7E]{8,256}$/D';
@@ -113,7 +115,9 @@ enum ProviderConnection: string
             ],
             // THREAT-MODEL-PAYMENTS.md PY-2, PY-4: secret keys only (never public keys); the key's test/live mode is checked at intake.
             self::Paystack => [
-                new ConnectionField('secret_key', 'Secret key', true, 160, '/^sk_(test|live)_[A-Za-z0-9]{16,128}$/D', 'Paystack dashboard: Settings → API Keys & Webhooks. Staging takes the TEST secret key (sk_test_…); production takes the live one.'),
+                // RK-1 to RK-3: a restricted key, never the full secret key, and the secret that signs webhooks.
+                new ConnectionField('secret_key', 'Restricted key', true, 208, '/^rk_(test|live)_[A-Za-z0-9_-]{16,200}$/D', 'Paystack dashboard: API configuration → Restricted API keys → Create restricted key. Give it Write on Transactions and Write on Disputes & Refunds, nothing else. Staging takes a TEST key (rk_test_…); production takes a live one. The full secret key (sk_…) is refused.'),
+                new ConnectionField('webhook_signing_secret', 'Webhook signing secret', true, 206, self::PAYSTACK_SIGNING_FORMAT, 'Paystack dashboard: API configuration → Webhook signing secret (whsec_…). Test and live have separate secrets; use the one for the same mode as the key.'),
             ],
             self::Flutterwave => [
                 new ConnectionField('secret_key', 'Secret key', true, 160, '/^FLWSECK(_TEST)?-[A-Za-z0-9]{16,128}-X$/D', 'Flutterwave dashboard: Settings → API Keys. Staging takes the TEST secret key (FLWSECK_TEST-…); production takes the live one.'),

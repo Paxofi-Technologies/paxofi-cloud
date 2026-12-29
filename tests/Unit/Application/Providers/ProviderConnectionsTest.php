@@ -25,6 +25,9 @@ use PHPUnit\Framework\TestCase;
 /** THREAT-MODEL-PROVIDER-CONNECTIONS.md PC-1…PC-4, PC-T1, PC-T3…PC-T7; THREAT-MODEL-PAYMENTS.md PY-2…PY-4. */
 final class ProviderConnectionsTest extends TestCase
 {
+    /** Assembled from parts, so no key-shaped literal sits in the repository. */
+    private const string SIGNING = 'whsec_' . '0a1b2c3d' . '0a1b2c3d' . '0a1b2c3d' . '0a1b2c3d';
+
     private const string PASSWORD = 'reseller-pass-Zq7!';
 
     private StaffPasskeyFixtures $f;
@@ -200,9 +203,9 @@ final class ProviderConnectionsTest extends TestCase
 
     public function testGatewayKeysAreSealedToThePaymentsKeyNotTheProviderKey(): void
     {
-        $key = 'sk_test_' . str_repeat('0a1b2c3d', 5);
+        $key = 'rk_test_' . str_repeat('0a1b2c3d', 5);
         $this->f->clock->advance('+31 seconds');
-        $this->connections->submit($this->staffId, 'paystack', ['secret_key' => $key], $this->f->totpCode($this->staffId), AuditFixtures::client());
+        $this->connections->submit($this->staffId, 'paystack', ['secret_key' => $key, 'webhook_signing_secret' => self::SIGNING], $this->f->totpCode($this->staffId), AuditFixtures::client());
 
         $row = $this->intake->rows['paystack-staging'] ?? null;
         self::assertNotNull($row);
@@ -217,7 +220,7 @@ final class ProviderConnectionsTest extends TestCase
         self::assertIsArray($payload);
         self::assertSame('paystack-staging', $payload['credential_id']);
         self::assertIsString($payload['secret']);
-        self::assertSame(['secret_key' => $key], json_decode($payload['secret'], true), 'gateway secrets are always the JSON object GatewayCredential reads');
+        self::assertSame(['secret_key' => $key, 'webhook_signing_secret' => self::SIGNING], json_decode($payload['secret'], true), 'gateway secrets are always the JSON object GatewayCredential reads');
         self::assertStringNotContainsString($key, serialize($this->f->audit->events));
     }
 
@@ -225,9 +228,9 @@ final class ProviderConnectionsTest extends TestCase
     {
         // PY-4: staging takes test keys only; production takes live keys only.
         $this->f->clock->advance('+31 seconds');
-        $this->expectRefused(ProviderConnectionRefused::WRONG_KEY_MODE, fn () => $this->connections->submit($this->staffId, 'paystack', ['secret_key' => 'sk_live_' . str_repeat('0a1b2c3d', 5)], $this->f->totpCode($this->staffId), AuditFixtures::client()));
+        $this->expectRefused(ProviderConnectionRefused::WRONG_KEY_MODE, fn () => $this->connections->submit($this->staffId, 'paystack', ['secret_key' => 'rk_live_' . str_repeat('0a1b2c3d', 5), 'webhook_signing_secret' => self::SIGNING], $this->f->totpCode($this->staffId), AuditFixtures::client()));
         $this->f->clock->advance('+31 seconds');
-        $this->expectRefused(ProviderConnectionRefused::INVALID_FIELDS, fn () => $this->connections->submit($this->staffId, 'paystack', ['secret_key' => 'pk_test_' . str_repeat('0a1b2c3d', 5)], $this->f->totpCode($this->staffId), AuditFixtures::client()));
+        $this->expectRefused(ProviderConnectionRefused::INVALID_FIELDS, fn () => $this->connections->submit($this->staffId, 'paystack', ['secret_key' => 'pk_test_' . str_repeat('0a1b2c3d', 5), 'webhook_signing_secret' => self::SIGNING], $this->f->totpCode($this->staffId), AuditFixtures::client()));
 
         $production = $this->service(SealedBox::forSealing($this->keys['public']), environment: 'prod');
         $this->f->clock->advance('+31 seconds');
@@ -243,7 +246,7 @@ final class ProviderConnectionsTest extends TestCase
         $service = $this->service(SealedBox::forSealing($this->keys['public']), withPayments: false);
         $this->f->clock->advance('+31 seconds');
 
-        $this->expectRefused(ProviderConnectionRefused::UNAVAILABLE, fn () => $service->submit($this->staffId, 'paystack', ['secret_key' => 'sk_test_' . str_repeat('0a1b2c3d', 5)], $this->f->totpCode($this->staffId), AuditFixtures::client()));
+        $this->expectRefused(ProviderConnectionRefused::UNAVAILABLE, fn () => $service->submit($this->staffId, 'paystack', ['secret_key' => 'rk_test_' . str_repeat('0a1b2c3d', 5), 'webhook_signing_secret' => self::SIGNING], $this->f->totpCode($this->staffId), AuditFixtures::client()));
         self::assertSame([], $this->intake->rows, 'never falls back to the provider intake key');
     }
 

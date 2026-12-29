@@ -45,7 +45,7 @@ final readonly class ConfiguredPaymentGateways implements PaymentGateways
         $transport = $this->transport !== null ? ($this->transport)($gateway) : self::http($gateway, $this->calls);
 
         return match ($gateway) {
-            Gateway::Paystack => new PaystackClient($transport, $this->credentials, ProviderConnection::Paystack->credentialId($this->environment), $this->mode),
+            Gateway::Paystack => new PaystackClient($transport, $this->credentials, ProviderConnection::Paystack->credentialId($this->environment), $this->mode, new SystemClock()),
             Gateway::Flutterwave => new FlutterwaveClient($transport, $this->credentials, ProviderConnection::Flutterwave->credentialId($this->environment), $this->mode),
         };
     }
