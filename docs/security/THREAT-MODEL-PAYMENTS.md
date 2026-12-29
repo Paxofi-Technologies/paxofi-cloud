@@ -669,3 +669,34 @@ Flutterwave is unchanged: we found no documented smaller key.
 | RK-A1 | **Done 29 Dec 2026.** Send captures of the Paystack pages "Restricted API keys and webhook signing secrets", "API keys" and "Webhooks", **with no key visible** |
 | RK-A2 | Make the test key and signing secret, and enter them in API providers on staging |
 | RK-A3 | Before launch, the same in live mode, with our production address on the IP list |
+
+### 20.6 A separate lock for the webhook secrets (second half of RK-4, **proposed 29 Dec 2026, not approved, not built**)
+
+Today `payments-web`, the only payments process that receives requests from the
+internet, holds the payments key ring. It can therefore open the whole stored
+entry of either gateway. It has no outside network, so a stolen key would first
+have to be carried out in an answer. For Paystack that key can make refunds;
+**for Flutterwave it is the full secret key.** So this part covers both gateways.
+
+| ID | Decision |
+|---|---|
+| WK-1 | **Its own ring and table.** A new key ring, `PAYMENTS_WEBHOOK_KEYS` in `payments-webhook-keys.env`, and a new table, `payment_webhook_secrets`. The table holds only what checks a webhook: Paystack's signing secret and Flutterwave's secret hash |
+| WK-2 | **`payments-web` loses the payments key ring** and gets only the new one. `payments-worker` holds both. No other process gets either |
+| WK-3 | **The worker writes the copy.** It stores the entry as today, then the webhook secret under the new ring. The admin page and the intake do not change |
+| WK-4 | **The copy can always be made again.** At start, and once a minute, the worker compares each copy with the stored entry and rewrites one that is missing, different or not readable. A crash between the two writes, a new ring or an older backup then repairs itself |
+| WK-5 | **Changing the ring** is part of the existing `new-payment-keys` action: a new ring replaces the old one, the worker rewrites the copies, and `payments-web` starts last |
+| WK-6 | **Restore.** The new file goes into backups and may be restored, but it is not required: a backup without it gets a new ring, and WK-4 fills the table |
+| WK-7 | **No copy, no answer.** Without a readable copy `payments-web` answers 503, as today without a key, and the gateway sends again. It never falls back to the full entry |
+| WK-8 | **The old Paystack test key gets no copy**, because it is itself the webhook key. From this release its webhooks on staging get 503, until the restricted key and signing secret are entered. Payments there are still confirmed by the scheduled checks. Production never had such a key |
+
+| ID | STRIDE | Threat | L | I | Control | Test (planned) |
+|---|---|---|---|---|---|---|
+| WK-T1 | E | Someone who takes over `payments-web` opens a gateway key | 1 | 3 | WK-1, WK-2 | The new ring cannot open the stored entry; the release smoke test finds no `PAYMENTS_CREDENTIAL_` value in `payments-web` |
+| WK-T2 | S | The same person fakes a webhook | 1 | 1 | Accepted: it only brings a check forward (PY-8) | Existing PY-8 tests |
+| WK-T3 | T | The copy is of an older secret, so genuine webhooks are refused | 2 | 1 | WK-4; scheduled checks still confirm payments | A changed, a missing and an unreadable copy are each rewritten |
+| WK-T4 | D | A ring change or restore leaves webhooks unreadable | 2 | 1 | WK-4 to WK-7 | Deploy agent and restore tests, with and without the new file |
+
+**Rollout.** One database table and one new key file, made by the next deploy.
+Going back a release works: the older `payments-web` still finds the payments
+key ring on the host. **CEO action:** approve or change WK-1 to WK-8. No new
+keys and no new cost.
