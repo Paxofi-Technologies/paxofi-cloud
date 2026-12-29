@@ -22,7 +22,7 @@ final class MigrationsIntegrationTest extends IntegrationTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        self::resetDatabase();
+        self::emptyDatabase();
 
         $container = AppFactory::create(self::basePath())->container();
         $this->repository = Resolve::get($container, Repository::class);
