@@ -55,10 +55,10 @@ final class HttpIntegrationTest extends IntegrationTestCase
 
     public function testPaymentsWebServesOnlyTheTwoWebhookPaths(): void
     {
-        $saved = [getenv('APP_ROLE'), getenv('PAYMENTS_CREDENTIAL_KEYS'), getenv('PAYMENTS_CREDENTIAL_ACTIVE_KEY')];
+        $saved = [getenv('APP_ROLE'), getenv('PAYMENTS_WEBHOOK_KEYS'), getenv('PAYMENTS_WEBHOOK_ACTIVE_KEY')];
         putenv('APP_ROLE=payments-web');
-        putenv('PAYMENTS_CREDENTIAL_KEYS=' . KeyRing::generateEntry('itest'));
-        putenv('PAYMENTS_CREDENTIAL_ACTIVE_KEY=itest');
+        putenv('PAYMENTS_WEBHOOK_KEYS=' . KeyRing::generateEntry('itest'));
+        putenv('PAYMENTS_WEBHOOK_ACTIVE_KEY=itest');
         try {
             // PY-7: unsigned → 401 before anything is read; every other path is 404, including the health and customer API.
             self::assertSame(401, $this->get('/webhooks/paystack', ['REQUEST_METHOD' => 'POST'])->status());
@@ -68,7 +68,7 @@ final class HttpIntegrationTest extends IntegrationTestCase
                 self::assertSame(404, $this->get($path)->status(), $path);
             }
         } finally {
-            foreach (['APP_ROLE', 'PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY'] as $i => $name) {
+            foreach (['APP_ROLE', 'PAYMENTS_WEBHOOK_KEYS', 'PAYMENTS_WEBHOOK_ACTIVE_KEY'] as $i => $name) {
                 putenv($saved[$i] === false ? $name : $name . '=' . $saved[$i]);
             }
         }

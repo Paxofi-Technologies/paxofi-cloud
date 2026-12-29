@@ -67,6 +67,7 @@ has() { local input; input="$(cat)"; grep -q "$@" <<<"$input"; }
   printf 'PAYMENTS_INTAKE_PUBLIC_KEY=%s\n' "${payments% *}" > "$env_dir/payments-intake-public.env"
   printf 'PAYMENTS_INTAKE_SECRET_KEY=%s\n' "${payments#* }" > "$env_dir/payments-intake-secret.env"
   printf 'PAYMENTS_CREDENTIAL_KEYS=k1:%s\nPAYMENTS_CREDENTIAL_ACTIVE_KEY=k1\n' "$(openssl rand -base64 32)" > "$env_dir/payments-credential-keys.env"
+  printf 'PAYMENTS_WEBHOOK_KEYS=k1:%s\nPAYMENTS_WEBHOOK_ACTIVE_KEY=k1\n' "$(openssl rand -base64 32)" > "$env_dir/payments-webhook-keys.env"
 )
 
 echo "== start"
@@ -186,7 +187,7 @@ echo "== payments worker"
 # PY-3: it boots with the payments intake secret key and key ring, and drains an empty payments lane.
 "${compose[@]}" run --rm -T payments-worker php bin/paxoficloud payments:work --once | has 'Handled 0 gateway credential submission(s).' || fail "payments worker does not start"
 grep -q '^PAYMENTS_INTAKE_PUBLIC_KEY=.' <<<"$web_env" || fail "web tier lacks the payments intake public key"
-grep -qE '^(PAYMENTS_INTAKE_SECRET_KEY|PAYMENTS_CREDENTIAL_[A-Z_]+)=' <<<"$web_env" && fail "payments intake secret key or key ring present in the php container"
+grep -qE '^(PAYMENTS_INTAKE_SECRET_KEY|PAYMENTS_CREDENTIAL_[A-Z_]+|PAYMENTS_WEBHOOK_[A-Z_]+)=' <<<"$web_env" && fail "payments intake secret key or key ring present in the php container"
 # Captured first: under pipefail an early `grep -q` exit could hide a match.
 mail_env="$("${compose[@]}" run --rm -T mail-worker env)"
 grep -qE '^PAYMENTS_' <<<"$mail_env" && fail "payments keys present in the mail worker"
@@ -197,8 +198,10 @@ echo "== payments web"
 # PY-7: exactly two webhook paths, POST only, answered by payments-web; the signature is checked before anything else.
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$base/webhooks/paystack")" = 401 || fail "unsigned Paystack webhook not refused"
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$base/webhooks/flutterwave")" = 401 || fail "unsigned Flutterwave webhook not refused"
-# Signed, but no gateway key is stored in this throwaway database: 503, so the gateway retries (key ring and DB are wired).
-test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-paystack-signature: 00' --data '{}' "$base/webhooks/paystack")" = 503 || fail "payments-web cannot load gateway keys"
+# Signed, but no webhook secret is stored in this throwaway database: 503, so the gateway retries (key ring and DB are wired).
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Paystack-Signature: t=1,v1=k:00' --data '{}' "$base/webhooks/paystack")" = 503 || fail "payments-web does not answer 503 without a webhook secret"
+# RK-6: the old header is no signature at all.
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-paystack-signature: 00' --data '{}' "$base/webhooks/paystack")" = 401 || fail "the old Paystack header is accepted"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/webhooks/paystack")" = 403 || fail "webhook path accepts GET"
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$base/webhooks/stripe")" = 404 || fail "an unknown webhook path is routed"
 test "$(head -c 70000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-binary @- "$base/webhooks/paystack")" = 413 || fail "webhook body limit not enforced"
@@ -210,8 +213,8 @@ test "$(head -c 70000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' --data-
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$base/webhooks/email/sendgrid")" = 404 || fail "an unknown email webhook path is routed"
 payments_web_env="$("${compose[@]}" exec -T payments-web env)"
 grep -q '^APP_ROLE=payments-web$' <<<"$payments_web_env" || fail "payments-web role not set"
-grep -q '^PAYMENTS_CREDENTIAL_KEYS=.' <<<"$payments_web_env" || fail "payments-web lacks the payments key ring"
-grep -qE '^(PAYMENTS_INTAKE_|CREDENTIAL_INTAKE_|PROVIDER_CREDENTIAL_|TURNSTILE_|MFA_|EMAIL_OUTBOX_|SMTP_|POSTMARK_)' <<<"$payments_web_env" && fail "payments-web holds secrets it does not need"
+grep -q '^PAYMENTS_WEBHOOK_KEYS=.' <<<"$payments_web_env" || fail "payments-web lacks the webhook key ring"
+grep -qE '^(PAYMENTS_CREDENTIAL_|PAYMENTS_INTAKE_|CREDENTIAL_INTAKE_|PROVIDER_CREDENTIAL_|TURNSTILE_|MFA_|EMAIL_OUTBOX_|SMTP_|POSTMARK_)' <<<"$payments_web_env" && fail "payments-web holds secrets it does not need"
 grep -q '^APP_ROLE=' <<<"$web_env" && fail "the web tier runs with a role"
 
 echo "== hardening"
@@ -240,7 +243,7 @@ for service in php nginx mysql redis provider-worker payments-worker payments-we
   while IFS='=' read -r _ value; do
     [ -n "$value" ] || continue
     grep -qF -- "$value" <<<"$config" && fail "a secret value appears in the $service container definition"
-  done < <(grep -hE "^(DB|MYSQL|REDIS)_PASSWORD=|^EMAIL_OUTBOX_SECRET_KEY=|^POSTMARK_SERVER_TOKEN=|^SMTP_PASSWORD_B64=|^TURNSTILE_SECRET_KEY=|^MFA_(SECRET_KEYS|RECOVERY_KEY)=|^CONTACT_DATA_KEYS=|^CREDENTIAL_INTAKE_SECRET_KEY=|^PROVIDER_CREDENTIAL_KEYS=|^PAYMENTS_INTAKE_SECRET_KEY=|^PAYMENTS_CREDENTIAL_KEYS=" "$env_dir"/*.env)
+  done < <(grep -hE "^(DB|MYSQL|REDIS)_PASSWORD=|^EMAIL_OUTBOX_SECRET_KEY=|^POSTMARK_SERVER_TOKEN=|^SMTP_PASSWORD_B64=|^TURNSTILE_SECRET_KEY=|^MFA_(SECRET_KEYS|RECOVERY_KEY)=|^CONTACT_DATA_KEYS=|^CREDENTIAL_INTAKE_SECRET_KEY=|^PROVIDER_CREDENTIAL_KEYS=|^PAYMENTS_INTAKE_SECRET_KEY=|^PAYMENTS_CREDENTIAL_KEYS=|^PAYMENTS_WEBHOOK_KEYS=" "$env_dir"/*.env)
 done
 # Code inside the image is not writable by the PHP user.
 "${compose[@]}" exec -T php sh -c 'test ! -w /app/src && test ! -w /app/vendor' || fail "application code is writable"

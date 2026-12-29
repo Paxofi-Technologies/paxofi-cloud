@@ -14,4 +14,6 @@ enum CredentialTable: string
 {
     case Providers = 'provider_credentials';
     case PaymentGateways = 'payment_gateway_credentials';
+    /** Only the value that checks each gateway's webhooks, under a third ring (WK-1). */
+    case WebhookSecrets = 'payment_webhook_secrets';
 }

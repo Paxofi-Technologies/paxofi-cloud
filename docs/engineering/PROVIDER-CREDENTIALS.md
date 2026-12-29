@@ -49,7 +49,9 @@ Flutterwave's **secret** key (never the public keys). It works like the other pa
 - The web tier seals the key to a **different** public key, the payments intake key. Only the `payments-worker`
   container can open it; the provider worker cannot.
 - The payments worker stores it in `payment_gateway_credentials`, encrypted under the **payments key ring**
-  (`PAYMENTS_CREDENTIAL_KEYS` / `PAYMENTS_CREDENTIAL_ACTIVE_KEY`), which no other container holds.
+  (`PAYMENTS_CREDENTIAL_KEYS` / `PAYMENTS_CREDENTIAL_ACTIVE_KEY`), which no other container holds. It also stores the value that checks webhooks
+  in `payment_webhook_secrets`, under a third ring (`PAYMENTS_WEBHOOK_KEYS`). `payments-web` holds only that ring, so it
+  can check a webhook but never open a gateway key.
 - The key's mode is checked when it is entered: staging accepts only **test** keys (`rk_test_…`,
   `FLWSECK_TEST-…`); production accepts only **live** keys. A key of the wrong mode is refused with
   "That key is for the wrong mode" and nothing is stored. The adapters check the mode again before every call.
@@ -181,6 +183,10 @@ By hand, for example on a development machine:
 
 For gateway keys the variables are `PAYMENTS_CREDENTIAL_KEYS` and
 `PAYMENTS_CREDENTIAL_ACTIVE_KEY`, and the command is `payments:reencrypt`.
+
+The webhook ring needs no such steps: replace `PAYMENTS_WEBHOOK_KEYS` and
+`PAYMENTS_WEBHOOK_ACTIVE_KEY`, restart the payments worker, which writes the copies
+again, and then `payments-web`. `new-payment-keys` does this too.
 
 ## Rotating a provider token
 

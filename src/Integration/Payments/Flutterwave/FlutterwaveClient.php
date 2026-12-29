@@ -12,10 +12,7 @@ use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
-use PaxofiCloud\Application\Payments\WebhookHint;
-use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\DecimalAmount;
 use PaxofiCloud\Domain\Money\Money;
@@ -132,37 +129,6 @@ final readonly class FlutterwaveClient implements PaymentGateway
         );
     }
 
-    public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null
-    {
-        if (strlen($rawBody) > GatewayResponses::MAX_BODY_BYTES) {
-            throw new WebhookRejected('too_large');
-        }
-        $hash = $headers['verif-hash'] ?? null;
-        if (!is_string($hash) || $hash === '') {
-            throw new WebhookRejected('signature_missing');
-        }
-        if (!hash_equals($this->credential()->webhookHash(), $hash)) {
-            throw new WebhookRejected('signature_invalid');
-        }
-        try {
-            $document = GatewayResponses::document($rawBody);
-        } catch (GatewayUnavailable) {
-            throw new WebhookRejected('malformed');
-        }
-        $event = $document['event'] ?? null;
-        $data = $document['data'] ?? null;
-        $refund = self::refundHint($event, $data, $document);
-        if ($refund !== null) {
-            return $refund;
-        }
-        if ($event !== 'charge.completed' || !is_array($data) || !is_string($data['tx_ref'] ?? null)) {
-            return null;
-        }
-        $reference = PaymentReference::tryFrom($data['tx_ref']);
-
-        return $reference === null ? null : new WebhookHint(Gateway::Flutterwave, $reference, $event);
-    }
-
     public function refund(RefundPayout $payout): GatewayRefund
     {
         $response = $this->send(ProviderRequest::post('/transactions/' . $payout->gatewayTransactionId . '/refund', [
@@ -238,28 +204,6 @@ final readonly class FlutterwaveClient implements PaymentGateway
             self::amount($data['amount_refunded'] ?? $data['AmountRefunded'] ?? null, $currency),
             is_string($note) && strlen($note) <= 200 ? $note : null,
         );
-    }
-
-    /**
-     * PY-30: a refund event names the original transaction by its numeric
-     * ID. Only a reason to check sooner, so both payload shapes are read.
-     *
-     * @param array<array-key, mixed> $document
-     */
-    private static function refundHint(mixed $event, mixed $data, array $document): ?RefundHint
-    {
-        if (is_string($event) && preg_match('/^refund\.[a-z_]+$/D', $event) === 1 && is_array($data)) {
-            $transactionId = GatewayResponses::transactionId($data['tx_id'] ?? $data['TransactionId'] ?? null);
-
-            return $transactionId === null ? null : new RefundHint(Gateway::Flutterwave, $event, null, $transactionId);
-        }
-        if ($event === null && isset($document['AmountRefunded'])) {
-            $transactionId = GatewayResponses::transactionId($document['TransactionId'] ?? null);
-
-            return $transactionId === null ? null : new RefundHint(Gateway::Flutterwave, 'refund.completed', null, $transactionId);
-        }
-
-        return null;
     }
 
     private function send(ProviderRequest $request): ProviderResponse

@@ -40,6 +40,7 @@ use PaxofiCloud\Application\Pricing\FxRateUpdater;
 use PaxofiCloud\Domain\Pricing\FxRatePolicy;
 use PaxofiCloud\Infrastructure\Pricing\MysqlFxRateStore;
 use PaxofiCloud\Integration\Fx\ExchangeRateApiSource;
+use PaxofiCloud\Integration\Payments\SignedGatewayWebhooks;
 use PaxofiCloud\Integration\Provider\Http\ProviderHttpClient;
 use PaxofiCloud\Application\Catalogue\PublicCatalogue;
 use PaxofiCloud\Application\Contracts\CatalogueStore;
@@ -102,8 +103,6 @@ use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
 use PaxofiCloud\Application\Payments\WebhookReceiver;
-use PaxofiCloud\Domain\Payments\GatewayMode;
-use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
 use PaxofiCloud\Infrastructure\Payments\MysqlGatewayEventStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlWebhookStatusStore;
 use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
@@ -585,21 +584,20 @@ final class CommerceProvider implements Provider
                 ),
             ), Resolve::get($c, Sessions::class));
         });
-        // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, the one web process with the payments key ring.
+        // Gateway webhooks (payments PY-3, PY-7): built only in payments-web, which holds the webhook ring and no gateway key (WK-2).
         $container->singleton(WebhookController::class, static function (Container $c): WebhookController {
-            $ring = KeyRing::fromNamedProcessEnvironment('PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY', '(payments-web and payments worker only)')
-                ?? throw new \InvalidArgumentException('PAYMENTS_CREDENTIAL_KEYS and PAYMENTS_CREDENTIAL_ACTIVE_KEY must be set.');
+            $ring = KeyRing::fromNamedProcessEnvironment('PAYMENTS_WEBHOOK_KEYS', 'PAYMENTS_WEBHOOK_ACTIVE_KEY', '(payments-web and payments worker only)')
+                ?? throw new \InvalidArgumentException('PAYMENTS_WEBHOOK_KEYS and PAYMENTS_WEBHOOK_ACTIVE_KEY must be set.');
             $env = Resolve::get($c, Configuration::class)->get('app.env');
             $env = is_string($env) ? $env : '';
             $connection = Resolve::get($c, Connection::class);
             $repository = Resolve::get($c, Repository::class);
 
             return new WebhookController(new WebhookReceiver(
-                new ConfiguredPaymentGateways(
-                    new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::PaymentGateways),
+                new SignedGatewayWebhooks(
+                    new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::WebhookSecrets),
                     ProviderConnection::environmentFor($env),
-                    GatewayMode::forEnvironment($env),
-                    calls: new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
+                    new SystemClock(),
                 ),
                 new MysqlGatewayEventStore($connection, Resolve::get($c, TransactionManager::class), $repository),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),

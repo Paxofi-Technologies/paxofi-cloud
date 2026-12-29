@@ -11,15 +11,13 @@ use PaxofiCloud\Application\Payments\GatewayRefund;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
-use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 
 /**
- * Gateways whose initialise(), verify() and webhookHint() answer from a script: a result to
+ * Gateways whose initialise() and verify() answer from a script: a result to
  * return, or a Throwable to throw. Every call is recorded so tests can check
  * what was sent.
  */
@@ -33,8 +31,6 @@ final class ScriptedPaymentGateways implements PaymentGateways
     public array $verified = [];
     /** @var \Closure(PaymentReference): (GatewayVerification|\Throwable)|null */
     public ?\Closure $verifyAnswer = null;
-    /** @var \Closure(string, array<string, string>): (WebhookHint|RefundHint|\Throwable|null)|null */
-    public ?\Closure $webhookAnswer = null;
     /** @var list<RefundPayout> payouts passed to refund() */
     public array $refunds = [];
     /** @var \Closure(RefundPayout): (GatewayRefund|\Throwable)|null */
@@ -77,16 +73,6 @@ final class ScriptedPaymentGateways implements PaymentGateways
                 $answer = $this->script->verifyAnswer !== null
                     ? ($this->script->verifyAnswer)($reference)
                     : new GatewayVerification($reference, PaymentOutcome::Pending);
-                if ($answer instanceof \Throwable) {
-                    throw $answer;
-                }
-
-                return $answer;
-            }
-
-            public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null
-            {
-                $answer = $this->script->webhookAnswer !== null ? ($this->script->webhookAnswer)($rawBody, $headers) : null;
                 if ($answer instanceof \Throwable) {
                     throw $answer;
                 }

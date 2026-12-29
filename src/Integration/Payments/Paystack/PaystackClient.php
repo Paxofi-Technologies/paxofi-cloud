@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Payments\Paystack;
 
-use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayRefund;
@@ -13,10 +12,7 @@ use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
-use PaxofiCloud\Application\Payments\WebhookHint;
-use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -38,8 +34,8 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * Paystack answers HTTP 200 for a failed charge, so only `data.status` decides
  * the outcome; amounts are integer subunits (kobo/cents). The live/test
  * `data.domain` in a verify answer must match this environment's mode, a
- * second check after the key-prefix guard. Webhooks carry `Paystack-Signature`
- * (RK-5), checked by PaystackSignature with the webhook signing secret.
+ * second check after the key-prefix guard. Webhooks are read elsewhere
+ * (SignedGatewayWebhooks), by a process without this key.
  *
  * Refunds (PY-27, PY-28): `POST /refund` names the transaction by its ID,
  * amounts in subunits, our refund ID in `merchant_note`. Paystack refunds
@@ -50,8 +46,6 @@ final readonly class PaystackClient implements PaymentGateway
 {
     public const string BASE_URL = 'https://api.paystack.co';
     public const array CHECKOUT_HOSTS = ['checkout.paystack.com'];
-    /** PY-30: refund events; each only brings a check of the payment's refunds forward. */
-    public const array REFUND_EVENTS = ['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'];
 
     /** Paystack's fixed answer (403) when a restricted key lacks the permission a call needs. */
     private const string NOT_PERMITTED = 'restricted key is not permitted';
@@ -61,7 +55,6 @@ final readonly class PaystackClient implements PaymentGateway
         private ProviderCredentialSource $credentials,
         private string $credentialId,
         private GatewayMode $mode,
-        private Clock $clock,
     ) {
     }
 
@@ -144,36 +137,6 @@ final readonly class PaystackClient implements PaymentGateway
             GatewayResponses::timestamp($data['paid_at'] ?? null),
             $currency !== null && $fee !== null ? new Money($fee, $currency) : null,
         );
-    }
-
-    public function webhookHint(string $rawBody, array $headers): WebhookHint|RefundHint|null
-    {
-        if (strlen($rawBody) > GatewayResponses::MAX_BODY_BYTES) {
-            throw new WebhookRejected('too_large');
-        }
-        $this->checkSignature($rawBody, $headers);
-        try {
-            $document = GatewayResponses::document($rawBody);
-        } catch (GatewayUnavailable) {
-            throw new WebhookRejected('malformed');
-        }
-        $event = $document['event'] ?? null;
-        $data = $document['data'] ?? null;
-        if (!is_array($data)) {
-            return null;
-        }
-        if (in_array($event, self::REFUND_EVENTS, true)) {
-            // PY-30: the refund names the original payment by our reference.
-            $reference = is_string($data['transaction_reference'] ?? null) ? PaymentReference::tryFrom($data['transaction_reference']) : null;
-
-            return $reference === null ? null : new RefundHint(Gateway::Paystack, $event, $reference, null);
-        }
-        if ($event !== 'charge.success' || !is_string($data['reference'] ?? null)) {
-            return null;
-        }
-        $reference = PaymentReference::tryFrom($data['reference']);
-
-        return $reference === null ? null : new WebhookHint(Gateway::Paystack, $reference, $event);
     }
 
     public function refund(RefundPayout $payout): GatewayRefund
@@ -279,36 +242,6 @@ final readonly class PaystackClient implements PaymentGateway
             $currency !== null && $amount !== null ? new Money($amount, $currency) : null,
             is_string($note) && strlen($note) <= 200 ? $note : null,
         );
-    }
-
-    /**
-     * RK-6: once a signing secret is stored only the new header counts, so a sender cannot pick the check without a time limit.
-     *
-     * @param array<string, string> $headers
-     */
-    private function checkSignature(string $rawBody, #[\SensitiveParameter] array $headers): void
-    {
-        $new = $headers['paystack-signature'] ?? '';
-        $old = $headers['x-paystack-signature'] ?? '';
-        if ($new === '' && $old === '') {
-            throw new WebhookRejected('signature_missing');
-        }
-        $credential = $this->credential();
-        $secret = $credential->signingSecret();
-        if ($secret !== null) {
-            if ($new === '') {
-                throw new WebhookRejected('signature_missing');
-            }
-            PaystackSignature::check($rawBody, $new, $secret, $this->clock->now()->getTimestamp());
-
-            return;
-        }
-        if ($old === '') {
-            throw new WebhookRejected('signature_missing');
-        }
-        if (!hash_equals(hash_hmac('sha512', $rawBody, $credential->oldSigningKey()), strtolower($old))) {
-            throw new WebhookRejected('signature_invalid');
-        }
     }
 
     private function send(ProviderRequest $request): ProviderResponse

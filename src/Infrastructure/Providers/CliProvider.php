@@ -195,6 +195,7 @@ use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
+use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Cli\ProvidersWorkCommand;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
@@ -1172,7 +1173,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c)));
+            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c), static fn (): WebhookSecretCopies => self::webhookSecrets($c)));
             $registry->register(new StaffBootstrapCommand(
                 static fn (): StaffInvitations => Resolve::get($c, StaffInvitations::class),
                 $console,
@@ -1223,6 +1224,28 @@ final readonly class CliProvider implements Provider
         $whois = new WhoisClient();
 
         return new WhoisAvailability($whois, new WhoisServerDirectory($whois, $redis, $limiter), $limiter, CommerceProvider::privateExtensions($redis));
+    }
+
+    /** The webhook secrets' own copies (WK-3): needs both rings, so only the payments worker builds it. */
+    private static function webhookSecrets(Container $c): WebhookSecretCopies
+    {
+        $payments = KeyRing::fromNamedProcessEnvironment('PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY', '(payments worker only)')
+            ?? throw new \InvalidArgumentException('PAYMENTS_CREDENTIAL_KEYS and PAYMENTS_CREDENTIAL_ACTIVE_KEY must be set.');
+        $webhooks = KeyRing::fromNamedProcessEnvironment('PAYMENTS_WEBHOOK_KEYS', 'PAYMENTS_WEBHOOK_ACTIVE_KEY', '(payments-web and payments worker only)')
+            ?? throw new \InvalidArgumentException('PAYMENTS_WEBHOOK_KEYS and PAYMENTS_WEBHOOK_ACTIVE_KEY must be set.');
+        $env = Resolve::get($c, Configuration::class)->get('app.env');
+        $env = is_string($env) ? $env : '';
+        $connection = Resolve::get($c, Connection::class);
+        $repository = Resolve::get($c, Repository::class);
+
+        return new WebhookSecretCopies(
+            ProviderConnection::environmentFor($env),
+            GatewayMode::forEnvironment($env),
+            new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($payments), CredentialTable::PaymentGateways),
+            new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($webhooks), CredentialTable::WebhookSecrets),
+            new SystemClock(),
+            Resolve::get($c, Logger::class),
+        );
     }
 
     /**

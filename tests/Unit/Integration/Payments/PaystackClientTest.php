@@ -7,15 +7,12 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
-use PaxofiCloud\Application\Payments\WebhookHint;
-use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
 use PaxofiCloud\Tests\Support\FakeProviderTransport;
-use PaxofiCloud\Tests\Support\FixedClock;
 use PaxofiCloud\Tests\Support\StaticCredentialSource;
 use PHPUnit\Framework\TestCase;
 
@@ -34,7 +31,6 @@ final class PaystackClientTest extends TestCase
     private const string BODY = '0a1b2c3d' . '0a1b2c3d' . '0a1b2c3d' . '0a1b2c3d' . '0a1b2c3d';
 
     private const string SIGNING = 'whsec_' . self::BODY;
-    private const string NOW = '2026-12-29T12:00:00Z';
 
     private FakeProviderTransport $transport;
 
@@ -47,26 +43,7 @@ final class PaystackClientTest extends TestCase
     {
         $credentials = new StaticCredentialSource(['paystack-staging' => $stored ?? json_encode(['secret_key' => $key, 'webhook_signing_secret' => self::SIGNING], JSON_THROW_ON_ERROR)]);
 
-        return new PaystackClient($this->transport, $credentials, 'paystack-staging', $mode, new FixedClock(new \DateTimeImmutable(self::NOW)));
-    }
-
-    /** The staging credential of before the restricted key (RK-7). */
-    private function oldClient(): PaystackClient
-    {
-        return $this->client(stored: json_encode(['secret_key' => self::OLD_TEST_KEY], JSON_THROW_ON_ERROR));
-    }
-
-    private static function sign(string $body, int $offset = 0, string $secret = self::SIGNING): string
-    {
-        $time = (new \DateTimeImmutable(self::NOW))->getTimestamp() + $offset;
-
-        return hash_hmac('sha512', $time . '.' . $body, $secret);
-    }
-
-    /** @return array<string, string> */
-    private static function signed(string $body, int $offset = 0): array
-    {
-        return ['paystack-signature' => 't=' . ((new \DateTimeImmutable(self::NOW))->getTimestamp() + $offset) . ',v1=whk_1a2b:' . self::sign($body, $offset)];
+        return new PaystackClient($this->transport, $credentials, 'paystack-staging', $mode);
     }
 
     private static function request(int $minor = 1_773_750, Currency $currency = Currency::NGN): CheckoutRequest
@@ -146,7 +123,7 @@ final class PaystackClientTest extends TestCase
                 self::assertStringNotContainsString(self::BODY, $e->getMessage());
             }
         }
-        $missing = new PaystackClient($this->transport, new StaticCredentialSource([]), 'paystack-staging', GatewayMode::Test, new FixedClock(new \DateTimeImmutable(self::NOW)));
+        $missing = new PaystackClient($this->transport, new StaticCredentialSource([]), 'paystack-staging', GatewayMode::Test);
         $this->expectExceptionObject(new GatewayUnavailable('credential_missing'));
         $missing->verify(PaymentReference::fromString(self::REF));
     }
@@ -231,106 +208,6 @@ final class PaystackClientTest extends TestCase
                 self::assertTrue($e->needsNewCredential());
                 self::assertFalse($e->isRetryable());
             }
-        }
-    }
-
-    public function testANewWebhookSignatureCoversTheTimeAndTheRawBody(): void
-    {
-        $body = '{"event":"charge.success","data":{"id":4099260516,"reference":"' . self::REF . '","status":"success","amount":1773750}}';
-        $time = (new \DateTimeImmutable(self::NOW))->getTimestamp();
-        $other = 'v1=whk_old:' . hash_hmac('sha512', $time . '.' . $body, 'whsec_' . strrev(self::BODY));
-        foreach ([
-            self::signed($body),
-            self::signed($body, -300),
-            self::signed($body, 300),
-            ['paystack-signature' => "t={$time},{$other},v1=whk_new:" . self::sign($body)],
-            ['paystack-signature' => "v2=later, v1=whk_new:" . self::sign($body) . ", t={$time}"],
-        ] as $headers) {
-            $hint = $this->client()->webhookHint($body, $headers);
-            self::assertInstanceOf(WebhookHint::class, $hint);
-            self::assertSame(self::REF, $hint->reference->value);
-        }
-        self::assertSame([], $this->transport->sent, 'a webhook never calls the gateway by itself');
-    }
-
-    public function testForgedAlteredOrLateNewWebhooksAreRejected(): void
-    {
-        $body = '{"event":"charge.success","data":{"reference":"' . self::REF . '"}}';
-        $time = (new \DateTimeImmutable(self::NOW))->getTimestamp();
-        $good = 'v1=whk_1:' . self::sign($body);
-        $cases = [
-            'no header' => [$body, [], 'signature_missing'],
-            'only the old header, RK-6' => [$body, ['x-paystack-signature' => hash_hmac('sha512', $body, self::TEST_KEY)], 'signature_missing'],
-            'the old header keyed with the signing secret' => [$body, ['x-paystack-signature' => hash_hmac('sha512', $body, self::SIGNING)], 'signature_missing'],
-            'another secret' => [$body, ['paystack-signature' => "t={$time},v1=whk_1:" . self::sign($body, 0, self::TEST_KEY)], 'signature_invalid'],
-            'body only' => [$body, ['paystack-signature' => "t={$time},v1=whk_1:" . hash_hmac('sha512', $body, self::SIGNING)], 'signature_invalid'],
-            'altered body' => [$body . ' ', self::signed($body), 'signature_invalid'],
-            'altered time' => [$body, ['paystack-signature' => 't=' . ($time + 1) . ',' . $good], 'signature_invalid'],
-            'two times' => [$body, ['paystack-signature' => "t={$time},t={$time},{$good}"], 'signature_invalid'],
-            'no time' => [$body, ['paystack-signature' => $good], 'signature_invalid'],
-            'a time that is not a number' => [$body, ['paystack-signature' => "t={$time}x,{$good}"], 'signature_invalid'],
-            'no signature' => [$body, ['paystack-signature' => "t={$time}"], 'signature_invalid'],
-            'no key id' => [$body, ['paystack-signature' => "t={$time},v1=" . self::sign($body)], 'signature_invalid'],
-            'six signatures' => [$body, ['paystack-signature' => "t={$time}" . str_repeat(',' . $good, 6)], 'signature_invalid'],
-            'a huge header' => [$body, ['paystack-signature' => "t={$time},{$good}," . str_repeat('x', 2_048)], 'signature_invalid'],
-            'too old' => [$body, self::signed($body, -301), 'signature_expired'],
-            'too new' => [$body, self::signed($body, 301), 'signature_expired'],
-        ];
-        foreach ($cases as $name => [$raw, $headers, $reason]) {
-            try {
-                $this->client()->webhookHint($raw, $headers);
-                self::fail('accepted: ' . $name);
-            } catch (WebhookRejected $e) {
-                self::assertSame($reason, $e->reason, $name);
-            }
-        }
-    }
-
-    public function testTheOldTestKeyStillSignsWebhooksUntilItIsReplaced(): void
-    {
-        $body = '{"event":"charge.success","data":{"id":4099260516,"reference":"' . self::REF . '","status":"success","amount":1773750}}';
-        $signature = hash_hmac('sha512', $body, self::OLD_TEST_KEY);
-
-        $hint = $this->oldClient()->webhookHint($body, ['x-paystack-signature' => $signature]);
-
-        self::assertInstanceOf(WebhookHint::class, $hint);
-        self::assertSame(self::REF, $hint->reference->value);
-        self::assertSame('charge.success', $hint->event);
-        $upper = $this->oldClient()->webhookHint($body, ['x-paystack-signature' => strtoupper($signature)]);
-        self::assertInstanceOf(WebhookHint::class, $upper);
-        self::assertSame(self::REF, $upper->reference->value);
-        self::assertSame([], $this->transport->sent, 'a webhook never calls the gateway by itself');
-    }
-
-    public function testForgedOrTamperedOldWebhooksAreRejected(): void
-    {
-        $body = '{"event":"charge.success","data":{"reference":"' . self::REF . '"}}';
-        $cases = [
-            [$body, [], 'signature_missing'],
-            [$body, ['x-paystack-signature' => hash_hmac('sha512', $body, 'sk_test_attacker_guess_000000000000')], 'signature_invalid'],
-            [$body, ['x-paystack-signature' => hash_hmac('sha256', $body, self::OLD_TEST_KEY)], 'signature_invalid'],
-            [str_replace('charge', 'charge ', $body), ['x-paystack-signature' => hash_hmac('sha512', $body, self::OLD_TEST_KEY)], 'signature_invalid'],
-            [$body, self::signed($body), 'signature_missing'],
-            [str_repeat(' ', 262_145), ['x-paystack-signature' => 'x'], 'too_large'],
-        ];
-        foreach ($cases as [$raw, $headers, $reason]) {
-            try {
-                $this->oldClient()->webhookHint($raw, $headers);
-                self::fail('accepted ' . $reason);
-            } catch (WebhookRejected $e) {
-                self::assertSame($reason, $e->reason);
-            }
-        }
-    }
-
-    public function testGenuineEventsWeDoNotActOnGiveNoHint(): void
-    {
-        foreach ([
-            '{"event":"transfer.success","data":{"reference":"' . self::REF . '"}}',
-            '{"event":"charge.success","data":{"reference":"someone-elses-ref"}}',
-            '{"event":"charge.success","data":{}}',
-        ] as $body) {
-            self::assertNull($this->oldClient()->webhookHint($body, ['x-paystack-signature' => hash_hmac('sha512', $body, self::OLD_TEST_KEY)]), $body);
         }
     }
 }
