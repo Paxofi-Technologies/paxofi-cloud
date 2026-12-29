@@ -14,7 +14,9 @@ use PaxofiCloud\Application\Identity\Session\Sessions;
 use PaxofiCloud\Http\Controllers\DomainTransferOutController;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Tests\Support\CountingPasswordHasher;
+use PaxofiCloud\Tests\Support\FixedSwitchReader;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainLocks;
 use PaxofiCloud\Tests\Support\InMemoryIdentityStore;
@@ -36,6 +38,7 @@ final class DomainTransferOutControllerTest extends TestCase
     private InMemoryDomainLocks $store;
     private InMemoryAuditLog $audit;
     private Sessions $sessions;
+    private FixedSwitchReader $switches;
     private DomainTransferOutController $controller;
 
     protected function setUp(): void
@@ -50,7 +53,9 @@ final class DomainTransferOutControllerTest extends TestCase
             'id' => self::ME, 'email' => 'ada@example.ng', 'lookup' => (new EmailAddress('ada@example.ng'))->hash(), 'full_name' => 'Ada Okafor',
             'phone' => '+2348012345678', 'password_hash' => $hasher->hash(self::PASSWORD), 'status' => 'active', 'terms' => '2026-10-01', 'verified_at' => null, 'account_id' => self::ACCOUNT,
         ];
-        $stepUp = new MfaSettings(new InMemoryMfaStore(), $identities, $hasher, new ScriptedRateLimiter(), $clock, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts());
+        // Most tests here sign in without two-step; PV-394 lets staff allow that.
+        $this->switches = new FixedSwitchReader(OperatingSwitch::PasswordOnlyDomainChanges);
+        $stepUp = new MfaSettings(new InMemoryMfaStore(), $identities, $hasher, new ScriptedRateLimiter(), $clock, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts(), $this->switches);
         $this->sessions = new Sessions(new InMemorySessionStore(), $clock);
         $this->controller = new DomainTransferOutController(
             new DomainTransferOut($this->store, $clock, AuditFixtures::trail($this->audit), DomainTransferOut::availableIn('staging')),
@@ -88,6 +93,20 @@ final class DomainTransferOutControllerTest extends TestCase
 
         self::assertSame(202, $this->post('lock', $session, ['domain_id' => self::DOMAIN, 'locked' => true])->status());
         self::assertSame(400, $this->post('lock', $session, ['domain_id' => self::DOMAIN, 'locked' => true, 'password' => self::PASSWORD])->status());
+    }
+
+    /** PV-393, PV-T170: without two-step verification, unlock and code are refused unless staff allow password-only changes; lock is not. */
+    public function testUnlockAndCodeNeedTwoStepUnlessStaffAllowPasswordOnly(): void
+    {
+        $this->switches->on = [];
+        $session = $this->signIn();
+        foreach (['lock' => ['locked' => false], 'transfer-code' => []] as $action => $extra) {
+            $response = $this->post($action, $session, ['domain_id' => self::DOMAIN, 'password' => self::PASSWORD, ...$extra]);
+            self::assertSame(403, $response->status(), $action);
+            self::assertStringContainsString('two_step_required', $response->body());
+        }
+        self::assertSame([], $this->store->requests, 'nothing is queued');
+        self::assertSame(202, $this->post('lock', $session, ['domain_id' => self::DOMAIN, 'locked' => true])->status());
     }
 
     public function testACodeRequestIsAcceptedButNoCodeIsEverReturned(): void

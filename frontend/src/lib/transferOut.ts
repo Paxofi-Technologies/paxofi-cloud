@@ -88,4 +88,5 @@ export const TRANSFER_OUT_ERRORS: Readonly<Record<string, string>> = {
   mfa_unavailable: 'We cannot check your verification code right now. Please try again later.',
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. For safety, unlocking and transfer codes are paused until then.',
   recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. For safety, unlocking and transfer codes are paused until then.',
+  two_step_required: 'To keep your domain safe, turn on two-step verification under Security before you unlock a domain or get its transfer code.',
 };

@@ -178,6 +178,7 @@ export const CONTACT_ERRORS: Readonly<Record<string, string>> = {
   contact_consent_required: 'Please agree to sharing the contact details. If you do not see the tick box, reload the page.',
   recent_email_change: 'The account owner’s sign-in email changed in the last 48 hours. To keep your domain safe, you can change this after that.',
   recent_sign_in_recovery: 'Support turned off two-step verification for the account owner in the last 48 hours. To keep your domain safe, you can change this after that.',
+  two_step_required: 'To keep your domain safe, turn on two-step verification under Security before you change the owner contact.',
   contact_support: 'Contact support to change the owner contact of this domain.',
   recently_linked: 'This domain was added to your account in the last 7 days. To keep it safe, the owner contact can be changed after that.',
   contacts_change_unavailable: 'Contact support to change the owner contact of this domain.',

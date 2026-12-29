@@ -33,12 +33,14 @@ enum OperatingSwitch: string
     case DomainMatching = 'domain_matching';
     // THREAT-MODEL-PAYMENTS.md TF-12.
     case TopUp = 'top_up';
+    // THREAT-MODEL-PROVISIONING.md PV-393: off means two-step verification is required.
+    case PasswordOnlyDomainChanges = 'password_only_domain_changes';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -57,6 +59,7 @@ enum OperatingSwitch: string
             self::HostingDeletions => 'Hosting deletions',
             self::DomainMatching => 'Automatic linking of existing domains',
             self::TopUp => 'Top up',
+            self::PasswordOnlyDomainChanges => 'Domain changes without two-step verification',
         };
     }
 
@@ -74,6 +77,7 @@ enum OperatingSwitch: string
             self::HostingDeletions => 'Deleting the accounts of ended hosting that staff approved on Hosting accounts, with their files, mailboxes and databases. Off stops it at once; approved accounts wait. "Hosting changes" must be on too.',
             self::DomainMatching => 'A domain already in our registrar accounts goes to the customer whose confirmed email is the owner email at the registrar. Off: such domains wait for staff on the Existing domains page. Add the emails that belong to Paxofi or are shared there first; it cannot be turned on without them.',
             self::TopUp => 'Customers can add money to their account credit with Paystack or Flutterwave. Off stops new top-ups; a payment already started is still added, and customers can still spend their credit.',
+            self::PasswordOnlyDomainChanges => 'Off (recommended): customers must turn on two-step verification before they can change name servers, unlock a domain, get its transfer code or change its owner contact. On: their password alone is enough, so a stolen password could move a domain. Customers with two-step on always give their code.',
         };
     }
 
@@ -87,7 +91,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,

@@ -15,7 +15,9 @@ use PaxofiCloud\Application\Email\EmailAddress;
 use PaxofiCloud\Http\Controllers\DomainsController;
 use PaxofiCloud\Http\SessionCookie;
 use PaxofiCloud\Tests\Support\AuditFixtures;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Tests\Support\CountingPasswordHasher;
+use PaxofiCloud\Tests\Support\FixedSwitchReader;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainNameServerStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
@@ -38,6 +40,7 @@ final class DomainsControllerNameServersTest extends TestCase
     private InMemoryDomainPrivacyStore $domains;
     private InMemoryAuditLog $audit;
     private Sessions $sessions;
+    private FixedSwitchReader $switches;
     private DomainsController $controller;
 
     protected function setUp(): void
@@ -52,7 +55,9 @@ final class DomainsControllerNameServersTest extends TestCase
             'id' => self::ME, 'email' => 'ada@example.ng', 'lookup' => (new EmailAddress('ada@example.ng'))->hash(), 'full_name' => 'Ada Okafor',
             'phone' => '+2348012345678', 'password_hash' => $hasher->hash(self::PASSWORD), 'status' => 'active', 'terms' => '2026-10-01', 'verified_at' => null, 'account_id' => self::ACCOUNT,
         ];
-        $stepUp = new MfaSettings(new InMemoryMfaStore(), $identities, $hasher, new ScriptedRateLimiter(), $clock, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts());
+        // Most tests here sign in without two-step; PV-394 lets staff allow that.
+        $this->switches = new FixedSwitchReader(OperatingSwitch::PasswordOnlyDomainChanges);
+        $stepUp = new MfaSettings(new InMemoryMfaStore(), $identities, $hasher, new ScriptedRateLimiter(), $clock, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts(), $this->switches);
         $this->sessions = new Sessions(new InMemorySessionStore(), $clock);
         $trail = AuditFixtures::trail($this->audit);
         $this->controller = new DomainsController(
@@ -107,6 +112,16 @@ final class DomainsControllerNameServersTest extends TestCase
         // The password is never written to the change or the audit log.
         self::assertStringNotContainsString(self::PASSWORD, (string) json_encode($this->domains->nameServerChanges));
         self::assertStringNotContainsString(self::PASSWORD, (string) json_encode(array_map(static fn ($e): array => $e->details, $this->audit->events)));
+    }
+
+    /** PV-393, PV-T170: without two-step verification, the right password alone is refused unless staff allow it. */
+    public function testTwoStepIsRequiredUnlessStaffAllowPasswordOnly(): void
+    {
+        $this->switches->on = [];
+        $response = $this->post($this->signIn(), $this->body());
+        self::assertSame(403, $response->status());
+        self::assertStringContainsString('two_step_required', $response->body());
+        self::assertSame([], $this->domains->nameServerChanges, 'nothing is queued');
     }
 
     public function testRefusalsMapToStatuses(): void

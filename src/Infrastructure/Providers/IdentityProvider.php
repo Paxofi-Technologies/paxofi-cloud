@@ -484,6 +484,8 @@ final class IdentityProvider implements Provider
             self::mfaCrypto($c),
             Resolve::get($c, AuditTrail::class),
             Resolve::get($c, SignInAlerts::class),
+            // PV-393: the switch that may allow password-only domain changes.
+            Resolve::get($c, SwitchReader::class),
         ));
 
         $container->singleton(CompleteMfaSignIn::class, static fn (Container $c): CompleteMfaSignIn => new CompleteMfaSignIn(

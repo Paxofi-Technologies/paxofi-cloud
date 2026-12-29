@@ -14,6 +14,8 @@ use PaxofiCloud\Application\Contracts\MfaStore;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\SignInStore;
 use PaxofiCloud\Application\Identity\SignIn\SignInAlerts;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 
 /**
  * Turning TOTP on and off for the signed-in customer (SRS IAM-007, IAM-013,
@@ -35,6 +37,7 @@ final readonly class MfaSettings
         private ?MfaCrypto $crypto,
         private AuditTrail $audit,
         private SignInAlerts $alerts,
+        private ?SwitchReader $switches = null,
     ) {
     }
 
@@ -159,17 +162,43 @@ final readonly class MfaSettings
     }
 
     /**
+     * The step-up for the domain controls that can move a domain or its
+     * traffic: name servers, unlock, transfer code and owner contact
+     * (THREAT-MODEL-PROVISIONING.md PV-393). Two-step verification must be on,
+     * unless staff turned on the switch "Domain changes without two-step
+     * verification" (two people, OS-7). No reader, or a switch that cannot be
+     * read, keeps two-step required (OS-5: unreadable is off).
+     *
+     * @param array<array-key, mixed> $data `{password, code}` or `{password, recovery_code}`
+     * @throws InvalidMfaInput|MfaThrottled|MfaUnavailable|MfaNotEnabled
+     */
+    public function domainStepUp(string $identityId, #[\SensitiveParameter] array $data, ClientContext $client, string $action): void
+    {
+        $passwordOnly = $this->switches?->isOn(OperatingSwitch::PasswordOnlyDomainChanges) ?? false;
+        $this->stepUp($identityId, $data, $client, $action, requireTwoStep: !$passwordOnly);
+    }
+
+    /**
      * Re-authentication before signing other devices out (§6.21, T-22): the
      * password, plus a current code or an unused recovery code while two-step
      * verification is on, so a stolen session alone cannot sign the owner out.
      * Wrong passwords share the per-identity limit with the two-step settings.
      *
+     * With $requireTwoStep, an identity without two-step verification is
+     * refused before its password is checked (THREAT-MODEL-PROVISIONING.md
+     * PV-393): the domain controls that can move a domain or its traffic
+     * need a second factor, so a stolen password alone cannot do it.
+     *
      * @param array<array-key, mixed> $data `{password}`, `{password, code}` or `{password, recovery_code}`
-     * @throws InvalidMfaInput|MfaThrottled|MfaUnavailable
+     * @throws InvalidMfaInput|MfaThrottled|MfaUnavailable|MfaNotEnabled
      */
-    public function stepUp(string $identityId, #[\SensitiveParameter] array $data, ClientContext $client, string $action): void
+    public function stepUp(string $identityId, #[\SensitiveParameter] array $data, ClientContext $client, string $action, bool $requireTwoStep = false): void
     {
         $enabled = $this->isEnabled($identityId);
+        if ($requireTwoStep && !$enabled) {
+            $this->refused($client, $identityId, $action, 'two_step_required');
+            throw new MfaNotEnabled();
+        }
         $second = array_key_exists('recovery_code', $data) ? 'recovery_code' : 'code';
         $fields = self::fields($data, $enabled ? ['password', $second] : ['password']);
         $this->assertPassword($identityId, $fields['password'], $client, $action);
