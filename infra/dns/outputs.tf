@@ -10,6 +10,11 @@ output "name_servers" {
   }
 }
 
+output "production_connected" {
+  description = "Whether the production server is on the private network and can change DNS."
+  value       = length(hcloud_server_network.production) > 0
+}
+
 output "api_ca_certificate" {
   description = "Public certificate of the PowerDNS API's CA, for the provider worker (POWERDNS_API_CA_FILE)."
   value       = tls_self_signed_cert.ca.cert_pem

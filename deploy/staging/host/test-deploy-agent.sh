@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercises the host deploy agent (paxoficloud-deploy) against real Docker:
 # refused commands, input validation, first release, a broken release that
-# must roll back, and a second good release with pruning.
+# must roll back, a second good release with pruning, and going back to the
+# previous release on request.
 #   BASE_TAG=<tag of locally built paxoficloud-php/nginx images> deploy/staging/host/test-deploy-agent.sh
 set -euo pipefail
 
@@ -33,10 +34,10 @@ trap cleanup EXIT
 
 # The agent prunes every tag except the current and previous release, so each
 # test version is derived from A just before it is used.
-for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$BASE_TAG" "$repo:$A"; done
+for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$BASE_TAG" "$repo:$A"; docker tag "$repo:$BASE_TAG" "agent-test/$repo:base"; done
 
 echo "== refused commands"
-for bad in "" "rm -rf /" "release" "release ../../etc/passwd" "release $A extra" "status now" "staff-bootstrap now" "staff-reset-sign-in now"; do
+for bad in "" "rm -rf /" "release" "release ../../etc/passwd" "release $A extra" "status now" "rollback" "rollback $A" "staff-bootstrap now" "staff-reset-sign-in now"; do
   if run "$bad" 2>/dev/null; then fail "accepted: '$bad'"; fi
 done
 
@@ -240,6 +241,68 @@ worker="$(docker ps --filter name=paxoficloud-mail-worker --format '{{.Names}}' 
 [ "$(docker exec "$worker" php -r 'echo base64_decode(getenv("SMTP_PASSWORD_B64"), true);')" = "$password" ] \
   || fail "the worker did not receive the exact SMTP password"
 
+echo "== going back to the previous release (§12)"
+serving() { docker ps --filter "name=paxoficloud-php-1" --format '{{.Image}}'; }
+containers() { docker ps -q --no-trunc --filter label=com.docker.compose.project=paxoficloud | sort; }
+# Images of version $1 made from the base image; the php one with the Dockerfile lines on stdin.
+derive() {
+  { printf 'FROM agent-test/paxoficloud-php:base\nUSER root\n'; cat; printf '\nUSER www-data\n'; } | docker build -q -t "paxoficloud-php:$1" - >/dev/null
+  docker tag agent-test/paxoficloud-nginx:base "paxoficloud-nginx:$1"
+}
+run "rollback $A" 2>/dev/null && fail "rollback accepted a version"
+[ "$(current)" = "$C" ] || fail "a refused rollback changed the release"
+run rollback 2>/dev/null || fail "rollback from C to A failed"
+[ "$(health)" = '{"status":"healthy"}' ] || fail "not healthy after going back"
+[ "$(current)" = "$A" ] || fail "current is not A after going back"
+[ "$(serving)" = "paxoficloud-php:$A" ] || fail "the containers are not those of A after going back"
+[ -e "$root/var/lib/paxoficloud/previous" ] && fail "a rollback left a release to go on to"
+if run rollback 2>/dev/null; then fail "a second rollback was accepted"; fi
+[ "$(current)" = "$A" ] || fail "the refused second rollback changed the release"
+
+# E only adds a table, so A can live with it. G removes a column, so E cannot live with G.
+E=$(printf 'e%.0s' {1..40}); G=$(printf '9%.0s' {1..40})
+# As every release must, both give their new table a runtime grant policy. They also take away a right A has.
+policy="sed -i \"s/^        'accounts' => self::CRUD,/        'accounts' => ['SELECT'], 'agent_test_one' => self::CRUD,/\" src/Infrastructure/Database/RuntimeGrants.php && grep -q agent_test_one src/Infrastructure/Database/RuntimeGrants.php"
+one="$policy && printf 'CREATE TABLE agent_test_one (id INT NOT NULL PRIMARY KEY, spare INT NULL);' > migrations/9001_agent_test_one.sql"
+# May the runtime user do $1 on table $2? (0 = yes)
+granted() {
+  docker exec "$(docker ps --filter name=paxoficloud-php-1 --format '{{.Names}}')" php -r '
+    $db = new PDO(getenv("DB_DSN"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));
+    $held = implode("\n", $db->query("SHOW GRANTS")->fetchAll(PDO::FETCH_COLUMN));
+    exit(preg_match("/^GRANT [^\n]*\\b" . $argv[1] . "\\b[^\n]* ON `[^`]+`\\.`" . $argv[2] . "`/m", $held) === 1 ? 0 : 1);' "$1" "$2"
+}
+granted UPDATE accounts || fail "test setup: A should be allowed to update accounts"
+two="printf 'ALTER TABLE agent_test_one DROP COLUMN spare;' > migrations/9002_agent_test_two.sql"
+derive "$E" <<<"RUN $one"
+run "release $E" 2>/dev/null || fail "release E failed"
+granted UPDATE accounts && fail "test setup: E should have taken the right away"
+granted SELECT agent_test_one || fail "test setup: E should read its own table"
+if run "release $A" 2>/dev/null; then fail "test setup: a normal release of A should be refused after E migrated"; fi
+run rollback 2>/dev/null || fail "rollback over an added table failed"
+[ "$(serving)" = "paxoficloud-php:$A" ] && [ "$(health)" = '{"status":"healthy"}' ] || fail "A is not serving after going back over an added table"
+granted UPDATE accounts || fail "going back did not return the access rights of A"
+granted SELECT agent_test_one && fail "A was given access to a table it does not know"
+run "release $E" 2>/dev/null || fail "E could not be released again after a rollback"
+derive "$G" <<<"RUN $one && $two"
+run "release $G" 2>/dev/null || fail "release G failed"
+before="$(containers)"
+rc=0; out="$(run rollback 2>&1)" || rc=$?
+[ "$rc" = 2 ] || fail "a rollback over a removed column was not refused (exit $rc)"
+grep -q '(9002_agent_test_two); nothing changed' <<<"$out" || fail "the refusal does not name the migration"
+[ "$(current)" = "$G" ] && [ "$(cat "$root/var/lib/paxoficloud/previous")" = "$E" ] || fail "a refused rollback changed the recorded releases"
+[ "$(containers)" = "$before" ] || fail "a refused rollback touched a container"
+
+# The previous release no longer starts: the newer one must come back.
+F=$(printf 'f%.0s' {1..40})
+for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$G" "$repo:$F"; done
+run "release $F" 2>/dev/null || fail "release F failed"
+printf 'FROM agent-test/paxoficloud-nginx:base\nRUN sed -i "s#try_files /index.php =404;#return 503;#" /etc/nginx/conf.d/paxoficloud.conf\n' \
+  | docker build -q -t "paxoficloud-nginx:$G" - >/dev/null
+if run rollback 2>/dev/null; then fail "a rollback to a broken release reported success"; fi
+[ "$(health)" = '{"status":"healthy"}' ] && [ "$(serving)" = "paxoficloud-php:$F" ] || fail "the newer release did not come back"
+[ "$(current)" = "$F" ] || fail "current changed after a failed rollback"
+grep -q "rollback: $F is serving again" "$root/var/log/paxoficloud/deploy.log" || fail "the return to the newer release was not recorded"
+
 echo "== status shows mail diagnostics without values"
 status_out="$(run status 2>/dev/null)" || fail "status failed"
 grep -qx 'mail worker=enabled provider=smtp failover=brevo-smtp allowlist_entries=1' <<<"$status_out" || fail "status did not report the SMTP mail worker"
@@ -273,7 +336,7 @@ printf 'prod\n' > "$root/etc/paxoficloud-deploy/environment"
 run status 2>/dev/null && fail "an unknown environment value was accepted"
 printf 'production\n' > "$root/etc/paxoficloud-deploy/environment"
 P=$(printf 'e%.0s' {1..40})
-for repo in paxoficloud-php paxoficloud-nginx; do docker tag "$repo:$C" "$repo:$P"; done
+for repo in paxoficloud-php paxoficloud-nginx; do docker tag "agent-test/$repo:base" "$repo:$P"; done
 # Production refuses to start without Turnstile keys (§6.12), so they come first, as in the workflow.
 printf 'TURNSTILE_SITE_KEY=1x00000000000000000000AA\nTURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n' | run web-secrets 2>/dev/null || fail "production web-secrets failed"
 run "switch registrar-writes on" 2>/dev/null && fail "switch accepted with no release running"
@@ -308,6 +371,19 @@ run "switch hosting-deletions off" 2>/dev/null || fail "switch hosting-deletions
 worker="$(docker ps --filter name=paxoficloud-provider-worker --format '{{.Names}}' | head -n1)"
 docker exec "$worker" printenv REGISTRAR_WRITES >/dev/null 2>&1 && fail "the provider worker kept the registrar switch"
 grep -q 'switch: registrar-writes off' "$root/var/log/paxoficloud/deploy.log" || fail "the switch was not logged"
+echo "== going back on a production host turns the real changes off first (§12, RB-5)"
+Q=$(printf 'd%.0s' {1..40})
+for repo in paxoficloud-php paxoficloud-nginx; do docker tag "agent-test/$repo:base" "$repo:$Q"; done
+run "release $Q" 2>/dev/null || fail "second production release failed"
+for name in registrar-writes hosting-writes hosting-deletions; do run "switch $name on" 2>/dev/null || fail "switch $name on failed"; done
+run rollback 2>/dev/null || fail "production rollback failed"
+[ "$(current)" = "$P" ] && [ "$(health)" = '{"status":"healthy"}' ] || fail "production is not serving the previous release"
+run status 2>/dev/null | has -x 'registrar-writes=off dns-writes=off hosting-writes=off hosting-deletions=off' || fail "a rollback left a switch on"
+worker="$(docker ps --filter name=paxoficloud-provider-worker --format '{{.Names}}' | head -n1)"
+[ -n "$worker" ] || fail "the provider worker is not running after a rollback"
+for name in REGISTRAR_WRITES HOSTING_WRITES HOSTING_DELETIONS; do
+  docker exec "$worker" printenv "$name" >/dev/null 2>&1 && fail "the provider worker kept $name after a rollback"
+done
 echo "== production backup settings (PR-10)"
 age_pub="age1$(printf 'q%.0s' {1..58})"
 r2_secret="$(openssl rand -hex 32)"
@@ -328,4 +404,4 @@ APP_VERSION="$P" PAXOFICLOUD_ENV_DIR="$root/etc/paxoficloud" COMPOSE_PROFILES=ma
   docker compose -p paxoficloud -f "$here/../../production/compose.yaml" down -v >/dev/null 2>&1 || true
 rm -rf "$root"; root="$staging_root"; export PAXOFICLOUD_ROOT="$root"
 
-echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, keeps the app on the runtime database user, and on a production host takes the production compose file and drives the write switches, and replaces the encryption keys without losing a stored key"
+echo "OK: deploy agent refuses bad input, releases with each release's own checked compose file (refusing host-level access), rolls back, prunes, goes back once to the previous release when the database allows it, bootstraps the first staff admin without logging the address, wires the mail worker (SMTP) and reports mail status without values, keeps the app on the runtime database user, and on a production host takes the production compose file and drives the write switches, and replaces the encryption keys without losing a stored key"

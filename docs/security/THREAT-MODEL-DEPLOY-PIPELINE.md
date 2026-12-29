@@ -87,7 +87,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | P-5 | Runtime secrets (DB and Redis passwords) are generated **on the host** by the deploy agent on the first release, written to `/etc/paxoficloud/*.env` (owner `deploy`, mode 0600) and passed to containers through `env_file`. They never pass through CI and are never put in images, logs or the repository. *(Changed during implementation: generating them on the host removes them from GitHub entirely.)* |
 | P-6 | The KEK (`PROVIDER_CREDENTIAL_*`) goes **only** to the worker container. The web container never receives it (VPS threat model D-5). |
 | P-7 | Deploy sequence: load images → `migrate:status` → `migrate` → start the new containers → health check `/health/ready`. If any step fails: automatic rollback to the previous image and a non-zero exit. |
-| P-8 | Migrations are forward-only and additive (MIGRATIONS.md), so a rollback of the code never needs a rollback of the schema. |
+| P-8 | Migrations are forward-only and additive (MIGRATIONS.md), so a rollback of the code never needs a rollback of the schema. *(Not always true since migration 0095; see §12.)* |
 | P-9 | Containers: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`. MySQL and Redis are on an internal Docker network with no published ports. |
 | P-10 | The host blocks container access to the cloud metadata address (169.254.169.254) with a `DOCKER-USER` iptables rule, so the tunnel token in user data cannot be read from inside a container. |
 | P-11 | Logs print step names and results only: no env files, no `docker inspect`, no IPs. The repository is public, so its Actions logs are public too. |
@@ -182,7 +182,7 @@ payment depended on a control that this review found incomplete.
 | PR-R3 | **The schedule is slower than designed.** GitHub runs this repository's 5-minute schedule only every 4 to 5 hours (20 Dec: 00:53, 05:53, 11:35, 16:18, 20:11 UTC); scheduled workflows are best effort. Once on, PR-11 detects an outage within hours, not minutes. | Keep PR-11 as the certificate and readiness check, and add an independent outside monitor of `/health/ready` (1 to 5 minute interval, email alert) before the public launch. Choosing the service and its account is the CEO's. | Open (CEO) |
 | PR-R4 | **No backup heartbeat.** `BACKUP_HEARTBEAT_URL` is not set, so a missed or failed hourly backup alerts nobody (PR-10). | Set it before the first real order (7 Jan). | Open (CEO) |
 | PR-R5 | **No restore proven yet.** The first encrypted backup reached the backup bucket at 02:33 UTC on 20 Dec; the restore drill has not run. | Unchanged rule: no real order before a successful restore drill (planned 6 Jan). | Open |
-| PR-R6 | **A host change has no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan), and the deploy agent has no verb that loads a backup; the restore drill only restores into a throwaway database in CI. A planned host change or a lost host needs a manual restore through break-glass (PR-8). | Procedure written in the PKDMS: *PaxofiCloud Production Server Maintenance (runbook)*. A reviewed agent `restore` verb, threat-modelled first, is recommended before the first planned host change. | Open (engineering) |
+| PR-R6 | **A host change had no restore path into production.** Replacing the server empties its database (PR-7 refuses such a plan). | §13: the `restore` action loads a named backup into a new, empty server. | Built 29 Dec 2026; still to be tried on the new production server before any customer uses it |
 | PR-R7 | **Security updates without reboots.** cloud-init turns on unattended security upgrades, but nothing reboots the host, so kernel and core library fixes wait for a reboot. | Monthly reboot window in the runbook (Docker `live-restore` is on; services return with the host). | Closed by runbook |
 | PR-R8 | **Credentials that expire or need rotation.** The production deploy's Access service token is created with a 90-day `duration` (`infra/production/main.tf`), so the one created on 20 Dec 2026 expires around 20 Mar 2027 and production deploys stop when it does. The infrastructure workflows have no action that replaces it (the code comment says "rotate by tainting", which needs a shell with the state). §7's manual 90-day rotation of the Hetzner API token also applies to the production token created on 20 Dec. | Before 1 Mar 2027: delete the token in Cloudflare and run the infrastructure workflow, which makes a new one (the pinned provider drops a token that is gone from the state; read in its source, 28 Dec 2026, not tried yet), on staging first; rotate the Hetzner token in the same window (runbook). Staging's token has the same limit. | Open (engineering, due 1 Mar 2027) |
 | PR-R9 | **Release drift is expected.** `main` is two merged pull requests ahead of production (#292, #293); each reaches production only through PR-6. | None. | Closed |
@@ -219,6 +219,12 @@ repository.
 | SA-4 | **Re-encryption for gateway keys**, as `credentials:reencrypt` does for provider keys, run in the payments worker, the only place with both the key and the right to write. |
 | SA-5 | **Order.** SA-3 changes the deploy agent, and a changed agent replaces the server. It must be merged before the production server is built in January, or it waits for a planned replacement. Staging's server is replaced too. |
 
+**Addition (29 Dec 2026)**
+
+| ID | Decision |
+|---|---|
+| SA-6 | **The deploy token is replaced by the workflow.** The action `renew-deploy-token` replaces only the Access token and the policy that admits it, and refuses any other plan. The new token is admitted before the old one is deleted, so deploys are not locked out. It needs the CEO's approval like every infrastructure run, and in production it runs from `main` only. The token keeps its 90 days. Before this, the token had to be deleted by hand first. Test: `infra/tests/renew-deploy-token-test.sh`, on the real code against a stand-in Cloudflare. |
+
 **Not proposed.** Rotating database passwords, two-step keys, and the outbox and
 intake key pairs from a workflow: they are reachable only from inside the
 server, and after a break-in the server is rebuilt with new ones.
@@ -239,3 +245,95 @@ both keys and the next run finishes with the same new key; both payments
 services get it; no key in the log). Not tested: a worker that does not come
 back after the restart, and the whole path on a real server, which is to be
 run on staging first.
+
+## 12. Going back to the previous release (DEVOPS-02, 29 Dec 2026)
+
+OPS-006 asks for a one-command rollback. Before this section the agent went back by itself
+only when a new release failed its health check. A release that started well and
+turned out to be wrong had no way back except a corrected release through staging.
+
+**Gaps found**
+
+| ID | Threat | Before |
+|---|---|---|
+| RB-T1 | D/T: a release passes its health check but charges, shows or registers something wrong, and keeps running while a fix is prepared | No command and no written steps. `release <older sha>` is no way back: once the newer release has migrated, the runner refuses the older one because an applied migration is missing from its files |
+| RB-T2 | D: old code runs on a database it no longer understands | P-8 says migrations only add. That is no longer always true: 0095 removes the columns that older code reads, in the same release as the code that stopped using them. OPS-007 asks for two releases; no check enforces it. The automatic rollback has the same weakness, because the health check does not read those tables |
+| RB-T3 | T: after going back, the worker repeats or misreads work that the newer release left half done, with real money or a registrar | Nothing pauses the workers |
+| RB-T4 | E: a way to choose any older version would bring back a fixed security hole | Not possible today, and must stay so |
+
+**Design (approved by the CEO on 29 Dec 2026)**
+
+| ID | Decision |
+|---|---|
+| RB-1 | **One new agent command, `rollback`, with no arguments.** It goes only to the release recorded as `previous`, whose images and compose file the host already keeps. Nobody can choose a version (RB-T4). |
+| RB-2 | **It never migrates.** It starts the previous containers on the current database, then runs the same health check as a release. If that fails, it starts the newer release again and reports failure. The runtime user's table rights (identity §6.22) are set to the older release's own policy first, because the newer one may have taken a right away; tables the older release does not know get no access. The automatic return after a failed release does the same. |
+| RB-3 | **It refuses when the database has moved too far.** A migration that older code cannot live with carries the line `-- rollback: no`. The current release holds every applied file, so it is asked which of them the previous release lacks; one marked `no` stops the rollback before anything changes. The message says a corrected release is needed. |
+| RB-4 | **A test decides which migrations need the mark.** A new migration that does more than create tables, add ordinary indexes or add columns older code can leave out must carry `-- rollback: no` or a `-- rollback: yes` with its reason, or CI fails. MIGRATIONS.md gains the two-release rule of OPS-007. Applied files cannot be edited, so for files without the line the same rule decides on the server: anything more than an addition stops the rollback. |
+| RB-5 | **Real registrations and hosting changes go off first** in production and stay off. Staff check the open work, and the CEO turns them on again with the existing actions. Payments already made keep being recorded. |
+| RB-6 | **Once only.** After a rollback there is no `previous`, so a second run cannot return to the bad release. The next normal release starts the count again. |
+| RB-7 | **A `rollback` action in both deploy workflows**, with the CEO's approval as for every run, followed by the same outside checks as a release. The agent log records it. |
+| RB-8 | **Order.** A changed agent replaces the server and empties its database (§8 of the maintenance runbook), so this must be merged before production is rebuilt in January. On staging it goes in with the replacement already planned, or it waits for the next one. |
+
+**What remains.** The automatic return after a failed health check does not ask
+the database first: the older release is still the better of two bad choices.
+The DNS switch is not touched. Data the newer release wrote stays as it is. A security fix is
+undone if it was part of the newer release, so the operator reads its notes first.
+There is a short interruption, as with every release: containers are replaced,
+not run side by side, although OPS-006 asks for no interruption.
+
+**Tests.** `test-deploy-agent.sh` (real images): go back after a good release; a
+second run is refused; a marked migration refuses it and changes nothing; a
+previous release that does not start brings the newer one back; a right the
+newer release took away is there again after going back; an argument is
+refused; the switches are off afterwards. `RollbackSafetyTest` holds RB-4 and
+`MigrateRollbackCheckCommandTest` RB-3. Not tested: the workflow action on a real
+server. A run on staging comes before production.
+
+## 13. Loading a backup into a new production server (DEVOPS-05, approved by the CEO 29 Dec 2026, built the same day)
+
+NFR-003 asks for full service within 4 hours of losing the server. Backups are made
+every hour (PR-10) and the drill proves that one can be read, but nothing loaded
+one into a new server (PR-R6): that was hand work through break-glass.
+
+**Threats**
+
+| ID | Threat | Before this section |
+|---|---|---|
+| RS-T1 | D: the server is lost and hand work under pressure takes longer than 4 hours, or fails | Written steps only, never tried |
+| RS-T2 | T: a restore overwrites a live database | No command exists |
+| RS-T3 | I: the backup private key, which opens every backup, stays on the server or in GitHub | The key is in GitHub only during a drill |
+| RS-T4 | T: a false or altered backup is loaded. Anyone can encrypt to the public key, so decrypting does not prove where a file came from | The drill checks checksums, which the file itself carries |
+| RS-T5 | T/R: work done after the backup is done again: a domain registered twice, an email sent twice, a payment missing | Nothing pauses the workers |
+
+**Design**
+
+| ID | Decision |
+|---|---|
+| RS-1 | **One new agent command, `restore`, on a production host that has never had a release.** If a release is recorded or a database volume exists, it refuses and changes nothing (RS-T2). There is no option to force it. |
+| RS-2 | **The backup is decrypted on the GitHub runner, as in the drill, and sent through the existing protected connection.** The private key never reaches the server. The CEO adds it for the run and deletes it straight after (RS-T3). The backup is loaded before the backup settings are delivered, so the hourly job cannot save a half-loaded database. |
+| RS-3 | **The whole drill runs first, on the same file, in the same job.** Only a file that passes is sent. |
+| RS-4 | **The CEO names the backup and approves the run.** The job prints its name, time, release and size first, and refuses a file whose own time does not match its name. The bucket's own write rights stay the control against a planted file; the audit chain and ledger checks must also pass (RS-T4). |
+| RS-5 | **Only known files are accepted:** the list of key files in `/etc/paxoficloud`, by exact name, with mode 0600. No path, link or other name is unpacked. Each key file may hold only its own settings with plain values, because the server reads one of them with a shell. |
+| RS-6 | **Everything real is off afterwards:** registrations, hosting changes, hosting deletions and DNS changes, and the mail and payments workers wait, also through later releases. Switch files inside the backup are not restored (RS-T5). |
+| RS-7 | **Then a normal release** of the backup's own release or a newer one: it migrates, sets the table rights and runs the outside checks. |
+| RS-8 | **A short written check before switching on:** compare domains with the registrars and payments with the gateways from the backup's time onwards, then start the two workers with `restore-finish` and turn the switches on with the existing actions. |
+| RS-9 | **A `restore` action in the production deploy workflow,** and the runbook's step 6 is rewritten to use it. |
+| RS-10 | **A failed load leaves the server empty,** by removing only what that run made, so it can be tried again. |
+
+**What remains.** Emails that were waiting when the backup was made are sent when
+the workers start, also if the old server had already sent them (at most one
+hour's worth). Up to one hour of data is lost (the CEO's decision D4; NFR-002
+asks for 15 minutes and stays open). Somebody with write access to the backup
+bucket can still delete or withhold newer backups; the printed time shows how old
+the loaded one is. They could also make up a whole backup that passes every
+check (RS-T4), which is why the bucket's token is kept to the backup job. The DNS primary has its own backup and written steps (`infra/dns/README.md`).
+
+**Order.** The agent reaches a server only when the server is built, so this
+must be merged before production is rebuilt in January. It is tried in
+`deploy/production/test-restore.sh` with real images, then once on the new production server
+before any customer uses it, with the restore time written down against the 4 hours.
+
+**Tests.** A backup made by the real backup script loads into an empty host and a
+customer, a stored provider key and an audit entry are readable; refused on a host
+with a release, on an existing volume, on a changed checksum, on an extra file
+name and on staging; all switches are off and the workers wait afterwards.

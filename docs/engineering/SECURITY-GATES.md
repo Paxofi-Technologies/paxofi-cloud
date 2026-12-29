@@ -62,6 +62,10 @@ their own PR.
 deploy/staging/zap-scan.sh http://127.0.0.1:8080/ ./zap-report   # needs Docker; full reports land in ./zap-report
 ```
 
+Each alert line says whose page it is on: `our site`, or the host of something
+our pages load, such as Cloudflare's human check. Only our own site's alerts can
+fail the scan.
+
 Because the repository is public, CI prints alert names and counts, and for
 High risk alerts only the page where ZAP saw each one (scheme, host and path;
 no query string and no evidence). The full reports stay on the runner; run the

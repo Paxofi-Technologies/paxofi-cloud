@@ -152,6 +152,8 @@ jobs:
           DNS_BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.DNS_BACKUP_S3_SECRET_ACCESS_KEY }}
           # Optional: another Hetzner server type.
           DNS_SERVER_TYPE: ${{ vars.DNS_SERVER_TYPE }}
+          # Optional, before the first build only: another city for the primary.
+          DNS_PRIMARY_LOCATION: ${{ vars.DNS_PRIMARY_LOCATION }}
         run: |
           set -euo pipefail
           missing=0
@@ -167,6 +169,7 @@ jobs:
           TF_VAR_backup="$(jq -nc '{endpoint: env.BACKUP_S3_ENDPOINT, bucket: env.DNS_BACKUP_S3_BUCKET, access_key_id: env.DNS_BACKUP_S3_ACCESS_KEY_ID, secret_access_key: env.DNS_BACKUP_S3_SECRET_ACCESS_KEY, age_recipient: env.BACKUP_AGE_RECIPIENT}')"
           export TF_VAR_backup
           if [ -n "${DNS_SERVER_TYPE:-}" ]; then export TF_VAR_server_type="$DNS_SERVER_TYPE"; fi
+          if [ -n "${DNS_PRIMARY_LOCATION:-}" ]; then export TF_VAR_primary_location="$DNS_PRIMARY_LOCATION"; fi
 
           cd infra/dns
           umask 077

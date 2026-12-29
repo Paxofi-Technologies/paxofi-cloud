@@ -167,6 +167,12 @@ jobs:
           SMOKE_ENV: production
         run: APP_VERSION="${GITHUB_SHA}" deploy/staging/smoke-test.sh
 
+      # Deploy threat model §13: a lost production server comes back from its backup.
+      - name: A lost production server is restored from its backup
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          BASE_TAG="${GITHUB_SHA}" deploy/production/test-restore.sh
+
       # Runs last: the agent prunes image tags it does not keep.
       - name: Deploy agent releases, rolls back and prunes
         run: BASE_TAG="${GITHUB_SHA}" deploy/staging/host/test-deploy-agent.sh

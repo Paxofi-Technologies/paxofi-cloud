@@ -4,8 +4,9 @@ import { BellIcon, CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, 
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
+import { alertsLine, greeting, isDaytime, longDay } from '../lib/greeting';
 import { groupSecret, readRecoveryCodes } from '../lib/mfa';
-import { useNotices, type Notice } from '../lib/notifications';
+import { useNotices, type Notice, type NoticesState } from '../lib/notifications';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import {
   INVITABLE_ROLES,
@@ -828,7 +829,7 @@ function Dashboard({
     >
       <StepUpPasskeyProvider value={{ csrfToken: session.csrfToken, fetchImpl, credentials, hasPasskey: session.signIn.passkeys > 0 }}>
         <div className="pc-stack">
-          {page === 'overview' && <Overview session={session} pages={listed} onOpen={go} />}
+          {page === 'overview' && <Overview session={session} pages={listed} notices={notices} onOpen={go} />}
           {page === 'notifications' && <NotificationsScreen state={notices} about="Alerts for your role from the last 90 days. They are emailed to you too." empty={NO_NOTICES} iconFor={noticeIcon} onOpen={openNotice} />}
           {page === 'account' && (
             <>
@@ -889,7 +890,9 @@ function Dashboard({
   );
 }
 
-function Overview({ session, pages, onOpen }: { session: StaffSession; pages: AdminPageSpec[]; onOpen: (page: AdminPage) => void }) {
+function Overview({ session, pages, notices, onOpen }: { session: StaffSession; pages: AdminPageSpec[]; notices: NoticesState; onOpen: (page: AdminPage) => void }) {
+  const [now] = useState(() => new Date());
+  const firstName = session.fullName.trim().split(/\s+/)[0] ?? '';
   const sections = new Map<string, AdminPageSpec[]>();
   for (const page of pages) {
     if (page.id === 'overview') continue;
@@ -899,13 +902,14 @@ function Overview({ session, pages, onOpen }: { session: StaffSession; pages: Ad
 
   return (
     <>
-      <div className="pc-hero">
-        <div>
-          <h1>Staff console</h1>
-          <p>Signed in as {session.email}. The menu shows the areas your roles allow.</p>
-        </div>
+      <div className={isDaytime(now) ? 'pc-hero pc-hero--day' : 'pc-hero'}>
+        <h1>
+          {greeting(now)}
+          {firstName !== '' && `, ${firstName}`}
+        </h1>
+        <p className="pc-hero__day">{longDay(now)}</p>
+        <p role="status">{alertsLine(notices.notices?.unread ?? null, notices.failed)}</p>
         <section aria-label="Your access">
-          <h2>Your access</h2>
           {session.roles.length === 0 ? (
             <p>No roles yet. Ask a security administrator to grant one.</p>
           ) : (

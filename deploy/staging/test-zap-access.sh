@@ -102,4 +102,26 @@ if CF_ACCESS_ORIGIN="$origin" CF_ACCESS_CLIENT_ID="$client_id" CF_ACCESS_CLIENT_
 fi
 grep -q 'did not admit ZAP' "$work/zap-wrong/zap.log" || { cat "$work/wrong.out"; fail "the refused scan failed for another reason"; }
 
+echo "--- the report says whose page an alert is on"
+mkdir -p "$work/bin"
+cat > "$work/bin/docker" <<'SH'
+#!/usr/bin/env bash
+# Stands in for ZAP: writes a report with one alert on the target and two on another host.
+for arg in "$@"; do case "$arg" in *:/zap/wrk:rw) out="${arg%%:/zap/wrk:rw}" ;; esac; done
+cat > "$out/zap.json" <<'JSON'
+{"site": [
+  {"@host": "Shop.example.test", "alerts": [{"riskcode": "2", "riskdesc": "Medium (High)", "count": "1", "name": "Ours", "pluginid": "1", "instances": []}]},
+  {"@host": "widget.example.test", "alerts": [
+    {"riskcode": "2", "riskdesc": "Medium (Low)", "count": "4", "name": "Theirs", "pluginid": "2", "instances": []},
+    {"riskcode": "3", "riskdesc": "High (Low)", "count": "1", "name": "Theirs too", "pluginid": "3", "instances": []}]}
+]}
+JSON
+SH
+chmod +x "$work/bin/docker"
+env -u CF_ACCESS_ORIGIN -u GITHUB_STEP_SUMMARY PATH="$work/bin:$PATH" "$here/zap-scan.sh" "https://shop.example.test/" "$work/zap-hosts" > "$work/hosts.out" \
+  || { cat "$work/hosts.out"; fail "an alert on another host failed the scan"; }
+grep -q "$(printf 'our site\tOurs')" "$work/hosts.out" || { cat "$work/hosts.out"; fail "our own alert is not marked as ours"; }
+grep -q "$(printf 'widget.example.test\tTheirs')" "$work/hosts.out" || { cat "$work/hosts.out"; fail "another host's alert is not named with its host"; }
+grep -q '(1 Medium alert type(s) reported; 1 on other hosts' "$work/hosts.out" || { cat "$work/hosts.out"; fail "the Medium counts mix our site with other hosts"; }
+
 echo "OK: ZAP sends the Access token to the scanned origin only, and a refused scan fails"

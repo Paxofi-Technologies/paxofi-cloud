@@ -190,7 +190,7 @@ describe('Staff sign-in: password, authenticator code, email code (§6.20)', () 
     expect(screen.getByRole('button', { name: /Send a new code \(\d+ s\)/ })).toBeDisabled();
     await user.type(screen.getByLabelText('Code from the email'), '654321');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('heading', { name: 'Staff console' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
 
     expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/auth/password')[0]?.body))).toEqual({ email: 'ada@example.ng', password: PASSWORD });
     expect(JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/auth/authenticator-code')[0]?.body))).toEqual({ code: '123456' });
@@ -281,7 +281,7 @@ describe('Optional passkey sign-in (§6.17, §6.20)', () => {
     render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={credentials} />);
 
     await user.click(await screen.findByRole('button', { name: 'Sign in with a passkey instead' }));
-    await screen.findByRole('heading', { name: 'Staff console' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
     expect(credentials.get).toHaveBeenCalledOnce();
     const body = JSON.parse(String(calls(fetchImpl, 'POST /admin-api/v1/auth/passkey')[0]?.body)) as Record<string, unknown>;
     expect(body.ceremony_id).toBe('cer-2');
@@ -523,7 +523,7 @@ describe('Staff console', () => {
       'GET /admin-api/v1/auth/session': { status: 200, body: { ...manager, staff: { ...manager.staff, roles: ['support'], permissions: ['ticket.reply'] } } },
     });
     render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
-    await screen.findByRole('heading', { name: 'Staff console' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
     expect(screen.getByText('Support')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Invite a staff member' })).toBeNull();
     expect(calls(fetchImpl, 'GET /admin-api/v1/staff')).toHaveLength(0);
@@ -842,7 +842,7 @@ describe('API providers (THREAT-MODEL-PROVIDER-CONNECTIONS.md)', () => {
     const fetchImpl = adminApi({ ...base, 'GET /admin-api/v1/auth/session': { status: 200, body: manager } });
     render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
 
-    await screen.findByRole('heading', { name: 'Staff console' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
     expect(screen.queryByText('API providers')).toBeNull();
     expect(calls(fetchImpl, 'GET /admin-api/v1/provider-connections')).toHaveLength(0);
   });
@@ -1183,7 +1183,7 @@ describe('Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13)', () => {
 
     const supportFetch = adminApi({ 'GET /admin-api/v1/auth/session': { status: 200, body: { ...manager, staff: { ...manager.staff, permissions: ['ticket.reply'] } } } });
     render(<AdminApp path="/" fetchImpl={supportFetch} credentials={authenticator()} />);
-    await screen.findByRole('heading', { name: 'Staff console' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
     expect(screen.queryByText('Domain costs')).toBeNull();
     expect(calls(supportFetch, 'GET /admin-api/v1/domain-costs')).toHaveLength(0);
   });
@@ -1249,7 +1249,7 @@ describe('Admin navigation', () => {
 
     window.history.pushState(null, '', '/');
     window.dispatchEvent(new PopStateEvent('popstate'));
-    expect(await screen.findByRole('heading', { name: 'Staff console' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ })).toBeInTheDocument();
   });
 });
 
