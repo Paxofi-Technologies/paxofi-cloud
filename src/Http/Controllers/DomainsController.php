@@ -19,6 +19,7 @@ use PaxofiCloud\Application\Domains\Renewal\DomainRenewalRefused;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRefused;
 use PaxofiCloud\Application\Domains\Restore\DomainRestoreRequests;
 use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
+use PaxofiCloud\Application\Identity\Mfa\MfaNotEnabled;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
 use PaxofiCloud\Application\Identity\Mfa\MfaUnavailable;
@@ -168,8 +169,8 @@ final readonly class DomainsController
     }
 
     /**
-     * PV-166: a fresh password (and code, when two-step verification is on)
-     * first, exactly as for signing out another device; then PV-165 to PV-169.
+     * PV-166: a fresh password and code first (two-step verification must be
+     * on, PV-393), exactly as for signing out another device; then PV-165 to PV-169.
      */
     public function changeNameServers(HttpRequest $request): HttpResponse
     {
@@ -188,13 +189,16 @@ final readonly class DomainsController
         $proof = array_intersect_key($data, ['password' => true, 'code' => true, 'recovery_code' => true]);
         $input = array_diff_key($data, $proof);
         try {
-            $this->stepUp->stepUp($session->identityId, $proof, $client, 'change_nameservers');
+            $this->stepUp->domainStepUp($session->identityId, $proof, $client, 'change_nameservers');
         } catch (InvalidMfaInput $e) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request), errors: $e->errors);
         } catch (MfaThrottled $e) {
             return ProblemDetails::response(429, 'too_many_attempts', RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfterSeconds]);
         } catch (MfaUnavailable) {
             return ProblemDetails::response(503, 'mfa_unavailable', RequestId::of($request));
+        } catch (MfaNotEnabled) {
+            // PV-393: name server changes need two-step verification on, unless staff allow password-only changes.
+            return ProblemDetails::response(403, 'two_step_required', RequestId::of($request));
         }
         try {
             $domain = $this->nameServers->request($session->identityId, $session->accountId, $client, $input);

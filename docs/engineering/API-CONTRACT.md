@@ -336,6 +336,7 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `transfer_out_unavailable` | 409 | The lock or code of this domain cannot be changed now. |
 | `transfer_pending` | 409 | The name already has an open transfer. |
 | `transfer_unavailable` | 422 | This name cannot be transferred here. |
+| `two_step_required` | 403 | Name servers, unlock, transfer code and owner contact need two-step verification on, unless staff allow password-only changes (PV-393, PV-394). |
 | `unknown_extension` | 422 | We do not know this extension. |
 | `use_sign_out` | 409 | The current session is ended with sign-out. |
 | `validation_failed` | 422 | Fields are wrong; `errors` names each one. |

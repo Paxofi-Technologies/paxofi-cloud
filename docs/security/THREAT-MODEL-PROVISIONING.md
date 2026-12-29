@@ -890,6 +890,15 @@ CEO decision, 28 Dec 2026: bring these three points in line with the approved do
 | PV-391 | **Without a key, nothing is stored in clear.** With no key ring, a contact change is not offered (`contact_support`) and nothing is written. A half-set or malformed ring is an error. A stored contact that does not open is never replaced by the invoice contact: the page shows an empty form, the reminder goes to the account owner only, and a queued change stops at `needs_staff` with `contact_unreadable`. The log carries the change id only. |
 | PV-392 | **Rows from before.** Contact changes were never switched on in production (PV-333), so only simulated domains on staging can have a row. Migration 0095 deletes those, and closes a simulated change still waiting, because SQL cannot encrypt them. If a real domain has a row, the migration stops before it removes any column. **Replacing the key:** add a new key, make it active and keep the old one listed, because rows are written once and stay under the key that sealed them. |
 
+### 4.48 Two-step verification for the controls that move a domain (PV-393, PV-394)
+
+CEO decision, 29 Dec 2026, from the security self-test v1.1 (finding ST-07): a stolen password alone must not be able to move a domain or its traffic.
+
+| ID | Decision |
+|---|---|
+| PV-393 | **Two-step verification is required (amends PV-166, PV-273, PV-323).** Changing name servers, unlocking a domain, asking for its transfer code and changing its owner contact need the member's own two-step verification to be on, as well as the step-up (password and code, or a recovery code). A member without it gets `403 two_step_required` before the password is checked, nothing is queued, and the refusal is audited as `mfa.change_refused` with reason `two_step_required`. Locking a domain still needs nothing, because it only makes the domain safer. The page tells the member to turn two-step verification on under Security first. |
+| PV-394 | **Staff can allow password-only changes.** The operating switch `password_only_domain_changes` ("Domain changes without two-step verification", one switch for everything) turns PV-393 off: members without two-step verification then confirm with their password alone, as before. It starts **off**, so two-step verification is required. Turning it on is a looser setting and needs two people (OS-7); turning it off is one person, at once (OS-6). A switch that cannot be read counts as off (OS-5), so two-step verification stays required. Members who have two-step verification on always give their code. |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -1063,6 +1072,7 @@ CEO decision, 28 Dec 2026: bring these three points in line with the approved do
 | PV-T167 | R | Contact details are sent to a registrar without the customer's agreement, or nobody can show that it was given | 2 | 2 | PV-383 refused by the server when missing, recorded in the audit event | `CheckoutTest`, `DomainTransferInTest`, `DomainTransfersControllerTest`, `DomainContactsTest`, screen tests |
 | PV-T168 | T/R | A member, or someone with a member's session, changes a domain's name servers or owner contact and the account owner or the domain's contact does not notice | 2 | 3 | PV-387, PV-388 | `DomainNameServersTest`, `DomainContactsTest`, `EmailTemplatesTest` |
 | PV-T169 | I | A copy of the database, or a member without a need, shows customers' names, addresses and phone numbers | 2 | 2 | PV-389 permission; PV-390 encrypted under a key that is not in the database; PV-391 | `CustomerRoleMiddlewareTest`, `ContactVaultTest`, `DomainContactsIntegrationTest` |
+| PV-T170 | E/T | A stolen password, with no second factor, repoints a domain's name servers or unlocks it and gets its transfer code | 3 | 3 | PV-393 two-step verification required; PV-394 only two staff can relax it; the 48-hour holds and the owner emails still apply | `MfaSettingsTest`, `DomainTransferOutControllerTest`, `DomainsControllerNameServersTest`, `SwitchReadersTest` |
 
 ## 6. Residual risks
 
@@ -1204,3 +1214,4 @@ CEO decision, 28 Dec 2026: bring these three points in line with the approved do
 | 26 Dec 2026 | Section 4.46 (agreement to sharing contact details, United Kingdom added), PV-383 to PV-385, PV-T167, R-57. CEO decision in chat; built the same day. Counsel's approval of the policy text confirmed by the CEO the same day; the basis in PV-385 is still to be confirmed. |
 | 26 Dec 2026 | PV-386: the lock state on the domain list, for the switch in the new card layout. Display only; the lock and unlock rules are unchanged. |
 | 28 Dec 2026 | Before code: section 4.47 (notices to the account owner and the domain's contacts, who reads the contact, encrypted contacts, PV-387 to PV-392), PV-T168, PV-T169, R-58. Amends PV-174, PV-322 and PV-327. CEO decision in chat; built the same day, with migration 0095. |
+| 29 Dec 2026 | Section 4.48 (two-step verification for name servers, unlock, transfer code and owner contact; a switch to relax it), PV-393, PV-394, PV-T170. Amends PV-166, PV-273 and PV-323. CEO decision in chat after the security self-test v1.1 (ST-07). |

@@ -77,6 +77,10 @@ abstract class SignedInRouteTestCase extends HostingIntegrationTestCase
             ->execute([$this->malloryId, hash('sha256', 'mallory@example.test'), $password]);
         self::pdo()->prepare('UPDATE identities SET password_hash = ? WHERE id = ?')->execute([$password, self::ALICE_ID]);
         self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([$this->mallory, $this->malloryId]);
+        // These routes are checked past the step-up, with the password alone. The rule that domain
+        // controls need two-step verification (PV-393) has its own tests; PV-394 relaxes it here.
+        self::pdo()->exec("INSERT INTO operating_switches (switch_key, scope, is_on, changed_at, changed_by) VALUES ('password_only_domain_changes', '', 1, NOW(6), 'test')
+            ON DUPLICATE KEY UPDATE is_on = 1");
         $this->billing->save($this->mallory, BillingDetails::fromInput([
             'full_name' => 'Mallory Test', 'address_line1' => '9 Other Street', 'city' => 'Ikeja', 'region' => 'Lagos', 'postcode' => '100001', 'country' => 'NG', 'phone' => '+2348000000001',
         ]), Currency::NGN, $this->clock->now());

@@ -10,6 +10,7 @@ use Paxofi\Core\Http\Response;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOut;
 use PaxofiCloud\Application\Domains\TransferOut\DomainTransferOutRefused;
 use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
+use PaxofiCloud\Application\Identity\Mfa\MfaNotEnabled;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
 use PaxofiCloud\Application\Identity\Mfa\MfaUnavailable;
@@ -107,13 +108,16 @@ final readonly class DomainTransferOutController
     private function stepUp(HttpRequest $request, string $identityId, #[\SensitiveParameter] array $proof, string $action): ?HttpResponse
     {
         try {
-            $this->stepUp->stepUp($identityId, $proof, RequestClient::of($request), $action);
+            $this->stepUp->domainStepUp($identityId, $proof, RequestClient::of($request), $action);
         } catch (InvalidMfaInput $e) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request), errors: $e->errors);
         } catch (MfaThrottled $e) {
             return ProblemDetails::response(429, 'too_many_attempts', RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfterSeconds]);
         } catch (MfaUnavailable) {
             return ProblemDetails::response(503, 'mfa_unavailable', RequestId::of($request));
+        } catch (MfaNotEnabled) {
+            // PV-393: unlocking and transfer codes need two-step verification on, unless staff allow password-only changes.
+            return ProblemDetails::response(403, 'two_step_required', RequestId::of($request));
         }
 
         return null;

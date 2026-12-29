@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Audit\Countries;
 use PaxofiCloud\Application\Domains\Contacts\DomainContacts;
 use PaxofiCloud\Application\Domains\Contacts\DomainContactsRefused;
 use PaxofiCloud\Application\Identity\Mfa\InvalidMfaInput;
+use PaxofiCloud\Application\Identity\Mfa\MfaNotEnabled;
 use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
 use PaxofiCloud\Application\Identity\Mfa\MfaUnavailable;
@@ -66,13 +67,16 @@ final readonly class DomainContactsController
         $proof = array_intersect_key($data, self::PROOF);
         // PV-323: a fresh step-up, as for transfer out.
         try {
-            $this->stepUp->stepUp($session->identityId, $proof, $client, 'domain_contact_change');
+            $this->stepUp->domainStepUp($session->identityId, $proof, $client, 'domain_contact_change');
         } catch (InvalidMfaInput $e) {
             return ProblemDetails::response(422, 'validation_failed', RequestId::of($request), errors: $e->errors);
         } catch (MfaThrottled $e) {
             return ProblemDetails::response(429, 'too_many_attempts', RequestId::of($request), headers: ['retry-after' => (string) $e->retryAfterSeconds]);
         } catch (MfaUnavailable) {
             return ProblemDetails::response(503, 'mfa_unavailable', RequestId::of($request));
+        } catch (MfaNotEnabled) {
+            // PV-393: a registrant change needs two-step verification on, unless staff allow password-only changes.
+            return ProblemDetails::response(403, 'two_step_required', RequestId::of($request));
         }
         try {
             return self::json(202, ['contact' => $this->contacts->request($session->identityId, $session->accountId, $client, array_diff_key($data, $proof))->toArray()]);

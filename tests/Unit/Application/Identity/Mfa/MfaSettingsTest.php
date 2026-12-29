@@ -14,7 +14,10 @@ use PaxofiCloud\Application\Identity\Mfa\MfaSettings;
 use PaxofiCloud\Application\Identity\Mfa\MfaThrottled;
 use PaxofiCloud\Application\Identity\Mfa\MfaUnavailable;
 use PaxofiCloud\Application\Identity\Mfa\Totp;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Tests\Support\CountingPasswordHasher;
+use PaxofiCloud\Tests\Support\FixedSwitchReader;
+use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryIdentityStore;
 use PaxofiCloud\Tests\Support\InMemoryMfaStore;
 use PaxofiCloud\Tests\Support\MfaFixtures;
@@ -228,6 +231,61 @@ final class MfaSettingsTest extends TestCase
         $this->limiter->hits = [];
         $this->settings->stepUp('id-1', ['password' => self::PASSWORD, 'recovery_code' => $codes[0]], AuditFixtures::client(), 'sign_out_other_devices');
         $this->assertStepUpRefused(['recovery_code' => 'incorrect'], ['password' => self::PASSWORD, 'recovery_code' => $codes[0]]);
+    }
+
+    /** THREAT-MODEL-PROVISIONING.md PV-393, PV-394, PV-T170. */
+    public function testDomainControlsNeedTwoStepUnlessStaffAllowPasswordOnly(): void
+    {
+        $hasher = new CountingPasswordHasher();
+        $switches = new FixedSwitchReader();
+        $audit = new InMemoryAuditLog();
+        $settings = new MfaSettings($this->mfa, $this->identities, $hasher, $this->limiter, $this->clock, MfaFixtures::crypto(), AuditFixtures::trail($audit), AuditFixtures::alerts(), $switches);
+        $withoutReader = new MfaSettings($this->mfa, $this->identities, $hasher, $this->limiter, $this->clock, MfaFixtures::crypto(), AuditFixtures::trail(), AuditFixtures::alerts());
+
+        // Off (the default), or no switch at all: the right password alone is refused, before it is checked.
+        foreach ([$settings, $withoutReader] as $service) {
+            $checked = count($hasher->verified);
+            try {
+                $service->domainStepUp('id-1', ['password' => self::PASSWORD], AuditFixtures::client(), 'change_nameservers');
+                self::fail('Password-only step-up accepted');
+            } catch (MfaNotEnabled) {
+            }
+            self::assertSame($checked, count($hasher->verified), 'the password is not checked');
+        }
+        $refusal = array_values(array_filter($audit->events, static fn ($e): bool => ($e->details['reason'] ?? null) === 'two_step_required'));
+        self::assertCount(1, $refusal);
+        self::assertSame('change_nameservers', $refusal[0]->details['action']);
+
+        // Staff turned password-only changes on: the password is enough, and still checked.
+        $switches->on = [OperatingSwitch::PasswordOnlyDomainChanges];
+        $settings->domainStepUp('id-1', ['password' => self::PASSWORD], AuditFixtures::client(), 'domain_unlock');
+        $this->expectStepUpError($settings, ['password' => 'incorrect'], ['password' => 'wrong password here']);
+
+        // With two-step on, the code is always needed, whatever the switch says.
+        $settings->setup('id-1', 'ada@example.ng', ['password' => self::PASSWORD], AuditFixtures::client());
+        $settings->confirm('id-1', ['code' => $this->currentCode()], AuditFixtures::client());
+        $this->clock->advance('+30 seconds');
+        $this->limiter->hits = [];
+        foreach ([[], [OperatingSwitch::PasswordOnlyDomainChanges]] as $on) {
+            $switches->on = $on;
+            $this->expectStepUpError($settings, ['code' => 'required'], ['password' => self::PASSWORD]);
+        }
+        $switches->on = [];
+        $settings->domainStepUp('id-1', ['password' => self::PASSWORD, 'code' => $this->currentCode()], AuditFixtures::client(), 'domain_transfer_code');
+    }
+
+    /**
+     * @param array<string, string> $errors
+     * @param array<string, string> $data
+     */
+    private function expectStepUpError(MfaSettings $settings, array $errors, array $data): void
+    {
+        try {
+            $settings->domainStepUp('id-1', $data, AuditFixtures::client(), 'domain_contact_change');
+            self::fail('Step-up accepted');
+        } catch (InvalidMfaInput $e) {
+            self::assertSame($errors, $e->errors);
+        }
     }
 
     public function testStepUpCodesAreThrottled(): void
