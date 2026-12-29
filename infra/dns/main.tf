@@ -19,6 +19,9 @@ locals {
   # To rebuild a broken server, raise its number and run the workflow.
   generation = { primary = 1, ns1 = 1, ns2 = 1, ns3 = 1 }
 
+  # The production server's ID, or nothing while it does not exist.
+  production_ids = [for s in data.hcloud_servers.all.servers : s.id if s.name == var.production_server_name]
+
   # The files each role gets, from deploy/dns.
   source_dir   = "${path.module}/../../deploy/dns"
   common_files = ["host/up.sh", "host/nftables-common.nft"]
@@ -39,9 +42,8 @@ data "cloudflare_zone" "this" {
   }
 }
 
-data "hcloud_server" "production" {
-  name = var.production_server_name
-}
+# Empty while production is not built: the DNS servers do not need it to run.
+data "hcloud_servers" "all" {}
 
 # The administrator key already in the project; without one Hetzner would email
 # a root password. SSH itself is off (NS-2).
@@ -66,8 +68,11 @@ resource "hcloud_network_subnet" "dns" {
 }
 
 # The production server joins with a fixed address, the only one the API accepts.
+# Built first without it, the next run adds it. Once joined, a run that finds no
+# production server would remove this and is refused (NS-10).
 resource "hcloud_server_network" "production" {
-  server_id = data.hcloud_server.production.id
+  count     = length(local.production_ids) > 0 ? 1 : 0
+  server_id = local.production_ids[0]
   subnet_id = hcloud_network_subnet.dns.id
   ip        = local.app_ip
 }
