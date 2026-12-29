@@ -251,10 +251,13 @@
 
 /* ---------- Staff console home ---------- */
 /* The welcome banner. The dark layer on the left keeps the words readable over the picture. */
-.pc-hero { display: grid; align-content: end; justify-items: start; gap: var(--pc-space-2); min-height: clamp(19rem, 24vw, 22.5rem); padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); background: linear-gradient(90deg, rgba(11, 31, 58, 0.92) 0%, rgba(11, 31, 58, 0.72) 40%, rgba(11, 31, 58, 0) 68%), url('../site/images/staff-crew.svg') right bottom / cover no-repeat, var(--pc-semantic-surface-inverse); color: var(--pc-semantic-text-inverse); }
+.pc-hero { display: grid; align-content: end; justify-items: start; gap: var(--pc-space-2); min-height: clamp(19rem, 24vw, 22.5rem); padding: var(--pc-space-8); border-radius: var(--pc-radius-lg); --hero-shade: 11 31 58; --hero-picture: url('../site/images/staff-crew.svg'); background: linear-gradient(90deg, rgb(var(--hero-shade) / 0.92) 0%, rgb(var(--hero-shade) / 0.8) 45%, rgb(var(--hero-shade) / 0) 70%), var(--hero-picture) right bottom / cover no-repeat, rgb(var(--hero-shade)); color: var(--pc-semantic-text-inverse); }
+/* From 6:00 to 17:00 in Lagos: brand blue sky (blue-700 under the words), the same crew. */
+.pc-hero--day { --hero-shade: 27 71 184; --hero-picture: url('../site/images/staff-crew-day.svg'); }
 .pc-hero h1 { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 3rem); line-height: var(--pc-font-lineHeight-tight); letter-spacing: -0.02em; color: inherit; overflow-wrap: anywhere; }
 .pc-hero > * { max-width: 52%; }
-.pc-hero p { overflow-wrap: anywhere; }
+@media (min-width: 1200px) { .pc-hero h1 { max-width: 58%; } }
+.pc-hero p { max-width: 44%; overflow-wrap: anywhere; }
 .pc-hero p:empty { display: none; }
 .pc-hero__day { font-weight: var(--pc-font-weight-semibold); }
 .pc-hero section { margin-top: var(--pc-space-2); }
@@ -270,7 +273,7 @@
 .pc-tile__label { font-weight: var(--pc-font-weight-semibold); }
 .pc-tile__about { font-size: var(--pc-font-size-sm); color: var(--pc-semantic-text-secondary); }
 /* On a phone the picture is on top and the words are below it. */
-@media (max-width: 560px) { .pc-hero { min-height: 0; padding: 12.5rem var(--pc-space-5) var(--pc-space-5); background: linear-gradient(180deg, rgba(11, 31, 58, 0) 10rem, rgb(11, 31, 58) 12rem), url('../site/images/staff-crew.svg') right top / auto 12rem no-repeat, var(--pc-semantic-surface-inverse); } .pc-hero > * { max-width: none; } }
+@media (max-width: 560px) { .pc-hero { min-height: 0; padding: 12.5rem var(--pc-space-5) var(--pc-space-5); background: linear-gradient(180deg, rgb(var(--hero-shade) / 0) 10rem, rgb(var(--hero-shade)) 12rem), var(--hero-picture) right top / auto 12rem no-repeat, rgb(var(--hero-shade)); } .pc-hero > *, .pc-hero p { max-width: none; } }
 
 /* The invoice to pay next: the one thing on the page that asks for action. */
 .pc-card.pc-card--due { border-top: 4px solid var(--pc-semantic-nav-marker); }

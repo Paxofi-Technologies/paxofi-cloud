@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertsLine, greeting, longDay } from './greeting';
+import { alertsLine, greeting, isDaytime, longDay } from './greeting';
 
 describe('greeting', () => {
   it('follows the clock in Lagos, one hour ahead of UTC', () => {
@@ -9,6 +9,13 @@ describe('greeting', () => {
     expect(greeting(new Date('2026-12-29T15:59:59Z'))).toBe('Good afternoon');
     expect(greeting(new Date('2026-12-29T16:00:00Z'))).toBe('Good evening');
     expect(greeting(new Date('2026-12-29T22:59:59Z'))).toBe('Good evening');
+  });
+
+  it('shows the day picture from 6:00 until "Good evening" in Lagos', () => {
+    expect(isDaytime(new Date('2026-12-29T04:59:59Z'))).toBe(false);
+    expect(isDaytime(new Date('2026-12-29T05:00:00Z'))).toBe(true);
+    expect(isDaytime(new Date('2026-12-29T15:59:59Z'))).toBe(true);
+    expect(isDaytime(new Date('2026-12-29T16:00:00Z'))).toBe(false);
   });
 
   it('names the day in Lagos', () => {

@@ -1,8 +1,16 @@
+const lagosHour = (now: Date): number => Number(now.toLocaleTimeString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Lagos' }));
+
 /** Good morning, afternoon or evening in Lagos, like every other time on these screens. */
 export function greeting(now: Date): string {
-  const hour = Number(now.toLocaleTimeString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Lagos' }));
+  const hour = lagosHour(now);
   if (hour < 12) return 'Good morning';
   return hour < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+/** Which picture goes with the greeting: by day until "Good evening", by night until 6:00. */
+export function isDaytime(now: Date): boolean {
+  const hour = lagosHour(now);
+  return hour >= 6 && hour < 17;
 }
 
 /** Such as "Tuesday 29 December". */

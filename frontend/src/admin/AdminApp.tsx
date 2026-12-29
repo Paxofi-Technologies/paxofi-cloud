@@ -4,7 +4,7 @@ import { BellIcon, CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, 
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
-import { alertsLine, greeting, longDay } from '../lib/greeting';
+import { alertsLine, greeting, isDaytime, longDay } from '../lib/greeting';
 import { groupSecret, readRecoveryCodes } from '../lib/mfa';
 import { useNotices, type Notice, type NoticesState } from '../lib/notifications';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
@@ -902,7 +902,7 @@ function Overview({ session, pages, notices, onOpen }: { session: StaffSession; 
 
   return (
     <>
-      <div className="pc-hero">
+      <div className={isDaytime(now) ? 'pc-hero pc-hero--day' : 'pc-hero'}>
         <h1>
           {greeting(now)}
           {firstName !== '' && `, ${firstName}`}
