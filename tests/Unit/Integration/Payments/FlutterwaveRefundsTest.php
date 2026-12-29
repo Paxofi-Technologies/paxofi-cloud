@@ -6,7 +6,6 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 
 use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayRefundStatus;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -88,19 +87,5 @@ final class FlutterwaveRefundsTest extends TestCase
     {
         self::assertNull($this->client()->refundsFor(self::TX, Currency::USD), 'R-11');
         self::assertSame([], $this->transport->sent);
-    }
-
-    public function testRefundEventsNameTheOriginalTransaction(): void
-    {
-        foreach ([
-            '{"event":"refund.completed","data":{"id":75923,"tx_id":9231836,"status":"completed"}}',
-            '{"id":99025,"AmountRefunded":100,"status":"completed","TransactionId":9231836}',
-        ] as $body) {
-            $hint = $this->client()->webhookHint($body, ['verif-hash' => self::HASH]);
-            self::assertInstanceOf(RefundHint::class, $hint, $body);
-            self::assertSame(self::TX, $hint->gatewayTransactionId);
-            self::assertNull($hint->reference);
-        }
-        self::assertSame([], $this->transport->sent, 'PT-50: a webhook never calls the gateway by itself');
     }
 }

@@ -87,7 +87,8 @@ container receives only the files it needs.
 | `credential-intake-secret.env`, `credential-intake-public.env` | Opens newly entered provider keys | Provider worker; the public half in the web | §5 |
 | `provider-credential-keys.env` | Encrypts stored provider keys | Provider worker | Deploy workflow, `new-provider-keys` |
 | `payments-intake-secret.env`, `payments-intake-public.env` | Opens newly entered gateway keys | Payments worker; the public half in the web | §5 |
-| `payments-credential-keys.env` | Encrypts stored gateway keys | Payments worker, payment webhooks | Deploy workflow, `new-payment-keys` |
+| `payments-credential-keys.env` | Encrypts stored gateway keys | Payments worker | Deploy workflow, `new-payment-keys` |
+| `payments-webhook-keys.env` | Encrypts the copies of the values that check payment webhooks | Payments worker, payment webhooks | Deploy workflow, `new-payment-keys` |
 | `mail-providers.env`, `web.env`, `backup.env` | Copies of the values in §1 | Mail worker; web; backup script | §1 |
 | `registrar-writes.env`, `dns-writes.env`, `hosting-writes.env`, `hosting-deletions.env` | Not a secret: the on and off switches | Workers | Deploy workflow |
 

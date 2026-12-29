@@ -9,10 +9,13 @@ use Paxofi\Core\Contracts\Logger;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Bootstrap\AppFactory;
+use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 use PaxofiCloud\Infrastructure\Secrets\CredentialTable;
 use PaxofiCloud\Infrastructure\Secrets\DecryptionFailed;
@@ -23,6 +26,7 @@ use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SealedBox;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Infrastructure\Secrets\StoredCredential;
+use PaxofiCloud\Integration\Payments\SignedGatewayWebhooks;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryStaffDirectory;
 use PaxofiCloud\Tests\Support\MutableClock;
@@ -125,6 +129,35 @@ final class ProviderConnectionsIntegrationTest extends IntegrationTestCase
         self::assertStringNotContainsString('integration-gateway-key', $row);
         $this->expectException(DecryptionFailed::class);
         $providerRing->decrypt($row, (new StoredCredential('paystack-dev', 'paystack', 'dev', 'read-write'))->associatedData());
+    }
+
+    public function testAWebhookSecretIsCopiedUnderItsOwnRingWhichCannotOpenTheGatewayKey(): void
+    {
+        // THREAT-MODEL-PAYMENTS.md WK-1 to WK-5, WK-T1.
+        $body = str_repeat('0a1b2c3d', 5);
+        $signing = 'whsec_' . $body;
+        $entries = new MysqlProviderCredentialStore($this->connection, $this->repository, new SecretCipher(KeyRing::fromEnvironment(KeyRing::generateEntry('k1'), 'k1')), CredentialTable::PaymentGateways);
+        $entries->save(new StoredCredential('paystack-dev', 'paystack', 'dev', 'read-write'), json_encode(['secret_key' => 'rk_test_' . $body, 'webhook_signing_secret' => $signing], JSON_THROW_ON_ERROR), new \DateTimeImmutable('2027-10-20'));
+        $clock = new MutableClock(new \DateTimeImmutable('2026-12-29T12:00:00Z'));
+        $logger = Resolve::get(AppFactory::create(self::basePath())->container(), Logger::class);
+
+        foreach (['first ring', 'a new ring'] as $case) {
+            $webhookRing = new SecretCipher(KeyRing::fromEnvironment(KeyRing::generateEntry('k1'), 'k1'));
+            $copies = new MysqlProviderCredentialStore($this->connection, $this->repository, $webhookRing, CredentialTable::WebhookSecrets);
+            $step = new WebhookSecretCopies('dev', GatewayMode::Test, $entries, $copies, $clock, $logger);
+            self::assertSame(1, $step->runOnce(), $case);
+            self::assertSame(0, $step->runOnce(), $case);
+
+            $time = $clock->now()->getTimestamp();
+            $event = '{"event":"transfer.success","data":{}}';
+            $webhooks = new SignedGatewayWebhooks($copies, 'dev', $clock);
+            self::assertNull($webhooks->hint(Gateway::Paystack, $event, ['paystack-signature' => "t={$time},v1=whk_1:" . hash_hmac('sha512', $time . '.' . $event, $signing)]), $case);
+        }
+
+        $row = self::scalar("SELECT envelope FROM payment_gateway_credentials WHERE id = 'paystack-dev'");
+        self::assertIsString($row);
+        $this->expectException(DecryptionFailed::class);
+        $webhookRing->decrypt($row, (new StoredCredential('paystack-dev', 'paystack', 'dev', 'read-write'))->associatedData());
     }
 
     public function testThePaymentGatewayTableRefusesOtherProviders(): void

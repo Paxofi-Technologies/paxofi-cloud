@@ -105,7 +105,7 @@ Trust boundaries: the browser (untrusted), the gateway's webhook calls (untruste
 |---|---|
 | PY-1 | **One port, our own adapters** (PAY-001, SRS §6.4). `PaymentGateway` in the Application layer: `initialise`, `verify`, `refund`, `verifyWebhook`. Paystack and Flutterwave adapters in Infrastructure use `ProviderHttpClient` (allow-listed hosts `api.paystack.co`, `api.flutterwave.com`, TLS verified, no redirects, timeouts, response caps). No gateway SDK is installed. Billing code never sees a gateway type. |
 | PY-2 | **Gateway credentials enter like every provider credential** (PC-1…PC-8): Admin → API providers → **Payment gateways**, `provider_credentials.manage` + fresh authenticator code, sealed to the intake key, stored encrypted. New connection types: `paystack` {secret_key} and `flutterwave` {secret_key, webhook_secret_hash}. Never in chat, the repo, Actions variables or logs. |
-| PY-3 | **The web tier never holds a gateway secret.** Gateway credentials are encrypted under a **separate payments key ring** (`PAYMENTS_KEK`), held only by the new `payments-worker` (initialise, verify, refund) and `payments-web` (webhook signature check) containers, both built from the same image. Neither holds the main KEK, so they cannot read registrar or server-provider keys; the main web tier, mail worker and provider worker cannot read gateway keys. The deploy agent generates `PAYMENTS_KEK` on the host. |
+| PY-3 | **The web tier never holds a gateway secret.** Gateway credentials are encrypted under a **separate payments key ring** (`PAYMENTS_KEK`), held only by the new `payments-worker` (initialise, verify, refund) and `payments-web` (webhook signature check) containers (since 29 Dec 2026 `payments-web` holds only the webhook ring instead, WK-2), both built from the same image. Neither holds the main KEK, so they cannot read registrar or server-provider keys; the main web tier, mail worker and provider worker cannot read gateway keys. The deploy agent generates `PAYMENTS_KEK` on the host. |
 | PY-4 | **Environment guard on keys.** Staging accepts only gateway **test** keys (`sk_test_…`, `FLWSECK_TEST-…`); production accepts only **live** keys. The check runs at intake and again before every call; a mismatch refuses the call and alerts managers. This is the opposite of the registrar rule (DR, staging uses the live registrar key read-only): test mode is how staging exercises real payment flows safely. |
 | PY-5 | **Payment attempt** (PAY-004, SRS §5.2): `payment_attempts` row created by the web tier in state `INITIATED` with reference `PXC-<ULID>` (SRS §6.4; a different shape from invoice numbers `PXC-YYYY-NNNNNN`), invoice ID, account ID, gateway, **amount and currency copied from the invoice balance at that moment**, and the customer's `Idempotency-Key` (unique per account). Two clicks with one key create one attempt and one gateway call. States: INITIATED → PENDING → SUCCEEDED / FAILED / ABANDONED / UNKNOWN / AMOUNT_MISMATCH; SUCCEEDED → REFUNDED / PARTIALLY_REFUNDED. Transitions not listed throw (Domain layer) and every transition is audited. |
 | PY-6 | **Initialise through the payments worker.** The web tier queues `initialise(attempt)`; the worker calls the gateway with a **server-fixed** callback/redirect URL (`APP_URL/billing/payments/{attemptId}`), the attempt's amount and currency, the reference, and the account owner's email; it stores the returned checkout URL only if it is https on the gateway's own checkout host for the key mode (otherwise the attempt fails): Paystack `checkout.paystack.com` in both modes; Flutterwave `checkout.flutterwave.com` with live keys, and with test keys that host or its test hosts `checkout-testing.flutterwave.com` and `checkout-v2.dev-flutterwave.com` (seen on staging, 2026-12-08). Production runs only live keys (PY-4), so a test host can never be stored there. The browser polls `GET /api/v1/payments/{attemptId}` (account-scoped) until the URL is ready (target < 2 s), then navigates. Init errors or timeouts → FAILED, invoice stays UNPAID, the other gateway is offered (PAY-012). |
@@ -602,7 +602,7 @@ Migration 0094 adds `checks_ended_at`, `settle_answer`, `settle_by`, `settle_at`
 - Bank disputes are not received automatically (R-13); staff put the credit on hold by hand.
 - Some test names in the tables of sections 6 and 12 to 15 were planned names; where the file does not exist, 19.1 names the test that covers the area.
 
-## 20. A limited Paystack key (SEC-05, approved by the CEO 29 Dec 2026, built except the separate webhook key of RK-4)
+## 20. A limited Paystack key (SEC-05, approved by the CEO 29 Dec 2026, built)
 
 Today one Paystack secret key does everything: it takes payments, makes
 refunds, signs webhooks, and could also pay money out of our Paystack balance,
@@ -636,7 +636,7 @@ environment cannot open; RK-7 step 2 proves them on staging.
 | RK-1 | **Two values instead of one.** The Paystack entry in API providers takes the restricted key and the webhook signing secret. Sealing, storage, key ring and the fresh code stay as in PY-2 and PY-3 |
 | RK-2 | **Only two permissions:** `transactions:write` and `disputes_refunds:write`. No transfers, balance, customers, plans or settings. The page says so next to the field |
 | RK-3 | **Production refuses a full key.** It takes only a live restricted key and a live signing secret; `sk_live_` is refused at entry and before each call. Staging takes test values only, as in PY-4, and uses a stored old test key until it is replaced (RK-7 step 3); the form takes only the new values |
-| RK-4 | **`payments-web` checks webhooks with the signing secret only.** Someone who steals it can fake a webhook, which only brings a check forward (PY-8). It cannot call Paystack. **Half built:** the check uses only the signing secret, but `payments-web` can still open the stored entry, restricted key included. The signing secret gets its own key ring, the only one `payments-web` holds, before launch |
+| RK-4 | **`payments-web` checks webhooks with the signing secret only.** Someone who steals it can fake a webhook, which only brings a check forward (PY-8). It cannot call Paystack. The signing secret has its own key ring, the only one `payments-web` holds (section 20.6) |
 | RK-5 | **A time limit on webhooks.** With the new header the signature is checked first, over time and raw body, in constant time; then the time must be within 300 seconds of ours. Any one matching signature is enough, so the secret can be replaced without a gap. At most 5 signatures are read |
 | RK-6 | **No falling back.** When a signing secret is stored, only the new header counts; the old one is ignored. A sender cannot pick the weaker check |
 | RK-7 | **Order.** (1) Build and test. (2) Staging: make the test key and secret, enter them, and pay, refund and receive one webhook of each. (3) Remove the old form from the code. (4) Production starts with the restricted key; the full live key is never entered |
@@ -650,7 +650,7 @@ Flutterwave is unchanged: we found no documented smaller key.
 | ID | STRIDE | Threat | L | I | Control | Test |
 |---|---|---|---|---|---|---|
 | RK-T1 | E | A stolen gateway key pays our Paystack balance out to a stranger | 1 | 3 | RK-2, RK-3, RK-8 | `ProviderConnectionCatalogueTest`, `PaymentsDomainTest`, `PaystackClientTest`: a full live key is refused at entry and before a call |
-| RK-T2 | S | Someone who reads the webhook container forges webhooks or calls Paystack | 1 | 2 | RK-4, PY-8 | Webhook check uses the signing secret only; the separate key ring is still to be built |
+| RK-T2 | S | Someone who reads the webhook container forges webhooks or calls Paystack | 1 | 2 | RK-4, PY-8 | WK-T1 |
 | RK-T3 | S | An old genuine webhook is sent again | 2 | 1 | RK-5; the unique event key (PY-7) already stops a second effect | `PaystackClientTest`: too old, too new, altered time |
 | RK-T4 | T | A sender uses the old header to avoid the time limit | 2 | 1 | RK-6 | `PaystackClientTest`: the old header with a stored signing secret is refused |
 | RK-T5 | D | A key without the refund permission makes refunds look failed | 2 | 2 | RK-9; RK-7 step 2 tries both on staging | `PaystackClientTest`, `RefundPayoutsTest`: its own reason, never read as the gateway refusing the refund |
@@ -669,3 +669,38 @@ Flutterwave is unchanged: we found no documented smaller key.
 | RK-A1 | **Done 29 Dec 2026.** Send captures of the Paystack pages "Restricted API keys and webhook signing secrets", "API keys" and "Webhooks", **with no key visible** |
 | RK-A2 | Make the test key and signing secret, and enter them in API providers on staging |
 | RK-A3 | Before launch, the same in live mode, with our production address on the IP list |
+
+### 20.6 A separate lock for the webhook secrets (second half of RK-4, approved by the CEO 29 Dec 2026, built)
+
+Before this change `payments-web`, the only payments process that receives requests from the
+internet, held the payments key ring. It could therefore open the whole stored
+entry of either gateway. It has no outside network, so a stolen key would first
+have had to be carried out in an answer. For Paystack that key can make refunds;
+**for Flutterwave it is the full secret key.** So this part covers both gateways.
+
+| ID | Decision |
+|---|---|
+| WK-1 | **Its own ring and table.** A new key ring, `PAYMENTS_WEBHOOK_KEYS` in `payments-webhook-keys.env`, and a new table, `payment_webhook_secrets`. The table holds only what checks a webhook: Paystack's signing secret and Flutterwave's secret hash |
+| WK-2 | **`payments-web` loses the payments key ring** and gets only the new one. `payments-worker` holds both. No other process gets either |
+| WK-3 | **The worker writes the copy.** It stores the entry as today, then the webhook secret under the new ring. The admin page and the intake do not change |
+| WK-4 | **The copy can always be made again.** At start, and once a minute, the worker compares each copy with the stored entry and rewrites one that is missing, different or not readable. A crash between the two writes, a new ring or an older backup then repairs itself |
+| WK-5 | **Changing the ring** is part of the existing `new-payment-keys` action: a new ring replaces the old one, the worker rewrites the copies, and `payments-web` starts last |
+| WK-6 | **Restore.** The new file goes into backups and may be restored, but it is not required: a backup without it gets a new ring, and WK-4 fills the table |
+| WK-7 | **No copy, no answer.** Without a readable copy `payments-web` answers 503, as today without a key, and the gateway sends again. It never falls back to the full entry |
+| WK-8 | **The old Paystack test key gets no copy**, because it is itself the webhook key. From this release its webhooks on staging get 503, until the restricted key and signing secret are entered. Payments there are still confirmed by the scheduled checks. Production never had such a key |
+
+| ID | STRIDE | Threat | L | I | Control | Test |
+|---|---|---|---|---|---|---|
+| WK-T1 | E | Someone who takes over `payments-web` opens a gateway key | 1 | 3 | WK-1, WK-2 | `ProviderConnectionsIntegrationTest`: the new ring cannot open the stored entry; the release smoke test finds no `PAYMENTS_CREDENTIAL_` value in `payments-web` |
+| WK-T2 | S | The same person fakes a webhook | 1 | 1 | Accepted: it only brings a check forward (PY-8) | Existing PY-8 tests |
+| WK-T3 | T | The copy is of an older secret, so genuine webhooks are refused | 2 | 1 | WK-4; scheduled checks still confirm payments | `WebhookSecretCopiesTest`: a changed, a missing and an unreadable copy are each rewritten |
+| WK-T4 | D | A ring change or restore leaves webhooks unreadable | 2 | 1 | WK-4 to WK-7 | Deploy agent and restore tests, with and without the new file |
+
+**Rollout.** One database table and one new key file. The deploy agent makes the
+file, and the agent is installed only when a server is built. So a server from
+before this change must be **rebuilt first**: without the file its next release
+stops and the running one stays. Staging needs that once; production is rebuilt
+before launch anyway.
+Going back a release works: the older `payments-web` still finds the payments
+key ring on the host. **CEO action:** rebuild staging before its first deploy
+with this change. No new keys and no new cost.

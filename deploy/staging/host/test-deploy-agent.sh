@@ -62,7 +62,7 @@ owner_secret="$(sed -n 's/^DB_PASSWORD=//p' "$root/etc/paxoficloud/owner.env")"
 grep -qF -- "$owner_secret" "$root/etc/paxoficloud/app.env" && fail "the owner password is in app.env"
 grep -qF -- "$owner_secret" "$root/var/log/paxoficloud/deploy.log" && fail "the owner password reached the deploy log"
 grep -q 'Runtime grants applied' "$root/var/log/paxoficloud/deploy.log" || fail "db:grants did not run"
-for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env contact-data-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env; do
+for f in outbox-public.env outbox-secret.env mail-providers.env web.env identity-keys.env contact-data-keys.env credential-intake-public.env credential-intake-secret.env provider-credential-keys.env payments-intake-public.env payments-intake-secret.env payments-credential-keys.env payments-webhook-keys.env; do
   [ "$(stat -c %a "$root/etc/paxoficloud/$f")" = 600 ] || fail "$f is not 0600"
 done
 grep -qE '^CREDENTIAL_INTAKE_PUBLIC_KEY=[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/credential-intake-public.env" || fail "credential intake public key not generated"
@@ -71,7 +71,9 @@ grep -qE '^CONTACT_DATA_KEYS=k1:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/cont
 grep -qE '^PAYMENTS_INTAKE_PUBLIC_KEY=[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-intake-public.env" || fail "payments intake public key not generated"
 grep -qE '^PAYMENTS_CREDENTIAL_KEYS=k1:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-credential-keys.env" || fail "payments key ring not generated"
 cmp -s "$root/etc/paxoficloud/payments-credential-keys.env" "$root/etc/paxoficloud/provider-credential-keys.env" && fail "payments and provider key rings are the same"
-for f in contact-data-keys.env credential-intake-secret.env provider-credential-keys.env payments-intake-secret.env payments-credential-keys.env; do
+grep -qE '^PAYMENTS_WEBHOOK_KEYS=k1:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-webhook-keys.env" || fail "webhook key ring not generated"
+[ "$(sed -n 's/^PAYMENTS_WEBHOOK_KEYS=//p' "$root/etc/paxoficloud/payments-webhook-keys.env")" != "$(sed -n 's/^PAYMENTS_CREDENTIAL_KEYS=//p' "$root/etc/paxoficloud/payments-credential-keys.env")" ] || fail "webhook and payments key rings are the same"
+for f in contact-data-keys.env credential-intake-secret.env provider-credential-keys.env payments-intake-secret.env payments-credential-keys.env payments-webhook-keys.env; do
   value="$(head -n1 "$root/etc/paxoficloud/$f" | cut -d= -f2-)"
   grep -qF -- "${value#k1:}" "$root/var/log/paxoficloud/deploy.log" && fail "a value from $f reached the deploy log"
 done
@@ -217,12 +219,20 @@ run "rotate-keys provider" 2>/dev/null || fail "rotate-keys did not go on after 
 [ "$(sed -n 's/^PROVIDER_CREDENTIAL_KEYS=//p' "$ring")" = "$third" ] || fail "the second run did not keep the same new key"
 in_worker provider-worker credentials:list | has 'hetzner-staging.* k3 ' || fail "the stored key is not on the third encryption key"
 before="$(cat "$root/etc/paxoficloud/payments-credential-keys.env")"
+webhook_before="$(cat "$root/etc/paxoficloud/payments-webhook-keys.env")"
 run "rotate-keys payments" 2>/dev/null || fail "rotate-keys payments failed"
 grep -qE '^PAYMENTS_CREDENTIAL_KEYS=k2:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-credential-keys.env" || fail "the payments ring is not the new key alone"
+env_of() { docker exec "$(docker ps --filter "name=paxoficloud-$1-1" --format '{{.Names}}' | head -n1)" printenv "$2"; }
+[ "$(env_of payments-worker PAYMENTS_CREDENTIAL_ACTIVE_KEY)" = k2 ] || fail "payments-worker did not get the new payments key"
+# WK-2, WK-5: a new webhook ring too, in both, and never the payments ring in payments-web.
+grep -qE '^PAYMENTS_WEBHOOK_KEYS=k2:[A-Za-z0-9+/]{43}=$' "$root/etc/paxoficloud/payments-webhook-keys.env" || fail "the webhook ring is not the new key alone"
+[ "$(stat -c %a "$root/etc/paxoficloud/payments-webhook-keys.env")" = 600 ] || fail "the rotated webhook ring is not 0600"
 for service in payments-worker payments-web; do
-  [ "$(docker exec "$(docker ps --filter "name=paxoficloud-$service-1" --format '{{.Names}}' | head -n1)" printenv PAYMENTS_CREDENTIAL_ACTIVE_KEY)" = k2 ] || fail "$service did not get the new payments key"
+  [ "$(env_of "$service" PAYMENTS_WEBHOOK_ACTIVE_KEY)" = k2 ] || fail "$service did not get the new webhook key"
 done
-for value in "$first" "$second" "$third" "$before" agent-test-token-0123456789; do
+env_of payments-web PAYMENTS_CREDENTIAL_KEYS >/dev/null && fail "payments-web holds the payments key ring"
+webhook_after="$(cat "$root/etc/paxoficloud/payments-webhook-keys.env")"
+for value in "$first" "$second" "$third" "$before" "$webhook_before" "$webhook_after" agent-test-token-0123456789; do
   value="$(head -n1 <<<"$value")"; grep -qF -- "${value##*:}" "$root/var/log/paxoficloud/deploy.log" && fail "a key reached the deploy log"
 done
 [ "$(health)" = '{"status":"healthy"}' ] || fail "the site is not healthy after new keys"

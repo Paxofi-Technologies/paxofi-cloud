@@ -212,6 +212,8 @@ final readonly class RuntimeGrants
         'provider_credentials' => self::CRUD,
         // PY-3: gateway keys, encrypted under the payments key ring; written once and re-encrypted, never deleted by the app.
         'payment_gateway_credentials' => ['SELECT', 'INSERT', 'UPDATE'],
+        // WK-1: copies of the webhook secrets, rewritten by the payments worker, never deleted.
+        'payment_webhook_secrets' => ['SELECT', 'INSERT', 'UPDATE'],
         // Migration bookkeeping belongs to the owner alone.
         'schema_migrations' => [],
         'staff_invitations' => self::CRUD,

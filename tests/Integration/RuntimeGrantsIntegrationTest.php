@@ -173,6 +173,9 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         $app->exec("INSERT INTO payment_gateway_credentials (id, provider, environment, access_level, envelope, key_id, review_due_on) VALUES ('paystack-dev', 'paystack', 'dev', 'read-write', 'x', 'k1', '2027-01-01')");
         $app->exec("UPDATE payment_gateway_credentials SET envelope = 'y' WHERE id = 'paystack-dev'");
         self::assertDenied($app, "DELETE FROM payment_gateway_credentials WHERE id = 'paystack-dev'");
+        $app->exec("INSERT INTO payment_webhook_secrets (id, provider, environment, access_level, envelope, key_id, review_due_on) VALUES ('paystack-dev', 'paystack', 'dev', 'read-write', 'x', 'k1', '2027-01-01')");
+        $app->exec("UPDATE payment_webhook_secrets SET envelope = 'y' WHERE id = 'paystack-dev'");
+        self::assertDenied($app, "DELETE FROM payment_webhook_secrets WHERE id = 'paystack-dev'");
 
         // Ordinary tables keep full row access.
         self::scalar($app, 'SELECT COUNT(*) FROM identities');

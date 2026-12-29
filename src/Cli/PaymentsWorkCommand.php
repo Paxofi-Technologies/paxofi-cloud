@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundPayouts;
+use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 
 /**
@@ -17,7 +18,7 @@ use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
  * worker (THREAT-MODEL-PAYMENTS.md PY-3). It is the only process with the
  * payments intake secret key and the payments key ring, so it is the only one
  * that can store or use a payment gateway key. It stores gateway keys
- * entered in the admin console, starts hosted checkouts for new payment
+ * entered in the admin console, keeps the webhook secrets' own copies (WK-3), starts hosted checkouts for new payment
  * attempts (PY-6) and checks open attempts with the gateway on their
  * schedule, marking invoices paid when the gateway confirms (PY-8, PY-9,
  * PY-11), and once a minute expires unpaid new-order invoices past their
@@ -37,6 +38,7 @@ final readonly class PaymentsWorkCommand implements Command
      * @param (\Closure(): InvoiceExpiry)|null $expiry built lazily, like the intake
      * @param (\Closure(): RefundPayouts)|null $refunds built lazily, like the intake
      * @param (\Closure(): OrderCompensations)|null $compensations built lazily, like the intake (PV-34)
+     * @param (\Closure(): WebhookSecretCopies)|null $webhookSecrets built lazily, like the intake (WK-3)
      */
     public function __construct(
         private \Closure $intake,
@@ -47,10 +49,12 @@ final readonly class PaymentsWorkCommand implements Command
         private ?\Closure $expiry = null,
         private ?\Closure $refunds = null,
         private ?\Closure $compensations = null,
+        private ?\Closure $webhookSecrets = null,
     ) {
     }
 
     public const int EXPIRY_EVERY_SECONDS = 60;
+    public const int COPIES_EVERY_SECONDS = 60;
 
     public function name(): string
     {
@@ -74,6 +78,7 @@ final readonly class PaymentsWorkCommand implements Command
             $expiry = $this->expiry !== null ? ($this->expiry)() : null;
             $refunds = $this->refunds !== null ? ($this->refunds)() : null;
             $compensations = $this->compensations !== null ? ($this->compensations)() : null;
+            $webhookSecrets = $this->webhookSecrets !== null ? ($this->webhookSecrets)() : null;
         } catch (\InvalidArgumentException $e) {
             $this->console->error('Payments worker is not configured: ' . $e->getMessage());
 
@@ -85,8 +90,18 @@ final readonly class PaymentsWorkCommand implements Command
         };
         $deadline = time() + $maxSeconds;
         $nextExpiry = 0;
+        $nextCopies = 0;
         do {
             $handled = $intake->runOnce();
+            // WK-4: at once after a new entry, else at start and once a minute.
+            if ($webhookSecrets !== null && ($handled > 0 || time() >= $nextCopies)) {
+                $nextCopies = time() + self::COPIES_EVERY_SECONDS;
+                try {
+                    $webhookSecrets->runOnce();
+                } catch (\Throwable $e) {
+                    $this->console->error('Webhook secret step failed: ' . $e::class);
+                }
+            }
             $started = 0;
             $checked = 0;
             try {

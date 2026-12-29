@@ -7,7 +7,6 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
-use PaxofiCloud\Application\Payments\RefundHint;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
@@ -16,7 +15,6 @@ use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Domain\Payments\PaymentReference;
 use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
 use PaxofiCloud\Tests\Support\FakeProviderTransport;
-use PaxofiCloud\Tests\Support\FixedClock;
 use PaxofiCloud\Tests\Support\StaticCredentialSource;
 use PHPUnit\Framework\TestCase;
 
@@ -39,7 +37,7 @@ final class PaystackRefundsTest extends TestCase
 
     private function client(): PaystackClient
     {
-        return new PaystackClient($this->transport, new StaticCredentialSource(['paystack-staging' => json_encode(['secret_key' => self::TEST_KEY, 'webhook_signing_secret' => 'whsec_' . self::BODY], JSON_THROW_ON_ERROR)]), 'paystack-staging', GatewayMode::Test, new FixedClock(new \DateTimeImmutable('2026-12-29T12:00:00Z')));
+        return new PaystackClient($this->transport, new StaticCredentialSource(['paystack-staging' => json_encode(['secret_key' => self::TEST_KEY, 'webhook_signing_secret' => 'whsec_' . self::BODY], JSON_THROW_ON_ERROR)]), 'paystack-staging', GatewayMode::Test);
     }
 
     private static function payout(int $minor = 500_000): RefundPayout
@@ -147,19 +145,5 @@ final class PaystackRefundsTest extends TestCase
         $refund = $this->client()->refund(self::payout());
 
         self::assertStringNotContainsString('ada@example.test', serialize($refund), 'PT-54: no customer details');
-    }
-
-    public function testRefundEventsAreHintsNamingThePaymentByOurReference(): void
-    {
-        foreach (PaystackClient::REFUND_EVENTS as $event) {
-            $body = json_encode(['event' => $event, 'data' => ['status' => 'processed', 'transaction_reference' => self::REF, 'refund_reference' => 'x', 'amount' => 500_000]], JSON_THROW_ON_ERROR);
-            $hint = $this->client()->webhookHint($body, ['paystack-signature' => 't=1798545600,v1=whk_1:' . hash_hmac('sha512', '1798545600.' . $body, 'whsec_' . self::BODY)]);
-            self::assertInstanceOf(RefundHint::class, $hint, $event);
-            self::assertSame(self::REF, $hint->reference?->value);
-            self::assertSame($event, $hint->event);
-        }
-        $foreign = '{"event":"refund.processed","data":{"transaction_reference":"someone-elses"}}';
-        self::assertNull($this->client()->webhookHint($foreign, ['paystack-signature' => 't=1798545600,v1=whk_1:' . hash_hmac('sha512', '1798545600.' . $foreign, 'whsec_' . self::BODY)]));
-        self::assertSame([], $this->transport->sent, 'PT-50: a webhook never calls the gateway by itself');
     }
 }

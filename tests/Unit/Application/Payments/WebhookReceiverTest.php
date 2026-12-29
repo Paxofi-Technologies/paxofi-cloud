@@ -20,7 +20,7 @@ use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryGatewayEventStore;
 use PaxofiCloud\Tests\Support\InMemoryWebhookStatusStore;
 use PaxofiCloud\Tests\Support\RecordingLogger;
-use PaxofiCloud\Tests\Support\ScriptedPaymentGateways;
+use PaxofiCloud\Tests\Support\ScriptedGatewayWebhooks;
 use PaxofiCloud\Tests\Support\ScriptedRateLimiter;
 use Paxofi\Core\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ final class WebhookReceiverTest extends TestCase
 {
     private const string BODY = '{"event":"charge.success","data":{"reference":"x","customer":{"email":"payer@example.invalid"}}}';
 
-    private ScriptedPaymentGateways $gateways;
+    private ScriptedGatewayWebhooks $webhooks;
     private InMemoryGatewayEventStore $events;
     private ScriptedRateLimiter $limiter;
     private InMemoryAuditLog $audit;
@@ -40,7 +40,7 @@ final class WebhookReceiverTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->gateways = new ScriptedPaymentGateways();
+        $this->webhooks = new ScriptedGatewayWebhooks();
         $this->events = new InMemoryGatewayEventStore();
         $this->limiter = new ScriptedRateLimiter();
         $this->audit = new InMemoryAuditLog();
@@ -51,7 +51,7 @@ final class WebhookReceiverTest extends TestCase
 
     private function receiver(): WebhookReceiver
     {
-        return new WebhookReceiver($this->gateways, $this->events, $this->limiter, AuditFixtures::trail($this->audit), new FixedClock(new \DateTimeImmutable('2026-10-31T10:02:00Z')), $this->logger, $this->status);
+        return new WebhookReceiver($this->webhooks, $this->events, $this->limiter, AuditFixtures::trail($this->audit), new FixedClock(new \DateTimeImmutable('2026-10-31T10:02:00Z')), $this->logger, $this->status);
     }
 
     private function receive(Gateway $gateway = Gateway::Paystack, string $body = self::BODY): int
@@ -61,7 +61,7 @@ final class WebhookReceiverTest extends TestCase
 
     private function genuine(Gateway $gateway = Gateway::Paystack): void
     {
-        $this->gateways->webhookAnswer = fn (): WebhookHint => new WebhookHint($gateway, $this->reference, $gateway === Gateway::Paystack ? 'charge.success' : 'charge.completed');
+        $this->webhooks->webhookAnswer = fn (): WebhookHint => new WebhookHint($gateway, $this->reference, $gateway === Gateway::Paystack ? 'charge.success' : 'charge.completed');
     }
 
     public function testAGenuineEventIsRecordedAndBringsTheCheckForward(): void
@@ -79,15 +79,13 @@ final class WebhookReceiverTest extends TestCase
 
     public function testARefundEventOnlyBringsTheRefundCheckForward(): void
     {
-        $this->gateways->webhookAnswer = fn (): RefundHint => new RefundHint(Gateway::Paystack, 'refund.processed', $this->reference, null);
+        $this->webhooks->webhookAnswer = fn (): RefundHint => new RefundHint(Gateway::Paystack, 'refund.processed', $this->reference, null);
 
         self::assertSame(200, $this->receive());
         self::assertSame(200, $this->receive(), 'a replay changes nothing');
 
         self::assertCount(1, $this->events->refundEvents, 'PT-50: recorded once, and only as a reason to fetch');
         self::assertSame([], $this->events->broughtForward, 'no payment check is touched');
-        self::assertSame([], $this->gateways->refunds);
-        self::assertSame([], $this->gateways->statusChecks, 'the webhook never calls the gateway itself');
     }
 
     public function testARetryOrReplayIsAcceptedButChangesNothing(): void
@@ -102,7 +100,7 @@ final class WebhookReceiverTest extends TestCase
 
     public function testABadSignatureIs401AndNothingIsStored(): void
     {
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
 
         self::assertSame(401, $this->receive());
 
@@ -113,16 +111,16 @@ final class WebhookReceiverTest extends TestCase
 
     public function testAMissingSignatureIs401AndAnUnreadableBody400(): void
     {
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_missing');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_missing');
         self::assertSame(401, $this->receive());
 
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('malformed');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('malformed');
         self::assertSame(400, $this->receive());
     }
 
     public function testAFloodOfForgeriesIsAuditedOnceAMinute(): void
     {
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
 
         for ($i = 0; $i < 50; $i++) {
             self::assertSame(401, $this->receive());
@@ -139,13 +137,13 @@ final class WebhookReceiverTest extends TestCase
         self::assertSame(200, $this->receive());
         self::assertCount(1, $this->events->events);
 
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
         self::assertSame(401, $this->receive());
     }
 
     public function testAnEventWeDoNotActOnIsAcknowledged(): void
     {
-        $this->gateways->webhookAnswer = static fn (): ?WebhookHint => null;
+        $this->webhooks->webhookAnswer = static fn (): ?WebhookHint => null;
 
         self::assertSame(200, $this->receive());
         self::assertSame([], $this->events->events);
@@ -154,7 +152,7 @@ final class WebhookReceiverTest extends TestCase
 
     public function testAMissingGatewayKeyAsksTheGatewayToRetry(): void
     {
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new GatewayUnavailable('credential_missing');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new GatewayUnavailable('credential_missing');
 
         self::assertSame(503, $this->receive());
         self::assertSame([], $this->events->events);
@@ -172,7 +170,7 @@ final class WebhookReceiverTest extends TestCase
     {
         $this->genuine();
         $this->receive();
-        $this->gateways->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
+        $this->webhooks->webhookAnswer = static fn (): \Throwable => new WebhookRejected('signature_invalid');
         $this->receive();
 
         self::assertStringNotContainsString('payer@example.invalid', json_encode($this->logger->records, JSON_THROW_ON_ERROR));
@@ -182,7 +180,7 @@ final class WebhookReceiverTest extends TestCase
     {
         $seenBody = null;
         $seenHeaders = [];
-        $this->gateways->webhookAnswer = function (string $body, array $headers) use (&$seenBody, &$seenHeaders): WebhookHint {
+        $this->webhooks->webhookAnswer = function (string $body, array $headers) use (&$seenBody, &$seenHeaders): WebhookHint {
             $seenBody = $body;
             $seenHeaders = $headers;
 

@@ -11,7 +11,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\GatewayEventStore;
-use PaxofiCloud\Application\Contracts\PaymentGateways;
+use PaxofiCloud\Application\Contracts\GatewayWebhooks;
 use PaxofiCloud\Application\Contracts\RateLimiter;
 use PaxofiCloud\Application\Contracts\WebhookStatusStore;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -24,8 +24,8 @@ use PaxofiCloud\Domain\Payments\Gateway;
  * forged or replayed event can at most cause one extra gateway check.
  *
  * Answers: 200 recorded, duplicate or not an event we act on; 401 bad or
- * missing signature; 400 unreadable; 503 when the gateway key cannot be
- * loaded, so the gateway retries later. Rejections are audited at most once
+ * missing signature; 400 unreadable; 503 when the webhook secret cannot
+ * be loaded, so the gateway retries later. Rejections are audited at most once
  * a minute per gateway and reason, so a flood cannot fill the audit log.
  */
 final readonly class WebhookReceiver
@@ -33,7 +33,7 @@ final readonly class WebhookReceiver
     public const int REJECTION_AUDITS_PER_MINUTE = 1;
 
     public function __construct(
-        private PaymentGateways $gateways,
+        private GatewayWebhooks $webhooks,
         private GatewayEventStore $events,
         private RateLimiter $limiter,
         private AuditTrail $audit,
@@ -47,7 +47,7 @@ final readonly class WebhookReceiver
     public function receive(Gateway $gateway, string $rawBody, array $headers, ClientContext $client): int
     {
         try {
-            $hint = $this->gateways->for($gateway)->webhookHint($rawBody, $headers);
+            $hint = $this->webhooks->hint($gateway, $rawBody, $headers);
         } catch (WebhookRejected $e) {
             $this->rejected($gateway, $e->reason, $client);
 
