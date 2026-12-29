@@ -412,7 +412,7 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $this->audit->types());
     }
 
-    private const array OURS = ['ns1.paxoficloud.com', 'ns2.paxoficloud.com', 'ns3.paxoficloud.com'];
+    private const array OURS = ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'];
 
     public function testWithOurNameServersTheZoneIsCreatedBeforeTheDomainIsBought(): void
     {

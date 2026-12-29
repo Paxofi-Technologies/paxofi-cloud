@@ -47,9 +47,9 @@ enum MonitoredService: string
             self::Turnstile => 'Cloudflare Turnstile (sign-up check)',
             self::PwnedPasswords => 'Have I Been Pwned (breached passwords)',
             self::RdapDirectory => 'IANA RDAP directory',
-            self::NameServer1 => 'DNS server ns1.paxoficloud.com',
-            self::NameServer2 => 'DNS server ns2.paxoficloud.com',
-            self::NameServer3 => 'DNS server ns3.paxoficloud.com',
+            self::NameServer1 => 'DNS server ns1.paxofi.cloud',
+            self::NameServer2 => 'DNS server ns2.paxofi.cloud',
+            self::NameServer3 => 'DNS server ns3.paxofi.cloud',
             self::DnsBackup => 'Nightly DNS backup',
         };
     }
