@@ -66,8 +66,10 @@ fi
 
 # The target's own host: only its alerts can fail the scan.
 own_host="$(printf '%s' "$target" | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+).*$#\2#' | tr 'A-Z' 'a-z')"
-# One line per alert type: risk, count, name, rule id.
-jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.count)\t\(.name) [\(.pluginid)]"' "$out/zap.json" | sort -r || true
+# One line per alert type: risk, count, whose page, name, rule id. An alert on
+# another host is named with that host, so nobody takes it for ours.
+own_or_other='def where(h): if (."@host" | ascii_downcase) == h then "our site" else (."@host" // "unknown host") end;'
+jq -r --arg h "$own_host" "$own_or_other"' .site[] | where($h) as $w | .alerts[] | "\(.riskdesc)\t\(.count)\t\($w)\t\(.name) [\(.pluginid)]"' "$out/zap.json" | sort -r || true
 high="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) == $h) | .alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
 other_high="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) != $h) | .alerts[] | select(.riskcode == "3")] | length' "$out/zap.json")"
 # Where each High risk alert was seen: scheme, host and path only. Query
@@ -80,12 +82,13 @@ if [ -n "$high_pages" ]; then
   echo "High risk alert pages:"
   printf '%s\n' "$high_pages" | sed 's/^/  /'
 fi
-medium="$(jq '[.site[].alerts[] | select(.riskcode == "2")] | length' "$out/zap.json")"
+medium="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) == $h) | .alerts[] | select(.riskcode == "2")] | length' "$out/zap.json")"
+other_medium="$(jq --arg h "$own_host" '[.site[] | select((."@host" | ascii_downcase) != $h) | .alerts[] | select(.riskcode == "2")] | length' "$out/zap.json")"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   # Names and counts, and High risk pages without query or evidence: the
   # repository is public, so evidence and the full reports stay on the runner.
-  { echo "### ZAP baseline ($target)"; echo; echo "High: $high · Medium: $medium"; echo; echo '| Risk | Count | Alert |'; echo '|---|---|---|';
-    jq -r '.site[].alerts[] | "| \(.riskdesc) | \(.count) | \(.name) [\(.pluginid)] |"' "$out/zap.json"
+  { echo "### ZAP baseline ($target)"; echo; echo "Our site: High $high · Medium $medium. Other hosts: High $other_high · Medium $other_medium"; echo; echo '| Risk | Count | Where | Alert |'; echo '|---|---|---|---|';
+    jq -r --arg h "$own_host" "$own_or_other"' .site[] | where($h) as $w | .alerts[] | "| \(.riskdesc) | \(.count) | \($w) | \(.name) [\(.pluginid)] |"' "$out/zap.json"
     if [ -n "$high_pages" ]; then echo; echo "High risk alert pages:"; echo; printf '%s\n' "$high_pages" | sed 's/^/- `/; s/$/`/'; fi
   } >> "$GITHUB_STEP_SUMMARY" || true
 fi
@@ -96,4 +99,4 @@ if [ "$high" -gt 0 ]; then
   echo "::error::ZAP found $high High risk alert type(s). Run deploy/staging/zap-scan.sh against a local stack for the details."
   exit 1
 fi
-echo "OK: ZAP baseline found no High risk alerts on $own_host ($medium Medium alert type(s) reported)"
+echo "OK: ZAP baseline found no High risk alerts on $own_host ($medium Medium alert type(s) reported; $other_medium on other hosts the pages load)"
