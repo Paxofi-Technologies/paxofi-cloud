@@ -602,7 +602,7 @@ Migration 0094 adds `checks_ended_at`, `settle_answer`, `settle_by`, `settle_at`
 - Bank disputes are not received automatically (R-13); staff put the credit on hold by hand.
 - Some test names in the tables of sections 6 and 12 to 15 were planned names; where the file does not exist, 19.1 names the test that covers the area.
 
-## 20. A limited Paystack key (SEC-05, 29 Dec 2026, **proposed, not built**)
+## 20. A limited Paystack key (SEC-05, approved by the CEO 29 Dec 2026, **not built yet**)
 
 Today one Paystack secret key does everything: it takes payments, makes
 refunds, signs webhooks, and could also pay money out of our Paystack balance,
