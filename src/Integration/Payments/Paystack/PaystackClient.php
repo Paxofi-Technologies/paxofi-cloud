@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Integration\Payments\Paystack;
 
+use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\PaymentGateway;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayRefund;
@@ -37,8 +38,8 @@ use PaxofiCloud\Integration\Provider\ProviderCredentialSource;
  * Paystack answers HTTP 200 for a failed charge, so only `data.status` decides
  * the outcome; amounts are integer subunits (kobo/cents). The live/test
  * `data.domain` in a verify answer must match this environment's mode, a
- * second check after the key-prefix guard. Webhooks carry
- * `x-paystack-signature` = HMAC-SHA512 of the raw body with the secret key.
+ * second check after the key-prefix guard. Webhooks carry `Paystack-Signature`
+ * (RK-5), checked by PaystackSignature with the webhook signing secret.
  *
  * Refunds (PY-27, PY-28): `POST /refund` names the transaction by its ID,
  * amounts in subunits, our refund ID in `merchant_note`. Paystack refunds
@@ -52,11 +53,15 @@ final readonly class PaystackClient implements PaymentGateway
     /** PY-30: refund events; each only brings a check of the payment's refunds forward. */
     public const array REFUND_EVENTS = ['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'];
 
+    /** Paystack's fixed answer (403) when a restricted key lacks the permission a call needs. */
+    private const string NOT_PERMITTED = 'restricted key is not permitted';
+
     public function __construct(
         private ProviderTransport $transport,
         private ProviderCredentialSource $credentials,
         private string $credentialId,
         private GatewayMode $mode,
+        private Clock $clock,
     ) {
     }
 
@@ -146,14 +151,7 @@ final readonly class PaystackClient implements PaymentGateway
         if (strlen($rawBody) > GatewayResponses::MAX_BODY_BYTES) {
             throw new WebhookRejected('too_large');
         }
-        $signature = $headers['x-paystack-signature'] ?? null;
-        if (!is_string($signature) || $signature === '') {
-            throw new WebhookRejected('signature_missing');
-        }
-        $credential = $this->credential();
-        if (!hash_equals(hash_hmac('sha512', $rawBody, $credential->signingKey()), strtolower($signature))) {
-            throw new WebhookRejected('signature_invalid');
-        }
+        $this->checkSignature($rawBody, $headers);
         try {
             $document = GatewayResponses::document($rawBody);
         } catch (GatewayUnavailable) {
@@ -283,14 +281,50 @@ final readonly class PaystackClient implements PaymentGateway
         );
     }
 
+    /**
+     * RK-6: once a signing secret is stored only the new header counts, so a sender cannot pick the check without a time limit.
+     *
+     * @param array<string, string> $headers
+     */
+    private function checkSignature(string $rawBody, #[\SensitiveParameter] array $headers): void
+    {
+        $new = $headers['paystack-signature'] ?? '';
+        $old = $headers['x-paystack-signature'] ?? '';
+        if ($new === '' && $old === '') {
+            throw new WebhookRejected('signature_missing');
+        }
+        $credential = $this->credential();
+        $secret = $credential->signingSecret();
+        if ($secret !== null) {
+            if ($new === '') {
+                throw new WebhookRejected('signature_missing');
+            }
+            PaystackSignature::check($rawBody, $new, $secret, $this->clock->now()->getTimestamp());
+
+            return;
+        }
+        if ($old === '') {
+            throw new WebhookRejected('signature_missing');
+        }
+        if (!hash_equals(hash_hmac('sha512', $rawBody, $credential->oldSigningKey()), strtolower($old))) {
+            throw new WebhookRejected('signature_invalid');
+        }
+    }
+
     private function send(ProviderRequest $request): ProviderResponse
     {
         $credential = $this->credential();
         try {
-            return $this->transport->send(self::BASE_URL, $request, $credential->bearer());
+            $response = $this->transport->send(self::BASE_URL, $request, $credential->bearer());
         } catch (TransportFailure) {
             throw new GatewayUnavailable('transport');
         }
+        // RK-9: Paystack checks permissions before the request itself, so nothing was started.
+        if ($response->status === 403 && str_contains($response->body, self::NOT_PERMITTED)) {
+            throw new GatewayUnavailable('permission_missing');
+        }
+
+        return $response;
     }
 
     private function credential(): GatewayCredential

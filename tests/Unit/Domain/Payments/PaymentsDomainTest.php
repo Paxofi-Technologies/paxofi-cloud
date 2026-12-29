@@ -54,7 +54,9 @@ final class PaymentsDomainTest extends TestCase
     {
         $cases = [
             ['paystack', self::key('sk_test_'), GatewayMode::Test],
-            ['paystack', self::key('sk_live_'), GatewayMode::Live],
+            ['paystack', self::key('rk_test_'), GatewayMode::Test],
+            ['paystack', self::key('rk_live_'), GatewayMode::Live],
+            ['paystack', self::key('sk_live_'), null], // RK-3: it could pay money out
             ['paystack', self::key('pk_test_'), null],
             ['paystack', self::key('FLWSECK_TEST-', '-X'), null],
             ['flutterwave', self::key('FLWSECK_TEST-', '-X'), GatewayMode::Test],
@@ -62,12 +64,13 @@ final class PaymentsDomainTest extends TestCase
             ['flutterwave', self::key('FLWPUBK_TEST-', '-X'), null],
             ['flutterwave', self::key('sk_test_'), null],
             ['paystack', 'sk_test_short', null],
-            ['paystack', self::key('sk_live_') . "\n", null],
+            ['paystack', self::key('rk_live_') . "\n", null],
         ];
         foreach ($cases as [$gateway, $key, $mode]) {
             self::assertSame($mode, GatewayKeyGuard::modeOf(Gateway::from($gateway), $key), $gateway . ' ' . substr($key, 0, 14));
         }
-        self::assertFalse(GatewayKeyGuard::allows(Gateway::Paystack, self::key('sk_live_'), GatewayMode::Test));
+        self::assertFalse(GatewayKeyGuard::allows(Gateway::Paystack, self::key('rk_live_'), GatewayMode::Test));
+        self::assertFalse(GatewayKeyGuard::allows(Gateway::Paystack, self::key('sk_live_'), GatewayMode::Live));
         self::assertTrue(GatewayKeyGuard::allows(Gateway::Paystack, self::key('sk_test_'), GatewayMode::Test));
     }
 

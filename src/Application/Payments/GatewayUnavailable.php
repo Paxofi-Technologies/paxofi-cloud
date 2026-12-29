@@ -11,7 +11,7 @@ namespace PaxofiCloud\Application\Payments;
 final class GatewayUnavailable extends \RuntimeException
 {
     public const array REASONS = [
-        'unauthorised', 'rate_limited', 'provider_error', 'malformed', 'transport', 'rejected',
+        'unauthorised', 'permission_missing', 'rate_limited', 'provider_error', 'malformed', 'transport', 'rejected',
         'credential_missing', 'credential_invalid', 'key_mode_mismatch', 'below_minimum', 'unexpected_checkout_url',
     ];
 
@@ -33,7 +33,7 @@ final class GatewayUnavailable extends \RuntimeException
     /** Retrying cannot help until staff replace the credential (PY-4: a wrong-mode key also needs a new one). */
     public function needsNewCredential(): bool
     {
-        return in_array($this->reason, ['unauthorised', 'credential_missing', 'credential_invalid', 'key_mode_mismatch'], true);
+        return in_array($this->reason, ['unauthorised', 'permission_missing', 'credential_missing', 'credential_invalid', 'key_mode_mismatch'], true);
     }
 
     /** Worth a bounded retry with backoff. */

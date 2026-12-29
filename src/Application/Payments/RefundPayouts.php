@@ -36,7 +36,7 @@ final readonly class RefundPayouts
     public const int MAX_SUBMISSIONS_PER_RUN = 5;
     public const int MAX_CHECKS_PER_RUN = 20;
     /** Unknown answers that still mean nothing was sent or created. */
-    private const array NOTHING_SENT = ['unauthorised', 'credential_missing', 'credential_invalid'];
+    private const array NOTHING_SENT = ['unauthorised', 'permission_missing', 'credential_missing', 'credential_invalid'];
 
     public function __construct(
         private RefundPayoutStore $payouts,
@@ -95,7 +95,8 @@ final readonly class RefundPayouts
             return;
         } catch (GatewayUnavailable $e) {
             if (in_array($e->reason, self::NOTHING_SENT, true)) {
-                $this->failed($payout, 'credential');
+                // RK-9: a key without the refund permission is told apart from a missing or refused key.
+                $this->failed($payout, $e->reason === 'permission_missing' ? 'key_permission' : 'credential');
 
                 return;
             }

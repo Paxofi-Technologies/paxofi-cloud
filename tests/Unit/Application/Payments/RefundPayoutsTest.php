@@ -140,6 +140,16 @@ final class RefundPayoutsTest extends TestCase
         self::assertSame(['failed', 'credential'], [$this->store->state, $this->store->failureReason]);
     }
 
+    public function testAKeyWithoutTheRefundPermissionStopsForStaffWithItsOwnReason(): void
+    {
+        $this->store->approved = [self::REFUND];
+        $this->gateways->refundAnswer = static fn (): \Throwable => new GatewayUnavailable('permission_missing');
+
+        $this->payouts->runOnce();
+
+        self::assertSame(['failed', 'key_permission'], [$this->store->state, $this->store->failureReason], 'RK-9: nothing was sent');
+    }
+
     public function testAnUnknownAnswerIsLookedUpNeverSentAgain(): void
     {
         $this->store->approved = [self::REFUND];

@@ -7,8 +7,9 @@ import { fetchWebhookStatus, type GatewayWebhookStatus } from './adminApi';
 const GATEWAY_LABELS: Record<string, string> = { paystack: 'Paystack', flutterwave: 'Flutterwave' };
 
 const REJECTION_LABELS: Record<string, string> = {
-  signature_missing: 'it carried no signature (check the secret key matches this mode)',
-  signature_invalid: 'its signature did not match (check the secret key matches this mode)',
+  signature_missing: 'it carried no signature (check that the gateway signs webhooks for this mode)',
+  signature_invalid: 'its signature did not match (check the webhook secret for this mode)',
+  signature_expired: 'it was signed more than 5 minutes ago, or the server clock is wrong',
   too_large: 'it was too large',
   malformed: 'it could not be read',
 };

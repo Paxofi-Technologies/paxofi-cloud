@@ -782,7 +782,7 @@ describe('API providers (THREAT-MODEL-PROVIDER-CONNECTIONS.md)', () => {
     await user.type(screen.getByLabelText('Authenticator code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Save credential' }));
 
-    expect(await screen.findByText(/Staging takes TEST secret keys only/)).toBeInTheDocument();
+    expect(await screen.findByText(/Staging takes TEST keys only/)).toBeInTheDocument();
     expect(screen.getByLabelText('Secret key')).toHaveValue('');
     expect(document.body.innerHTML).not.toContain('live-looking-value');
   });

@@ -43,16 +43,20 @@ both the Namecheap account username (not the email address). See
 
 ### Payment gateways (Paystack, Flutterwave)
 
-**API providers → Payment gateways** (`/api-providers/payment-gateways`) takes the gateways' **secret** keys
-(never the public keys). It works like the other pages, with three differences (payments threat model PY-2…PY-4):
+**API providers → Payment gateways** (`/api-providers/payment-gateways`) takes Paystack's **restricted** key and
+Flutterwave's **secret** key (never the public keys). It works like the other pages, with three differences (payments threat model PY-2…PY-4):
 
 - The web tier seals the key to a **different** public key, the payments intake key. Only the `payments-worker`
   container can open it; the provider worker cannot.
 - The payments worker stores it in `payment_gateway_credentials`, encrypted under the **payments key ring**
   (`PAYMENTS_CREDENTIAL_KEYS` / `PAYMENTS_CREDENTIAL_ACTIVE_KEY`), which no other container holds.
-- The key's mode is checked when it is entered: staging accepts only **test** keys (`sk_test_…`,
+- The key's mode is checked when it is entered: staging accepts only **test** keys (`rk_test_…`,
   `FLWSECK_TEST-…`); production accepts only **live** keys. A key of the wrong mode is refused with
   "That key is for the wrong mode" and nothing is stored. The adapters check the mode again before every call.
+
+For Paystack, create a restricted key under API configuration with **Write** on Transactions and on Disputes & Refunds
+and nothing else, and enter it with the **webhook signing secret** (`whsec_…`) of the same mode. The full secret key
+(`sk_…`) is refused, because it could also pay money out (payments threat model section 20).
 
 For Flutterwave also enter the **webhook secret hash**: a long random value (32+ characters) you choose and
 enter in the same place in Flutterwave (Settings → Webhooks → Secret hash). Generate it with a password manager.

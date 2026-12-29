@@ -72,6 +72,7 @@ export const FAILURE_TEXT: Record<string, string> = {
   key_mode_mismatch: 'This payment method is not set up correctly yet.',
   credential_missing: 'This payment method is not set up yet.',
   credential_invalid: 'This payment method is not set up correctly yet.',
+  permission_missing: 'This payment method is not set up correctly yet.',
   unauthorised: 'This payment method is not set up correctly yet.',
 };
 

@@ -41,6 +41,7 @@ export const REFUND_FAILURE_LABELS: Record<string, string> = {
   unconfirmed: 'The gateway never confirmed the refund. Check the gateway dashboard before retrying: it may have been paid.',
   staff_not_paid: 'The gateway gave no answer, and two staff members confirmed in its dashboard that the refund was not paid.',
   credential: 'The gateway connection is missing or its key was refused. Nothing was sent.',
+  key_permission: 'The gateway key is not allowed to make refunds. Nothing was sent. Give the key that permission, then retry.',
   no_transaction: 'The payment has no gateway transaction ID, so there was nothing to refund against.',
 };
 
