@@ -601,3 +601,69 @@ Migration 0094 adds `checks_ended_at`, `settle_answer`, `settle_by`, `settle_at`
 - Refunds that ended `failed` (`unconfirmed`) before migration 0094 stay as they are; PS-4 still finds the ones Paystack paid if an event or a staff check asks.
 - Bank disputes are not received automatically (R-13); staff put the credit on hold by hand.
 - Some test names in the tables of sections 6 and 12 to 15 were planned names; where the file does not exist, 19.1 names the test that covers the area.
+
+## 20. A limited Paystack key (SEC-05, 29 Dec 2026, **proposed, not built**)
+
+Today one Paystack secret key does everything: it takes payments, makes
+refunds, signs webhooks, and could also pay money out of our Paystack balance,
+which our code never does. Paystack now offers **restricted keys** with chosen
+permissions, and a separate **webhook signing secret**. This section moves us
+to both before launch.
+
+### 20.1 What we know, and what must be confirmed
+
+From search summaries of Paystack's own pages, 29 Dec 2026. The pages cannot be
+opened from our build environment, so each row marked *confirm* needs a capture
+by the CEO (as for section 2) before code.
+
+| Fact | Value | Status |
+|---|---|---|
+| Restricted key | Prefix `rk_`; same `Authorization: Bearer` header; works only for the permissions it was given | *Confirm the full form in test and live mode* |
+| Permissions | `transactions:write` (includes read) starts and verifies payments; `disputes_refunds:write` makes and reads refunds | *Confirm the names, and that listing refunds is included* |
+| Payouts | Transfers and balance are separate permissions | *Confirm* |
+| Signing secret | Prefix `whsec_`; one for test, one for live | *Confirm the full form* |
+| New webhook header | `Paystack-Signature`: a time in Unix seconds and one or more `v1` signatures, each with a key ID. HMAC-SHA512 over time, a full stop and the raw body, keyed with the whole signing secret. The documented window is 300 seconds | *Confirm the exact layout of the header* |
+| Old webhook header | `x-paystack-signature` (section 2), keyed with the secret key, now marked deprecated | Known |
+| Retries | Whether a retried webhook gets a fresh time | *Confirm: if not, RK-5 refuses late retries* |
+| Deleting the secret key | Without a signing secret, Paystack then stops sending webhooks | *Confirm* |
+| Address limit | Up to 10 public IPv4 addresses for each mode, for secret and restricted keys | *Confirm* |
+
+### 20.2 Decisions
+
+| ID | Decision |
+|---|---|
+| RK-1 | **Two values instead of one.** The Paystack entry in API providers takes the restricted key and the webhook signing secret. Sealing, storage, key ring and the fresh code stay as in PY-2 and PY-3 |
+| RK-2 | **Only two permissions:** `transactions:write` and `disputes_refunds:write`. No transfers, balance, customers, plans or settings. The page says so next to the field |
+| RK-3 | **Production refuses a full key.** It takes only a live restricted key and a live signing secret; `sk_live_` is refused at entry and before each call. Staging takes test values only, as in PY-4, and accepts the old single test key until RK-7 step 3 |
+| RK-4 | **`payments-web` checks webhooks with the signing secret only.** Someone who steals it can fake a webhook, which only brings a check forward (PY-8). It cannot call Paystack |
+| RK-5 | **A time limit on webhooks.** With the new header the signature is checked first, over time and raw body, in constant time; then the time must be within 300 seconds of ours. Any one matching signature is enough, so the secret can be replaced without a gap. At most 5 signatures are read |
+| RK-6 | **No falling back.** When a signing secret is stored, only the new header counts; the old one is ignored. A sender cannot pick the weaker check |
+| RK-7 | **Order.** (1) Build and test. (2) Staging: make the test key and secret, enter them, and pay, refund and receive one webhook of each. (3) Remove the old form from the code. (4) Production starts with the restricted key; the full live key is never entered |
+| RK-8 | **Limited to our address.** The production address goes on Paystack's IP list, and the approval code for transfers stays on in the dashboard |
+| RK-9 | **A missing permission is visible.** A refusal for lack of permission has its own reason code, stops for staff like a refused key does, and changes no payment or refund to failed |
+
+Flutterwave is unchanged: we found no documented smaller key.
+
+### 20.3 Threats
+
+| ID | STRIDE | Threat | L | I | Control | Test (planned) |
+|---|---|---|---|---|---|---|
+| RK-T1 | E | A stolen gateway key pays our Paystack balance out to a stranger | 1 | 3 | RK-2, RK-3, RK-8 | A full live key is refused at entry and before a call |
+| RK-T2 | S | Someone who reads the webhook container forges webhooks or calls Paystack | 1 | 2 | RK-4, PY-8 | Webhook check uses the signing secret only |
+| RK-T3 | S | An old genuine webhook is sent again | 2 | 1 | RK-5; the unique event key (PY-7) already stops a second effect | Too old, too new, altered time |
+| RK-T4 | T | A sender uses the old header to avoid the time limit | 2 | 1 | RK-6 | Old header with a stored signing secret is refused |
+| RK-T5 | D | A key without the refund permission makes refunds look failed | 2 | 2 | RK-9; RK-7 step 2 tries both on staging | Permission refusal leaves the refund open |
+| RK-T6 | D | A header with thousands of signatures wastes work | 1 | 1 | RK-5: at most 5, and the header size limit | Too many signatures |
+
+### 20.4 What stays
+
+- The restricted key can still make **refunds**, which go back only to whoever paid. It can probably also answer bank disputes, because Paystack puts both in one permission.
+- This closes R-4 for Paystack (no replay window). It stays open for Flutterwave.
+
+### 20.5 CEO actions, when the code is ready
+
+| ID | Action |
+|---|---|
+| RK-A1 | Send captures of the Paystack pages "Restricted API keys and webhook signing secrets", "API keys" and "Webhooks", **with no key visible** |
+| RK-A2 | Make the test key and signing secret, and enter them in API providers on staging |
+| RK-A3 | Before launch, the same in live mode, with our production address on the IP list |
