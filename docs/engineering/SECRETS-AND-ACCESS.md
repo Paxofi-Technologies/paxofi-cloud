@@ -147,18 +147,18 @@ without a fixed address is replaced.
 
 | Provider | Least access | Works only from | Worst case if stolen |
 |---|---|---|---|
-| `domainnameapi` | The provider offers no smaller key | No documented limit; ask the provider | Spends the reseller balance; changes any domain held there |
+| `domainnameapi` | The provider offers no smaller key | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the reseller balance; changes any domain held there |
 | `namecheap` | The provider offers no smaller key | **Our address, required by Namecheap** | Only from our own server: spends the balance, changes domains |
 | `dynadot` | The provider offers no smaller key | Our address, if set in the account: optional there, **required here** | Without the limit: spends the balance, changes domains |
-| `spaceship` | Exactly `domains:read`, `domains:write`, `contacts:write`, `domains:billing` | No documented limit | Spends the balance, changes name servers and privacy; has no transfer right |
-| `go54` | The provider offers no smaller key; the go54 team issues it | No documented limit; ask the provider | Spends the reseller balance; changes any `.ng` domain held there |
+| `spaceship` | Exactly `domains:read`, `domains:write`, `contacts:write`, `domains:billing` | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the balance, changes name servers and privacy; has no transfer right |
+| `go54` | The provider offers no smaller key; the go54 team issues it | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Spends the reseller balance; changes any `.ng` domain held there |
 | `hetzner` | Read & Write on one project that holds nothing else | No documented limit | Creates and deletes servers of that project only |
 | `vultr` | A sub-user key with only the rights in use | Our address, in the user's API access list | Servers of the account, as far as the sub-user's rights go |
 | `powerdns` | One key; it has no smaller form | Our private network; the API has no public address | Only from inside: changes the records of every domain on our DNS servers |
 | `whm` | A reseller user, never `root`, without `kill-acct` | Our address (`whitelist_ip`) | Only from our own server: creates, changes and suspends accounts; cannot delete |
 | `whmdel` | Only `kill-acct` and reading accounts and backups | Our address (`whitelist_ip`) | Only from our own server: deletes hosting accounts |
 | `paystack` | The full secret key today. Paystack also offers restricted keys, which our code does not take yet | Our address, in the dashboard's IP list (up to 10 IPv4 addresses) | Without the limit: refunds, and payouts from the Paystack balance. Keep the approval code for transfers on |
-| `flutterwave` | No documented smaller key | Not documented; look in the dashboard and ask the provider | Refunds, and payouts from the Flutterwave balance |
+| `flutterwave` | No documented smaller key | Our address, in the dashboard's IP limit (seen there by the CEO, 29 Dec 2026): **required here** | Refunds, and payouts from the Flutterwave balance |
 
 Keep every reseller and gateway balance as small as the business allows: it is
 the most a stolen key can spend at once.
