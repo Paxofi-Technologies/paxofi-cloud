@@ -71,3 +71,67 @@ Path of a change: provider worker → TLS proxy → PowerDNS API on the primary 
 | NS-R3 | Hetzner user data holds the server's secrets, readable by root on that server and by anyone with the project's API token | Same position as the production server (D-06); the state and the token are guarded by the production environment. |
 | NS-R4 | While the primary is down or being replaced, changes wait | Public answers are unaffected; the provider worker retries. |
 | NS-R5 | A host security update can take up to a week to install | Follows from NS-13; an urgent one is applied sooner by replacing the servers, one at a time. |
+
+## 7. Bunny DNS behind `ns3` (proposed)
+
+- **Status:** design for CEO review, 29 Dec 2026. The CEO approved the direction (an always-on second provider behind `ns3`) the same day. Nothing is built.
+- **When:** after launch. Until then `ns3` is our own server, as in section 1.
+
+### 7.1 What changes
+
+`ns1` and `ns2` stay our own servers. The registry address of `ns3.paxoficloud.com` moves to Bunny DNS, which holds its own copy of every zone. The three names customers see do not change. This closes NS-R1: a Hetzner-wide outage leaves Bunny answering, and a Bunny outage leaves ours answering, with nothing to switch.
+
+The application database is the source of truth. Our primary is written first, exactly as today. A separate copy job then brings Bunny in line through its HTTPS API. Zone transfers to Bunny are not assumed: no documentation of them was found.
+
+### 7.2 The main new risk: a shared name server
+
+Bunny's addresses serve every Bunny customer. If somebody else holds a zone for a name in their own Bunny account, Bunny answers for it with **their** records. Once `ns3` points at Bunny, a domain that is sent to `ns3` but is not in **our** Bunny account can therefore be taken over in part: some visitors and email would go where the attacker says. NS-15 to NS-18 exist for this.
+
+### 7.3 Controls
+
+| ID | Control |
+|---|---|
+| NS-15 | **No zone, no `ns3`.** A domain is sent to `ns3` only after our own Bunny account holds its zone. Otherwise it is registered with `ns1` and `ns2` only, and `ns3` is added once the copy is confirmed. A Bunny outage never blocks a sale. |
+| NS-16 | **A name already taken at Bunny** is never sent to `ns3`. The domain runs on `ns1` and `ns2`, and staff are told. |
+| NS-17 | **Moving `ns3` is a gate.** Its address changes only when every domain sent to `ns3` has a confirmed, matching zone in our account. Any that has not is changed to `ns1` and `ns2` at the registry first. |
+| NS-18 | **Leaving order.** A Bunny zone is deleted only under the same rule as ours (PV-349 to PV-351), so a domain still sent to `ns3` keeps its zone. The 30-day deadline does not apply to the Bunny copy while the registry still names `ns3`. |
+| NS-19 | **Our servers decide.** A customer's change succeeds or fails on our primary. The copy is a separate job with its own retries, and always sends the record set as it stands now, so late or repeated runs are harmless. |
+| NS-20 | **Compared, not trusted.** Every zone is read back from Bunny and compared with the database at least daily, and after each change. A difference is repaired and audited. A change not copied within 15 minutes alerts staff. |
+| NS-21 | **Watched from outside.** The status page checks `ns3` like the others. Bunny gets its own test zone, whose time the copy job renews, so a stopped copy shows as old data. |
+| NS-22 | **The key.** Bunny's documentation says the account key has full access. The account is therefore used for DNS only, with two-factor sign-in. The key is entered in Admin → API providers, encrypted, and loaded only in the provider worker. It is replaced on the usual schedule and at once if exposed. |
+| NS-23 | **Fixed destination.** Only Bunny's API host over HTTPS, no redirects, no response body in logs, and writes only in production (ADR-003 rule 10). Staging uses the simulator. |
+| NS-24 | **Limits.** Reported limit: 500 zones. Staff are told at 400. At the limit, new domains get `ns1` and `ns2` only (NS-15). |
+| NS-25 | **Way back.** `ns3` can return to a server built from `infra/dns` by changing one host record. Our own `ns3` server is kept for 30 days after the move. Old answers can last up to 48 hours, so both keep running during any move. |
+| NS-26 | **DNSSEC stays off** until a design covers signing with two providers. Two independent signers with one published key would break domains. |
+
+### 7.4 Threats
+
+| ID | STRIDE | Threat | Controls | Test |
+|---|---|---|---|---|
+| NS-T12 | S/T | An attacker holds a customer's domain in their own Bunny account and answers for it through `ns3` | NS-15, NS-16, NS-17 | name taken, and copy not confirmed: the domain is never sent to `ns3` |
+| NS-T13 | S/T | A departed or cleaned-up zone is claimed by somebody else at Bunny while the domain still names `ns3` | NS-18 | zone kept past the deadline while the registry names `ns3` |
+| NS-T14 | E | The Bunny key is stolen and every zone there is changed | NS-20, NS-22 | a changed record is found and repaired; `ns3` can be moved back (NS-25) |
+| NS-T15 | T | Bunny and our servers give different answers | NS-19, NS-20 | copy delayed, repeated and out of order; final sets equal |
+| NS-T16 | D | Bunny is down, slow or refuses calls | NS-15, NS-19 | sales and customer changes succeed on our servers |
+| NS-T17 | D | The Bunny account is suspended, unpaid or closed, and its zones are released | NS-21, NS-24, NS-25; automatic payment with a low-balance alert | status page shows `ns3` down; move-back rehearsed |
+| NS-T18 | I | Bunny sees every zone, and query data for its share of visitors | Zone data is public by nature. Bunny is added to the provider register, and the privacy notice is checked, before use | review |
+
+### 7.5 To prove before building
+
+Each needs an answer from Bunny or a test on a trial account. **The first two decide whether this goes ahead at all.**
+
+1. What happens when a name is already held in another Bunny account, how ownership is proved, and whether a deleted or suspended zone can be claimed by others.
+2. A zone can list our three names (`ns1` to `ns3`) as its name servers. The documentation shows two custom names.
+3. Their terms allow our customers' domains under our own names.
+4. The price, the monthly minimum, and the limits on zones, records and API calls.
+5. Whether a key can be limited to DNS, or to our server's address.
+6. All seven record types we offer give the same answers as our own servers.
+
+If 1 or 2 fails, use our own `ns3` at another provider, as ADR-003 rule 1 already plans.
+
+### 7.6 Residual risks
+
+| ID | Risk | Position |
+|---|---|---|
+| NS-R6 | Between a theft of the Bunny key and the repair, up to about a third of lookups could get false answers | For the CEO to accept: reduced by NS-20 and NS-22 |
+| NS-R7 | If Bunny closes the account, moving `ns3` away can take up to 48 hours to reach everyone | For the CEO to accept: reduced by NS-T17's controls |

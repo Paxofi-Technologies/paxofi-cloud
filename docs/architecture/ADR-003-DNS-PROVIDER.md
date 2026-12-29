@@ -7,6 +7,7 @@
 - **Amended:** 2026-12-14 (CEO decision): rule 1 now places `ns3` with a different provider from Hetzner; rule 12 adds one-server-at-a-time changes; new rule 14 records when to reconsider extra outside capacity.
 - **Amended:** 2026-12-20 (CEO decisions): ConnectReseller is dropped as a registrar (its prices are too high); failover is between the registrars we already use. Until launch, all three public name servers run on Hetzner, in different locations; after launch `ns3` moves to a different provider (rule 1).
 - **Amended:** 2026-12-24 (built; design approved by the CEO): rule 2 uses a catalog zone instead of autosecondaries, which never remove a deleted zone; rule 1 says where the primary runs; rules 12 and 13 name the files.
+- **Proposed amendment:** 2026-12-29 (direction approved by the CEO, design under review): after launch, `ns3` moves to Bunny DNS as an always-on second provider, instead of a server of ours at another company (rules 1 and 2). Our own servers remain the source, and rule 14's review is brought forward by the CEO. The design, and what must be proved first, is in `docs/security/THREAT-MODEL-DNS-SERVERS.md` section 7. Until it is approved and built, the rules below stand.
 
 ## Context
 
