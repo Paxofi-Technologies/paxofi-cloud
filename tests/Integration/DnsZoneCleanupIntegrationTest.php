@@ -7,6 +7,7 @@ namespace PaxofiCloud\Tests\Integration;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
@@ -133,6 +134,15 @@ final class DnsZoneCleanupIntegrationTest extends IntegrationTestCase
         $insert->execute(['a1000000000000000000000000000002', self::ALICE, self::LIVE, 'www', 'A', '192.0.2.1']);
         $insert->execute(['a1000000000000000000000000000003', self::ALICE, self::LAPSED, 'shop', 'CNAME', 'old.paxofi.com']);
         $this->store->recordDepartures($this->now);
+
+        // Every one of our domains is searched, the servers' domain included.
+        $move = $pdo->prepare("UPDATE dns_records SET content = ? WHERE id = 'a1000000000000000000000000000001'");
+        foreach (PaxofiHosts::SUFFIXES as $suffix) {
+            $host = 'old-site.' . $suffix;
+            $move->execute([$host]);
+            self::assertCount(1, $this->store->recordsNamingUs(100), $host);
+        }
+        $pdo->exec("UPDATE dns_records SET content = 'old-site.paxoficloud.com' WHERE id = 'a1000000000000000000000000000001'");
 
         $found = $this->store->recordsNamingUs(100);
         self::assertSame(['a1000000000000000000000000000001'], array_map(static fn (array $r): string => $r['id'], $found), 'live domains and host-name records only');

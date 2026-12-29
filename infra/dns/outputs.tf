@@ -1,5 +1,5 @@
 # Name server addresses are public by nature: they are registered as ns1 to
-# ns3.paxoficloud.com at the registry, so the workflow may print them.
+# ns3.paxofi.cloud at the registry, so the workflow may print them.
 output "name_servers" {
   description = "Public addresses of ns1 to ns3."
   value = {

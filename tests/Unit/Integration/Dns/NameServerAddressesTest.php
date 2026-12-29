@@ -26,7 +26,7 @@ final class NameServerAddressesTest extends TestCase
         yield 'private' => ['93.184.216.1,10.77.0.10,93.184.216.3'];
         yield 'loopback' => ['127.0.0.1,93.184.216.2,93.184.216.3'];
         yield 'metadata' => ['93.184.216.1,93.184.216.2,169.254.169.254'];
-        yield 'a name' => ['ns1.paxoficloud.com,93.184.216.2,93.184.216.3'];
+        yield 'a name' => ['ns1.paxofi.cloud,93.184.216.2,93.184.216.3'];
         yield 'IPv6' => ['2606:4700::1,93.184.216.2,93.184.216.3'];
         yield 'with a port' => ['93.184.216.1:53,93.184.216.2,93.184.216.3'];
     }

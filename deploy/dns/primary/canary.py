@@ -12,7 +12,7 @@ ZONE = "dns-canary.paxoficloud.com."
 API = "http://127.0.0.1:8081/api/v1/servers/localhost/zones"
 KEY = os.environ["API_KEY"]
 EVERY = int(os.environ.get("CANARY_EVERY", "60"))
-NAMESERVERS = [f"ns{n}.paxoficloud.com." for n in (1, 2, 3)]
+NAMESERVERS = [f"ns{n}.paxofi.cloud." for n in (1, 2, 3)]
 
 
 def call(method, url, body):

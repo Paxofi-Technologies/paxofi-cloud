@@ -27,7 +27,7 @@ const page = (over: Record<string, unknown> = {}, domain: Record<string, unknown
     order_number: 'PXO-2026-000042',
     owner_name: 'Ada Okafor',
     owner_email: 'ada@example.ng',
-    nameservers: ['ns1.paxoficloud.com', 'ns2.paxoficloud.com'],
+    nameservers: ['ns1.paxofi.cloud', 'ns2.paxofi.cloud'],
     uses_our_nameservers: 'all',
     abuse_hold: false,
     unavailable_reason: null,

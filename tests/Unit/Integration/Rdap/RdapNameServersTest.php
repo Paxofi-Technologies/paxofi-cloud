@@ -18,7 +18,7 @@ final class RdapNameServersTest extends TestCase
 
     public function testReadsTheNameServersTheRegistryListsForTheDomain(): void
     {
-        $body = (string) json_encode(['ldhName' => 'EXAMPLE.COM', 'nameservers' => [['ldhName' => 'NS1.PAXOFICLOUD.COM.'], ['ldhName' => 'ns2.paxoficloud.com'], ['ldhName' => 'ns2.paxoficloud.com']]]);
+        $body = (string) json_encode(['ldhName' => 'EXAMPLE.COM', 'nameservers' => [['ldhName' => 'NS1.PAXOFI.CLOUD.'], ['ldhName' => 'ns2.paxofi.cloud'], ['ldhName' => 'ns2.paxofi.cloud']]]);
         $transport = (new FakeProviderTransport())->expectRaw('GET', '/domain/example.com', 200, $body);
         $reader = new RdapNameServers(self::directory(), static function (ProviderEndpoint $endpoint) use ($transport): FakeProviderTransport {
             self::assertSame('rdap.verisign.com', $endpoint->host, 'one server allow-listed per call');
@@ -29,7 +29,7 @@ final class RdapNameServersTest extends TestCase
         $delegation = $reader->delegation('example.com');
 
         self::assertSame(RegistryDelegation::DELEGATED, $delegation->kind);
-        self::assertSame(['ns1.paxoficloud.com', 'ns2.paxoficloud.com'], $delegation->hosts);
+        self::assertSame(['ns1.paxofi.cloud', 'ns2.paxofi.cloud'], $delegation->hosts);
         self::assertTrue($delegation->usesOurNameServers());
     }
 

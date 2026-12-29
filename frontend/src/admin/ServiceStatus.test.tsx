@@ -68,8 +68,8 @@ describe('ServiceStatusPage (THREAT-MODEL-SERVICE-STATUS.md SS-5 to SS-8)', () =
   it('shows our own DNS servers and their backup in a group of their own', async () => {
     const at = '2026-12-12T13:19:00+00:00';
     const services = [
-      row('ns1', 'DNS server ns1.paxoficloud.com', 'dns', 'working', { last_at: at, last_outcome: 'ok', last_ms: 21, last_ok_at: at, day: day(1440) }),
-      row('ns2', 'DNS server ns2.paxoficloud.com', 'dns', 'down', { last_at: at, last_outcome: 'old_data', last_fail_at: at, last_fail_outcome: 'old_data', outages_in_row: 3, day: { ...day(1400), old_data: 3 } }),
+      row('ns1', 'DNS server ns1.paxofi.cloud', 'dns', 'working', { last_at: at, last_outcome: 'ok', last_ms: 21, last_ok_at: at, day: day(1440) }),
+      row('ns2', 'DNS server ns2.paxofi.cloud', 'dns', 'down', { last_at: at, last_outcome: 'old_data', last_fail_at: at, last_fail_outcome: 'old_data', outages_in_row: 3, day: { ...day(1400), old_data: 3 } }),
       row('dns_backup', 'Nightly DNS backup', 'dns', 'idle'),
     ];
     const check = { started_at: at, finished: false, abandoned: false, remaining: 2, results: {} };

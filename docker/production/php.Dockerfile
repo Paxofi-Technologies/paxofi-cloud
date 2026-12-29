@@ -29,6 +29,8 @@ COPY --chown=root:root composer.json composer.lock ./
 # and checks it. Staging keeps its original path so older agents still work.
 COPY --chown=root:root deploy/staging/compose.yaml deploy/compose.yaml
 COPY --chown=root:root deploy/production/compose.yaml deploy/production/compose.yaml
+# Public certificate of the DNS API's authority, for the provider worker.
+COPY --chown=root:root deploy/production/dns-api-ca.pem deploy/production/dns-api-ca.pem
 
 ARG APP_REVISION=unknown
 LABEL org.opencontainers.image.title="paxoficloud-php" \

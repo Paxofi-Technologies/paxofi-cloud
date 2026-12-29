@@ -7,6 +7,7 @@ namespace PaxofiCloud\Infrastructure\Domains;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DepartedZone;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\ZoneCleanupStore;
 use PaxofiCloud\Application\Extensions\ExtensionSettings;
 use PaxofiCloud\Domain\Dns\DnsRecord;
@@ -101,12 +102,16 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
 
     public function recordsNamingUs(int $limit): array
     {
+        $ours = [];
+        foreach (PaxofiHosts::SUFFIXES as $i => $suffix) {
+            $ours['ours' . $i] = '%' . $suffix;
+        }
         $rows = $this->repository->fetchAll(
             'SELECT r.id, r.domain_id, r.account_id, r.name, r.type, r.ttl, r.content FROM dns_records r
-             WHERE r.type IN (\'CNAME\', \'MX\', \'SRV\') AND (r.content LIKE :cloud OR r.content LIKE :brand)
+             WHERE r.type IN (\'CNAME\', \'MX\', \'SRV\') AND (r.content LIKE :' . implode(' OR r.content LIKE :', array_keys($ours)) . ')
                AND NOT EXISTS (SELECT 1 FROM dns_zone_departures z WHERE z.domain_id = r.domain_id)
              ORDER BY r.id LIMIT ' . self::MAX_RECORDS,
-            ['cloud' => '%paxoficloud.com', 'brand' => '%paxofi.com'],
+            $ours,
         );
         $records = [];
         foreach (array_slice($rows, 0, max(1, $limit)) as $row) {

@@ -90,7 +90,7 @@ final class DnsZoneCleanupTest extends TestCase
     {
         $ours = $this->departed('still-ours.com');
         $unknown = $this->departed('no-answer.com');
-        $this->answers = ['still-ours.com' => RegistryDelegation::delegated(['ns1.paxoficloud.com', 'ns2.other.net'])];
+        $this->answers = ['still-ours.com' => RegistryDelegation::delegated(['ns1.paxofi.cloud', 'ns2.other.net'])];
         $cleanup = $this->cleanup();
 
         self::assertSame(0, $cleanup->runOnce());
@@ -168,7 +168,7 @@ final class DnsZoneCleanupTest extends TestCase
             ['id' => 'r1', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('CNAME', 'old-site.paxoficloud.com')],
             ['id' => 'r2', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('MX', '10 mail.paxofi.com')],
             ['id' => 'r3', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('CNAME', 'cloud.paxofi.com')],
-            ['id' => 'r4', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('CNAME', 'ns1.paxoficloud.com')],
+            ['id' => 'r4', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('CNAME', 'ns1.paxofi.cloud')],
             ['id' => 'r5', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('CNAME', 'notpaxofi.com')],
             ['id' => 'r6', 'domain_id' => 'd1', 'account_id' => self::ACCOUNT, 'record' => $record('SRV', '0 5 443 app.paxoficloud.com')],
         ];
@@ -193,10 +193,11 @@ final class DnsZoneCleanupTest extends TestCase
     {
         self::assertTrue(PaxofiHosts::ours('x.paxoficloud.com.'));
         self::assertTrue(PaxofiHosts::ours('PAXOFI.COM'));
+        self::assertTrue(PaxofiHosts::ours('web1.paxofi.cloud'));
         self::assertFalse(PaxofiHosts::ours('evilpaxofi.com'));
         $hosts = new PaxofiHosts(['cloud.paxofi.com']);
         self::assertFalse($hosts->unused('cloud.paxofi.com'));
-        self::assertFalse($hosts->unused('ns3.paxoficloud.com'));
+        self::assertFalse($hosts->unused('ns3.paxofi.cloud'));
         self::assertTrue($hosts->unused('old.paxofi.com'));
         self::assertNull(DnsRecord::stored('@', 'A', 3600, '192.0.2.1')->targetHost());
         self::assertSame('mx.example.net', DnsRecord::stored('@', 'MX', 3600, '10 mx.example.net')->targetHost());

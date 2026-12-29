@@ -151,11 +151,12 @@ connects production to their private network.
    192.168/16 or fc00::/7) from the provider worker; the worker refuses any
    public address. The proxy and the API accept only the provider worker's
    private address.
-2. **Settings, provider worker only:** `POWERDNS_API_URL`, the API base, for
-   example `https://pdns-api.paxofi.com/api/v1`, and, if the
-   proxy's certificate comes from our own CA, `POWERDNS_API_CA_FILE` (an
-   absolute `.pem` or `.crt` path inside the container). Certificate checks
-   stay on either way.
+2. **Settings, provider worker only:** already in
+   `deploy/production/compose.yaml`: `POWERDNS_API_URL` and
+   `POWERDNS_API_CA_FILE`, the public certificate of our own authority
+   (`deploy/production/dns-api-ca.pem`, copied into the image). It changes only
+   if that authority is made again; then take the new one from the DNS
+   workflow's summary page. Certificate checks stay on.
 3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
    Server providers → PowerDNS: the value saved as the production secret
    `DNS_API_KEY`. It is never kept in the repository or deploy files.
@@ -169,12 +170,11 @@ connects production to their private network.
 With the switch off, a DNS change stops at "needs staff" with
 `writes_disabled`; with no key stored, with `credential_missing`.
 
-**Watching the servers.** Set `DNS_SERVER_ADDRESSES` for the provider worker to
-the three public IPv4 addresses, ns1 first, separated by commas. The addresses
-are public, so they may sit in the compose file. The worker then checks each
+**Watching the servers.** `DNS_SERVER_ADDRESSES`, in the same file, holds the
+three public IPv4 addresses, ns1 first. The worker checks each
 server once a minute, shows it on Admin → Service status, and emails staff when
 one stops answering, serves old data, or the nightly DNS backup is missed
-(SS-14 to SS-18). Until it is set, the page says "Not checked yet".
+(SS-14 to SS-18).
 
 ## 3b. Connecting a cPanel hosting server (THREAT-MODEL-HOSTING.md HO-4 to HO-6, HO-77)
 

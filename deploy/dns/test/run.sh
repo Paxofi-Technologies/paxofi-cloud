@@ -96,7 +96,7 @@ q() { local s="$1"; shift; dig "@$s" +time=2 +tries=1 +norecurse "$@" 2>/dev/nul
 # Its own name and type for each comparison: the servers cache answers for 20 seconds.
 answers() { [ "$(q "$PUB.${last[$1]}" +short "$2" A)" = "$3" ]; }
 absent() { q "$PUB.${last[$1]}" "$2" SOA | grep -q 'status: REFUSED'; }
-zone() { printf '{"name":"%s.","kind":"Master","nameservers":["ns1.paxoficloud.com.","ns2.paxoficloud.com.","ns3.paxoficloud.com."],"soa_edit_api":"DEFAULT"}' "$1"; }
+zone() { printf '{"name":"%s.","kind":"Master","nameservers":["ns1.paxofi.cloud.","ns2.paxofi.cloud.","ns3.paxofi.cloud."],"soa_edit_api":"DEFAULT"}' "$1"; }
 a() { printf '{"rrsets":[{"name":"%s.","type":"A","ttl":60,"changetype":"REPLACE","records":[{"content":"%s","disabled":false}]}]}' "$1" "$2"; }
 
 say "Start"
@@ -110,7 +110,7 @@ say "A customer's zone, the way the application sends it"
 [ "$(api POST /zones "$(zone customer.example)")" = 409 ] || die "a repeated create is not 409"
 [ "$(api PATCH /zones/customer.example "$(a www.customer.example 192.0.2.10)")" = 204 ] || die "record not written"
 for n in ns1 ns2 ns3; do until_ok 40 "$n serves the new zone" answers "$n" www.customer.example 192.0.2.10; done
-q "$PUB.11" +short customer.example SOA | grep -q '^ns1.paxoficloud.com. hostmaster.paxoficloud.com. ' || die "wrong SOA"
+q "$PUB.11" +short customer.example SOA | grep -q '^ns1.paxofi.cloud. hostmaster.paxofi.cloud. ' || die "wrong SOA"
 [ "$(api PATCH /zones/customer.example "$(a new.customer.example 192.0.2.11)")" = 204 ] || die "record not changed"
 for n in ns1 ns2 ns3; do until_ok 40 "$n serves the change" answers "$n" new.customer.example 192.0.2.11; done
 
