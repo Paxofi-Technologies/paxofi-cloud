@@ -102,7 +102,7 @@ open with the old key, so after a leak also replace the keys at the providers.
 
 | Secret | Opens | Runs out | Replace |
 |---|---|---|---|
-| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Delete it in Cloudflare, then run the infrastructure workflow: `plan` must show only this token added and the policy that names it changed, then `apply`. Deploys stop in between. **To be tried on staging first.** Every deploy run warns from 21 days before |
+| Access service token `…-deploy` (one for each environment) | The way in for the deploy agent | **90 days after it was made; deploys then stop.** Production's is from 20 Dec 2026, so about 20 Mar 2027 | Run the environment's infrastructure workflow with `renew-deploy-token`. It makes a new token, changes the policy to it and only then deletes the old one, so do not run it during a deploy. If it stops halfway, run it again. Then run a deploy to prove it. **To be tried on staging first.** After a leak, delete the token in Cloudflare first: deploys stop until the renewal has run. Every deploy run warns from 21 days before |
 | Tunnel token | Answering for the website's address | Never | §5 |
 | Server host key | Proves to the deploy that it is our server | Never | With a server replacement |
 

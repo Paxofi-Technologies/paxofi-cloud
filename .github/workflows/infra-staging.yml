@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "plan = show changes only; apply = plan and then apply; destroy = remove all staging resources"
+        description: "plan = show changes only; apply = plan and then apply; destroy = remove all staging resources; renew-deploy-token = replace the 90-day pass the deploys use"
         type: choice
-        options: [plan, apply, destroy]
+        options: [plan, apply, renew-deploy-token, destroy]
         default: plan
       confirm_destroy:
         description: "Only for destroy: type destroy-staging to confirm"
@@ -70,6 +70,9 @@ jobs:
         run: |
           tofu init -backend=false -lockfile=readonly
           tofu validate
+
+      - name: Renewing the deploy token never locks the deploys out
+        run: infra/tests/renew-deploy-token-test.sh staging
 
   deploy:
     name: Staging ${{ inputs.action }}
@@ -184,7 +187,13 @@ jobs:
       # This repository is public, so its Actions logs are public too. Full
       # plan/apply output would publish the origin IP and provider resource
       # IDs; the logs show only resource addresses, actions and the summary.
+      - name: Renew the deploy token (summary only)
+        if: inputs.action == 'renew-deploy-token'
+        working-directory: infra/staging
+        run: ../renew-deploy-token.sh
+
       - name: Plan (summary only)
+        if: inputs.action != 'renew-deploy-token'
         working-directory: infra/staging
         shell: bash
         env:
