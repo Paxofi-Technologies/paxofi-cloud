@@ -306,7 +306,7 @@ restored successfully.
      at the gateway needs a decision for each customer.
   7. Run `restore-finish`: emails and payments start again. Emails that waited
      at the backup's time go out now, some for the second time.
-  8. Turn `registrar-writes-on`, `hosting-writes-on` and, if it was on,
+  8. Turn `registrar-writes-on`, `dns-writes-on`, `hosting-writes-on` and, if it was on,
      `hosting-deletions-on` on again, then run `backup-now`.
 - **Uptime:** **PaxofiCloud Production Uptime** checks every 5 minutes that
   `https://cloud.paxofi.com/health/ready` is healthy, the portal serves and the
