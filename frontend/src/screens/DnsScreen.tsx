@@ -16,6 +16,7 @@ export interface DnsScreenProps {
   /** Whether two-step verification is on, so the name server step-up asks for a code up front (PV-166). */
   mfaEnabled: boolean;
   /** Opens domain search; left out when the role cannot place orders. */
+  onBilling?: (() => void) | undefined;
   onFindDomains?: (() => void) | undefined;
 }
 
@@ -36,7 +37,7 @@ function place(d: OwnedDomain): { tone: 'success' | 'warning' | 'neutral'; badge
  * every domain, where its records are kept, and a button to manage them. The
  * records and the name server change are the same dialogs as on My domains.
  */
-export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindDomains }: DnsScreenProps) {
+export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindDomains, onBilling }: DnsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
@@ -134,7 +135,7 @@ export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindD
         </div>
       )}
 
-      <OutsideDomains csrfToken={csrfToken} fetchImpl={fetchImpl} canManage={canManage} onRecords={setRecordsFor} />
+      <OutsideDomains csrfToken={csrfToken} fetchImpl={fetchImpl} canManage={canManage} canOrder={onFindDomains !== undefined} onBilling={onBilling} onRecords={setRecordsFor} />
 
       <DnsDialog domain={recordsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setRecordsFor(null)} />
       <NameServersDialog

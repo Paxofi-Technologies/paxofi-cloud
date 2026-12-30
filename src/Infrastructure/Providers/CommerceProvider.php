@@ -536,6 +536,7 @@ final class CommerceProvider implements Provider
             [$connection, $repository] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)];
             $configuration = Resolve::get($c, Configuration::class);
             $reserved = $configuration->get('app.hosting_reserved_domains');
+            $env = $configuration->get('app.env');
 
             return new OutsideDomainsController(new OutsideDomains(
                 new MysqlOutsideDomainStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
@@ -545,7 +546,8 @@ final class CommerceProvider implements Provider
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 array_values(array_filter(is_array($reserved) ? $reserved : [], is_string(...))),
-                $configuration->get('app.env') !== 'production',
+                $env !== 'production',
+                self::switchedOn($c, OperatingSwitch::TransfersIn, DomainTransferIn::transferableIn(is_string($env) ? $env : '')) !== [],
             ), Resolve::get($c, Sessions::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.

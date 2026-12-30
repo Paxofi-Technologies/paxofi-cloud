@@ -10,6 +10,8 @@ export interface TransferInDialogProps {
   open: boolean;
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
+  /** The name to start with, when the customer typed it already. */
+  startWith?: string;
   onClose: () => void;
   /** The order was placed; its invoice waits in Billing. */
   onPlaced: (domain: string, invoiceNumber: string) => void;
@@ -21,7 +23,7 @@ export interface TransferInDialogProps {
  * terms, and only then the transfer code. The code is sent once with the order
  * and cleared from the form straight after.
  */
-export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced }: TransferInDialogProps) {
+export function TransferInDialog({ open, csrfToken, fetchImpl, startWith = '', onClose, onPlaced }: TransferInDialogProps) {
   const [name, setName] = useState('');
   const [quote, setQuote] = useState<TransferQuote | null>(null);
   const [code, setCode] = useState('');
@@ -39,7 +41,7 @@ export function TransferInDialog({ open, csrfToken, fetchImpl, onClose, onPlaced
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setName('');
+      setName(startWith);
       setQuote(null);
       setCode('');
       setPrivacy('private');

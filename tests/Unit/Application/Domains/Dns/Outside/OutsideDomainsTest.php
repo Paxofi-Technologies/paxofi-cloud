@@ -115,6 +115,13 @@ final class OutsideDomainsTest extends TestCase
         self::assertCount(3, $this->store->domains);
     }
 
+    /** PV-409: a transfer to us is offered only while one can be ordered. */
+    public function testTheListSaysWhetherATransferCanBeOrdered(): void
+    {
+        self::assertTrue($this->domains->view(self::ACCOUNT)['can_transfer']);
+        self::assertFalse(OutsideDomainFixtures::domains($this->store, $this->switch, $this->clock, $this->audit, transfersOpen: false)->view(self::ACCOUNT)['can_transfer']);
+    }
+
     /** PV-402: the switch, read each time. */
     public function testOnlyTheOpenSwitchLetsADomainBeAdded(): void
     {

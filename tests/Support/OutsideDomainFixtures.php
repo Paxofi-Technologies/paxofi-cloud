@@ -14,7 +14,7 @@ use PaxofiCloud\Application\Extensions\ExtensionQuotes;
 /** The customer's service for domains registered elsewhere, with nothing sold online. */
 final class OutsideDomainFixtures
 {
-    public static function domains(OutsideDomainStore $store, HostingSalesStore $switch, Clock $clock, InMemoryAuditLog $audit): OutsideDomains
+    public static function domains(OutsideDomainStore $store, HostingSalesStore $switch, Clock $clock, InMemoryAuditLog $audit, bool $transfersOpen = true): OutsideDomains
     {
         return new OutsideDomains(
             $store,
@@ -25,6 +25,7 @@ final class OutsideDomainFixtures
             AuditFixtures::trail($audit),
             ['paxoficloud.com', 'paxofi.cloud'],
             true,
+            $transfersOpen,
         );
     }
 }

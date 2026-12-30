@@ -17,7 +17,7 @@ const entry = (over: Record<string, unknown> = {}) => ({
   editable: false,
   ...over,
 });
-const list = (domains: unknown[], canAdd = true) => ({ can_add: canAdd, limit: 10, nameservers: ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'], domains });
+const list = (domains: unknown[], canAdd = true, canTransfer = true) => ({ can_add: canAdd, can_transfer: canTransfer, limit: 10, nameservers: ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'], domains });
 
 /** Answers in turn; the last one stays. */
 function server(...answers: [number, unknown][]) {
@@ -107,5 +107,27 @@ describe('OutsideDomains (THREAT-MODEL-PROVISIONING.md §4.51)', () => {
     show(server([200, list([entry()])]).fetchImpl, { canManage: false });
     await screen.findByText('Not confirmed yet');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers to transfer the domain to us instead, with the name already typed', async () => {
+    const user = userEvent.setup();
+    show(server([200, list([])]).fetchImpl, { canOrder: true });
+    await user.click(await screen.findByRole('button', { name: 'Add a domain' }));
+    await user.type(screen.getByLabelText('Domain name'), 'muse-shop.com');
+    await user.click(screen.getByRole('button', { name: 'Transfer now' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Transfer a domain to us' });
+    expect(within(dialog).getByLabelText('Domain name')).toHaveValue('muse-shop.com');
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+  });
+
+  it('does not offer a transfer while transfers are closed or to a role that cannot order', async () => {
+    const user = userEvent.setup();
+    for (const [open, canOrder] of [[false, true], [true, false]] as const) {
+      const { unmount } = show(server([200, list([], true, open)]).fetchImpl, { canOrder });
+      await user.click(await screen.findByRole('button', { name: 'Add a domain' }));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Transfer now' })).not.toBeInTheDocument();
+      unmount();
+    }
   });
 });

@@ -23,6 +23,8 @@ export interface OutsideDomain {
 
 export interface OutsideDomains {
   canAdd: boolean;
+  /** Whether a transfer to us can be ordered now. */
+  canTransfer: boolean;
   limit: number;
   nameServers: string[];
   domains: OutsideDomain[];
@@ -55,6 +57,7 @@ export function parseOutside(value: unknown): OutsideDomains | null {
   if (!data || !Array.isArray(data.domains) || !Array.isArray(data.nameservers)) return null;
   return {
     canAdd: data.can_add === true,
+    canTransfer: data.can_transfer === true,
     limit: typeof data.limit === 'number' ? data.limit : 10,
     nameServers: data.nameservers.filter((h): h is string => typeof h === 'string'),
     domains: data.domains.map(parseDomain).filter((d): d is OutsideDomain => d !== null),

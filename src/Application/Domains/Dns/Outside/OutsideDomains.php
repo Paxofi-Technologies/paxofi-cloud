@@ -39,16 +39,19 @@ final readonly class OutsideDomains
         private AuditTrail $audit,
         private array $reserved,
         private bool $simulated,
+        /** Whether a transfer to us can be ordered now, so the page offers it only then. */
+        private bool $transfersOpen,
     ) {
     }
 
-    /** @return array{can_add: bool, limit: int, nameservers: list<string>, domains: list<array<string, mixed>>} */
+    /** @return array{can_add: bool, can_transfer: bool, limit: int, nameservers: list<string>, domains: list<array<string, mixed>>} */
     public function view(string $accountId): array
     {
         $now = $this->clock->now();
 
         return [
             'can_add' => $this->access->openTo($accountId),
+            'can_transfer' => $this->transfersOpen,
             'limit' => self::MAX,
             'nameservers' => OurNameServers::HOSTS,
             'domains' => array_map(static fn (OutsideDomain $d): array => $d->toArray($now), $this->store->all($accountId)),

@@ -3,12 +3,16 @@ import { Alert, Badge, Button, Card, Modal, TextField } from '../components';
 import type { Tone } from '../components/Badge';
 import { GlobeIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
+import { TransferInDialog } from './TransferInDialog';
 import { addOutside, checkOutside, fetchOutside, removeOutside, type OutsideDomain, type OutsideDomains as Data, type OutsideResult } from '../lib/outsideDomains';
 
 export interface OutsideDomainsProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
   canManage: boolean;
+  /** Whether this person may place orders, which a transfer to us is. */
+  canOrder?: boolean;
+  onBilling?: (() => void) | undefined;
   onRecords: (domain: { id: string; name: string }) => void;
   /** Polling interval while a TXT record is being read; tests shorten it. */
   pollMs?: number;
@@ -44,11 +48,13 @@ function describe(d: OutsideDomain): { tone: Tone; badge: string; note: string }
 }
 
 /** Domains registered with another company whose DNS the customer keeps here (THREAT-MODEL-PROVISIONING.md §4.51). */
-export function OutsideDomains({ csrfToken, fetchImpl, canManage, onRecords, pollMs = 3000 }: OutsideDomainsProps) {
+export function OutsideDomains({ csrfToken, fetchImpl, canManage, canOrder = false, onBilling, onRecords, pollMs = 3000 }: OutsideDomainsProps) {
   const [data, setData] = useState<Data | null>(null);
   const [polls, setPolls] = useState(0);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const [ordered, setOrdered] = useState<string | null>(null);
   const [removing, setRemoving] = useState<OutsideDomain | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +142,20 @@ export function OutsideDomains({ csrfToken, fetchImpl, canManage, onRecords, pol
           </Button>
         )}
       </div>
+      {ordered && (
+        <Alert
+          tone="success"
+          action={
+            onBilling && (
+              <Button size="sm" onClick={onBilling}>
+                Go to Billing
+              </Button>
+            )
+          }
+        >
+          {ordered}
+        </Alert>
+      )}
       {error && !inDialog && <Alert tone="danger">{error}</Alert>}
       {data.domains.length > 0 && (
         <div className="pc-records pc-records--lines">
@@ -220,9 +240,31 @@ export function OutsideDomains({ csrfToken, fetchImpl, canManage, onRecords, pol
       <Modal open={adding} title="Add a domain registered elsewhere" description="You stay with the company you bought it from. Only its DNS moves here." onClose={() => busy === null && setAdding(false)}>
         <form className="pc-stack" onSubmit={(e) => void add(e)}>
           <TextField label="Domain name" hint="For example example.com" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={254} />
-          <Alert tone="info">
+          <p className="pc-small pc-muted">
             Do you only need to add one record, such as a Google Search Console code? Add it where the domain&apos;s DNS is managed today. You do not need to add the domain here.
-          </Alert>
+          </p>
+          {canOrder && data.canTransfer && (
+            <Alert
+              tone="info"
+              title="Or bring the whole domain to us"
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setAdding(false);
+                    setOrdered(null);
+                    setTransferring(true);
+                  }}
+                >
+                  Transfer now
+                </Button>
+              }
+            >
+              Transfer it to PaxofiCloud and keep its renewal, billing and DNS in one place. The transfer adds one more year to the domain.
+            </Alert>
+          )}
           {error && adding && <Alert tone="danger">{error}</Alert>}
           <div className="pc-modal__actions">
             <Button variant="secondary" onClick={() => setAdding(false)} disabled={busy !== null}>
@@ -234,6 +276,18 @@ export function OutsideDomains({ csrfToken, fetchImpl, canManage, onRecords, pol
           </div>
         </form>
       </Modal>
+      <TransferInDialog
+        open={transferring}
+        csrfToken={csrfToken}
+        fetchImpl={fetchImpl}
+        startWith={name.trim()}
+        onClose={() => setTransferring(false)}
+        onPlaced={(domain, invoice) => {
+          setTransferring(false);
+          setName('');
+          setOrdered(`Your transfer of ${domain} is ordered. Pay invoice ${invoice} in Billing to start it.`);
+        }}
+      />
       <Modal
         open={removing !== null}
         title={`Remove ${removing?.name ?? ''}?`}

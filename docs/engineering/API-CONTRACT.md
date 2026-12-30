@@ -192,10 +192,10 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `POST /api/v1/domains/dns/email` | domains.manage | `domain_id`, `provider` and that provider's settings, `plan`, `replace` | 202 | `zone` |
 | `POST /api/v1/domains/dns/hosting/preview` | domains.manage | `domain_id`, `mail` | 200 | `hosting` |
 | `POST /api/v1/domains/dns/hosting` | domains.manage | `domain_id`, `mail`, `plan`, `replace` | 202 | `zone` |
-| `GET /api/v1/domains/outside` | domains.view | nothing | 200 | `can_add`, `limit`, `nameservers`, `domains` |
-| `POST /api/v1/domains/outside` | domains.manage | `domain` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
-| `POST /api/v1/domains/outside/check` | domains.manage | `id` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
-| `POST /api/v1/domains/outside/remove` | domains.manage | `id` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
+| `GET /api/v1/domains/outside` | domains.view | nothing | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside` | domains.manage | `domain` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside/check` | domains.manage | `id` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside/remove` | domains.manage | `id` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
 | `POST /api/v1/account/billing` | account.billing_details | `full_name`, `company`, `address_line1`, `address_line2`, `city`, `region`, `postcode`, `country`, `phone`, `tin` | 200 | `details`, `currency`, `currency_locked`, `tax`, `credit`, `credit_on_hold`, `countries` |
 
 `POST /api/v1/auth/sign-in` answers `signed_in` with a `csrf_token`, or `mfa_required` without one.
