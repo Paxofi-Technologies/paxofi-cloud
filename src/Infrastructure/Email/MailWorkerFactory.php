@@ -54,7 +54,7 @@ final class MailWorkerFactory
         return new EmailWorker(
             new MysqlEmailOutbox($connection, $repository, $sealer, $clock),
             $sealer,
-            new EmailTemplates(self::string($config, 'app.url'), 'PaxofiCloud', self::optionalString($config, 'app.admin_url')),
+            new EmailTemplates(self::string($config, 'app.url'), 'PaxofiCloud', self::optionalString($config, 'app.admin_url'), self::optionalString($config, 'app.email_logo_site')),
             self::sender($config, $getenv, $onFailure, $calls),
             RecipientPolicy::fromEnvironment(self::string($config, 'app.env'), self::string($config, 'mail.recipient_allowlist')),
             $clock,

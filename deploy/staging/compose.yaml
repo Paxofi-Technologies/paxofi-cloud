@@ -49,6 +49,9 @@ services:
       # Staff admin console origin: WebAuthn relying party (§6.17) and the only
       # host that answers /admin-api (§6.18).
       ADMIN_URL: https://cloud-staging-admin.paxofi.com
+      # Mail programs cannot sign in to staging, so the logo in emails comes
+      # from the live site (email threat model E-20).
+      EMAIL_LOGO_SITE: https://cloud.paxofi.com
       DB_DSN: mysql:host=mysql;port=3306;dbname=paxoficloud;charset=utf8mb4
       REDIS_HOST: redis
       REDIS_PORT: "6379"
