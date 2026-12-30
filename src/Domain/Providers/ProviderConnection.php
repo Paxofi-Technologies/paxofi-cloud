@@ -85,7 +85,7 @@ enum ProviderConnection: string
                 new ConnectionField('api_user', 'API user', false, 64, '/^[A-Za-z0-9_.-]{1,64}$/', 'Your Namecheap account username (the name you sign in with, shown top right in Namecheap). Not your email address.'),
                 new ConnectionField('username', 'User name', false, 64, '/^[A-Za-z0-9_.-]{1,64}$/', 'For your own account, the same username as API user.'),
                 new ConnectionField('api_key', 'API key', true, 128, null, 'Namecheap: Profile → Tools → Namecheap API Access → Manage. API access must be switched on.'),
-                new ConnectionField('client_ip', 'Server IPv4 address (whitelisted in Namecheap)', false, 15, '/^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/', 'The server\'s public IPv4 address (Vultr: Products → the server). Add the same address under Whitelisted IPs on the Namecheap API Access page.'),
+                new ConnectionField('client_ip', 'Server IPv4 address (whitelisted in Namecheap)', false, 15, '/^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/', 'The server\'s public IPv4 address (Hetzner Cloud Console: the project → Servers). Add the same address under Whitelisted IPs on the Namecheap API Access page.'),
             ],
             // DY-2: the key authenticates, the secret only signs requests (DY-3).
             self::Dynadot => [

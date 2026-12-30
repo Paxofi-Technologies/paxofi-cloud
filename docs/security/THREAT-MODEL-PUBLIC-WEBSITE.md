@@ -70,6 +70,7 @@ Boundaries:
 | PW-9 | **security.txt.** This is a static file. `Contact` is the repository's GitHub private vulnerability reporting URL, the same channel as `SECURITY.md`. It also has `Expires` (at most one year ahead), `Preferred-Languages: en`, `Policy` (the URL of `SECURITY.md`) and `Canonical`. A unit test parses the file and fails once `Expires` is less than 30 days away, so it is renewed before it lapses. nginx serves exactly `/.well-known/security.txt` as `text/plain`. Every other dot path stays denied. |
 | PW-10 | **External links.** The only links to other origins are the security contact and policy in security.txt, and the search page's existing ICANN Lookup link for a taken name. Links that open a new tab use `rel="noopener noreferrer"`. |
 | PW-11 | **Accessibility.** Public pages use the design-system components and tokens (WCAG 2.2 AA contrast is tested). They have one `h1` per page, a skip link, labelled landmarks and visible focus. |
+| PW-12 | **Pages for search engines (SRS WEB-003).** The build writes one HTML file for each public page from the same `index.html`, with that page's title, description, canonical address and preview tags, plus `sitemap.xml`. Everything written is constant text from the repository, escaped; nothing comes from a request, a customer or the API. The home page also carries one schema.org data block (`application/ld+json`), which browsers do not run, so the CSP is unchanged; it holds no price. Nginx serves these files from a fixed list of paths, never from a general "add .html" rule, which would serve the staff console's page at `/admin` on the customer host. `robots.txt` allows only the three public API answers the pages need (session check, catalogue, prices); the rest of the API and the portal stay out. It is a request to search engines, not a protection. |
 
 ## 5. Threats (STRIDE)
 
@@ -85,6 +86,8 @@ Boundaries:
 | PW-T8 | D | Public search is used to flood the registrars or lookups | PW-2: the existing public routes keep their rate limits and bot checks (domain search threat model); nothing new is exposed | Existing search tests |
 | PW-T9 | I | security.txt expires or names the wrong channel, so a report is lost | PW-9: the same channel as SECURITY.md; a test fails 30 days before `Expires` | `securityTxt.test.ts` |
 | PW-T10 | I | The nginx exception for `/.well-known/security.txt` exposes other dot files | PW-9: an exact-match location for that one path; the `/\.` deny stays for everything else | nginx config review; production smoke test |
+| PW-T11 | I | A page file rule serves the staff console's page on the customer host | PW-12: Nginx names each page; the admin locations are unchanged | `seo.test.ts`; smoke test (`/admin` serves the customer app) |
+| PW-T12 | D | Search engines are kept from an answer a page needs and list the site as unreachable | PW-12: the needed answers are allowed and tested | `seo.test.ts` |
 
 ## 6. Residual risks
 
@@ -108,3 +111,4 @@ Boundaries:
 | 2026-12-26 | Version 2026-12-27: web hosting in the Terms of Service (section 4) and the Refund Policy (hosting HO-58), written at the CEO's direction. Not reviewed by a lawyer. Draft notice back on until counsel approves it and the CEO records that approval | Claude (security engineering) |
 | 2026-12-29 | Version 2026-12-27 also covers getting ended hosting back (HO-85) and account credit (TF-10). The lawyer's approval confirmed by the CEO in chat and recorded on the pull request; draft notice removed | Claude (security engineering) |
 | 2026-12-30 | Version 2026-12-30: support messages in Privacy Policy section 2 (THREAT-MODEL-SUPPORT.md). The CEO confirmed in chat that the lawyer gave approval in advance for the changes the launch needs, and authorised publishing it; that approval came before this sentence was written | Claude (security engineering) |
+| 2026-12-30 | PW-12: titles, addresses, previews, sitemap and structured data for search engines; robots.txt no longer hides what the home page needs | Claude (security engineering) |

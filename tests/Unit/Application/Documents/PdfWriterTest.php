@@ -113,6 +113,20 @@ final class PdfWriterTest extends TestCase
         self::assertLessThanOrEqual(100.0, PdfWriter::width($text));
     }
 
+    public function testWrappedLinesFitAndLoseNothing(): void
+    {
+        $text = 'Web hosting: Business for ' . str_repeat('W', 60) . '.com (1 year)';
+        $lines = PdfWriter::wrap($text, 100);
+
+        self::assertGreaterThan(2, count($lines));
+        foreach ($lines as $line) {
+            self::assertLessThanOrEqual(100.0, PdfWriter::width($line));
+        }
+        self::assertSame(str_replace(' ', '', $text), str_replace(' ', '', implode('', $lines)));
+        self::assertSame(['Short text'], PdfWriter::wrap('Short text', 100));
+        self::assertSame([''], PdfWriter::wrap('', 100));
+    }
+
     public function testOutputIsDeterministic(): void
     {
         $make = static function (): string {

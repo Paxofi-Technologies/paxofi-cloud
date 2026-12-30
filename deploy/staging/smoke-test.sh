@@ -112,6 +112,17 @@ sectxt=$(curl -sf -D - -o /dev/null "$base/.well-known/security.txt") || fail "s
 grep -qi '^content-type: text/plain' <<<"$sectxt" || fail "security.txt not served as text (PW-9)"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/.well-known/other.txt")" = 404 || fail "a dot path other than security.txt is served"
 
+echo "== only the tunnel may name the visitor (ST-03)"
+"${compose[@]}" exec -T nginx cat /var/run/trusted-proxy.conf
+[ "$("${compose[@]}" exec -T nginx grep -c '^set_real_ip_from ' /var/run/trusted-proxy.conf | tr -d '\r')" = 2 ] || fail "Nginx trusts more than loopback and the gateway"
+"${compose[@]}" exec -T nginx nginx -T 2>/dev/null | has 'set_real_ip_from .*/' && fail "Nginx trusts a whole address range"
+curl -s -o /dev/null -H 'CF-Connecting-IP: 203.0.113.7' "$base/health/live?from=tunnel"
+"${compose[@]}" exec -T php php -r '$c = fsockopen("nginx", 8080); fwrite($c, "GET /health/live?from=container HTTP/1.1\r\nHost: nginx\r\nCF-Connecting-IP: 203.0.113.8\r\nConnection: close\r\n\r\n"); exit(str_contains((string) stream_get_contents($c), " 200 ") ? 0 : 1);' || fail "another container could not reach Nginx"
+access="$("${compose[@]}" logs --no-log-prefix nginx 2>&1)"
+grep -q '^203\.0\.113\.7 .*from=tunnel' <<<"$access" || fail "the visitor's address from the tunnel was not used"
+grep -q 'from=container' <<<"$access" || fail "the request from another container was not logged"
+grep -q '^203\.0\.113\.8 ' <<<"$access" && fail "another container could name the visitor"
+
 echo "== web app"
 logo="$(curl -sf -D - -o /dev/null "$base/email/logo-mark.png" | tr -d '\r')" || fail "email logo missing (E-20)"
 has -i '^content-type: image/png' <<< "$logo" || fail "email logo is not a PNG"
@@ -124,6 +135,12 @@ grep -qi "^content-security-policy: default-src 'self'; script-src 'self' https:
 grep -qi '^x-frame-options: DENY' <<<"$web" || fail "web X-Frame-Options missing"
 grep -qi '^cache-control: no-cache' <<<"$web" || fail "index.html must not be cached"
 grep -q '<script>' <<<"$web" && fail "inline script in index.html breaks the CSP"
+echo "== pages for search engines (PW-12)"
+for path in search prices register legal/terms legal/privacy; do
+  curl -s "$base/$path" | has "rel=\"canonical\" href=\"https://cloud.paxofi.com/$path\"" || fail "/$path has no address of its own"
+done
+curl -s "$base/sitemap.xml" | has '<loc>https://cloud.paxofi.com/prices</loc>' || fail "sitemap.xml missing"
+curl -s "$base/admin" | has 'rel="canonical" href="https://cloud.paxofi.com/"' || fail "/admin does not serve the customer app"
 asset="$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' <<<"$web" | head -1)"
 test -n "$asset" || fail "no script asset referenced"
 curl -s -D - -o /dev/null "$base$asset" | tr -d '\r' | has -i '^cache-control: public, max-age=31536000, immutable' || fail "hashed assets not cached"
@@ -155,7 +172,7 @@ curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_h
   | has '"code":"invitation_invalid"' || fail "staff sign-in setup not wired"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin-api/v1/auth/session")" = 404 || fail "admin API reachable on the customer host"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin.html")" = 404 || fail "admin console served on the customer host"
-curl -s "$base/" | has '<title>PaxofiCloud</title>' || fail "customer host does not serve the portal"
+curl -s "$base/" | has '<title>Domain names and web hosting in Nigeria | PaxofiCloud</title>' || fail "customer host does not serve the portal"
 "${compose[@]}" exec -T php php -r 'exit(ini_get("expose_php") || ini_get("opcache.validate_timestamps") ? 1 : 0);' || fail "production php.ini not applied"
 "${compose[@]}" exec -T php php -r 'exit(extension_loaded("bcmath") && extension_loaded("sodium") && extension_loaded("xmlreader") ? 0 : 1);' || fail "required PHP extensions missing"
 

@@ -67,18 +67,23 @@ final class DocumentLayout
         };
         $y = $columns($pdf, $y);
         foreach ($invoice->lines as $line) {
-            if ($y + 24 > self::BOTTOM) {
+            // The whole description, on as many lines as it needs: the buyer must be able to read what the document is for.
+            $description = PdfWriter::wrap($line->description, self::AMOUNT_RIGHT - 104 - self::LEFT);
+            $height = 23 + (count($description) - 1) * 11;
+            if ($y + $height + 1 > self::BOTTOM) {
                 self::footer($pdf, $seller, $invoice->number);
                 self::page($pdf);
                 $pdf->text(self::LEFT, 60, $invoice->number . ' (continued)', 10, true, color: self::NAVY);
                 $y = $columns($pdf, 76);
             }
-            $pdf->text(self::LEFT + 10, $y + 15, $line->description, 9, false, 'left', self::AMOUNT_RIGHT - 104 - self::LEFT);
+            foreach ($description as $i => $part) {
+                $pdf->text(self::LEFT + 10, $y + 15 + $i * 11, $part);
+            }
             $pdf->text(self::AMOUNT_RIGHT, $y + 15, self::money($line->amountMinor, $invoice->currency), 8.5, false, 'right');
             $pdf->text(self::TAX_RIGHT, $y + 15, self::money($line->taxMinor, $invoice->currency), 8.5, false, 'right');
             $pdf->text(self::RIGHT - 10, $y + 15, self::money($line->totalMinor, $invoice->currency), 8.5, true, 'right');
-            $pdf->rule(self::LEFT, self::RIGHT, $y + 23, color: self::LINE);
-            $y += 23;
+            $pdf->rule(self::LEFT, self::RIGHT, $y + $height, color: self::LINE);
+            $y += $height;
         }
 
         if ($y + 100 > self::BOTTOM) {

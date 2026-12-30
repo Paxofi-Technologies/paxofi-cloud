@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { searchEnginePages } from './scripts/search-engine-pages';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), searchEnginePages()],
   build: {
     sourcemap: false,
     rollupOptions: {
