@@ -251,6 +251,7 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/domains/abuse-hold/release', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->releaseAbuseHold($r, $c)),
             // PV-359, PV-363: read a customer's DNS by exact name; send a stuck change again (fresh code). No route edits a record (PV-362).
             new AdminRoute('GET', '/admin-api/v1/customer-dns', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->view($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/customer-dns/outside', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->changeOutside($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-dns/resend', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->resend($r, $c)),
             // Provisioning PV-60: release an order held for fraud review (fresh code, fixed reason; the service checks the permission and the order again).
             new AdminRoute('POST', '/admin-api/v1/orders/release', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->release($r, $c)),

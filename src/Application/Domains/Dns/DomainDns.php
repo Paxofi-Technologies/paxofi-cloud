@@ -10,8 +10,8 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\HostingReadingStore;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
 use PaxofiCloud\Domain\Dns\EmailSetup;
@@ -45,7 +45,14 @@ final readonly class DomainDns
         private AuditTrail $audit,
         /** The hosting of the account's domains (THREAT-MODEL-HOSTING.md HO-38). */
         private ?HostingReadingStore $hosting = null,
+        /** PV-405: domains registered elsewhere whose DNS is kept with us. */
+        private ?OutsideDomainStore $outside = null,
     ) {
+    }
+
+    private function own(string $accountId, string $domainId): ?ZoneHolder
+    {
+        return $this->domains->find($accountId, $domainId) ?? $this->outside?->find($accountId, $domainId);
     }
 
     /** @throws DomainDnsRefused */
@@ -54,7 +61,7 @@ final readonly class DomainDns
         if (!is_string($domainId) || preg_match(self::ID, $domainId) !== 1) {
             throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
         }
-        $domain = $this->domains->find($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+        $domain = $this->own($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
 
         return $this->zone($domain);
     }
@@ -97,7 +104,7 @@ final readonly class DomainDns
     public function previewEmail(string $accountId, array $input): array
     {
         $domainId = self::emailDomain($input, []);
-        $domain = $this->domains->find($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+        $domain = $this->own($accountId, $domainId) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
         try {
             $setup = EmailSetup::parse($input, $domain->name);
         } catch (DnsRecordInvalid $e) {
@@ -126,7 +133,7 @@ final readonly class DomainDns
             throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
         }
         $actor = ['actor' => $identityId, 'domain' => $domainId];
-        $domain = $this->domains->find($accountId, $domainId);
+        $domain = $this->own($accountId, $domainId);
         if ($domain === null) {
             throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
         }
@@ -168,7 +175,7 @@ final readonly class DomainDns
         if (array_diff(array_keys($input), ['domain_id', 'mail']) !== [] || ($mail !== null && !is_bool($mail))) {
             throw new DomainDnsRefused(DomainDnsRefused::MALFORMED);
         }
-        $domain = $this->domains->find($accountId, self::id($input['domain_id'] ?? null)) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
+        $domain = $this->own($accountId, self::id($input['domain_id'] ?? null)) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_FOUND);
         $hosted = $this->hosting?->site($accountId, $domain->name) ?? throw new DomainDnsRefused(DomainDnsRefused::NOT_HOSTED);
         $records = $this->store->records($domain->id);
         $ours = HostingRecords::mailRecord($domain->name);
@@ -205,7 +212,7 @@ final readonly class DomainDns
         }
         $domainId = self::id($input['domain_id'] ?? null);
         $actor = ['actor' => $identityId, 'domain' => $domainId];
-        $domain = $this->domains->find($accountId, $domainId) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
+        $domain = $this->own($accountId, $domainId) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
         $hosted = $this->hosting?->site($accountId, $domain->name) ?? throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_HOSTED);
         $now = $this->clock->now();
         $edit = new EmailSetupEdit($domainId, $accountId, $identityId, new HostingRecords($domain->name, $hosted, $mail), $seen, $replace, $now);
@@ -255,7 +262,7 @@ final readonly class DomainDns
             self::id($input['record_id'] ?? null);
         }
         $actor = ['actor' => $identityId, 'domain' => $domainId];
-        $domain = $this->domains->find($accountId, $domainId);
+        $domain = $this->own($accountId, $domainId);
         if ($domain === null) {
             throw $this->refused($client, $accountId, $actor, DomainDnsRefused::NOT_FOUND);
         }
@@ -291,7 +298,7 @@ final readonly class DomainDns
         return $this->zone($domain);
     }
 
-    private function zone(OwnedDomain $domain): DnsZoneView
+    private function zone(ZoneHolder $domain): DnsZoneView
     {
         return new DnsZoneView(
             $domain->id,

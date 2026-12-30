@@ -46,7 +46,7 @@ export function HostingTestCustomersCard({ csrfToken, fetchImpl, onSaved }: Comm
   return (
     <Card title="Hosting test customers" icon={<UserIcon />}>
       <div className="pc-stack">
-        <p className="pc-muted">While “Hosting sales” is set to “Test customers only”, just these customers can buy hosting. They pay the normal price.</p>
+        <p className="pc-muted">While “Hosting sales” is set to “Test customers only”, just these customers can buy hosting. They pay the normal price. “DNS for outside domains” uses the same list.</p>
         {customers === 'loading' && <p className="pc-muted">Loading the list…</p>}
         {customers === null && <Alert tone="danger">The list could not be loaded. Try again shortly.</Alert>}
         {Array.isArray(customers) && customers.length === 0 && <p className="pc-muted">Nobody is on the list.</p>}

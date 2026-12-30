@@ -6,6 +6,7 @@ import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { changesClosed, renewalState } from '../lib/renewal';
 import { DnsDialog } from './DnsDialog';
 import { NameServersDialog } from './NameServersDialog';
+import { OutsideDomains } from './OutsideDomains';
 
 export interface DnsScreenProps {
   csrfToken: string;
@@ -15,6 +16,7 @@ export interface DnsScreenProps {
   /** Whether two-step verification is on, so the name server step-up asks for a code up front (PV-166). */
   mfaEnabled: boolean;
   /** Opens domain search; left out when the role cannot place orders. */
+  onBilling?: (() => void) | undefined;
   onFindDomains?: (() => void) | undefined;
 }
 
@@ -35,12 +37,12 @@ function place(d: OwnedDomain): { tone: 'success' | 'warning' | 'neutral'; badge
  * every domain, where its records are kept, and a button to manage them. The
  * records and the name server change are the same dialogs as on My domains.
  */
-export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindDomains }: DnsScreenProps) {
+export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindDomains, onBilling }: DnsScreenProps) {
   const [domains, setDomains] = useState<OwnedDomain[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [recordsFor, setRecordsFor] = useState<OwnedDomain | null>(null);
+  const [recordsFor, setRecordsFor] = useState<{ id: string; name: string } | null>(null);
   const [moving, setMoving] = useState<OwnedDomain | null>(null);
 
   useEffect(() => {
@@ -132,6 +134,8 @@ export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindD
           })}
         </div>
       )}
+
+      <OutsideDomains csrfToken={csrfToken} fetchImpl={fetchImpl} canManage={canManage} canOrder={onFindDomains !== undefined} onBilling={onBilling} onRecords={setRecordsFor} />
 
       <DnsDialog domain={recordsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setRecordsFor(null)} />
       <NameServersDialog

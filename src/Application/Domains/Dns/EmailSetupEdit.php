@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Dns;
 
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\EmailSetup;
 use PaxofiCloud\Domain\Dns\HostingRecords;
 
@@ -27,7 +26,7 @@ final readonly class EmailSetupEdit
     }
 
     /** @param list<ZoneRecord> $existing every record of the domain's zone */
-    public function planFor(OwnedDomain $domain, array $existing, int $maxRecords): EmailSetupPlan
+    public function planFor(ZoneHolder $domain, array $existing, int $maxRecords): EmailSetupPlan
     {
         return $this->setup instanceof EmailSetup
             ? EmailSetupPlan::decide($domain, $existing, $this->setup, $maxRecords, $this->now)

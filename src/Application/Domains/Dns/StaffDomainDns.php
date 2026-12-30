@@ -10,6 +10,8 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\RateLimiter;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomain;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
 use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
@@ -45,6 +47,8 @@ final readonly class StaffDomainDns
         private \Closure $verifyCode,
         private Clock $clock,
         private AuditTrail $audit,
+        /** PV-411: domains registered elsewhere whose DNS is kept with us. */
+        private ?OutsideDomainStore $outside = null,
     ) {
     }
 
@@ -68,7 +72,11 @@ final readonly class StaffDomainDns
         $id = $this->store->domainNamed($name);
         $domain = $id === null ? null : $this->domains->find(null, $id);
         // PV-360: past its redemption period a domain has left us, as after a transfer out (PV-348).
-        if ($domain === null || $now >= RenewalWindow::redemptionEnds($domain->expiresAt, $domain->graceDays, $domain->redemptionDays)) {
+        if ($domain !== null && $now >= RenewalWindow::redemptionEnds($domain->expiresAt, $domain->graceDays, $domain->redemptionDays)) {
+            $domain = null;
+        }
+        $domain ??= $this->outside?->named($name);
+        if ($domain === null) {
             $this->audit->record(AuditEventType::CUSTOMER_DNS_SEARCHED, AuditEvent::SUCCESS, $client, details: ['subject' => $staffId, 'result' => 'not_held']);
 
             throw new StaffDnsRefused(StaffDnsRefused::NOT_HELD);
@@ -77,7 +85,7 @@ final readonly class StaffDomainDns
             $this->audit->record(AuditEventType::CUSTOMER_DNS_VIEWED, AuditEvent::SUCCESS, $client, accountId: $domain->accountId, details: ['subject' => $staffId, 'domain' => $domain->id]);
         }
 
-        return $this->page($domain, $now);
+        return $domain instanceof OutsideDomain ? $this->outsidePage($domain, $now) : $this->page($domain, $now);
     }
 
     /**
@@ -140,11 +148,49 @@ final readonly class StaffDomainDns
                 'abuse_hold' => $domain->abuseHold !== null,
                 'unavailable_reason' => $unavailable,
             ],
+        ] + $this->contents($domain->id, $open);
+    }
+
+    /** @return array<string, mixed> */
+    private function outsidePage(OutsideDomain $domain, \DateTimeImmutable $now): array
+    {
+        $holder = $this->store->holder($domain->id);
+        $unavailable = DnsEditPlan::unavailable($domain, $now);
+
+        return [
+            'domain' => [
+                'id' => $domain->id,
+                'name' => $domain->name,
+                'simulated' => $domain->simulated,
+                // Registered with another company: there is no order and we do not know its expiry.
+                'outside' => true,
+                'added_at' => $domain->addedAt->format(\DATE_ATOM),
+                'expires_at' => null,
+                'order_id' => null,
+                'order_number' => null,
+                'owner_name' => $holder['owner_name'],
+                'owner_email' => $holder['owner_email'],
+                'nameservers' => null,
+                'uses_our_nameservers' => match ($domain->usesOurs) {
+                    true => 'all',
+                    false => 'none',
+                    null => null,
+                },
+                'abuse_hold' => $domain->suspendedAt !== null,
+                'unavailable_reason' => $unavailable,
+            ],
+        ] + $this->contents($domain->id, $unavailable === null);
+    }
+
+    /** @return array{records: list<array<string, mixed>>, changes: list<array<string, mixed>>} */
+    private function contents(string $domainId, bool $open): array
+    {
+        return [
             'records' => array_map(
                 static fn (ZoneRecord $r): array => $r->toArray() + ['updated_at' => $r->updatedAt?->format(\DATE_ATOM)],
-                $this->zones->records($domain->id),
+                $this->zones->records($domainId),
             ),
-            'changes' => array_map(static fn (StaffDnsChange $c): array => $c->toArray($open), $this->store->changes($domain->id, self::CHANGES_SHOWN)),
+            'changes' => array_map(static fn (StaffDnsChange $c): array => $c->toArray($open), $this->store->changes($domainId, self::CHANGES_SHOWN)),
         ];
     }
 

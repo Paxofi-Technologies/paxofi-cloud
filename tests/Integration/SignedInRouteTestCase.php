@@ -58,6 +58,7 @@ abstract class SignedInRouteTestCase extends HostingIntegrationTestCase
         'GET /api/v1/domains/transfer-in' => ['domain' => 'fresh-name-one.com'],
         'POST /api/v1/domains/transfer-in' => ['domain' => 'fresh-name-one.com', 'auth_code' => 'abcDEF123!', 'accept_terms' => false, 'contact_consent' => true],
         'POST /api/v1/domains/existing' => ['domain' => 'some-old-name.com'],
+        'POST /api/v1/domains/outside' => ['domain' => 'kept-elsewhere.com'],
     ];
 
     protected string $mallory;
@@ -111,7 +112,7 @@ abstract class SignedInRouteTestCase extends HostingIntegrationTestCase
         self::assertTrue($this->attempts->markCheckoutReady($payment->id, 'https://checkout.paystack.com/abc', $now, $now->modify('+1 day')));
 
         $ids = ['order' => $order, 'unpaid' => $unpaid, 'payment' => $payment->id, 'service' => $service, 'ended' => $ended];
-        foreach (['credit_note', 'domain', 'record', 'claim', 'opening', 'notice'] as $name) {
+        foreach (['credit_note', 'domain', 'record', 'claim', 'opening', 'notice', 'outside'] as $name) {
             $ids[$name] = bin2hex(random_bytes(16));
         }
         $this->insertRest($ids);
@@ -149,6 +150,8 @@ abstract class SignedInRouteTestCase extends HostingIntegrationTestCase
                 VALUES (?, ?, 'simulate-verified-next.com', REPEAT('b', 32), NOW(6), NOW(6), 'verified', NOW(6))", [bin2hex(random_bytes(16)), self::ALICE]],
             ["UPDATE hosting_services SET state = 'terminated', state_changed_at = NOW(6), renew = 0, paid_until = NOW(6) - INTERVAL 1 DAY WHERE id = ?", [$ids['ended']]],
             ["INSERT INTO hosting_closures (id, service_id, ended_at, kept_until) VALUES (?, ?, NOW(6) - INTERVAL 1 DAY, NOW(6) + INTERVAL 13 DAY)", [bin2hex(random_bytes(16)), $ids['ended']]],
+            ["INSERT INTO outside_domains (id, account_id, name, simulated, token, added_by, added_at) VALUES (?, ?, 'alice-elsewhere.com', 1, REPEAT('7', 32), ?, NOW(6))", [$ids['outside'], self::ALICE, self::ALICE_ID]],
+            ["UPDATE operating_switches SET is_on = 1, order_level = 'on' WHERE switch_key = 'outside_dns'", []],
             ["INSERT INTO customer_notices (id, identity_id, area, title, created_at) VALUES (?, ?, 'billing', 'Payment received', NOW(6))", [$ids['notice'], self::ALICE_ID]],
         ];
         foreach ($rows as [$sql, $values]) {

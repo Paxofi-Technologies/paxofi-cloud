@@ -146,4 +146,41 @@ describe('CustomerDnsPage (PV-359 to PV-365)', () => {
     expect(screen.getByText('This customer has not added any DNS records.')).toBeInTheDocument();
     expect(screen.getByText('No changes yet.')).toBeInTheDocument();
   });
+
+  it('switches the DNS of a domain registered elsewhere off with a reason and a code (PV-411)', async () => {
+    const user = userEvent.setup();
+    const outside = page({}, { outside: true, expires_at: null, order_id: null, order_number: null, nameservers: null });
+    const fetchImpl = api({ status: 200, body: outside }, { status: 200, body: { status: 'done' } });
+    render(<CustomerDnsPage session={member(['customer.view', 'service.suspend.abuse'])} fetchImpl={asFetch(fetchImpl)} onOpenOrder={vi.fn()} />);
+    await user.type(screen.getByLabelText('Domain name'), 'adastores.example');
+    await user.click(screen.getByRole('button', { name: 'Find' }));
+    expect(await screen.findByText('None, registered elsewhere')).toBeInTheDocument();
+    expect(screen.getByText('Not known')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Switch DNS off' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Phishing report');
+    await user.type(within(dialog).getByLabelText(/code/i), '123456');
+    await user.click(within(dialog).getByRole('button', { name: 'Switch DNS off' }));
+    expect(await screen.findByText('Its DNS is being switched off.')).toBeInTheDocument();
+    const post = fetchImpl.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(post?.[0]).toBe('/admin-api/v1/customer-dns/outside');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ domain_id: 'f'.repeat(32), suspend: true, reason: 'Phishing report', code: '123456' });
+  });
+
+  it('offers that only for outside domains and only to staff who may', async () => {
+    const user = userEvent.setup();
+    const find = async (permissions: string[], domain: Record<string, unknown>) => {
+      const { unmount } = render(<CustomerDnsPage session={member(permissions)} fetchImpl={asFetch(api({ status: 200, body: page({}, domain) }))} onOpenOrder={vi.fn()} />);
+      await user.type(screen.getByLabelText('Domain name'), 'adastores.example');
+      await user.click(screen.getByRole('button', { name: 'Find' }));
+      await screen.findAllByText('adastores.example', { exact: false });
+      const offered = screen.queryByRole('button', { name: /Switch DNS/ })?.textContent ?? null;
+      unmount();
+      return offered;
+    };
+    expect(await find(['customer.view', 'service.suspend.abuse'], {})).toBeNull();
+    expect(await find(['customer.view'], { outside: true, expires_at: null })).toBeNull();
+    expect(await find(['customer.view', 'service.suspend.abuse'], { outside: true, expires_at: null, abuse_hold: true, unavailable_reason: 'outside_suspended' })).toBe('Switch DNS on');
+  });
 });

@@ -104,6 +104,10 @@ use PaxofiCloud\Application\Domains\Sync\SyncDomain;
 use PaxofiCloud\Application\Domains\TransferOut\TransferOutWatch;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainLocks;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainWorker;
+use PaxofiCloud\Infrastructure\Domains\MysqlOutsideDomainStore;
+use PaxofiCloud\Integration\Dns\Simulated\SimulatedPublicNameServers;
+use PaxofiCloud\Integration\Hosting\Dns\PublicNameServerReader;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyChanger;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyWorker;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainContactStore;
@@ -994,7 +998,7 @@ final readonly class CliProvider implements Provider
                     // Domain management DM-1: DNS changes run here only. Staging sends them to the simulator;
                     // production sends them to our PowerDNS primary once its private API address is set (ADR-003).
                     dns: new DnsChangeWorker(
-                        new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c)),
+                        new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), self::domainPrivacyStore($c), self::outsideDomains($c)),
                         new SystemClock(),
                         $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
                         Resolve::get($c, AuditTrail::class),
@@ -1141,7 +1145,7 @@ final readonly class CliProvider implements Provider
                 ProviderConnection::environmentFor($appEnv),
                 new SystemClock(),
                 self::provisioningAlerts($c)->credentialReviewDue(...),
-            )));
+            ), outsideDomains: static fn (): OutsideDomainWorker => self::outsideDomainWorker($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1353,6 +1357,25 @@ final readonly class CliProvider implements Provider
     {
         return new LeftoverZones(
             new MysqlZoneCleanupStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+            self::outsideDomains($c),
+        );
+    }
+
+    private static function outsideDomains(Container $c): MysqlOutsideDomainStore
+    {
+        return new MysqlOutsideDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+    }
+
+    /** Provisioning §4.51: proofs, name servers and zones of domains registered elsewhere. */
+    private static function outsideDomainWorker(Container $c, string $appEnv): OutsideDomainWorker
+    {
+        return new OutsideDomainWorker(
+            self::outsideDomains($c),
+            self::domainProofs($appEnv),
+            $appEnv === 'production' ? new PublicNameServerReader() : new SimulatedPublicNameServers($appEnv, new PublicNameServerReader()),
+            $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
             Resolve::get($c, AuditTrail::class),
             new SystemClock(),
         );

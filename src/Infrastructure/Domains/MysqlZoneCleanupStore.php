@@ -21,17 +21,20 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
     private const string END_D = 'DATE_ADD(DATE_ADD(d.expires_at, INTERVAL COALESCE(es.grace_days, '
         . ExtensionSettings::DEFAULT_GRACE_DAYS . ') DAY), INTERVAL COALESCE(es.redemption_days, '
         . ExtensionSettings::DEFAULT_REDEMPTION_DAYS . ') DAY)';
-    private const string END_O = 'DATE_ADD(DATE_ADD(o.expires_at, INTERVAL COALESCE(oes.grace_days, '
+    public const string END_O = 'DATE_ADD(DATE_ADD(o.expires_at, INTERVAL COALESCE(oes.grace_days, '
         . ExtensionSettings::DEFAULT_GRACE_DAYS . ') DAY), INTERVAL COALESCE(oes.redemption_days, '
         . ExtensionSettings::DEFAULT_REDEMPTION_DAYS . ') DAY)';
     private const string JOIN_D = " LEFT JOIN domain_extension_settings es ON es.tld = SUBSTRING(d.name, LOCATE('.', d.name) + 1)";
-    private const string JOIN_O = " LEFT JOIN domain_extension_settings oes ON oes.tld = SUBSTRING(o.name, LOCATE('.', o.name) + 1)";
+    public const string JOIN_O = " LEFT JOIN domain_extension_settings oes ON oes.tld = SUBSTRING(o.name, LOCATE('.', o.name) + 1)";
     private const string TRANSFERRED_D = 'EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)';
-    private const string TRANSFERRED_O = 'EXISTS (SELECT 1 FROM domain_transfers_out otx WHERE otx.domain_id = o.id AND otx.left_at IS NOT NULL)';
+    public const string TRANSFERRED_O = 'EXISTS (SELECT 1 FROM domain_transfers_out otx WHERE otx.domain_id = o.id AND otx.left_at IS NOT NULL)';
     /** Another live domain of the same name; `o` is that domain. */
     private const string HELD_O = 'EXISTS (SELECT 1 FROM domains o' . self::JOIN_O
         . ' WHERE o.name = d.name AND o.id <> d.id AND NOT ' . self::TRANSFERRED_O . ' AND ' . self::END_O . ' >= ';
     private const string WROTE_O = " AND EXISTS (SELECT 1 FROM dns_changes oc WHERE oc.domain_id = o.id AND oc.state = 'succeeded')";
+    /** PV-410: the name's DNS is kept here for a domain registered elsewhere. */
+    private const string OUTSIDE = 'EXISTS (SELECT 1 FROM outside_domains x WHERE x.active_name = d.name';
+    private const string WROTE_X = " AND EXISTS (SELECT 1 FROM dns_changes xc WHERE xc.domain_id = x.id AND xc.state = 'succeeded')";
     private const int MAX_DUE = 100;
     private const int MAX_RECORDS = 10_000;
 
@@ -62,8 +65,8 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
         $rows = $this->repository->fetchAll(
             'SELECT p.domain_id, d.account_id, d.name, d.simulated, p.left_at,
                     (' . self::TRANSFERRED_D . ' OR ' . self::END_D . ' < :now_s) AS still_left,
-                    ' . self::HELD_O . ':now_h) AS name_held,
-                    ' . self::HELD_O . ':now_o' . self::WROTE_O . ') AS name_in_use
+                    (' . self::HELD_O . ':now_h) OR ' . self::OUTSIDE . ')) AS name_held,
+                    (' . self::HELD_O . ':now_o' . self::WROTE_O . ') OR ' . self::OUTSIDE . self::WROTE_X . ')) AS name_in_use
              FROM dns_zone_departures p
              JOIN domains d ON d.id = p.domain_id' . self::JOIN_D . '
              WHERE p.done_at IS NULL AND (p.checked_at IS NULL OR p.checked_at < :cut)

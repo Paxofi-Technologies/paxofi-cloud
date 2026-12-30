@@ -5,7 +5,8 @@ import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
 import { describeWait, type ApiResult } from '../lib/api';
 import { fullName, valueText } from '../lib/dns';
-import { fetchCustomerDns, resendDnsChange, type CustomerDns, type CustomerDnsChange, type CustomerDnsResult, type StaffSession } from './adminApi';
+import { CodeForm } from './ExistingDomainAssignments';
+import { changeOutsideDns, fetchCustomerDns, resendDnsChange, type CustomerDns, type CustomerDnsChange, type CustomerDnsResult, type StaffSession } from './adminApi';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
 const STATES: Record<string, { label: string; tone: Tone }> = {
@@ -33,6 +34,9 @@ const CODES: Record<string, string> = {
 
 const UNAVAILABLE: Record<string, string> = {
   domain_expired: 'This domain has expired. The customer must renew it before its DNS can change.',
+  outside_unverified: 'The customer has not confirmed this domain yet.',
+  outside_suspended: 'Staff switched this domain off, so nothing is sent for it.',
+  outside_registered_here: 'This domain is now registered with us, so its earlier outside records cannot be changed.',
   dns_elsewhere: 'This domain does not use our name servers, so its DNS is kept elsewhere and nothing can be sent for it.',
 };
 
@@ -76,6 +80,8 @@ export function CustomerDnsPage({
   const [result, setResult] = useState<CustomerDnsResult | 'loading' | null>(initialName === '' ? null : 'loading');
   const [sending, setSending] = useState<CustomerDnsChange | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [reason, setReason] = useState('');
 
   useEffect(() => {
     if (search === null) return;
@@ -151,6 +157,50 @@ export function CustomerDnsPage({
           }
         />
       )}
+      {loaded !== null && loaded.domain.outside && session.permissions.includes('service.suspend.abuse') && (
+        <Card title={loaded.domain.abuseHold ? 'Switch its DNS on again' : 'Used for abuse?'} icon={<GlobeIcon />}>
+          <p className="pc-muted">
+            {loaded.domain.abuseHold
+              ? 'A second member of staff switches it on, not the one who switched it off.'
+              : 'Switch its DNS off for phishing, malware or fraud. Its website and email stop, and nobody can add the name again until it is switched on.'}
+          </p>
+          <div className="pc-row">
+            <Button
+              variant={loaded.domain.abuseHold ? 'secondary' : 'danger'}
+              onClick={() => {
+                setNotice(null);
+                setReason('');
+                setSwitching(true);
+              }}
+            >
+              {loaded.domain.abuseHold ? 'Switch DNS on' : 'Switch DNS off'}
+            </Button>
+          </div>
+        </Card>
+      )}
+      <Modal open={switching && loaded !== null} title={loaded?.domain.abuseHold ? 'Switch DNS on' : 'Switch DNS off'} description={loaded?.domain.name ?? ''} onClose={() => setSwitching(false)}>
+        {switching && loaded !== null && (
+          <CodeForm
+            label={loaded.domain.abuseHold ? 'Switch DNS on' : 'Switch DNS off'}
+            danger={!loaded.domain.abuseHold}
+            ready={() => (reason.trim() === '' ? 'Write a reason.' : null)}
+            send={async (code) => {
+              const suspend = !loaded.domain.abuseHold;
+              const answer = await changeOutsideDns(session.csrfToken, { domain_id: loaded.domain.id, suspend, reason: reason.trim(), code }, fetchImpl);
+              if (answer.kind === 'ok') {
+                setSwitching(false);
+                setNotice(suspend ? 'Its DNS is being switched off.' : 'Its DNS is being switched on again. All its records are sent within a few minutes.');
+                load(loaded.domain.name);
+              }
+              return answer;
+            }}
+            explain={outsideRefusal}
+            onClose={() => setSwitching(false)}
+          >
+            <TextField label="Reason" hint="Kept with the domain. The customer does not see it." value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} autoComplete="off" />
+          </CodeForm>
+        )}
+      </Modal>
       <Modal
         open={sending !== null}
         title="Send this change again"
@@ -211,7 +261,7 @@ function DnsView({
                 </td>
                 <td data-label="Order" role="cell">
                   {domain.orderId === null ? (
-                    <span className="pc-muted">None, assigned by staff</span>
+                    <span className="pc-muted">{domain.outside ? 'None, registered elsewhere' : 'None, assigned by staff'}</span>
                   ) : onOpenOrder === undefined ? (
                     domain.orderNumber
                   ) : (
@@ -220,8 +270,8 @@ function DnsView({
                     </button>
                   )}
                 </td>
-                <td data-label="Expires" role="cell">{formatWhen(domain.expiresAt)}</td>
-                <td data-label="Name servers" role="cell">{domain.nameServers === null ? <span className="pc-muted">Set at registration</span> : domain.nameServers.map((host) => <div key={host}>{host}</div>)}</td>
+                <td data-label="Expires" role="cell">{domain.expiresAt === null ? <span className="pc-muted">Not known</span> : formatWhen(domain.expiresAt)}</td>
+                <td data-label="Name servers" role="cell">{domain.nameServers === null ? <span className="pc-muted">{domain.outside ? 'Set at its registrar' : 'Set at registration'}</span> : domain.nameServers.map((host) => <div key={host}>{host}</div>)}</td>
                 <td data-label="Uses our DNS" role="cell">
                   <UsesOurs value={domain.usesOurs} />
                 </td>
@@ -235,7 +285,7 @@ function DnsView({
           </p>
         )}
       </Card>
-      {domain.abuseHold && <Alert tone="warning">This domain is on abuse hold. Open its order to see why.</Alert>}
+      {domain.abuseHold && !domain.outside && <Alert tone="warning">This domain is on abuse hold. Open its order to see why.</Alert>}
       {domain.unavailableReason !== null && <Alert tone="info">{UNAVAILABLE[domain.unavailableReason] ?? 'The DNS of this domain cannot be changed now.'}</Alert>}
       {stuck > 0 && <Alert tone="warning">{stuck === 1 ? '1 change has' : `${stuck} changes have`} not reached our DNS servers.</Alert>}
       <Card title={`Records (${records.length})`} icon={<ListIcon />}>
@@ -350,6 +400,18 @@ function ChangeState({ change }: { change: CustomerDnsChange }) {
       )}
     </>
   );
+}
+
+const OUTSIDE_ERRORS: Record<string, string> = {
+  step_up_failed: STEP_UP_CODE_WRONG,
+  permission_denied: 'Your roles do not include abuse actions.',
+  domain_not_found: 'That domain is no longer here. Search for it again.',
+  outside_not_changed: 'It was not changed. It may be done already, or you are the one who switched it off: another member must switch it on.',
+};
+
+function outsideRefusal(result: ApiResult): string {
+  if (result.kind === 'throttled') return `Too many tries. Try again in ${describeWait(result.retryAfterSeconds)}.`;
+  return (result.kind === 'rejected' ? OUTSIDE_ERRORS[result.code] : undefined) ?? 'It could not be changed. Try again shortly.';
 }
 
 function resendRefusal(result: ApiResult): string {

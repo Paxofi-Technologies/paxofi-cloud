@@ -9,9 +9,12 @@ use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsResendResult;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomain;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainStore;
 use PaxofiCloud\Application\Domains\Dns\StaffDnsChange;
 use PaxofiCloud\Application\Domains\Dns\StaffDnsStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
@@ -39,6 +42,7 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
         private Repository $repository,
         private TransactionManager $transactions,
         private DomainPrivacyStore $domains,
+        private ?OutsideDomainStore $outside = null,
     ) {
     }
 
@@ -55,12 +59,14 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
     public function holder(string $domainId): array
     {
         $row = $this->repository->fetchAll(
-            "SELECT o.number, idn.full_name, idn.email FROM domains d
+            "SELECT o.number, idn.full_name, idn.email FROM accounts a
+             LEFT JOIN domains d ON d.id = :domain
+             LEFT JOIN outside_domains x ON x.id = :outside
              LEFT JOIN orders o ON o.id = d.order_id
-             LEFT JOIN account_members m ON m.account_id = d.account_id AND m.role = 'owner'
+             LEFT JOIN account_members m ON m.account_id = a.id AND m.role = 'owner'
              LEFT JOIN identities idn ON idn.id = m.identity_id
-             WHERE d.id = :id ORDER BY m.created_at, idn.id LIMIT 1",
-            ['id' => $domainId],
+             WHERE a.id = COALESCE(d.account_id, x.account_id) ORDER BY m.created_at, idn.id LIMIT 1",
+            ['domain' => $domainId, 'outside' => $domainId],
         )[0] ?? [];
 
         return [
@@ -97,6 +103,17 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
         return array_values($changes);
     }
 
+    /** PV-405: the change is of a domain registered elsewhere; its row is locked as a customer's edit locks it. */
+    private function lockOutside(string $changeId): ?OutsideDomain
+    {
+        $row = $this->repository->fetchAll(
+            'SELECT x.id FROM outside_domains x JOIN dns_changes c ON c.domain_id = x.id WHERE c.id = :id AND x.removed_at IS NULL FOR UPDATE OF x',
+            ['id' => $changeId],
+        )[0] ?? null;
+
+        return $row === null ? null : $this->outside?->find(null, Row::string($row, 'id'));
+    }
+
     public function resend(string $changeId, \DateTimeImmutable $now): DnsResendResult
     {
         /** @var DnsResendResult */
@@ -106,15 +123,15 @@ final readonly class MysqlStaffDnsStore implements StaffDnsStore
                  WHERE c.id = :id FOR UPDATE OF d',
                 ['id' => $changeId],
             )[0] ?? null;
-            $domain = $locked === null ? null : $this->domains->find(null, Row::string($locked, 'id'));
-            if ($locked === null || $domain === null) {
+            $domain = $locked === null ? $this->lockOutside($changeId) : $this->domains->find(null, Row::string($locked, 'id'));
+            if ($domain === null) {
                 return new DnsResendResult(DnsResendResult::NOT_FOUND);
             }
             $result = static fn (string $r): DnsResendResult => new DnsResendResult($r, $domain->accountId, $domain->id);
-            if (Row::int($locked, 'held') !== 1 || DnsEditPlan::unavailable($domain, $now) !== null) {
+            if (($locked !== null && Row::int($locked, 'held') !== 1) || DnsEditPlan::unavailable($domain, $now) !== null) {
                 return $result(DnsResendResult::UNAVAILABLE);
             }
-            if ($domain->abuseHold !== null) {
+            if ($domain instanceof OwnedDomain && $domain->abuseHold !== null) {
                 return $result(DnsResendResult::SUSPENDED);
             }
             // Read only now that the lock is held.
