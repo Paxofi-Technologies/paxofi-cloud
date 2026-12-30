@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Support;
 
 use PaxofiCloud\Application\Contracts\HostingSalesStore;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 
 /** The "Hosting sales" setting and its test customers in memory (HO-93, HO-94). */
 final class InMemoryHostingSalesStore implements HostingSalesStore
@@ -19,7 +20,7 @@ final class InMemoryHostingSalesStore implements HostingSalesStore
     {
     }
 
-    public function level(): ?string
+    public function level(OperatingSwitch $switch = OperatingSwitch::HostingSales): ?string
     {
         if ($this->fail) {
             throw new \RuntimeException('database down');

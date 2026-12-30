@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Contracts;
 
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
+
 /** The "Hosting sales" setting and its test customers (THREAT-MODEL-HOSTING.md HO-93, HO-94). */
 interface HostingSalesStore
 {
-    /** The stored setting of the switch; null when it was never set. */
-    public function level(): ?string;
+    /** The stored setting of a switch open to test customers; null when it was never set. */
+    public function level(OperatingSwitch $switch = OperatingSwitch::HostingSales): ?string;
 
     public function isTestCustomer(string $accountId): bool;
 

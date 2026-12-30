@@ -13,7 +13,7 @@ use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
 use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
 use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
 use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
+use PaxofiCloud\Application\Domains\Dns\ZoneHolder;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -26,8 +26,13 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
     /** @var array<string, array{domain: string, account: string, name: string, type: RecordType, actor: string, at: \DateTimeImmutable, state: JobState, attempts: int, next: ?\DateTimeImmutable, token: ?string, until: ?\DateTimeImmutable, code: ?string}> */
     public array $changes = [];
 
-    public function __construct(public InMemoryDomainPrivacyStore $domains)
+    public function __construct(public InMemoryDomainPrivacyStore $domains, public ?InMemoryOutsideDomainStore $outside = null)
     {
+    }
+
+    private function own(string $accountId, string $domainId): ?ZoneHolder
+    {
+        return $this->domains->find($accountId, $domainId) ?? $this->outside?->find($accountId, $domainId);
     }
 
     public function records(string $domainId): array
@@ -66,7 +71,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
 
     public function apply(DnsEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult
     {
-        $domain = $this->domains->find($edit->accountId, $edit->domainId);
+        $domain = $this->own($edit->accountId, $edit->domainId);
         if ($domain === null) {
             return new DnsEditResult(DnsEditResult::NOT_FOUND);
         }
@@ -90,7 +95,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
 
     public function applyEmailSetup(EmailSetupEdit $edit, int $maxRecords, int $limit, int $windowSeconds): DnsEditResult
     {
-        $domain = $this->domains->find($edit->accountId, $edit->domainId);
+        $domain = $this->own($edit->accountId, $edit->domainId);
         if ($domain === null) {
             return new DnsEditResult(DnsEditResult::NOT_FOUND);
         }
@@ -116,7 +121,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
         return new DnsEditResult(DnsEditResult::APPLIED, changeIds: $this->queue($domain, $edit->actorId, $plan->sets(), $edit->now), emailPlan: $plan);
     }
 
-    private function throttled(OwnedDomain $domain, int $sets, int $limit, int $windowSeconds, \DateTimeImmutable $now): int
+    private function throttled(ZoneHolder $domain, int $sets, int $limit, int $windowSeconds, \DateTimeImmutable $now): int
     {
         $since = $now->getTimestamp() - $windowSeconds;
         $recent = array_filter($this->changes, static fn (array $c): bool => $c['account'] === $domain->accountId && $c['at']->getTimestamp() > $since);
@@ -131,7 +136,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
         return max(1, $oldest + $windowSeconds - $now->getTimestamp());
     }
 
-    private function write(OwnedDomain $domain, string $recordId, DnsRecord $written): void
+    private function write(ZoneHolder $domain, string $recordId, DnsRecord $written): void
     {
         $this->records[$recordId] = ['domain' => $domain->id, 'account' => $domain->accountId, 'record' => $written];
         foreach ($this->records as $id => $r) {
@@ -145,7 +150,7 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
      * @param list<array{0: string, 1: RecordType}> $sets
      * @return list<string>
      */
-    private function queue(OwnedDomain $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
+    private function queue(ZoneHolder $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
     {
         $changeIds = [];
         foreach ($sets as [$name, $type]) {
@@ -199,7 +204,8 @@ final class InMemoryDnsZoneStore implements DnsZoneStore
         $token = bin2hex(random_bytes(16));
         $attempt = $c['attempts'] + 1;
         $this->changes[$id] = ['state' => JobState::Running, 'attempts' => $attempt, 'token' => $token, 'until' => $now->modify('+' . $leaseSeconds . ' seconds'), 'next' => null] + $c;
-        $d = $this->domains->domains[$c['domain']] ?? throw new \LogicException('Unknown domain.');
+        $x = $this->outside?->find(null, $c['domain']);
+        $d = $this->domains->domains[$c['domain']] ?? ($x === null ? null : ['order' => $x->id, 'name' => $x->name, 'simulated' => $x->simulated]) ?? throw new \LogicException('Unknown domain.');
 
         return new ClaimedDnsChange($id, $c['domain'], $c['account'], $d['order'], $d['name'], $d['simulated'], $c['name'], $c['type'], $attempt, $token);
     }

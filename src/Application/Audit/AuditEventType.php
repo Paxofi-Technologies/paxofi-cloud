@@ -297,6 +297,13 @@ final class AuditEventType
     public const string DOMAIN_DNS_ZONE_LEFT = 'domain.dns_zone_left';
     /** PV-351: a departed domain's zone was removed from our DNS servers. */
     public const string DOMAIN_DNS_ZONE_REMOVED = 'domain.dns_zone_removed';
+    // Domains registered elsewhere (THREAT-MODEL-PROVISIONING.md PV-412): ids and fixed codes only; never the name or a written reason.
+    public const string OUTSIDE_DOMAIN_ADDED = 'outside_domain.added';
+    public const string OUTSIDE_DOMAIN_VERIFIED = 'outside_domain.verified';
+    public const string OUTSIDE_DOMAIN_REMOVED = 'outside_domain.removed';
+    public const string OUTSIDE_DOMAIN_SUSPENDED = 'outside_domain.suspended';
+    public const string OUTSIDE_DOMAIN_RESTORED = 'outside_domain.restored';
+    public const string OUTSIDE_DOMAIN_REFUSED = 'outside_domain.refused';
     /** PV-352: a record points at one of our host names that is not a live service. */
     public const string DOMAIN_DNS_RECORD_FLAGGED = 'domain.dns_record_flagged';
     // Transfer in (THREAT-MODEL-PROVISIONING.md PV-271): order, line, domain id and fixed codes only; never the name or the transfer code.

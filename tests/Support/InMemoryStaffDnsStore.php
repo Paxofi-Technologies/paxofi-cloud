@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsResendResult;
 use PaxofiCloud\Application\Domains\Dns\StaffDnsChange;
 use PaxofiCloud\Application\Domains\Dns\StaffDnsStore;
+use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Provisioning\JobState;
 
 /** The MySQL store's rules (PV-360 to PV-363) in memory; MysqlStaffDnsStore is checked against MySQL in StaffDnsIntegrationTest. */
@@ -48,13 +49,13 @@ final class InMemoryStaffDnsStore implements StaffDnsStore
     public function resend(string $changeId, \DateTimeImmutable $now): DnsResendResult
     {
         $c = $this->zones->changes[$changeId] ?? null;
-        $domain = $c === null ? null : $this->zones->domains->find(null, $c['domain']);
+        $domain = $c === null ? null : $this->zones->domains->find(null, $c['domain']) ?? $this->zones->outside?->find(null, $c['domain']);
         if ($c === null || $domain === null) {
             return new DnsResendResult(DnsResendResult::NOT_FOUND);
         }
         $result = match (true) {
             DnsEditPlan::unavailable($domain, $now) !== null => DnsResendResult::UNAVAILABLE,
-            $domain->abuseHold !== null => DnsResendResult::SUSPENDED,
+            $domain instanceof OwnedDomain && $domain->abuseHold !== null => DnsResendResult::SUSPENDED,
             $c['state'] !== JobState::NeedsStaff => DnsResendResult::NOT_WAITING,
             $this->superseded($changeId) => DnsResendResult::SUPERSEDED,
             default => DnsResendResult::QUEUED,

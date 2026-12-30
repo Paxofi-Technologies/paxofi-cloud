@@ -14,10 +14,11 @@ use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Application\Domains\Dns\DnsZoneStore;
 use PaxofiCloud\Application\Domains\Dns\EmailSetupEdit;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainStore;
 use PaxofiCloud\Application\Domains\Dns\ReclaimedDnsChange;
+use PaxofiCloud\Application\Domains\Dns\ZoneHolder;
 use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacyStore;
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\RecordType;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -36,13 +37,26 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
 
     private const string LOCK_OWN_DOMAIN = 'SELECT d.id FROM domains d WHERE d.id = :id AND d.account_id = :account FOR UPDATE';
+    private const string LOCK_OWN_OUTSIDE = 'SELECT x.id FROM outside_domains x WHERE x.id = :id AND x.account_id = :account AND x.removed_at IS NULL FOR UPDATE';
 
     public function __construct(
         private Connection $connection,
         private Repository $repository,
         private TransactionManager $transactions,
         private DomainPrivacyStore $domains,
+        private ?OutsideDomainStore $outside = null,
     ) {
+    }
+
+    /** DM-2, PV-405: the account's own domain only, registered here or elsewhere, read after its row is locked. */
+    private function lockOwn(string $domainId, string $accountId): ?ZoneHolder
+    {
+        if ($this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $domainId, 'account' => $accountId]) !== []) {
+            return $this->domains->find($accountId, $domainId);
+        }
+        $locked = $this->outside === null ? [] : $this->repository->fetchAll(self::LOCK_OWN_OUTSIDE, ['id' => $domainId, 'account' => $accountId]);
+
+        return $locked === [] ? null : $this->outside->find($accountId, $domainId);
     }
 
     public function records(string $domainId): array
@@ -84,9 +98,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     {
         /** @var DnsEditResult */
         return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
-            // DM-2: the account's own domain only, read after its row is locked.
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $edit->domainId, 'account' => $edit->accountId]);
-            $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
+            $domain = $this->lockOwn($edit->domainId, $edit->accountId);
             if ($domain === null) {
                 return new DnsEditResult(DnsEditResult::NOT_FOUND);
             }
@@ -120,8 +132,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     {
         /** @var DnsEditResult */
         return $this->transactions->transaction(function () use ($edit, $maxRecords, $limit, $windowSeconds): DnsEditResult {
-            $locked = $this->repository->fetchAll(self::LOCK_OWN_DOMAIN, ['id' => $edit->domainId, 'account' => $edit->accountId]);
-            $domain = $locked === [] ? null : $this->domains->find($edit->accountId, $edit->domainId);
+            $domain = $this->lockOwn($edit->domainId, $edit->accountId);
             if ($domain === null) {
                 return new DnsEditResult(DnsEditResult::NOT_FOUND);
             }
@@ -165,12 +176,12 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
         return max(1, $count === 0 ? $windowSeconds : self::time(Row::string($recent, 'oldest'))->getTimestamp() + $windowSeconds - $now->getTimestamp());
     }
 
-    private function remove(OwnedDomain $domain, string $recordId): void
+    private function remove(ZoneHolder $domain, string $recordId): void
     {
         $this->connection->execute('DELETE FROM dns_records WHERE id = :id AND domain_id = :domain', ['id' => $recordId, 'domain' => $domain->id]);
     }
 
-    private function insert(OwnedDomain $domain, DnsRecord $record, \DateTimeImmutable $now): string
+    private function insert(ZoneHolder $domain, DnsRecord $record, \DateTimeImmutable $now): string
     {
         $id = bin2hex(random_bytes(16));
         $this->connection->execute(
@@ -192,7 +203,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
         return $id;
     }
 
-    private function rewrite(OwnedDomain $domain, string $recordId, DnsRecord $record, \DateTimeImmutable $now): void
+    private function rewrite(ZoneHolder $domain, string $recordId, DnsRecord $record, \DateTimeImmutable $now): void
     {
         $this->connection->execute(
             'UPDATE dns_records SET name = :name, type = :type, ttl = :ttl, content = :content, updated_at = :at
@@ -210,7 +221,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
     }
 
     /** A record set has one TTL: the newest one typed applies to all its records. */
-    private function shareTtl(OwnedDomain $domain, DnsRecord $record, \DateTimeImmutable $now): void
+    private function shareTtl(ZoneHolder $domain, DnsRecord $record, \DateTimeImmutable $now): void
     {
         $this->connection->execute(
             'UPDATE dns_records SET ttl = :ttl, updated_at = :at WHERE domain_id = :domain AND name = :name AND type = :type AND ttl <> :ttl2',
@@ -225,7 +236,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
      * @param list<array{0: string, 1: RecordType}> $sets
      * @return list<string>
      */
-    private function queue(OwnedDomain $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
+    private function queue(ZoneHolder $domain, string $actorId, array $sets, \DateTimeImmutable $now): array
     {
         $at = self::utc($now);
         $changeIds = [];
@@ -260,7 +271,7 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             $at = self::utc($now);
             $reclaimed = [];
             foreach ($this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id FROM dns_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.domain_id, c.attempts, c.account_id, COALESCE(d.order_id, c.domain_id) AS order_id FROM dns_changes c LEFT JOIN domains d ON d.id = c.domain_id
                  WHERE c.state = 'running' AND c.lease_expires_at < :now
                  ORDER BY c.lease_expires_at, c.id LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],
@@ -294,9 +305,12 @@ final readonly class MysqlDnsZoneStore implements DnsZoneStore
             $at = self::utc($now);
             // One change per record set at a time, so an older run can never overwrite a newer one.
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.name, c.type, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name AS zone, d.simulated
-                 FROM dns_changes c JOIN domains d ON d.id = c.domain_id
+                "SELECT c.id, c.domain_id, c.name, c.type, c.state, c.attempts, c.account_id, COALESCE(d.order_id, c.domain_id) AS order_id,
+                        COALESCE(d.name, x.name) AS zone, COALESCE(d.simulated, x.simulated) AS simulated
+                 FROM dns_changes c LEFT JOIN domains d ON d.id = c.domain_id
+                 LEFT JOIN outside_domains x ON x.id = c.domain_id AND x.removed_at IS NULL AND x.suspended_at IS NULL
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
+                   AND (d.id IS NOT NULL OR x.id IS NOT NULL)
                    AND NOT EXISTS (SELECT 1 FROM dns_changes r WHERE r.domain_id = c.domain_id AND r.name = c.name AND r.type = c.type AND r.state = 'running')
                  ORDER BY c.next_attempt_at, c.requested_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
                 ['now' => $at],

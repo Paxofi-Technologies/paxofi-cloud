@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainWorker;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
@@ -81,6 +82,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingSuspensionRun)|null $hostingSuspensions stopping unpaid hosting, bringing it back and ending it (THREAT-MODEL-HOSTING.md HO-50 to HO-56), every loop
      * @param (\Closure(): HostingDeletionRun)|null $hostingDeletions deleting ended accounts that staff approved, one at a time (THREAT-MODEL-HOSTING.md HO-86 to HO-91)
      * @param (\Closure(): CredentialReviewReminders)|null $credentialReviews warnings before a stored key's review date (THREAT-MODEL-DEPLOY-PIPELINE.md SA-1), once an hour
+     * @param (\Closure(): OutsideDomainWorker)|null $outsideDomains domains registered elsewhere whose DNS is kept with us (THREAT-MODEL-PROVISIONING.md PV-404, PV-408), every loop
      */
     public function __construct(
         private \Closure $intake,
@@ -108,6 +110,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingSuspensions = null,
         private ?\Closure $hostingDeletions = null,
         private ?\Closure $credentialReviews = null,
+        private ?\Closure $outsideDomains = null,
     ) {
     }
 
@@ -236,6 +239,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The page keeps saying "checking" and the next loop tries again. Names are never logged.
                     $this->console->error('Hosting domain check failed: ' . $e::class);
+                }
+            }
+            if ($this->outsideDomains !== null && !$once) {
+                try {
+                    // Built once and kept: it remembers which zone it could not remove.
+                    $outside ??= ($this->outsideDomains)();
+                    $handled += $outside->runOnce();
+                } catch (\Throwable $e) {
+                    // The page keeps saying "checking" and the next loop tries again. Names are never logged.
+                    $this->console->error('Outside domain check failed: ' . $e::class);
                 }
             }
             if ($this->hostingOpens !== null && !$once) {

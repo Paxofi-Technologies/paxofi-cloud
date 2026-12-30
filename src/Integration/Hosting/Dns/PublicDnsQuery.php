@@ -18,7 +18,7 @@ use PaxofiCloud\Integration\Provider\ProviderCredential;
 final readonly class PublicDnsQuery
 {
     public const array RESOLVERS = ['https://cloudflare-dns.com' => '/dns-query', 'https://dns.google' => '/resolve'];
-    public const array TYPES = ['A' => 1, 'TXT' => 16, 'AAAA' => 28];
+    public const array TYPES = ['A' => 1, 'NS' => 2, 'TXT' => 16, 'AAAA' => 28];
     private const int MAX_BYTES = 65_536;
     private const int NAME_ERROR = 3;
 

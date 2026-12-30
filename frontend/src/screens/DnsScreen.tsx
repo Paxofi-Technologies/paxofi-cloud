@@ -6,6 +6,7 @@ import { nameServerChangeOpen, nameServerProblem } from '../lib/nameServers';
 import { changesClosed, renewalState } from '../lib/renewal';
 import { DnsDialog } from './DnsDialog';
 import { NameServersDialog } from './NameServersDialog';
+import { OutsideDomains } from './OutsideDomains';
 
 export interface DnsScreenProps {
   csrfToken: string;
@@ -40,7 +41,7 @@ export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindD
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [recordsFor, setRecordsFor] = useState<OwnedDomain | null>(null);
+  const [recordsFor, setRecordsFor] = useState<{ id: string; name: string } | null>(null);
   const [moving, setMoving] = useState<OwnedDomain | null>(null);
 
   useEffect(() => {
@@ -132,6 +133,8 @@ export function DnsScreen({ csrfToken, fetchImpl, canManage, mfaEnabled, onFindD
           })}
         </div>
       )}
+
+      <OutsideDomains csrfToken={csrfToken} fetchImpl={fetchImpl} canManage={canManage} onRecords={setRecordsFor} />
 
       <DnsDialog domain={recordsFor} csrfToken={csrfToken} canManage={canManage} fetchImpl={fetchImpl} onClose={() => setRecordsFor(null)} />
       <NameServersDialog

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Dns;
 
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
 use PaxofiCloud\Domain\Dns\DnsZoneRules;
@@ -34,7 +33,7 @@ final readonly class EmailSetupPlan
     }
 
     /** @param list<ZoneRecord> $existing every record of the domain's zone */
-    public static function decide(OwnedDomain $domain, array $existing, EmailSetup $setup, int $maxRecords, \DateTimeImmutable $now): self
+    public static function decide(ZoneHolder $domain, array $existing, EmailSetup $setup, int $maxRecords, \DateTimeImmutable $now): self
     {
         if (DnsEditPlan::unavailable($domain, $now) !== null) {
             return new self(DnsEditResult::UNAVAILABLE);
@@ -92,7 +91,7 @@ final readonly class EmailSetupPlan
      *
      * @param list<ZoneRecord> $existing every record of the domain's zone
      */
-    public static function forHosting(OwnedDomain $domain, array $existing, HostingRecords $wanted, int $maxRecords, \DateTimeImmutable $now): self
+    public static function forHosting(ZoneHolder $domain, array $existing, HostingRecords $wanted, int $maxRecords, \DateTimeImmutable $now): self
     {
         if (!DnsEditPlan::answersFor($domain, $now)) {
             return new self(DnsEditResult::UNAVAILABLE);
@@ -181,7 +180,7 @@ final readonly class EmailSetupPlan
      * @param list<DnsRecord> $added
      * @return array{ZoneRecord, DnsRecord}|string|null the rule before and after, why it cannot be done, or null
      */
-    private static function allowSender(OwnedDomain $domain, array $text, \Closure $allowing, array &$added): array|string|null
+    private static function allowSender(ZoneHolder $domain, array $text, \Closure $allowing, array &$added): array|string|null
     {
         $rules = array_values(array_filter($text, static fn (ZoneRecord $z): bool => SpfRule::is($z->record)));
         if (count($rules) > 1) {

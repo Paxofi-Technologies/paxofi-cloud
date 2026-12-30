@@ -134,6 +134,11 @@ final class CustomerRoutes
         'POST /api/v1/domains/dns/email' => 'domains.manage',
         'POST /api/v1/domains/dns/hosting/preview' => 'domains.manage',
         'POST /api/v1/domains/dns/hosting' => 'domains.manage',
+        // Provisioning §4.51: domains registered elsewhere whose DNS is kept with us.
+        'GET /api/v1/domains/outside' => 'domains.view',
+        'POST /api/v1/domains/outside' => 'domains.manage',
+        'POST /api/v1/domains/outside/check' => 'domains.manage',
+        'POST /api/v1/domains/outside/remove' => 'domains.manage',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

@@ -55,7 +55,14 @@ const HOSTING_LEVEL_HELP: Partial<Record<OrderLevel, string>> = {
   off: 'Nobody can buy new hosting. Orders already paid for still complete.',
 };
 
-const levelHelp = (row: OperatingSwitchRow, level: OrderLevel): string => (row.switch === 'hosting_sales' ? HOSTING_LEVEL_HELP : LEVEL_HELP)[level] ?? '';
+const OUTSIDE_LEVEL_HELP: Partial<Record<OrderLevel, string>> = {
+  on: 'Every customer can add domains registered with another company.',
+  test: 'Only the test customers listed on this page can add them.',
+  off: 'Nobody can add one. Those already added keep working.',
+};
+const LEVEL_HELP_FOR: Record<string, Partial<Record<OrderLevel, string>>> = { hosting_sales: HOSTING_LEVEL_HELP, outside_dns: OUTSIDE_LEVEL_HELP };
+
+const levelHelp = (row: OperatingSwitchRow, level: OrderLevel): string => (LEVEL_HELP_FOR[row.switch] ?? LEVEL_HELP)[level] ?? '';
 
 /** Who changed something, without showing staff ids. */
 function who(staffId: string | null, session: StaffSession): string {
@@ -133,6 +140,7 @@ function actionText(action: Action) {
   const text = ACTION_TEXT[action.kind];
   const level = action.row.request?.level;
   if (action.kind === 'level' && action.row.switch === 'hosting_sales') return { ...text, title: 'Change hosting sales', description: 'Hosting customers already have is not affected.' };
+  if (action.kind === 'level' && action.row.switch === 'outside_dns') return { ...text, title: 'Change DNS for outside domains', description: 'Domains customers have added already are not affected.' };
   if (action.kind === 'approve' && level) {
     const name = ORDER_LEVEL_NAMES[level];
     return { ...text, title: `Approve and set to ${name}`, description: 'It applies as soon as you approve. Every staff member who can change switches is emailed.', button: `Approve and set to ${name}` };

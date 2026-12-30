@@ -179,6 +179,13 @@ server once a minute, shows it on Admin → Service status, and emails staff whe
 one stops answering, serves old data, or the nightly DNS backup is missed
 (SS-14 to SS-18).
 
+**DNS for outside domains.** The switch with that name under Admin → Switches
+lets customers keep the DNS of domains they bought from another company with us
+(THREAT-MODEL-PROVISIONING.md §4.51). It starts Off and stays Off for the
+launch. Later, try it with "Test customers only" (the hosting test customers)
+before "On"; each needs a second person. Off is one person, at once, and does
+not touch domains customers have added already.
+
 ## 3b. Connecting a cPanel hosting server (THREAT-MODEL-HOSTING.md HO-4 to HO-6, HO-77)
 
 Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HOSTING.md §7.
@@ -330,3 +337,4 @@ restored successfully.
 | 29 Dec 2026 | §5: loading a backup into a new server. |
 | 30 Dec 2026 | §3b: the "Hosting sales" switch and its test customers. |
 | 30 Dec 2026 | §2, §3, §3a: new domains use our name servers; `dns-writes-on` and `dns-writes-off`. |
+| 30 Dec 2026 | §3a: the "DNS for outside domains" switch, Off for the launch. |

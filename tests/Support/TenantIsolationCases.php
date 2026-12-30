@@ -67,6 +67,8 @@ final class TenantIsolationCases
         'POST /api/v1/domains/dns/email' => self::GOOGLE + ['plan' => '{plan}', 'replace' => true],
         'POST /api/v1/domains/dns/hosting/preview' => ['domain_id' => '{domain}'],
         'POST /api/v1/domains/dns/hosting' => ['domain_id' => '{domain}', 'mail' => true, 'plan' => '{plan}', 'replace' => true],
+        'POST /api/v1/domains/outside/check' => ['id' => '{outside}'],
+        'POST /api/v1/domains/outside/remove' => ['id' => '{outside}'],
         'POST /api/v1/notifications/read' => ['id' => '{notice}'],
         'POST /api/v1/account/sessions/revoke' => ['id' => '{session}', 'password' => self::PASSWORD],
     ];
@@ -97,6 +99,7 @@ final class TenantIsolationCases
         'GET /api/v1/notifications' => 'the session\'s identity',
         'GET /api/v1/orders' => 'a list of the session\'s account',
         'GET /api/v1/domains' => 'a list of the session\'s account',
+        'GET /api/v1/domains/outside' => 'a list of the session\'s account',
         'GET /api/v1/domains/transfers' => 'a list of the session\'s account',
         'GET /api/v1/domains/auto-renew' => 'a list of the session\'s account',
         'GET /api/v1/hosting/services' => 'a list of the session\'s account',
@@ -115,6 +118,7 @@ final class TenantIsolationCases
         'POST /api/v1/checkout/review' => 'the account\'s own cart',
         'GET /api/v1/domains/transfer-in' => 'a domain name; another account\'s name reads as unavailable (PV-259)',
         'POST /api/v1/domains/transfer-in' => 'a domain name; another account\'s name reads as unavailable (PV-259)',
+        'POST /api/v1/domains/outside' => 'a domain name; the answer never says that another account added it (PV-404)',
         'POST /api/v1/domains/existing' => 'a domain name; the answer never says whose it is (ED-10)',
     ];
 }

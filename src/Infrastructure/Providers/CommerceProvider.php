@@ -88,6 +88,10 @@ use PaxofiCloud\Infrastructure\Secrets\SealedBox;
 use PaxofiCloud\Infrastructure\Secrets\SealedTransferCodes;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Application\Domains\Dns\DomainDns;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDnsAccess;
+use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomains;
+use PaxofiCloud\Http\Controllers\OutsideDomainsController;
+use PaxofiCloud\Infrastructure\Domains\MysqlOutsideDomainStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Application\Domains\Privacy\DomainPrivacy;
 use PaxofiCloud\Application\Domains\Renewal\DomainRenewal;
@@ -516,12 +520,32 @@ final class CommerceProvider implements Provider
         $container->singleton(DnsController::class, static function (Container $c): DnsController {
             $domains = new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
 
+            $outside = new MysqlOutsideDomainStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+
             return new DnsController(new DomainDns(
-                new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains),
+                new MysqlDnsZoneStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), $domains, $outside),
                 $domains,
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
                 new MysqlHostingReadingStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                $outside,
+            ), Resolve::get($c, Sessions::class));
+        });
+        // Domains registered elsewhere (provisioning §4.51): the web tier reads our database only; the provider worker reads DNS.
+        $container->singleton(OutsideDomainsController::class, static function (Container $c): OutsideDomainsController {
+            [$connection, $repository] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)];
+            $configuration = Resolve::get($c, Configuration::class);
+            $reserved = $configuration->get('app.hosting_reserved_domains');
+
+            return new OutsideDomainsController(new OutsideDomains(
+                new MysqlOutsideDomainStore($connection, $repository, Resolve::get($c, TransactionManager::class)),
+                new OutsideDnsAccess(new MysqlHostingSalesStore($connection, $repository)),
+                Resolve::get($c, ExtensionQuotes::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                array_values(array_filter(is_array($reserved) ? $reserved : [], is_string(...))),
+                $configuration->get('app.env') !== 'production',
             ), Resolve::get($c, Sessions::class));
         });
         // Invoice and credit note PDFs (payments PD-1 to PD-9): one service for the customer and staff downloads.

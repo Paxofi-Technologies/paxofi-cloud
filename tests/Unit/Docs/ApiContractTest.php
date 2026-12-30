@@ -18,6 +18,8 @@ final class ApiContractTest extends TestCase
         'already_here', 'already_shared', 'customer_not_ready', 'domain_busy', 'domain_unavailable', 'proposal_pending', 'same_staff', 'step_up_failed',
         // Two-step verification resets: the staff side.
         'customer_not_found', 'mfa_reset_pending', 'second_person_required', 'step_up_required',
+        // Domains registered elsewhere: the staff side (PV-411).
+        'outside_not_changed',
         // Only the automatic renewal pays from credit.
         'insufficient_credit',
     ];

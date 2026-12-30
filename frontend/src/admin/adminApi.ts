@@ -3088,10 +3088,14 @@ export interface CustomerDnsChange {
 export interface CustomerDns {
   domain: {
     name: string;
+    id: string;
+    /** PV-411: registered with another company; only its DNS is kept here. */
+    outside: boolean;
     simulated: boolean;
-    expiresAt: string;
+    /** Null for an outside domain: we do not know it. */
+    expiresAt: string | null;
     /** Null when staff assigned it: it was never ordered here. */
-  orderId: string | null;
+    orderId: string | null;
     orderNumber: string | null;
     ownerName: string | null;
     ownerEmail: string | null;
@@ -3133,15 +3137,18 @@ export async function fetchCustomerDns(name: string, fetchImpl: typeof fetch = f
   const body = obj(result?.data);
   const d = obj(body?.domain);
   if (result === null || result.status !== 200 || !body || !d || !Array.isArray(body.records) || !Array.isArray(body.changes)) return { kind: 'failed' };
-  if (typeof d.name !== 'string' || typeof d.expires_at !== 'string') return { kind: 'failed' };
+  const outside = d.outside === true;
+  if (typeof d.id !== 'string' || typeof d.name !== 'string' || (!outside && typeof d.expires_at !== 'string')) return { kind: 'failed' };
   const uses = d.uses_our_nameservers;
   return {
     kind: 'loaded',
     dns: {
       domain: {
+        id: d.id,
         name: d.name,
+        outside,
         simulated: d.simulated === true,
-        expiresAt: d.expires_at,
+        expiresAt: nullableString(d.expires_at),
         orderId: nullableString(d.order_id),
         orderNumber: nullableString(d.order_number),
         ownerName: nullableString(d.owner_name),
@@ -3159,6 +3166,10 @@ export async function fetchCustomerDns(name: string, fetchImpl: typeof fetch = f
     },
   };
 }
+
+/** PV-411: switch the DNS of a domain registered elsewhere off or on again, with a reason and the member's own fresh code. */
+export const changeOutsideDns = (csrfToken: string, body: { domain_id: string; suspend: boolean; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/customer-dns/outside`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** PV-363: queue a stuck change again, with the member's own fresh code. */
 export const resendDnsChange = (csrfToken: string, body: { change_id: string; code: string }, fetchImpl: typeof fetch = fetch) =>

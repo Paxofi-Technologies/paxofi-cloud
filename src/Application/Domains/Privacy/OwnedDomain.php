@@ -6,7 +6,9 @@ namespace PaxofiCloud\Application\Domains\Privacy;
 
 use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
+use PaxofiCloud\Application\Domains\Dns\DnsEditPlan;
 use PaxofiCloud\Application\Domains\Dns\OurNameServers;
+use PaxofiCloud\Application\Domains\Dns\ZoneHolder;
 use PaxofiCloud\Application\Domains\Existing\StaffLink;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
@@ -19,7 +21,7 @@ use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
  * A registered domain with its current WHOIS privacy (PV-122) and whether it
  * can be changed (PV-113). `latest` is the newest change request of any state.
  */
-final readonly class OwnedDomain
+final readonly class OwnedDomain implements ZoneHolder
 {
     public const string EXISTING = 'existing';
     private const int EXPIRY_TOLERANCE_DAYS = 4;
@@ -147,6 +149,20 @@ final readonly class OwnedDomain
         return OurNameServers::anyIn($this->nameServers ?? [])
             || ($change !== null && $change->isOpen() && OurNameServers::anyIn($change->hosts))
             || ($this->simulated && !$this->existing && $this->nameServers === null);
+    }
+
+    public function zoneUnavailable(\DateTimeImmutable $now): ?string
+    {
+        if ($now >= RenewalWindow::graceEnds($this->expiresAt, $this->graceDays)) {
+            return DnsEditPlan::EXPIRED;
+        }
+
+        return ($this->existing || !$this->simulated) && !$this->usesOurNameServers() ? DnsEditPlan::ELSEWHERE : null;
+    }
+
+    public function zoneAnswers(\DateTimeImmutable $now): bool
+    {
+        return $this->zoneUnavailable($now) === null && $this->usesOurNameServers();
     }
 
     /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, transfer_lock: array{state: 'locked'|'unlocked'|'unknown', pending: ?string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, ours: bool, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */

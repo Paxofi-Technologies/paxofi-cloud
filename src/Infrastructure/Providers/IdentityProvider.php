@@ -20,7 +20,9 @@ use PaxofiCloud\Http\Controllers\Admin\AdminNotificationsController;
 use PaxofiCloud\Http\Controllers\NotificationsController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAbuseHoldStore;
 use PaxofiCloud\Application\Domains\Abuse\DomainAbuseHolds;
+use PaxofiCloud\Application\Domains\Dns\Outside\StaffOutsideDomains;
 use PaxofiCloud\Application\Domains\Dns\StaffDomainDns;
+use PaxofiCloud\Infrastructure\Domains\MysqlOutsideDomainStore;
 use PaxofiCloud\Application\Monitoring\ServiceStatus;
 use PaxofiCloud\Http\Controllers\Admin\AdminServiceStatusController;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainAssignmentStore;
@@ -1164,17 +1166,21 @@ final class IdentityProvider implements Provider
             $repository = Resolve::get($c, Repository::class);
             $transactions = Resolve::get($c, TransactionManager::class);
             $domains = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+            $outside = new MysqlOutsideDomainStore($connection, $repository, $transactions);
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+            $verify = static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
 
             return new AdminCustomerDnsController(new StaffDomainDns(
-                new MysqlStaffDnsStore($connection, $repository, $transactions, $domains),
-                new MysqlDnsZoneStore($connection, $repository, $transactions, $domains),
+                new MysqlStaffDnsStore($connection, $repository, $transactions, $domains, $outside),
+                new MysqlDnsZoneStore($connection, $repository, $transactions, $domains, $outside),
                 $domains,
                 Resolve::get($c, StaffAuthorizer::class),
-                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
-                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                $limiter,
+                $verify,
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
-            ));
+                $outside,
+            ), new StaffOutsideDomains($outside, Resolve::get($c, StaffAuthorizer::class), $limiter, $verify, new SystemClock(), Resolve::get($c, AuditTrail::class)));
         });
 
         // Payments §13.3: "Check the gateway for refunds" only makes the check due (the worker calls the gateway, ER-7); webhooks received per gateway (ER-9).

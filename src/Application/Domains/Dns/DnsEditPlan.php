@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Dns;
 
-use PaxofiCloud\Application\Domains\Privacy\OwnedDomain;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsZoneRules;
 use PaxofiCloud\Domain\Dns\RecordType;
-use PaxofiCloud\Domain\Domains\RenewalWindow;
 
 /**
  * What an edit does to a zone, decided from the domain and its records as
@@ -34,26 +32,19 @@ final readonly class DnsEditPlan
     }
 
     /** Why this domain's zone cannot be changed now, or null when it can. */
-    public static function unavailable(OwnedDomain $domain, \DateTimeImmutable $now): ?string
+    public static function unavailable(ZoneHolder $domain, \DateTimeImmutable $now): ?string
     {
-        if ($now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
-            return self::EXPIRED;
-        }
-        if (($domain->existing || !$domain->simulated) && !$domain->usesOurNameServers()) {
-            return self::ELSEWHERE;
-        }
-
-        return null;
+        return $domain->zoneUnavailable($now);
     }
 
     /** Whether the domain's visitors read this zone and it can be changed now: it uses our name servers (THREAT-MODEL-HOSTING.md HO-38). */
-    public static function answersFor(OwnedDomain $domain, \DateTimeImmutable $now): bool
+    public static function answersFor(ZoneHolder $domain, \DateTimeImmutable $now): bool
     {
-        return self::unavailable($domain, $now) === null && $domain->usesOurNameServers();
+        return $domain->zoneAnswers($now);
     }
 
     /** @param list<ZoneRecord> $existing every record of the domain's zone */
-    public static function decide(OwnedDomain $domain, array $existing, DnsEdit $edit, int $maxRecords): self
+    public static function decide(ZoneHolder $domain, array $existing, DnsEdit $edit, int $maxRecords): self
     {
         if (self::unavailable($domain, $edit->now) !== null) {
             return new self(DnsEditResult::UNAVAILABLE);

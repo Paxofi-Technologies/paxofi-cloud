@@ -18,6 +18,7 @@ Domains are stolen through insiders and through people who talk support into hel
 | Turn WHOIS privacy on | Orders, domain | Only on: it protects the customer. |
 | Put a domain on abuse hold, and record the registrar's hold | Orders, domain | See `DOMAIN-ABUSE-RUNBOOK.md`. **Lifting** a hold needs a second person. |
 | Send a customer's stuck DNS change again | Customer DNS | Sends the customer's own records as they stand; nothing is chosen or edited. Needs a fresh code. |
+| Switch the DNS of a domain registered elsewhere off for abuse | Customer DNS | Its records are kept, not edited. Switching it **on** again needs a second person. |
 | Ask for a customer's two-step reset | Two-step resets | **A second person must approve it.** See `SUPPORT-TWO-STEP-RESET.md`. |
 
 ## Staff never

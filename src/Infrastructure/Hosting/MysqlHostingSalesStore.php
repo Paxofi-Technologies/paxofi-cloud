@@ -7,6 +7,7 @@ namespace PaxofiCloud\Infrastructure\Hosting;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Contracts\HostingSalesStore;
+use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /** MySQL "Hosting sales" setting and test customers (migration 0097; THREAT-MODEL-HOSTING.md HO-93, HO-94). */
@@ -16,9 +17,9 @@ final readonly class MysqlHostingSalesStore implements HostingSalesStore
     {
     }
 
-    public function level(): ?string
+    public function level(OperatingSwitch $switch = OperatingSwitch::HostingSales): ?string
     {
-        $row = $this->repository->fetchAll("SELECT order_level FROM operating_switches WHERE switch_key = 'hosting_sales' AND scope = ''", [])[0] ?? null;
+        $row = $this->repository->fetchAll("SELECT order_level FROM operating_switches WHERE switch_key = :switch AND scope = ''", ['switch' => $switch->value])[0] ?? null;
 
         return $row === null ? null : Row::string($row, 'order_level');
     }

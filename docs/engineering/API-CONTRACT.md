@@ -192,6 +192,10 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `POST /api/v1/domains/dns/email` | domains.manage | `domain_id`, `provider` and that provider's settings, `plan`, `replace` | 202 | `zone` |
 | `POST /api/v1/domains/dns/hosting/preview` | domains.manage | `domain_id`, `mail` | 200 | `hosting` |
 | `POST /api/v1/domains/dns/hosting` | domains.manage | `domain_id`, `mail`, `plan`, `replace` | 202 | `zone` |
+| `GET /api/v1/domains/outside` | domains.view | nothing | 200 | `can_add`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside` | domains.manage | `domain` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside/check` | domains.manage | `id` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
+| `POST /api/v1/domains/outside/remove` | domains.manage | `id` | 200 | `can_add`, `limit`, `nameservers`, `domains` |
 | `POST /api/v1/account/billing` | account.billing_details | `full_name`, `company`, `address_line1`, `address_line2`, `city`, `region`, `postcode`, `country`, `phone`, `tin` | 200 | `details`, `currency`, `currency_locked`, `tax`, `credit`, `credit_on_hold`, `countries` |
 
 `POST /api/v1/auth/sign-in` answers `signed_in` with a `csrf_token`, or `mfa_required` without one.
@@ -238,7 +242,7 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `dns_spf_too_many` | 409 | The SPF record would need more lookups than allowed. |
 | `dns_unavailable` | 409 | This zone cannot be edited now. |
 | `dns_zone_full` | 409 | The zone holds as many records as it can. |
-| `domain_not_allowed` | 422 | We do not host this domain name. |
+| `domain_not_allowed` | 422 | We do not host this domain name, or keep its DNS. |
 | `domain_not_found` | 404 | The account has no such domain. Another account's domain answers the same. |
 | `domain_not_in_cart` | 422 | Hosting was asked for a new domain that is not in the cart. |
 | `domain_not_yours` | 422 | Hosting was asked for a domain the account does not have. |
@@ -257,7 +261,7 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `internal_error` | 500 | Something failed on our side. `request_id` finds it in the logs. |
 | `invalid` | 422 | The domain name of an existing-domain request is not usable. |
 | `invalid_credentials` | 401 | The email address or password is wrong. It never says which. |
-| `invalid_domain` | 422 | This is not a domain name we can host. |
+| `invalid_domain` | 422 | This is not a domain name we can use. |
 | `invalid_name` | 400, 422 | The name, search or page is not usable. |
 | `invoice_expired` | 409 | The invoice's payment time is over. |
 | `invoice_not_found` | 404 | The account has no such invoice. |
@@ -288,6 +292,12 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `order_not_cancellable` | 409 | The order is paid or closed. |
 | `order_not_found` | 404 | The account has no such order. |
 | `origin_not_allowed` | 403 | A write must come from the portal's own `origin`. |
+| `outside_dns_closed` | 409 | Domains registered elsewhere cannot be added now. |
+| `outside_exists` | 409 | The account has added that domain already. |
+| `outside_limit` | 409 | The account has as many domains registered elsewhere as it may. |
+| `outside_own_domain` | 409 | The domain is registered with us in this account. |
+| `outside_subdomain` | 422 | Only a whole domain can be added, not a part of one. |
+| `outside_suspended` | 409 | Staff suspended the domain's DNS. |
 | `owner_or_admin_only` | 403 | Only an owner or admin of the account may do this. |
 | `payment_in_progress` | 409 | A payment for this order is still open. |
 | `payment_not_found` | 404 | The account has no such payment. |
