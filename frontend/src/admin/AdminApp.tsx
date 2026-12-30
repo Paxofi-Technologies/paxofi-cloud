@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, AppShell, Badge, Button, Card, Logo, NotificationBell, RecoveryCodesView, TextField, type NavItem } from '../components';
-import { BellIcon, CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
+import { BellIcon, CartIcon, ClockIcon, GlobeIcon, HomeIcon, KeyIcon, LifebuoyIcon, MailIcon, PowerIcon, PulseIcon, ReceiptIcon, SearchIcon, ServerIcon, ShieldIcon, TagIcon, UserIcon, UsersIcon, WalletIcon } from '../components/icons';
 import { QrCode } from '../components/QrCode';
 import { describeWait, type ApiResult } from '../lib/api';
 import { describeLocation, eventLabel, formatWhen } from '../lib/activity';
@@ -86,6 +86,7 @@ import { EmailDeliveriesPage } from './EmailDeliveries';
 import { ServiceStatusPage } from './ServiceStatus';
 import { RefundsPage } from './Refunds';
 import { MfaResetsPage } from './MfaResets';
+import { SupportPage } from './Support';
 import { SwitchesPage } from './Switches';
 import { TaxRatesPage } from './TaxRates';
 import { createPasskey, getPasskey, type CredentialsApi } from './webauthn';
@@ -633,7 +634,7 @@ function Console({ path, fetchImpl, credentials }: { path: string; fetchImpl?: t
   return <Dashboard path={path} session={state.session} fetchImpl={fetchImpl} credentials={credentials} onSignedOut={reload} onChanged={reload} />;
 }
 
-type AdminPage = 'overview' | 'notifications' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
+type AdminPage = 'overview' | 'notifications' | 'account' | 'orders' | 'customer-dns' | 'refunds' | 'customer-credit' | 'mfa-resets' | 'switches' | 'support' | 'email-delivery' | 'service-status' | 'staff' | 'providers-domains' | 'providers-servers' | 'providers-payments' | 'domain-extensions' | 'domain-search' | 'domain-costs' | 'hosting-plans' | 'hosting-servers' | 'hosting-accounts' | 'existing-domains' | 'tax-rates' | 'payment-fees' | 'seller-details' | 'audit-log';
 
 interface AdminPageSpec {
   id: AdminPage;
@@ -670,6 +671,7 @@ const ADMIN_PAGES: readonly AdminPageSpec[] = [
   { id: 'overview', path: '/', label: 'Overview', icon: <HomeIcon />, permission: null },
   { id: 'account', path: '/account', label: 'Your sign-in', icon: <UserIcon />, permission: null, about: 'Your password, passkeys, recovery codes and devices.' },
   { id: 'notifications', path: '/notifications', label: 'Notifications', icon: <BellIcon />, permission: null, hidden: true },
+  { id: 'support', path: '/support', label: 'Support', icon: <LifebuoyIcon />, permission: 'ticket.reply', section: 'Customers', about: 'Answer customers’ tickets.' },
   { id: 'orders', path: '/orders', label: 'Orders', icon: <CartIcon />, permission: 'customer.view', section: 'Customers', about: 'Find an order and see its payment and delivery.' },
   { id: 'existing-domains', path: '/existing-domains', label: 'Existing domains', icon: <GlobeIcon />, permission: 'customer.view', section: 'Customers', about: 'See the domains in our registrar accounts that have no customer here yet.' },
   { id: 'hosting-accounts', path: '/hosting-accounts', label: 'Hosting accounts', icon: <ServerIcon />, permission: 'customer.view', section: 'Customers', about: "Find a customer's hosting and the server it is on." },
@@ -876,6 +878,7 @@ function Dashboard({
           {page === 'payment-fees' && <PaymentFeesPage session={session} fetchImpl={fetchImpl} />}
           {page === 'seller-details' && <SellerDetailsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'orders' && <OrdersPage fetchImpl={fetchImpl} session={session} initialOrder={opened.order} onOpenDns={(dns) => go('customer-dns', { dns })} />}
+          {page === 'support' && <SupportPage session={session} fetchImpl={fetchImpl} />}
           {page === 'customer-dns' && <CustomerDnsPage session={session} fetchImpl={fetchImpl} initialName={opened.dns} onOpenOrder={(order) => go('orders', { order })} />}
           {page === 'refunds' && <RefundsPage session={session} fetchImpl={fetchImpl} />}
           {page === 'customer-credit' && <CustomerCreditPage session={session} fetchImpl={fetchImpl} />}

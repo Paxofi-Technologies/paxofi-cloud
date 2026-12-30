@@ -20,6 +20,8 @@ final class ApiContractTest extends TestCase
         'customer_not_found', 'mfa_reset_pending', 'second_person_required', 'step_up_required',
         // Domains registered elsewhere: the staff side (PV-411).
         'outside_not_changed',
+        // Support tickets: the staff side.
+        'saved_reply_not_found', 'title_taken',
         // Only the automatic renewal pays from credit.
         'insufficient_credit',
     ];

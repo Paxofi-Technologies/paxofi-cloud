@@ -221,6 +221,13 @@ use PaxofiCloud\Application\Staff\Setup\StaffSignInResetByAdmin;
 use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
+use PaxofiCloud\Http\Controllers\SupportController;
+use PaxofiCloud\Application\Support\StaffSupportTickets;
+use PaxofiCloud\Application\Support\SupportEmails;
+use PaxofiCloud\Application\Support\SupportTickets;
+use PaxofiCloud\Infrastructure\Support\MysqlStaffSupportStore;
+use PaxofiCloud\Infrastructure\Support\MysqlSupportTicketStore;
 use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
 use PaxofiCloud\Application\Operations\Switches\SwitchReader;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitches;
@@ -1157,6 +1164,36 @@ final class IdentityProvider implements Provider
                     Resolve::get($c, Logger::class),
                 ),
             );
+        });
+
+        // Support tickets (THREAT-MODEL-SUPPORT.md): the customer's side is never given the store that reads internal notes (SU-4).
+        $container->singleton(SupportController::class, static function (Container $c): SupportController {
+            $tickets = new MysqlSupportTicketStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class));
+
+            return new SupportController(new SupportTickets(
+                $tickets,
+                new SupportEmails($tickets, Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class)),
+                Resolve::get($c, TransactionManager::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ), Resolve::get($c, Sessions::class));
+        });
+        $container->singleton(AdminSupportController::class, static function (Container $c): AdminSupportController {
+            [$connection, $repository, $directory] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, StaffDirectory::class)];
+            $tickets = new MysqlSupportTicketStore($connection, $repository);
+
+            return new AdminSupportController(new StaffSupportTickets(
+                $tickets,
+                new MysqlStaffSupportStore($connection, $repository),
+                new SupportEmails($tickets, $directory, Resolve::get($c, EmailOutbox::class)),
+                $directory,
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, TransactionManager::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
         });
 
         // Customer DNS (PV-359 to PV-365): read by exact name; "Send again" only queues the change, the provider worker sends it.

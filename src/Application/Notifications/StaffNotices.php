@@ -34,6 +34,7 @@ final readonly class StaffNotices implements EmailOutbox
         EmailTemplates::BILLING_PAYMENT_REVIEW => 'audit-log',
         EmailTemplates::BILLING_TOP_UP_LIMIT => 'audit-log',
         EmailTemplates::BILLING_CREDIT_HOLD => 'customer-credit',
+        EmailTemplates::SUPPORT_STAFF => 'support',
         EmailTemplates::BILLING_REFUND => 'refunds',
         EmailTemplates::BILLING_EXTERNAL_REFUND => 'refunds',
         EmailTemplates::SERVICE_DOWN => 'service-status',
@@ -96,6 +97,7 @@ final readonly class StaffNotices implements EmailOutbox
             EmailTemplates::ORDER_JOBS_WAITING, EmailTemplates::REGISTRAR_UNAVAILABLE, EmailTemplates::REGISTRAR_FAILOVER,
             EmailTemplates::DOMAIN_NOT_AT_REGISTRAR, EmailTemplates::DOMAIN_EXPIRY_DIFFERS, EmailTemplates::DOMAIN_RENEWED_UNPAID,
             EmailTemplates::SERVICE_DOWN, EmailTemplates::SERVICE_RECOVERED => [Permission::ProvisioningJobManage, Permission::StaffManage],
+            EmailTemplates::SUPPORT_STAFF => [Permission::TicketReply, Permission::StaffManage],
             EmailTemplates::HOSTING_SUSPENSIONS_HELD => [Permission::ServiceSuspendBilling, Permission::StaffManage],
             EmailTemplates::HOSTING_TOKEN_EXPIRES, EmailTemplates::CREDENTIAL_REVIEW_DUE => [Permission::ProviderCredentialsManage, Permission::StaffManage],
             // These go to the Billing role, which alone (with break-glass) approves refunds, and to the staff managers.

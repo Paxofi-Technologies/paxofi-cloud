@@ -22,6 +22,11 @@
  * (hosting HO-58), getting ended hosting back (HO-85) and account credit
  * (TF-10). The CEO confirmed in chat on 29 Dec 2026 that the lawyer approves it
  * (recorded on its pull request).
+ *
+ * 30 Dec 2026: version 2026-12-30 adds support messages to Privacy Policy
+ * section 2 (THREAT-MODEL-SUPPORT.md). The CEO confirmed in chat that counsel
+ * gave approval in advance for the changes the launch needs, and authorised
+ * publishing it.
  */
 export const LEGAL_TEXT_APPROVED = true;
 
@@ -30,7 +35,7 @@ export const LEGAL_TEXT_APPROVED = true;
  * server's TERMS_VERSION default (config/identity.php), which sign-up records
  * with the time of acceptance (PW-T5); legalInfo.test.ts checks this.
  */
-export const LEGAL_VERSION = '2026-12-27';
+export const LEGAL_VERSION = '2026-12-30';
 
 /** The five legal pages, by path. */
 export const LEGAL_PAGES = [

@@ -135,6 +135,7 @@ export function PrivacyPage() {
           <li>Billing details you give for invoices, and the payments you make. Card details are handled by the payment provider, not by us.</li>
           <li>Domain registrant contact details, which registries and registrars require.</li>
           <li>Security records: sign-in times, the device and browser used, and your IP address. Full IP addresses and browser details are deleted after 180 days.</li>
+          <li>Support messages: what you write to us in a support ticket and our replies. We keep them for 3 years after the ticket is closed.</li>
         </ul>
       </Section>
       <Section title="3. Why we use it">

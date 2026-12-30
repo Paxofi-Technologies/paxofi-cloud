@@ -171,6 +171,11 @@ final readonly class RuntimeGrants
         'hosting_simulated_accounts' => ['SELECT', 'INSERT', 'UPDATE (package, suspend_reason)', 'DELETE'],
         'catalogue_provider_mappings' => self::CRUD,
         'email_outbox' => self::CRUD,
+        // Support tickets (THREAT-MODEL-SUPPORT.md SU-12, SU-13): only the state moves; messages and notes are written once and go with their ticket.
+        'support_tickets' => ['SELECT', 'INSERT', 'UPDATE (department, priority, status, assigned_to, last_message_at, answer_due_at, first_answered_at, alerted_at, closed_at, closed_by)', 'DELETE'],
+        'support_messages' => ['SELECT', 'INSERT'],
+        'support_notes' => ['SELECT', 'INSERT'],
+        'support_saved_replies' => self::CRUD,
         // THREAT-MODEL-NOTIFICATIONS.md NB-5, NB-8: only whether it was read changes; old ones are deleted.
         'customer_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],
         'staff_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],

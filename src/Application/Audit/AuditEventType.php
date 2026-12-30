@@ -304,6 +304,15 @@ final class AuditEventType
     public const string OUTSIDE_DOMAIN_SUSPENDED = 'outside_domain.suspended';
     public const string OUTSIDE_DOMAIN_RESTORED = 'outside_domain.restored';
     public const string OUTSIDE_DOMAIN_REFUSED = 'outside_domain.refused';
+    // Support tickets (THREAT-MODEL-SUPPORT.md SU-9): ids and fixed codes only; never the subject or the words.
+    public const string SUPPORT_TICKET_OPENED = 'support.ticket_opened';
+    public const string SUPPORT_TICKET_REPLIED = 'support.ticket_replied';
+    public const string SUPPORT_TICKET_CLOSED = 'support.ticket_closed';
+    public const string SUPPORT_TICKET_VIEWED = 'support.ticket_viewed';
+    public const string SUPPORT_TICKET_ANSWERED = 'support.ticket_answered';
+    public const string SUPPORT_TICKET_SORTED = 'support.ticket_sorted';
+    public const string SUPPORT_NOTE_ADDED = 'support.note_added';
+    public const string SUPPORT_SAVED_REPLY_CHANGED = 'support.saved_reply_changed';
     /** PV-352: a record points at one of our host names that is not a live service. */
     public const string DOMAIN_DNS_RECORD_FLAGGED = 'domain.dns_record_flagged';
     // Transfer in (THREAT-MODEL-PROVISIONING.md PV-271): order, line, domain id and fixed codes only; never the name or the transfer code.

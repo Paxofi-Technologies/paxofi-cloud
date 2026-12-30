@@ -69,6 +69,9 @@ final class TenantIsolationCases
         'POST /api/v1/domains/dns/hosting' => ['domain_id' => '{domain}', 'mail' => true, 'plan' => '{plan}', 'replace' => true],
         'POST /api/v1/domains/outside/check' => ['id' => '{outside}'],
         'POST /api/v1/domains/outside/remove' => ['id' => '{outside}'],
+        'GET /api/v1/support/tickets/detail' => ['id' => '{ticket}'],
+        'POST /api/v1/support/tickets/reply' => ['id' => '{ticket}', 'message' => 'Any news?'],
+        'POST /api/v1/support/tickets/close' => ['id' => '{ticket}'],
         'POST /api/v1/notifications/read' => ['id' => '{notice}'],
         'POST /api/v1/account/sessions/revoke' => ['id' => '{session}', 'password' => self::PASSWORD],
     ];
@@ -100,6 +103,8 @@ final class TenantIsolationCases
         'GET /api/v1/orders' => 'a list of the session\'s account',
         'GET /api/v1/domains' => 'a list of the session\'s account',
         'GET /api/v1/domains/outside' => 'a list of the session\'s account',
+        'GET /api/v1/support/tickets' => 'a list of the session\'s account',
+        'POST /api/v1/support/tickets' => 'a service of the account; another account\'s is refused like an unknown one (SU-3, SupportIntegrationTest)',
         'GET /api/v1/domains/transfers' => 'a list of the session\'s account',
         'GET /api/v1/domains/auto-renew' => 'a list of the session\'s account',
         'GET /api/v1/hosting/services' => 'a list of the session\'s account',

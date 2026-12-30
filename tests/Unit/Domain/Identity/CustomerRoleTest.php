@@ -14,11 +14,11 @@ final class CustomerRoleTest extends TestCase
     public function testTheMatrixIsExactlyTheThreatModelTable(): void
     {
         $expected = [
-            'owner' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details', 'hosting.view', 'hosting.manage'],
-            'admin' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'hosting.view', 'hosting.manage'],
-            'billing' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'hosting.view'],
-            'technical' => ['orders.view', 'domains.view', 'domains.manage', 'hosting.view', 'hosting.manage'],
-            'read_only' => ['orders.view', 'domains.view', 'billing.view', 'hosting.view'],
+            'owner' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'account.billing_details', 'hosting.view', 'hosting.manage', 'support.view', 'support.manage'],
+            'admin' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'orders.place', 'orders.cancel', 'domains.manage', 'hosting.view', 'hosting.manage', 'support.view', 'support.manage'],
+            'billing' => ['orders.view', 'domains.view', 'billing.view', 'payments.make', 'hosting.view', 'support.view', 'support.manage'],
+            'technical' => ['orders.view', 'domains.view', 'domains.manage', 'hosting.view', 'hosting.manage', 'support.view', 'support.manage'],
+            'read_only' => ['orders.view', 'domains.view', 'billing.view', 'hosting.view', 'support.view'],
         ];
         $actual = [];
         foreach (CustomerRole::cases() as $role) {
@@ -41,7 +41,7 @@ final class CustomerRoleTest extends TestCase
 
     public function testReadOnlyChangesNothing(): void
     {
-        foreach ([P::PaymentsMake, P::OrdersPlace, P::OrdersCancel, P::DomainsManage, P::BillingDetails] as $write) {
+        foreach ([P::PaymentsMake, P::OrdersPlace, P::OrdersCancel, P::DomainsManage, P::BillingDetails, P::SupportManage] as $write) {
             self::assertFalse(CustomerRole::ReadOnly->can($write), $write->value);
         }
     }

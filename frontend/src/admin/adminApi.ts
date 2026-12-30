@@ -1,3 +1,4 @@
+import { parseMessages, parseTicket, type SupportMessage, type Ticket } from '../lib/support';
 import { postJson, type ApiResult } from '../lib/api';
 import { parseRecord, type DnsRecord } from '../lib/dns';
 import { parseDomain, type AbuseCategory, type OwnedDomain } from '../lib/myDomains';
@@ -3178,3 +3179,94 @@ export const changeOutsideDns = (csrfToken: string, body: { domain_id: string; s
 /** PV-363: queue a stuck change again, with the member's own fresh code. */
 export const resendDnsChange = (csrfToken: string, body: { change_id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/customer-dns/resend`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Support tickets (THREAT-MODEL-SUPPORT.md), for staff with `ticket.reply`. */
+export interface AdminTicket extends Ticket {
+  assignedTo: string | null;
+  answerDueAt: string;
+  firstAnsweredAt: string | null;
+  overdue: boolean;
+}
+
+export interface SavedReply {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface AdminTicketList {
+  tickets: (AdminTicket & { customer: string })[];
+  more: boolean;
+  counts: { open: number; unassigned: number; overdue: number };
+  members: { id: string; name: string }[];
+  savedReplies: SavedReply[];
+}
+
+export interface AdminTicketDetail {
+  ticket: AdminTicket;
+  customer: { name: string; email: string };
+  messages: SupportMessage[];
+  notes: SupportMessage[];
+}
+
+export interface AdminTicketFilters {
+  status: string;
+  department: string;
+  assigned: string;
+  search: string;
+  page: number;
+}
+
+function adminTicket(raw: unknown): AdminTicket | null {
+  const ticket = parseTicket(raw);
+  const t = obj(raw);
+  if (ticket === null || t === null || typeof t.answer_due_at !== 'string') return null;
+  return { ...ticket, assignedTo: nullableString(t.assigned_to), answerDueAt: t.answer_due_at, firstAnsweredAt: nullableString(t.first_answered_at), overdue: t.overdue === true };
+}
+
+export async function fetchAdminTickets(filters: AdminTicketFilters, fetchImpl: typeof fetch = fetch): Promise<AdminTicketList | null> {
+  const query = new URLSearchParams({ status: filters.status, page: String(filters.page) });
+  if (filters.department !== '') query.set('department', filters.department);
+  if (filters.assigned !== '') query.set('assigned', filters.assigned);
+  if (filters.search !== '') query.set('search', filters.search);
+  const body = obj((await getJson(`${ADMIN_API}/support-tickets?${query.toString()}`, fetchImpl))?.data);
+  const counts = obj(body?.counts);
+  if (!body || !counts || !Array.isArray(body.tickets) || !Array.isArray(body.members) || !Array.isArray(body.saved_replies)) return null;
+  const count = (value: unknown) => (typeof value === 'number' ? value : 0);
+  return {
+    tickets: body.tickets.flatMap((raw: unknown) => {
+      const ticket = adminTicket(raw);
+      return ticket === null ? [] : [{ ...ticket, customer: nullableString(obj(raw)?.customer) ?? '' }];
+    }),
+    more: body.more === true,
+    counts: { open: count(counts.open), unassigned: count(counts.unassigned), overdue: count(counts.overdue) },
+    members: body.members.flatMap((raw: unknown) => {
+      const m = obj(raw);
+      return typeof m?.id === 'string' && typeof m.name === 'string' ? [{ id: m.id, name: m.name }] : [];
+    }),
+    savedReplies: body.saved_replies.flatMap((raw: unknown) => {
+      const r = obj(raw);
+      return typeof r?.id === 'string' && typeof r.title === 'string' && typeof r.body === 'string' ? [{ id: r.id, title: r.title, body: r.body }] : [];
+    }),
+  };
+}
+
+export function parseAdminTicket(data: unknown): AdminTicketDetail | null {
+  const body = obj(data);
+  const ticket = adminTicket(body?.ticket);
+  const customer = obj(body?.customer);
+  if (ticket === null || !customer) return null;
+  return { ticket, customer: { name: nullableString(customer.name) ?? '', email: nullableString(customer.email) ?? '' }, messages: parseMessages(body?.messages), notes: parseMessages(body?.notes) };
+}
+
+export const fetchAdminTicket = async (id: string, fetchImpl: typeof fetch = fetch): Promise<AdminTicketDetail | null> =>
+  parseAdminTicket((await getJson(`${ADMIN_API}/support-tickets/detail?id=${encodeURIComponent(id)}`, fetchImpl))?.data);
+
+/** `reply`, `note`, `sort` or `close`; each answers with the ticket as it is now. */
+export const changeTicket = (action: 'reply' | 'note' | 'sort' | 'close', body: Record<string, unknown>, csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/support-tickets/${action}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const saveSupportReply = (reply: { id: string | null; title: string; body: string }, csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/support-replies`, reply, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const removeSupportReply = (id: string, csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/support-replies/remove`, { id }, fetchImpl, { 'X-CSRF-Token': csrfToken });

@@ -524,7 +524,7 @@ describe('Staff console', () => {
     });
     render(<AdminApp path="/staff" fetchImpl={fetchImpl} credentials={authenticator()} />);
     await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
-    expect(screen.getByText('Support')).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getAllByText('Support').length).toBeGreaterThan(0);
     expect(screen.queryByRole('heading', { name: 'Invite a staff member' })).toBeNull();
     expect(calls(fetchImpl, 'GET /admin-api/v1/staff')).toHaveLength(0);
   });
@@ -1191,7 +1191,7 @@ describe('Domain costs (THREAT-MODEL-DOMAIN-REGISTRAR.md DR-12, DR-13)', () => {
 
 describe('Admin navigation', () => {
   it('lists only the pages the permissions allow and falls back to the overview', () => {
-    expect(adminPagesFor(['ticket.reply']).map((p) => p.path)).toEqual(['/', '/account', '/notifications']);
+    expect(adminPagesFor(['ticket.reply']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/support']);
     expect(adminPagesFor(['staff.manage', 'provider_credentials.manage', 'catalogue.view']).map((p) => p.path)).toEqual([
       '/',
       '/account',

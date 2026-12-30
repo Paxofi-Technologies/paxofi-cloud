@@ -401,3 +401,24 @@
   .pc-service > .pc-badge { margin-left: calc(2.5rem + var(--pc-space-4)); }
   .pc-service > .pc-button { margin-left: auto; }
 }
+/* ---------- Support tickets: what was written, kept as it was typed ---------- */
+.pc-messages > .pc-messages__item { border-left: 3px solid var(--pc-semantic-border-default); padding-left: var(--pc-space-4); }
+.pc-messages > .pc-messages__item--staff { border-left-color: var(--pc-color-blue-500); }
+.pc-messages > .pc-messages__item--note { border-left-color: var(--pc-semantic-feedback-warningText); }
+.pc-richtext { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.pc-richtext p { margin: 0; }
+.pc-richtext ul, .pc-richtext ol { margin: var(--pc-space-1) 0; padding-left: 1.6rem; white-space: normal; }
+.pc-richtext ul { list-style: disc; }
+.pc-richtext ol { list-style: decimal; }
+.pc-richtext li { display: list-item; margin: 0; padding: 0; border: 0; white-space: pre-wrap; }
+.pc-editor { padding: 0; overflow: hidden; }
+.pc-editor:focus-within { border-color: var(--pc-semantic-focus-ring); box-shadow: var(--pc-shadow-focus); }
+.pc-editor__tools { display: flex; flex-wrap: wrap; gap: var(--pc-space-1); padding: var(--pc-space-1); border-bottom: 1px solid var(--pc-semantic-border-default); }
+.pc-editor__tool { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border: 0; border-radius: var(--pc-radius-md); background: transparent; color: var(--pc-semantic-text-secondary); cursor: pointer; }
+.pc-editor__tool:hover { background: var(--pc-semantic-surface-page); }
+.pc-editor__tool[aria-pressed='true'] { background: var(--pc-color-blue-500); color: #fff; }
+.pc-editor__tool:focus-visible { outline: 2px solid var(--pc-semantic-focus-ring); outline-offset: -2px; }
+.pc-editor__box { padding: var(--pc-space-3); outline: none; max-height: 30rem; overflow-y: auto; }
+.pc-editor__box--short { min-height: 7rem; }
+.pc-editor__box--long { min-height: 12rem; }
+.pc-link-button.pc-ticket-title { padding-inline: 0; text-align: left; overflow-wrap: anywhere; }

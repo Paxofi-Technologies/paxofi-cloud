@@ -25,10 +25,11 @@ enum CustomerRole: string
                 CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView,
                 CustomerPermission::PaymentsMake, CustomerPermission::OrdersPlace, CustomerPermission::OrdersCancel,
                 CustomerPermission::DomainsManage, CustomerPermission::HostingView, CustomerPermission::HostingManage,
+                CustomerPermission::SupportView, CustomerPermission::SupportManage,
             ],
-            self::Billing => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::PaymentsMake, CustomerPermission::HostingView],
-            self::Technical => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::DomainsManage, CustomerPermission::HostingView, CustomerPermission::HostingManage],
-            self::ReadOnly => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::HostingView],
+            self::Billing => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::PaymentsMake, CustomerPermission::HostingView, CustomerPermission::SupportView, CustomerPermission::SupportManage],
+            self::Technical => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::DomainsManage, CustomerPermission::HostingView, CustomerPermission::HostingManage, CustomerPermission::SupportView, CustomerPermission::SupportManage],
+            self::ReadOnly => [CustomerPermission::OrdersView, CustomerPermission::DomainsView, CustomerPermission::BillingView, CustomerPermission::HostingView, CustomerPermission::SupportView],
         };
     }
 

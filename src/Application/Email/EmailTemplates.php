@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Email;
 
+use PaxofiCloud\Domain\Support\Department;
+use PaxofiCloud\Domain\Support\Priority;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
 use PaxofiCloud\Application\Operations\Switches\OrderLevel;
 use PaxofiCloud\Application\Operations\Switches\OrderScope;
@@ -68,6 +70,9 @@ final readonly class EmailTemplates
     public const string PAYMENT_RECEIVED = 'payment-received';
     public const string DOMAIN_REGISTERED = 'domain-registered';
     public const string HOSTING_READY = 'hosting-ready';
+    /** THREAT-MODEL-SUPPORT.md SU-6: a ticket was received, answered or closed; and to staff. */
+    public const string SUPPORT_TICKET = 'support-ticket';
+    public const string SUPPORT_STAFF = 'support-staff';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
@@ -257,7 +262,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -312,6 +317,8 @@ final readonly class EmailTemplates
             self::PAYMENT_RECEIVED => $this->paymentReceived($to, $name, $parameters, $idempotencyKey),
             self::DOMAIN_REGISTERED => $this->domainRegistered($to, $name, $parameters, $idempotencyKey),
             self::HOSTING_READY => $this->hostingReady($to, $name, $parameters, $idempotencyKey),
+            self::SUPPORT_TICKET => $this->supportTicket($to, $name, $parameters, $idempotencyKey),
+            self::SUPPORT_STAFF => $this->supportStaff($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
@@ -1684,6 +1691,66 @@ final readonly class EmailTemplates
         $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
 
         return new EmailMessage($to, $subject, $text, $this->html($title ?? $subject, sprintf('Hi %s,', self::e($name)), self::e($lead), $button, $link, $footer, $rows), $template, $key);
+    }
+
+    /**
+     * THREAT-MODEL-SUPPORT.md SU-6: the reference and what happened, never a word of the ticket.
+     *
+     * @param array<string, string> $parameters event, reference
+     */
+    private function supportTicket(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $reference = self::ticketReference($parameters);
+        [$subject, $lead] = match ($parameters['event'] ?? '') {
+            'received' => ["We received your support ticket {$reference}", 'Thank you for writing to us. We have your ticket and will answer it on your Support page. We email you when we do.'],
+            'answered' => ["We answered your support ticket {$reference}", 'There is an answer to your support ticket. Open your Support page to read it and to write back.'],
+            'closed' => ["We closed your support ticket {$reference}", 'We closed your support ticket. If you still need help, write in it again and it opens again.'],
+            default => throw new \InvalidArgumentException('Unknown support ticket event.'),
+        };
+
+        return $this->goodNews($to, $name, self::SUPPORT_TICKET, $key, $subject, $lead, ['Ticket' => $reference], '/support', 'Open support', 'Please write on the Support page; an answer to this email does not reach your ticket. We never ask for your password, card number or a transfer code.');
+    }
+
+    /**
+     * SU-6 to SU-8, to staff: never a word of the ticket or who wrote it.
+     *
+     * @param array<string, string> $parameters event, reference, department, priority
+     */
+    private function supportStaff(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $reference = self::ticketReference($parameters);
+        $department = Department::tryFrom($parameters['department'] ?? '') ?? throw new \InvalidArgumentException('Unknown department.');
+        $priority = Priority::tryFrom($parameters['priority'] ?? '') ?? throw new \InvalidArgumentException('Unknown priority.');
+        [$subject, $lead] = match ($parameters['event'] ?? '') {
+            'opened' => ["New support ticket {$reference}", 'A customer opened a support ticket.'],
+            'replied' => ["A customer wrote again in ticket {$reference}", 'A customer wrote again in a support ticket, and it waits for us.'],
+            'overdue' => ["Support ticket {$reference} is past its target", 'A support ticket has had no first answer in time. Please answer it now.'],
+            default => throw new \InvalidArgumentException('Unknown support ticket event.'),
+        };
+        $rows = ['Ticket' => $reference, 'Department' => ucfirst($department->value), 'Priority' => ucfirst($priority->value)];
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $footer = 'You get this email because you are responsible for the ticket, belong to its department or manage staff.';
+        $link = $this->adminUrl . '/support';
+
+        return new EmailMessage(
+            $to,
+            $subject,
+            "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$link}\n\n{$footer}\n\n{$this->productName}",
+            $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), 'Open support tickets', $link, $footer, $rows),
+            self::SUPPORT_STAFF,
+            $key,
+        );
+    }
+
+    /** @param array<string, string> $parameters */
+    private static function ticketReference(array $parameters): string
+    {
+        $reference = $parameters['reference'] ?? '';
+
+        return preg_match('/^S-[2-9A-Z]{8}$/D', $reference) === 1 ? $reference : throw new \InvalidArgumentException('Unreadable ticket reference.');
     }
 
     /**
