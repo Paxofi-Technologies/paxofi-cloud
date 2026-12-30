@@ -15,6 +15,7 @@ use PaxofiCloud\Application\Contracts\DnsZones;
 use PaxofiCloud\Application\Contracts\DomainCostStore;
 use PaxofiCloud\Application\Contracts\FxRateStore;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Domains\RoutedAvailabilityChecker;
 use PaxofiCloud\Application\Operations\Switches\OrderLevel;
@@ -67,6 +68,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
      * @param (\Closure(int, int): int)|null $random inclusive random integer, for tests
      * @param RegistrarFailover|null $failover section 4.37: moves the line when its registrar is down
      * @param array<string, AvailabilityChecker> $ownChecks PV-378: registrar => its own name check, beside the default one
+     * @param LeftoverZones|null $leftovers PV-400: removes the zone an earlier holder of the name left behind
      */
     public function __construct(
         private RegistrationStore $store,
@@ -84,6 +86,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         private ?\Closure $random = null,
         private ?RegistrarFailover $failover = null,
         private array $ownChecks = [],
+        private ?LeftoverZones $leftovers = null,
     ) {
         $byProvider = [];
         foreach ($registrars as $registrar) {
@@ -173,7 +176,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         if ($zones === null) {
             return JobOutcome::needsStaff('dns_unavailable');
         }
-        $zone = $zones->createZone($line->domain);
+        $zone = $this->leftovers?->beforeRegistration($zones, $line->domain) ?? $zones->createZone($line->domain);
         if ($zone->result === JobOutcome::SUCCEEDED) {
             return null;
         }
@@ -187,7 +190,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         // Nothing was sent to the registrar, so a short DNS problem is simply tried again.
         return $zone->result === JobOutcome::RETRY || $zone->result === JobOutcome::DEFERRED
             ? JobOutcome::retry('dns_zone_pending')
-            : JobOutcome::needsStaff('dns_zone_failed');
+            : JobOutcome::needsStaff($zone->code === 'dns_zone_in_use' ? $zone->code : 'dns_zone_failed');
     }
 
     /** DM-16: a zone only for a domain we hold. The registrar refused the name, so its new zone goes. */

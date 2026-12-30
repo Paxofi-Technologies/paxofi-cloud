@@ -89,7 +89,8 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
 
     public function nameHeld(string $name): bool
     {
-        return $this->repository->fetchAll('SELECT 1 AS held FROM domains WHERE name = :name LIMIT 1', ['name' => $name]) !== [];
+        return $this->repository->fetchAll('SELECT 1 AS held FROM domains d WHERE d.name = :name
+                AND NOT EXISTS (SELECT 1 FROM dns_zone_departures z WHERE z.domain_id = d.id) LIMIT 1', ['name' => $name]) !== [];
     }
 
     public function failedOverFrom(string $orderId, int $lineNo): array

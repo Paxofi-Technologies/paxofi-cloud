@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Domains\Dns;
 
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use Paxofi\Core\Contracts\Logger;
 use PaxofiCloud\Application\Audit\AuditEvent;
 use PaxofiCloud\Application\Audit\AuditEventType;
@@ -43,6 +44,8 @@ final readonly class DnsChangeWorker
         private AuditTrail $audit,
         private ?ProvisioningStaffAlerts $alerts = null,
         private ?Logger $logger = null,
+        /** PV-400: removes the zone an earlier holder of the name left behind. */
+        private ?LeftoverZones $leftovers = null,
     ) {
         $byKind = [];
         foreach ($providers as $provider) {
@@ -108,7 +111,7 @@ final readonly class DnsChangeWorker
 
     private function send(DnsZones $provider, ClaimedDnsChange $change): JobOutcome
     {
-        $zone = $provider->createZone($change->zone);
+        $zone = $this->leftovers?->beforeUse($provider, $change->zone, $change->domainId) ?? $provider->createZone($change->zone);
         if ($zone->result !== JobOutcome::SUCCEEDED) {
             return $zone;
         }

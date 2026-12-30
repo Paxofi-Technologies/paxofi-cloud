@@ -6,6 +6,8 @@ namespace PaxofiCloud\Tests\Unit\Application\Domains\NameServers;
 
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Contracts\DnsZones;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DepartedZone;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Domains\NameServers\ClaimedNameServerChange;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
@@ -17,6 +19,7 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainNameServerStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
+use PaxofiCloud\Tests\Support\InMemoryZoneCleanupStore;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedDnsZones;
@@ -53,9 +56,9 @@ final class DomainNameServerWorkerTest extends TestCase
      * @param list<DomainNameServerChanger> $changers
      * @param list<DnsZones> $zones
      */
-    private function worker(array $changers, ?RecordingLogger $logger = null, array $zones = []): DomainNameServerWorker
+    private function worker(array $changers, ?RecordingLogger $logger = null, array $zones = [], ?LeftoverZones $leftovers = null): DomainNameServerWorker
     {
-        return new DomainNameServerWorker($this->store, $this->clock, $changers, AuditFixtures::trail($this->audit), null, $logger, $zones);
+        return new DomainNameServerWorker($this->store, $this->clock, $changers, AuditFixtures::trail($this->audit), null, $logger, $zones, $leftovers);
     }
 
     private function state(string $id): JobState
@@ -182,5 +185,22 @@ final class DomainNameServerWorkerTest extends TestCase
 
         self::assertSame(JobState::Succeeded, $this->state($id));
         self::assertSame(2, $this->domains->nameServerChanges[$id]['attempts']);
+    }
+
+    /** PV-400: a name that came back is sent to an empty zone, never to its earlier holder's. */
+    public function testTheEarlierHoldersZoneIsRemovedBeforeTheDomainIsSentToUs(): void
+    {
+        $departed = new InMemoryZoneCleanupStore();
+        $departed->depart(new DepartedZone(str_repeat('9', 32), self::ACCOUNT, 'example.com', false, $this->clock->now()->modify('-2 days'), true, false, true));
+        $leftovers = new LeftoverZones($departed, AuditFixtures::trail(new InMemoryAuditLog()), $this->clock);
+        $id = $this->queue(OurNameServers::HOSTS);
+        $stuck = new ScriptedDnsZones(false, [], deleteZone: JobOutcome::retry('transport'));
+        $this->worker([new ScriptedNameServerChanger('domainnameapi', false, [])], null, [$stuck], $leftovers)->runOnce();
+        self::assertSame([[], JobState::RetryWait], [$stuck->zonesCreated, $this->state($id)], 'not sent to us while the old zone is there');
+
+        $this->clock->advance('+1 hour');
+        $zones = new ScriptedDnsZones(false, []);
+        $this->worker([new ScriptedNameServerChanger('domainnameapi', false, [JobOutcome::succeeded()])], null, [$zones], $leftovers)->runOnce();
+        self::assertSame([['example.com'], ['example.com'], JobState::Succeeded], [$zones->zonesDeleted, $zones->zonesCreated, $this->state($id)]);
     }
 }

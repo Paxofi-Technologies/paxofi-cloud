@@ -107,6 +107,7 @@ export const JOB_CODE_TEXT: Record<string, string> = {
   dns_unavailable: 'This domain is set to use our name servers, but no DNS server is connected here, so nothing was bought. Connect our DNS servers, then retry.',
   dns_zone_pending: 'Our DNS servers did not answer while the domain was being set up there. Nothing was bought yet; the job will try again by itself.',
   dns_zone_failed: 'Our DNS servers refused to set up this domain, so nothing was bought. Check the DNS server, then retry, or give up and refund.',
+  dns_zone_in_use: 'Our list says another customer still holds this name, but the registry says it is free. Nothing was bought and no DNS record was touched. Find out who holds it, then retry, or give up and refund.',
   period_unsupported: 'Only one-year registrations are automatic today.',
   credential_missing: 'No registrar credential is saved. Add it under API providers, then retry.',
   registrar_unauthorised: 'The registrar refused our credential. Check it under API providers, then retry.',

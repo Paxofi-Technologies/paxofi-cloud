@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\DnsZones;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
@@ -51,6 +52,8 @@ final readonly class DomainNameServerWorker
         private ?ProvisioningStaffAlerts $alerts = null,
         private ?Logger $logger = null,
         array $zones = [],
+        /** PV-400: removes the zone an earlier holder of the name left behind. */
+        private ?LeftoverZones $leftovers = null,
     ) {
         $byKey = [];
         foreach ($changers as $changer) {
@@ -133,7 +136,9 @@ final readonly class DomainNameServerWorker
             return JobOutcome::needsStaff('dns_unavailable');
         }
 
-        return match ($zones->createZone($change->domain)->result) {
+        $zone = $this->leftovers?->beforeUse($zones, $change->domain, $change->domainId) ?? $zones->createZone($change->domain);
+
+        return match ($zone->result) {
             JobOutcome::SUCCEEDED => null,
             JobOutcome::RETRY, JobOutcome::DEFERRED => JobOutcome::retry('dns_zone_pending'),
             default => JobOutcome::needsStaff('dns_zone_failed'),

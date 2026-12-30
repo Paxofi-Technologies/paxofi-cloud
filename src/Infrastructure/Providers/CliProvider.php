@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Infrastructure\Providers;
 
 use PaxofiCloud\Application\Domains\Dns\Cleanup\DnsZoneCleanup;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Domains\Dns\Cleanup\PaxofiHosts;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainClaimWorker;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainLinker;
@@ -821,6 +822,7 @@ final readonly class CliProvider implements Provider
                         },
                     ),
                     $ownChecks,
+                    self::leftoverZones($c),
                 );
             };
             // Provider worker (PC-6): the only process with the intake secret key and the KEK.
@@ -892,6 +894,7 @@ final readonly class CliProvider implements Provider
                         Resolve::get($c, Logger::class),
                         // PV-398: the zone is on our DNS servers before a domain is sent to them.
                         $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
+                        self::leftoverZones($c),
                     ),
                     // PV-224: expiry reminder emails, at most every 15 minutes per worker.
                     reminders: new DomainExpiryReminders(
@@ -997,6 +1000,7 @@ final readonly class CliProvider implements Provider
                         Resolve::get($c, AuditTrail::class),
                         $alerts,
                         Resolve::get($c, Logger::class),
+                        self::leftoverZones($c),
                     ),
                 );
             }, static fn (): ServiceCheckWorker => new ServiceCheckWorker(
@@ -1342,6 +1346,16 @@ final readonly class CliProvider implements Provider
         $host = parse_url((string) getenv('APP_URL'), PHP_URL_HOST);
 
         return is_string($host) && $host !== '' ? [strtolower($host)] : [];
+    }
+
+    /** PV-400: what an earlier holder of a name left on our DNS servers goes before the next holder's zone is made. */
+    private static function leftoverZones(Container $c): LeftoverZones
+    {
+        return new LeftoverZones(
+            new MysqlZoneCleanupStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+            Resolve::get($c, AuditTrail::class),
+            new SystemClock(),
+        );
     }
 
     /**

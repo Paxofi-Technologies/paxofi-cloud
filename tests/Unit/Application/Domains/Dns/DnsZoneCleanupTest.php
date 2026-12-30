@@ -61,10 +61,10 @@ final class DnsZoneCleanupTest extends TestCase
         return new DnsZoneCleanup($this->store, [$zones ?? $this->zones, new ScriptedDnsZones(true, [])], $registry, new SimulatedRegistryNameServers(), new PaxofiHosts(['cloud.paxofi.com']), AuditFixtures::trail($this->audit), $this->clock, $logger);
     }
 
-    private function departed(string $name, string $leftAgo = '-2 days', bool $stillLeft = true, bool $nameInUse = false, bool $simulated = false): string
+    private function departed(string $name, string $leftAgo = '-2 days', bool $stillLeft = true, bool $nameInUse = false, bool $simulated = false, bool $nameHeld = false): string
     {
         $id = substr(hash('sha256', $name), 0, 32);
-        $this->store->depart(new DepartedZone($id, self::ACCOUNT, $name, $simulated, $this->clock->now()->modify($leftAgo), $stillLeft, $nameInUse));
+        $this->store->depart(new DepartedZone($id, self::ACCOUNT, $name, $simulated, $this->clock->now()->modify($leftAgo), $stillLeft, $nameInUse, $nameHeld || $nameInUse));
 
         return $id;
     }
@@ -125,6 +125,20 @@ final class DnsZoneCleanupTest extends TestCase
         self::assertSame([], $this->zones->zonesDeleted);
         self::assertSame('in_use', $this->store->departures[$sameName]['outcome']);
         self::assertSame('in_use', $this->store->departures[$renewed]['outcome']);
+    }
+
+    /** PV-401: the name came back to another customer, who has no record of their own there yet. */
+    public function testWhenTheNameIsHeldAgainTheRegistryAloneDecides(): void
+    {
+        $away = $this->departed('held-away.com', '-40 days', nameHeld: true);
+        $here = $this->departed('held-here.com', '-40 days', nameHeld: true);
+        $this->answers = ['held-away.com' => RegistryDelegation::delegated(['ns1.other-host.net']), 'held-here.com' => RegistryDelegation::delegated(['ns1.paxofi.cloud'])];
+
+        self::assertSame(1, $this->cleanup()->runOnce());
+
+        self::assertSame(['held-away.com'], $this->zones->zonesDeleted, 'a live domain is never cut off by the deadline');
+        self::assertSame('released', $this->store->departures[$away]['outcome']);
+        self::assertSame([null, 'still_delegated'], [$this->store->departures[$here]['outcome'], $this->store->departures[$here]['code']]);
     }
 
     public function testAZoneThatCannotBeRemovedIsAuditedAndTriedAgainTheNextDay(): void
