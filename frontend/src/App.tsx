@@ -25,7 +25,8 @@ import { AcceptableUsePage, CookiesPage, PrivacyPage, RefundsPage, TermsPage } f
 import { fetchMfaStatus } from './lib/mfa';
 import { useNotices, type Notice, type NoticeArea } from './lib/notifications';
 import { paymentIdForPath } from './lib/payments';
-import { can, fetchSession, signOut, type SessionState } from './lib/session';
+import { pageInfo, SITE_DESCRIPTION, usePageInfo } from './lib/pageInfo';
+import { can, fetchSession, signOut, type SessionState, type SignedIn } from './lib/session';
 
 const NAV: readonly NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
@@ -82,6 +83,18 @@ export function returnPath(search: string): string {
   return screen !== null ? SCREEN_PATHS[screen] : '/';
 }
 
+/** Pages the navigation does not name. */
+const OTHER_TITLES: Partial<Readonly<Record<Screen, string>>> = { checkout: 'Checkout', notifications: 'Notifications' };
+const screenTitle = (screen: Screen): string => NAV.find((item) => item.id === screen)?.label ?? OTHER_TITLES[screen] ?? '';
+
+/** The page a person sees: the dashboard instead of one their role may not open. */
+function shownScreen(screen: Screen, session: SignedIn): Screen {
+  const canOrder = can(session, 'orders.place');
+  if ((screen === 'domains' || screen === 'hosting' || screen === 'checkout') && !canOrder) return 'dashboard';
+  if (screen === 'billing' && !can(session, 'billing.view')) return 'dashboard';
+  return screen === 'my-hosting' && !can(session, 'hosting.view') ? 'dashboard' : screen;
+}
+
 export interface AppProps {
   path?: string;
   search?: string;
@@ -113,6 +126,7 @@ export function searchPath(name: string): string {
  * sees the landing page.
  */
 export function App({ path = window.location.pathname, search = window.location.search, fetchImpl, navigate = assign }: AppProps) {
+  usePageInfo(pageInfo(path));
   // The public website (THREAT-MODEL-PUBLIC-WEBSITE.md PW-4): these pages never ask who is signed in.
   if (path === '/search') return <PublicSearchPage initialName={searchedName(search)} fetchImpl={fetchImpl} />;
   if (path === '/prices') return <PricesPage fetchImpl={fetchImpl} onPick={(tld) => navigate(searchPath(`yourname.${tld}`))} />;
@@ -143,6 +157,8 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   // Bumped whenever a page changes the cart, so the top-bar count and other pages refresh.
   const [cartVersion, setCartVersion] = useState(0);
   const signedIn = state !== 'loading' && state.kind === 'signed_in';
+  // A visitor's / is the public home page, which carries the site's own name.
+  usePageInfo(state === 'loading' || state.kind === 'unavailable' ? null : { title: signedIn ? screenTitle(shownScreen(screen, state.session)) : '', description: SITE_DESCRIPTION });
   const notices = useNotices('/api/v1', signedIn, screen, signedIn ? state.session.csrfToken : '', fetchImpl);
 
   // Unknown addresses show the dashboard under its own address; back/forward follow the address bar.
@@ -212,7 +228,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   const canSeeBilling = can(session, 'billing.view');
   const canSeeHosting = can(session, 'hosting.view');
   const nav = NAV.filter((item) => (item.id === 'domains' || item.id === 'hosting' ? canOrder : item.id === 'my-hosting' ? canSeeHosting : item.id === 'billing' ? canSeeBilling : true));
-  const shown: Screen = (screen === 'domains' || screen === 'hosting' || screen === 'checkout') && !canOrder ? 'dashboard' : (screen === 'billing' && !canSeeBilling) || (screen === 'my-hosting' && !canSeeHosting) ? 'dashboard' : screen;
+  const shown = shownScreen(screen, session);
 
   function go(next: Screen) {
     setPaymentId(null);
