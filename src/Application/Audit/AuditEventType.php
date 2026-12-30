@@ -93,6 +93,7 @@ final class AuditEventType
     public const string OPERATING_SWITCH_REQUEST_CANCELLED = 'operations.switch_request_cancelled';
     public const string OPERATING_SWITCH_REQUEST_EXPIRED = 'operations.switch_request_expired';
     public const string OPERATING_SWITCH_REFUSED = 'operations.switch_refused';
+    public const string HOSTING_TEST_CUSTOMERS_CHANGED = 'hosting.test_customers_changed';
     public const string PROVIDER_PRICES_SYNCED = 'provider_prices.synced';
     public const string PROVIDER_PRICES_QUARANTINED = 'provider_prices.quarantined';
     public const string PROVIDER_PRICES_SYNC_FAILED = 'provider_prices.sync_failed';

@@ -92,7 +92,7 @@ final class InMemorySwitchStore implements SwitchStore
         }
         $levels = [];
         foreach ($this->switches as $row) {
-            if ($row['level'] !== null) {
+            if ($row['switch'] === 'new_orders' && $row['level'] !== null) {
                 $levels[] = ['scope' => $row['scope'], 'level' => $row['level']];
             }
         }
@@ -100,16 +100,16 @@ final class InMemorySwitchStore implements SwitchStore
         return $levels;
     }
 
-    public function lockLevel(string $scope, \DateTimeImmutable $now): string
+    public function lockLevel(string $switch, string $scope, \DateTimeImmutable $now): string
     {
-        $this->switches['new_orders:' . $scope] ??= ['switch' => 'new_orders', 'scope' => $scope, 'on' => false, 'level' => 'off', 'changed_at' => $now, 'changed_by' => 'system'];
+        $this->switches[$switch . ':' . $scope] ??= ['switch' => $switch, 'scope' => $scope, 'on' => false, 'level' => 'off', 'changed_at' => $now, 'changed_by' => 'system'];
 
-        return $this->switches['new_orders:' . $scope]['level'] ?? 'off';
+        return $this->switches[$switch . ':' . $scope]['level'] ?? 'off';
     }
 
-    public function setLevel(string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void
+    public function setLevel(string $switch, string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void
     {
-        $this->switches['new_orders:' . $scope] = ['switch' => 'new_orders', 'scope' => $scope, 'on' => $level === 'on', 'level' => $level, 'changed_at' => $at, 'changed_by' => $by];
+        $this->switches[$switch . ':' . $scope] = ['switch' => $switch, 'scope' => $scope, 'on' => $level === 'on', 'level' => $level, 'changed_at' => $at, 'changed_by' => $by];
     }
 
     public function setSwitch(string $switch, string $scope, bool $on, string $by, \DateTimeImmutable $at, string $changeId): void

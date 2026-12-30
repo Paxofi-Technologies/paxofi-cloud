@@ -12,20 +12,35 @@ use PaxofiCloud\Domain\Money\Currency;
 /**
  * The hosting plans a customer can order now (THREAT-MODEL-HOSTING.md HO-1,
  * HO-7): active, fully priced, with a cost, and with a package every open
- * server offers. Nothing is offered while hosting is not sold here (HO-27).
+ * server offers. Who may buy them is the "Hosting sales" switch (HO-93).
  */
 final readonly class HostingOffers
 {
-    public function __construct(private HostingPlanStore $plans, private HostingServerStore $servers, private Clock $clock, public bool $open)
+    public function __construct(private HostingPlanStore $plans, private HostingServerStore $servers, private Clock $clock, private HostingSales $sales)
     {
     }
 
-    /** @return list<HostingOffer> in display order, one per plan and period */
+    /** HO-93: whether this account may buy hosting now. */
+    public function openTo(string $accountId): bool
+    {
+        return $this->sales->openTo($accountId);
+    }
+
+    /** @return list<HostingOffer> what this account can buy now; nothing while hosting is not sold to it */
+    public function forSaleTo(string $accountId): array
+    {
+        return $this->openTo($accountId) ? $this->all() : [];
+    }
+
+    /**
+     * Every plan in display order, one per plan and period, whoever may buy it.
+     * For new orders use forSaleTo(); customers who have hosting already change
+     * plan from this list, whatever the switch says (HO-93).
+     *
+     * @return list<HostingOffer>
+     */
     public function all(): array
     {
-        if (!$this->open) {
-            return [];
-        }
         $now = $this->clock->now();
         $servers = $this->servers->all();
         $offers = [];
@@ -50,10 +65,10 @@ final readonly class HostingOffers
         return $offers;
     }
 
-    /** @param list<HostingOffer>|null $among offers already read, to ask the database once per request */
-    public function find(string $slug, string $cycle, ?array $among = null): ?HostingOffer
+    /** @param list<HostingOffer> $among the offers to look in, read once per request */
+    public static function find(string $slug, string $cycle, array $among): ?HostingOffer
     {
-        foreach ($among ?? $this->all() as $offer) {
+        foreach ($among as $offer) {
             if ($offer->slug === $slug && $offer->cycle->value === $cycle) {
                 return $offer;
             }

@@ -29,10 +29,10 @@ final readonly class HostingCheckout
     public function review(string $accountId, Currency $currency, TaxRate $tax, array $cartDomains): array
     {
         $rows = $this->cart->rows($accountId);
-        $offers = $rows === [] ? [] : $this->offers->all();
+        $offers = $rows === [] ? [] : $this->offers->forSaleTo($accountId);
         $lines = [];
         foreach ($rows as $row) {
-            $offer = $this->offers->find($row['plan'], $row['cycle'], $offers);
+            $offer = HostingOffers::find($row['plan'], $row['cycle'], $offers);
             $lines[] = self::line($row, $offer, $currency, $tax, $offer === null
                 ? HostingOrderRefused::PLAN_NOT_FOR_SALE
                 : $this->domains->problem($accountId, $row['domain'], $row['source'], $cartDomains));
@@ -50,10 +50,10 @@ final readonly class HostingCheckout
      */
     public function orderLines(string $accountId, array $seen, Currency $currency, TaxRate $tax, array $orderDomains): ?array
     {
-        $offers = $seen === [] ? [] : $this->offers->all();
+        $offers = $seen === [] ? [] : $this->offers->forSaleTo($accountId);
         $lines = [];
         foreach ($seen as $row) {
-            $offer = $this->offers->find($row['plan'], $row['cycle'], $offers);
+            $offer = HostingOffers::find($row['plan'], $row['cycle'], $offers);
             $source = DomainSource::tryFrom($row['source']);
             if ($offer === null || $source === null || $this->domains->problem($accountId, $row['domain'], $source, $orderDomains) !== null) {
                 return null;

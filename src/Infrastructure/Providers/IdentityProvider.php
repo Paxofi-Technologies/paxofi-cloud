@@ -11,6 +11,8 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainsAdmin;
 use PaxofiCloud\Application\Domains\Existing\RenewalGuardAdmin;
 use PaxofiCloud\Application\Notifications\CustomerNotices;
 use PaxofiCloud\Application\Notifications\StaffNotices;
+use PaxofiCloud\Application\Hosting\HostingTestCustomers;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSalesStore;
 use PaxofiCloud\Application\Operations\Switches\CachedOrderLevels;
 use PaxofiCloud\Application\Operations\Switches\OrderLevels;
 use PaxofiCloud\Http\Controllers\Admin\AdminExistingDomainsController;
@@ -437,6 +439,19 @@ final class IdentityProvider implements Provider
         });
         $container->singleton(AdminOperatingSwitchesController::class, static fn (Container $c): AdminOperatingSwitchesController => new AdminOperatingSwitchesController(
             Resolve::get($c, OperatingSwitches::class),
+            // THREAT-MODEL-HOSTING.md HO-94: who may buy hosting while it is on test.
+            new HostingTestCustomers(
+                new MysqlHostingSalesStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, StaffAuthorizer::class),
+                static function (string $staffId, string $code, ClientContext $client) use ($c): bool {
+                    $secondFactor = self::staffSecondFactor($c);
+
+                    return $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client);
+                },
+                Resolve::get($c, AuditTrail::class),
+            ),
         ));
         // THREAT-MODEL-IDENTITY §6.33: roles read on every request, never cached.
         $container->singleton(AccountRoles::class, static fn (Container $c): AccountRoles => new MysqlAccountRoles(Resolve::get($c, Repository::class)));

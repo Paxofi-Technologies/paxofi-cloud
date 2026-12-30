@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { SwitchesPage, switchRefusal } from './Switches';
+import { SwitchesPage } from './Switches';
+import { switchRefusal } from './switchRefusal';
 import type { StaffSession } from './adminApi';
 
 function json(status: number, body: unknown): Response {

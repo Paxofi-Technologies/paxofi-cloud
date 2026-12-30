@@ -37,16 +37,17 @@ final readonly class HostingOrderController
         if ($session instanceof HttpResponse) {
             return $session;
         }
+        $open = $this->offers->openTo($session->accountId);
         $plans = [];
-        foreach ($this->offers->all() as $offer) {
+        foreach ($open ? $this->offers->all() : [] as $offer) {
             $plans[$offer->slug] ??= ['slug' => $offer->slug, 'name' => $offer->name, 'description' => $offer->description, 'cycles' => []];
             $plans[$offer->slug]['cycles'][] = ['cycle' => $offer->cycle->value, 'months' => $offer->cycle->months()] + self::prices($offer);
         }
 
         return self::json([
-            'available' => $this->offers->open,
+            'available' => $open,
             'plans' => array_values($plans),
-            'domains' => $this->offers->open ? $this->domains->owned($session->accountId) : [],
+            'domains' => $open ? $this->domains->owned($session->accountId) : [],
         ]);
     }
 
@@ -76,7 +77,7 @@ final readonly class HostingOrderController
             return ProblemDetails::response(400, 'malformed_request', RequestId::of($request));
         }
         try {
-            if (!$this->offers->open) {
+            if (!$this->offers->openTo($session->accountId)) {
                 throw new HostingOrderRefused(HostingOrderRefused::UNAVAILABLE);
             }
 

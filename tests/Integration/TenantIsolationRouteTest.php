@@ -96,6 +96,29 @@ final class TenantIsolationRouteTest extends SignedInRouteTestCase
         self::assertGreaterThan(55, $good, 'most requests must reach a good answer, or this test compares little');
     }
 
+    /** THREAT-MODEL-HOSTING.md HO-93, HO-94, H-41: who can order in each setting. */
+    public function testHostingSalesDecidesWhoCanOrder(): void
+    {
+        $alice = $this->session(self::ALICE_ID, self::ALICE);
+        $mallory = $this->session($this->malloryId, $this->mallory);
+        self::pdo()->prepare('INSERT INTO hosting_test_customers (account_id, added_by, added_at) VALUES (?, ?, NOW(6))')->execute([self::ALICE, self::STAFF]);
+
+        $seen = [];
+        foreach (['on', 'test', 'off'] as $level) {
+            self::pdo()->prepare("UPDATE operating_switches SET order_level = ?, is_on = ? WHERE switch_key = 'hosting_sales'")->execute([$level, $level === 'on' ? 1 : 0]);
+            foreach (['alice' => $alice, 'mallory' => $mallory] as $name => $session) {
+                $body = json_decode($this->send($session, 'GET /api/v1/hosting/plans', [])->body(), true);
+                self::assertIsArray($body);
+                self::assertIsArray($body['plans']);
+                self::assertSame($body['available'], $body['plans'] !== []);
+                $proof = $this->send($session, 'POST /api/v1/hosting/domain-proof', ['domain' => 'simulate-verified-more.com', 'check' => false]);
+                self::assertSame($body['available'] === true ? 200 : 422, $proof->status(), $proof->body());
+                $seen[$level][$name] = $body['available'];
+            }
+        }
+        self::assertSame(['on' => ['alice' => true, 'mallory' => true], 'test' => ['alice' => true, 'mallory' => false], 'off' => ['alice' => false, 'mallory' => false]], $seen);
+    }
+
     /** T-31: a customer's session is nothing to the staff console, and a staff member's is nothing to the customer API. */
     public function testCustomerAndStaffSessionsAreNotInterchangeable(): void
     {

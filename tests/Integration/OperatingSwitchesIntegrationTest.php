@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Integration;
 
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSalesStore;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
@@ -121,11 +122,11 @@ final class OperatingSwitchesIntegrationTest extends IntegrationTestCase
         $at = new \DateTimeImmutable('2026-12-24T09:00:00Z');
         $id = str_repeat('e', 32);
         $this->transactions->transaction(function () use ($at, $id): void {
-            self::assertSame('on', $this->store->lockLevel('go54', $at));
+            self::assertSame('on', $this->store->lockLevel('new_orders', 'go54', $at));
             $this->store->addChange($id, 'new_orders', 'go54', 'turn_off', 'Stop', str_repeat('1', 32), $at, null, 'done', 'paused');
-            $this->store->setLevel('go54', 'paused', str_repeat('1', 32), $at, $id);
-            self::assertSame('paused', $this->store->lockLevel('go54', $at));
-            self::assertSame('off', $this->store->lockLevel('newregistrar', $at), 'OS-18: never set is Off');
+            $this->store->setLevel('new_orders', 'go54', 'paused', str_repeat('1', 32), $at, $id);
+            self::assertSame('paused', $this->store->lockLevel('new_orders', 'go54', $at));
+            self::assertSame('off', $this->store->lockLevel('new_orders', 'newregistrar', $at), 'OS-18: never set is Off');
         });
 
         self::assertSame('paused', $this->store->changes(1)[0]['level']);
@@ -150,5 +151,69 @@ final class OperatingSwitchesIntegrationTest extends IntegrationTestCase
         }
 
         self::assertSame(5, $refused);
+    }
+
+    /** OS-25: Off after the migration, and only its own settings are stored. */
+    public function testHostingSalesStartsOffAndTheDatabaseKeepsItsSettings(): void
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $sales = new MysqlHostingSalesStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class));
+        self::assertSame('off', $sales->level());
+
+        $at = new \DateTimeImmutable('2026-12-30T09:00:00Z');
+        $id = str_repeat('f', 32);
+        $this->transactions->transaction(function () use ($at, $id): void {
+            self::assertSame('off', $this->store->lockLevel('hosting_sales', '', $at));
+            $this->store->addChange($id, 'hosting_sales', '', 'turn_on', 'Tests', str_repeat('1', 32), $at, $at->modify('+24 hours'), 'open', 'test');
+            $this->store->decide($id, 'approved', str_repeat('2', 32), $at);
+            $this->store->setLevel('hosting_sales', '', 'test', str_repeat('2', 32), $at, $id);
+        });
+        self::assertSame('test', $sales->level());
+        self::assertSame(OrderLevel::Off, $this->levels->level('', 'com'), 'not a domain order setting');
+
+        $refused = 0;
+        foreach ([
+            "UPDATE operating_switches SET order_level = 'backup' WHERE switch_key = 'hosting_sales'",
+            "UPDATE operating_switches SET order_level = 'paused' WHERE switch_key = 'hosting_sales'",
+            "UPDATE operating_switches SET order_level = NULL WHERE switch_key = 'hosting_sales'",
+            "UPDATE operating_switches SET is_on = 1 WHERE switch_key = 'hosting_sales'",
+            "UPDATE operating_switches SET order_level = 'test', is_on = 0 WHERE switch_key = 'new_orders' AND scope = 'namecheap'",
+        ] as $sql) {
+            try {
+                self::pdo()->exec($sql);
+            } catch (PDOException) {
+                $refused++;
+            }
+        }
+        self::assertSame(5, $refused);
+    }
+
+    /** THREAT-MODEL-HOSTING.md HO-94: an account is found by the confirmed email of its only owner. */
+    public function testTestCustomersAreFoundByTheEmailOfTheOwner(): void
+    {
+        $container = AppFactory::create(self::basePath())->container();
+        $sales = new MysqlHostingSalesStore(Resolve::get($container, Connection::class), Resolve::get($container, Repository::class));
+        $person = function (string $account, string $id, string $email, string $status, string $role): void {
+            self::pdo()->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', 'Test')")->execute([$account]);
+            self::pdo()->prepare("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at)
+                VALUES (?, ?, ?, 'Test', '+2348000000000', '\$argon2id\$v=19\$m=65536,t=4,p=1\$x\$y', ?, 'v1', NOW(6), NOW(6))")->execute([$id, $email, hash('sha256', $email), $status]);
+            self::pdo()->prepare('INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, ?)')->execute([$account, $id, $role]);
+        };
+        $person(str_repeat('a', 32), str_repeat('1', 32), 'owner@example.test', 'active', 'owner');
+        $person(str_repeat('b', 32), str_repeat('2', 32), 'waiting@example.test', 'pending_verification', 'owner');
+        $person(str_repeat('c', 32), str_repeat('3', 32), 'member@example.test', 'active', 'technical');
+        $person(str_repeat('d', 32), str_repeat('4', 32), 'two@example.test', 'active', 'owner');
+        self::pdo()->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([str_repeat('c', 32), str_repeat('4', 32)]);
+
+        $of = static fn (string $email): ?string => $sales->accountOwnedBy(hash('sha256', $email));
+        self::assertSame([str_repeat('a', 32), null, null, null], array_map($of, ['owner@example.test', 'waiting@example.test', 'member@example.test', 'two@example.test']));
+
+        $at = new \DateTimeImmutable('2026-12-30T09:00:00Z');
+        self::assertTrue($sales->add(str_repeat('a', 32), str_repeat('9', 32), $at));
+        self::assertFalse($sales->add(str_repeat('a', 32), str_repeat('9', 32), $at));
+        self::assertSame([true, false], [$sales->isTestCustomer(str_repeat('a', 32)), $sales->isTestCustomer(str_repeat('b', 32))]);
+        self::assertSame([['owner@example.test', '2026-12-30T09:00:00+00:00']], array_map(static fn (array $r): array => [$r['email'], $r['added_at']->format(DATE_ATOM)], $sales->testCustomers()));
+        self::assertTrue($sales->remove(str_repeat('a', 32)));
+        self::assertFalse($sales->remove(str_repeat('a', 32)));
     }
 }

@@ -236,6 +236,10 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/operating-switches/cancel', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->cancel($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/operating-switches/set-level', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->setLevel($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/operating-switches/turn-off', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->turnOff($r, $c)),
+            // THREAT-MODEL-HOSTING.md HO-94: the list shows customer emails, so it needs the permission to change it.
+            new AdminRoute('GET', '/admin-api/v1/operating-switches/test-customers', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->testCustomers($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/operating-switches/test-customers', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->addTestCustomer($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/operating-switches/test-customers/remove', $switchesManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $switches()->removeTestCustomer($r, $c)),
             // Provisioning PV-25: act on a job that needs staff (fresh code; the service checks the permission and the job again).
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/action', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->action($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/orders/jobs/make-private', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->makePrivate($r, $c)),

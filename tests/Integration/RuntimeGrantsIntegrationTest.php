@@ -39,6 +39,7 @@ use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Application\Domains\Dns\DnsEditResult;
 use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSalesStore;
 use PaxofiCloud\Infrastructure\Operations\MysqlSwitchStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainSyncStore;
 use PaxofiCloud\Application\Domains\Sync\RegistryRead;
@@ -463,11 +464,18 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         self::assertContains(['switch' => 'registrar_writes', 'scope' => ''], $store->onSwitches());
         // OS-14: a "New domain orders" setting, with its history row.
         $tx->transaction(static function () use ($store, $at): void {
-            self::assertSame('backup', $store->lockLevel('namecheap', $at));
+            self::assertSame('backup', $store->lockLevel('new_orders', 'namecheap', $at));
             $store->addChange(str_repeat('d', 32), 'new_orders', 'namecheap', 'turn_off', 'Pause', str_repeat('a', 32), $at, null, 'done', 'paused');
-            $store->setLevel('namecheap', 'paused', str_repeat('a', 32), $at, str_repeat('d', 32));
+            $store->setLevel('new_orders', 'namecheap', 'paused', str_repeat('a', 32), $at, str_repeat('d', 32));
         });
         self::assertContains(['scope' => 'namecheap', 'level' => 'paused'], $store->orderLevels());
+        // THREAT-MODEL-HOSTING.md HO-94: a test customer is added and removed, never edited.
+        $sales = new MysqlHostingSalesStore($runtime, new PdoRepository($app));
+        self::assertSame('off', $sales->level());
+        self::assertNull($sales->accountOwnedBy(hash('sha256', 'nobody@example.test')));
+        self::assertSame([], $sales->testCustomers());
+        self::assertFalse($sales->remove(str_repeat('e', 32)));
+        self::assertDenied($app, "UPDATE hosting_test_customers SET added_by = REPEAT('e', 32)");
         self::assertDenied($app, "UPDATE operating_switches SET switch_key = 'dns_writes'");
         self::assertDenied($app, 'DELETE FROM operating_switches');
         self::assertDenied($app, "UPDATE operating_switch_changes SET reason = 'nothing to see'");

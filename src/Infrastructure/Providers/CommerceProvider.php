@@ -51,6 +51,8 @@ use PaxofiCloud\Application\Hosting\HostingCart;
 use PaxofiCloud\Application\Hosting\HostingCheckout;
 use PaxofiCloud\Application\Hosting\HostingDomains;
 use PaxofiCloud\Application\Hosting\HostingOffers;
+use PaxofiCloud\Application\Hosting\HostingSales;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSalesStore;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
 use PaxofiCloud\Application\Hosting\HostingRenewalChoice;
 use PaxofiCloud\Http\Controllers\CartController;
@@ -197,7 +199,8 @@ final class CommerceProvider implements Provider
                 new MysqlHostingPlanStore($connection, $repository, $transactions, Resolve::get($c, CatalogueStore::class)),
                 new MysqlHostingServerStore($connection, $repository, $transactions),
                 new SystemClock(),
-                Resolve::get($c, Configuration::class)->get('app.hosting_orders') === true,
+                // HO-93: the "Hosting sales" switch.
+                new HostingSales(new MysqlHostingSalesStore($connection, $repository)),
             );
         });
         $container->singleton(HostingDomains::class, static function (Container $c): HostingDomains {

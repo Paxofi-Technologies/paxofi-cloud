@@ -3,7 +3,6 @@ import { Alert, Badge, Button, Card, Modal, SettingList, SettingRow, Switch, Tex
 import { ClockIcon, PowerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { formatWhen } from '../lib/activity';
-import { describeWait, type ApiResult } from '../lib/api';
 import {
   approveSwitchOn,
   cancelSwitchRequest,
@@ -17,8 +16,10 @@ import {
   type OrderLevel,
   type StaffSession,
 } from './adminApi';
+import { HostingTestCustomersCard } from './HostingTestCustomers';
 import { ORDER_LEVEL_NAMES } from './orderLevels';
-import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
+import { isStepUpCode, STEP_UP_CODE_MISSING, StepUpCodeField } from './StepUpCode';
+import { switchRefusal } from './switchRefusal';
 
 export const SWITCHES_MANAGE = 'operations.switches.manage';
 
@@ -38,14 +39,23 @@ function registrarName(scope: string, leveled = false): string {
   return REGISTRAR_NAMES[scope] ?? scope;
 }
 
-const LEVEL_TONES: Record<OrderLevel, Tone> = { on: 'success', backup: 'info', off: 'neutral', paused: 'warning' };
+const LEVEL_TONES: Record<OrderLevel, Tone> = { on: 'success', backup: 'info', test: 'info', off: 'neutral', paused: 'warning' };
 
-const LEVEL_HELP: Record<OrderLevel, string> = {
+const LEVEL_HELP: Partial<Record<OrderLevel, string>> = {
   on: 'Takes new orders. If several registrars are on, the cheapest gets the order.',
   backup: 'Gets an order only when the registrar that was due to take it is down.',
   off: 'Gets no new orders, not even as a backup. Orders already paid for still complete.',
   paused: 'Gets no new orders, and paid orders not yet sent wait until the pause ends.',
 };
+
+/** OS-25: the same settings mean something else for hosting. */
+const HOSTING_LEVEL_HELP: Partial<Record<OrderLevel, string>> = {
+  on: 'Every customer can buy hosting.',
+  test: 'Only the test customers listed on this page can buy hosting.',
+  off: 'Nobody can buy new hosting. Orders already paid for still complete.',
+};
+
+const levelHelp = (row: OperatingSwitchRow, level: OrderLevel): string => (row.switch === 'hosting_sales' ? HOSTING_LEVEL_HELP : LEVEL_HELP)[level] ?? '';
 
 /** Who changed something, without showing staff ids. */
 function who(staffId: string | null, session: StaffSession): string {
@@ -63,47 +73,6 @@ const HISTORY_STATES: Record<OperatingSwitchChange['state'], { label: string; to
   expired: { label: 'Expired', tone: 'neutral' },
   done: { label: 'Turned off', tone: 'danger' },
 };
-
-/** Plain-language text for a refused switch action. */
-export function switchRefusal(result: ApiResult): string {
-  switch (result.kind) {
-    case 'throttled':
-      return `Too many attempts. Try again in ${describeWait(result.retryAfterSeconds)}.`;
-    case 'invalid':
-      return 'Write a short reason (up to 500 characters, one line).';
-    case 'rejected':
-      switch (result.code) {
-        case 'step_up_required':
-          return STEP_UP_CODE_WRONG;
-        case 'second_person_required':
-          return 'You asked for this, so a different staff member must approve it.';
-        case 'not_requester':
-          return 'Only the person who asked can withdraw this request.';
-        case 'already_on':
-          return 'This switch is already on.';
-        case 'already_off':
-          return 'This switch is already off.';
-        case 'already_set':
-          return 'This registrar already has that setting.';
-        case 'request_pending':
-          return 'Someone has already asked for a change here. Approve or wait for that request instead.';
-        case 'request_expired':
-          return 'This request is more than 24 hours old and has expired. Ask again if it is still needed.';
-        case 'request_not_found':
-          return 'This request is no longer waiting: it was approved, cancelled or cancelled by a turn-off.';
-        case 'switch_unavailable':
-          return 'This registrar is not ready for this yet, so the switch cannot be turned on.';
-        case 'switch_not_ready':
-          return 'First add the emails that belong to Paxofi or are shared, on the Existing domains page. Then ask again.';
-        case 'permission_denied':
-          return 'Your roles do not include changing switches.';
-        default:
-          return 'Something went wrong. Please try again.';
-      }
-    default:
-      return 'We could not reach PaxofiCloud. Check your connection and try again.';
-  }
-}
 
 type Action =
   | { kind: 'request'; row: OperatingSwitchRow }
@@ -163,6 +132,7 @@ const ACTION_TEXT: Record<
 function actionText(action: Action) {
   const text = ACTION_TEXT[action.kind];
   const level = action.row.request?.level;
+  if (action.kind === 'level' && action.row.switch === 'hosting_sales') return { ...text, title: 'Change hosting sales', description: 'Hosting customers already have is not affected.' };
   if (action.kind === 'approve' && level) {
     const name = ORDER_LEVEL_NAMES[level];
     return { ...text, title: `Approve and set to ${name}`, description: 'It applies as soon as you approve. Every staff member who can change switches is emailed.', button: `Approve and set to ${name}` };
@@ -223,7 +193,7 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
           <p className="pc-muted">
             Turn selling and registrar work on or off without a deploy. Turning a switch <strong>on</strong> needs two people: one asks, a different person approves within 24
             hours. Turning a switch <strong>off</strong> takes one person and works within 30 seconds. Every change asks for your code and is emailed to everyone who can change
-            switches. New domain orders have four settings instead: a stricter one takes one person, a less strict one needs two.
+            switches. New domain orders and hosting sales have settings instead: a stricter one takes one person, a less strict one needs two.
           </p>
           <p className="pc-muted pc-small">
             Registrar writes and DNS writes also have a launch setting that is changed only by a deploy. While that setting is off, nothing is sent to a registrar or to our name
@@ -249,6 +219,7 @@ export function SwitchesPage({ session, fetchImpl }: { session: StaffSession; fe
               </Card>
             ))}
           </div>
+          {canManage && <HostingTestCustomersCard csrfToken={session.csrfToken} fetchImpl={fetchImpl} onSaved={setNotice} />}
           <Card title="Recent changes" icon={<ClockIcon />}>
             {result.history.length === 0 && <p className="pc-muted">No changes yet.</p>}
             {result.history.length > 0 && (
@@ -366,7 +337,7 @@ function SwitchRow({ row, session, canManage, onAction }: { row: OperatingSwitch
           <>
             <Badge tone={LEVEL_TONES[row.level]}>{ORDER_LEVEL_NAMES[row.level]}</Badge>
             {canManage && (
-              <Button variant="secondary" onClick={() => onAction({ kind: 'level', row })} aria-label={`Change ${row.label} at ${name}`}>
+              <Button variant="secondary" onClick={() => onAction({ kind: 'level', row })} aria-label={row.scope === '' ? `Change ${row.label}` : `Change ${row.label} at ${name}`}>
                 Change
               </Button>
             )}
@@ -471,7 +442,7 @@ function ActionForm({ action, session, fetchImpl, onDone }: { action: Action; se
               <div key={l} className="pc-check">
                 <input id={`order-level-${l}`} type="radio" className="pc-check__input" name="order-level" value={l} checked={level === l} onChange={() => setLevel(l)} />
                 <label className="pc-check__label" htmlFor={`order-level-${l}`}>
-                  <strong>{ORDER_LEVEL_NAMES[l]}</strong>: {LEVEL_HELP[l]}
+                  <strong>{ORDER_LEVEL_NAMES[l]}</strong>: {levelHelp(row, l)}
                 </label>
               </div>
             ))}

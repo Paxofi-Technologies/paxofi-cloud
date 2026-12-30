@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Operations\Switches;
 
 /**
- * The setting of the "New domain orders" switch for one registrar
- * (THREAT-MODEL-OPERATING-SWITCHES.md OS-14, OS-16), loosest first.
+ * The setting of a switch that is not only on or off, loosest first: "New
+ * domain orders" for one registrar (THREAT-MODEL-OPERATING-SWITCHES.md OS-14,
+ * OS-16) and "Hosting sales" (OS-25). OperatingSwitch::levels() says which a
+ * switch may have.
  */
 enum OrderLevel: string
 {
@@ -14,6 +16,8 @@ enum OrderLevel: string
     case On = 'on';
     /** Never chosen; may receive an order by failover. */
     case Backup = 'backup';
+    /** Hosting sales only: just the accounts staff named may buy (OS-25). */
+    case Test = 'test';
     /** Never chosen, never a backup; orders already paid for still complete. */
     case Off = 'off';
     /** As Off, and paid orders not yet sent wait. */
@@ -36,6 +40,7 @@ enum OrderLevel: string
         return match ($this) {
             self::On => 'On',
             self::Backup => 'Backup only',
+            self::Test => 'Test customers only',
             self::Off => 'Off',
             self::Paused => 'Paused',
         };
@@ -44,8 +49,9 @@ enum OrderLevel: string
     private function rank(): int
     {
         return match ($this) {
-            self::On => 3,
-            self::Backup => 2,
+            self::On => 4,
+            self::Backup => 3,
+            self::Test => 2,
             self::Off => 1,
             self::Paused => 0,
         };

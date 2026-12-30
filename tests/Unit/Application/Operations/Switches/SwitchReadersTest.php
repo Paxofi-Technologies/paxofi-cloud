@@ -227,15 +227,15 @@ final class SwitchReadersTest extends TestCase
                 }
             }
         }
-        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes', 'new_orders', 'hosting_writes', 'hosting_deletions', 'domain_matching', 'top_up', 'password_only_domain_changes'], array_column(OperatingSwitch::cases(), 'value'));
+        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes', 'new_orders', 'hosting_writes', 'hosting_deletions', 'hosting_sales', 'domain_matching', 'top_up', 'password_only_domain_changes'], array_column(OperatingSwitch::cases(), 'value'));
     }
 
     /** OS-15, OS-18, OS-T10, OS-T11. */
     public function testOrderSettingsAreCachedScopedAndPausedWhenUnreadable(): void
     {
         $store = new InMemorySwitchStore();
-        $store->setLevel('go54', 'off', 'x', $this->clock->now(), 'c');
-        $store->setLevel('go54-ng', 'on', 'x', $this->clock->now(), 'c');
+        $store->setLevel('new_orders', 'go54', 'off', 'x', $this->clock->now(), 'c');
+        $store->setLevel('new_orders', 'go54-ng', 'on', 'x', $this->clock->now(), 'c');
         $levels = new CachedOrderLevels(static fn (): array => $store->orderLevels(), $this->clock);
 
         self::assertSame(OrderLevel::On, $levels->level('go54', 'com.ng'));

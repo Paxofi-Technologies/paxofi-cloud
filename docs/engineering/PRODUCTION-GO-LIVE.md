@@ -192,7 +192,13 @@ Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HO
    `hosting-writes-on`, then turn on "Hosting changes" under Admin → Switches.
    Without either, no account is created, changed or suspended. Run
    `hosting-writes-off` to stop all of it at once.
-6. **Deleting ended accounts** (only once the first services are about to reach
+6. **Sales switch.** "Hosting sales" under Admin → Switches starts Off, so no
+   customer can buy hosting. For the tests, add the test customers' emails on
+   the same page, then set it to "Test customers only"; for the launch, once
+   THREAT-MODEL-HOSTING.md HO-58 is met, set it to "On". Each of the two needs
+   a second person. Off is one person, at once, and does not touch hosting
+   that customers already have.
+7. **Deleting ended accounts** (only once the first services are about to reach
    their last day). In WHM, Backup Configuration must keep 7 daily backups, back
    up suspended accounts, and send them to a destination on another machine:
    without such a backup nothing is ever deleted. Enter a second token of the
@@ -314,3 +320,4 @@ restored successfully.
 | 24 Dec 2026 | §3a: the DNS servers are created by the DNS Servers workflow; the API host name is `pdns-api.paxofi.com`; the key is the production secret `DNS_API_KEY`. |
 | 26 Dec 2026 | §3b: connecting a cPanel hosting server and the `HOSTING_WRITES` switch. |
 | 29 Dec 2026 | §5: loading a backup into a new server. |
+| 30 Dec 2026 | §3b: the "Hosting sales" switch and its test customers. |

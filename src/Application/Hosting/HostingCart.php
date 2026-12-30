@@ -37,10 +37,10 @@ final readonly class HostingCart
     public function view(string $accountId, array $cartDomains): array
     {
         $rows = $this->rows($accountId);
-        $offers = $rows === [] ? [] : $this->offers->all();
+        $offers = $rows === [] ? [] : $this->offers->forSaleTo($accountId);
         $lines = [];
         foreach ($rows as $row) {
-            $offer = $this->offers->find($row['plan'], $row['cycle'], $offers);
+            $offer = HostingOffers::find($row['plan'], $row['cycle'], $offers);
             $lines[] = [
                 'id' => $row['id'],
                 'plan' => $row['plan'],
@@ -68,10 +68,10 @@ final readonly class HostingCart
         if ($retry > 0) {
             throw new HostingOrderRefused(HostingOrderRefused::TOO_MANY, $retry);
         }
-        if (!$this->offers->open) {
+        if (!$this->offers->openTo($accountId)) {
             throw new HostingOrderRefused(HostingOrderRefused::UNAVAILABLE);
         }
-        if ($this->offers->find($plan, $cycle) === null) {
+        if (HostingOffers::find($plan, $cycle, $this->offers->all()) === null) {
             throw new HostingOrderRefused(HostingOrderRefused::PLAN_NOT_FOR_SALE);
         }
         $name = HostingDomains::name($domain);
