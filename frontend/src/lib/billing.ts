@@ -1,4 +1,5 @@
 import { describeWait, postJson } from './api';
+import { normalisePhone } from './registration';
 
 /** The account's billing details (THREAT-MODEL-COMMERCE.md CD-21). Values are rendered as text only. */
 export const BILLING_FIELDS = ['full_name', 'company', 'address_line1', 'address_line2', 'city', 'region', 'postcode', 'country', 'phone', 'tin'] as const;
@@ -15,6 +16,16 @@ export interface BillingState {
   /** Staff have stopped the credit from being used (payments TF-11). */
   creditOnHold: boolean;
   countries: { code: string; name: string }[];
+}
+
+/**
+ * The phone in the international format the API takes. A number starting with 0
+ * is only read as Nigerian for an address in Nigeria; anything else we cannot
+ * read is sent as typed, so the API names the problem.
+ */
+export function billingPhone(phone: string, country: string): string {
+  const typed = phone.trim();
+  return country === 'NG' || typed.startsWith('+') ? (normalisePhone(typed) ?? typed) : typed;
 }
 
 export type BillingResult = { kind: 'ok'; billing: BillingState } | { kind: 'invalid'; errors: Partial<Record<BillingField | 'form', string>> } | { kind: 'error'; message: string };

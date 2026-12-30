@@ -112,10 +112,12 @@ export interface RoleCatalogueEntry {
 export const PERMISSION_LABELS: Record<string, string> = {
   'customer.view': 'See customers and their orders',
   'customer.view_as': 'See the portal as a customer',
+  'customer.mfa_reset': 'Reset a customer\'s two-step verification',
   'ticket.reply': 'Reply to support tickets',
   'billing.refund.issue': 'Request refunds and credit notes',
   'billing.refund.approve': 'Approve large refunds',
   'provisioning.job.manage': 'Retry and fix setup jobs',
+  'domains.link': 'Link existing domains to customers',
   'service.suspend.billing': 'Suspend services for non-payment',
   'service.suspend.operations': 'Suspend services for operations',
   'service.suspend.abuse': 'Suspend services for abuse',
@@ -128,6 +130,8 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'staff.manage': 'Invite staff and change their roles',
   'provider_credentials.manage': 'Change provider API keys',
   'settings.manage': 'Change platform settings',
+  'operations.switches.view': 'See the switches',
+  'operations.switches.manage': 'Turn switches on and off',
   'audit.view': 'Read the whole audit log',
   'audit.view_own': 'Read their own audit entries',
 };

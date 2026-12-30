@@ -6,11 +6,13 @@ import { formatMoney } from '../lib/money';
 import { TopUpButton } from './TopUpButton';
 import { InvoiceView } from './InvoiceView';
 import { TopUpsCard } from './TopUpsCard';
-import { BILLING_FIELDS, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
+import { BILLING_FIELDS, billingPhone, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
 
 export interface BillingScreenProps {
   csrfToken: string;
   fetchImpl?: typeof fetch | undefined;
+  /** The name given at sign-up, offered until billing details are saved. */
+  fullName?: string;
   /** What the role allows (THREAT-MODEL-IDENTITY §6.33). The server refuses the rest; these only hide it. */
   canPay?: boolean;
   canCancel?: boolean;
@@ -31,7 +33,7 @@ const LABELS: Record<BillingField, string> = {
 };
 
 /** Billing details (SRS ACC-004): the name and address printed on invoices, and the account's billing currency. */
-export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel = true, canEditDetails = true }: BillingScreenProps) {
+export function BillingScreen({ csrfToken, fetchImpl, fullName = '', canPay = true, canCancel = true, canEditDetails = true }: BillingScreenProps) {
   const [billing, setBilling] = useState<BillingState | null>(null);
   const [form, setForm] = useState<BillingDetails>(EMPTY_DETAILS);
   const [errors, setErrors] = useState<Partial<Record<BillingField | 'form', string>>>({});
@@ -45,7 +47,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
       if (!active) return;
       if (result.kind === 'ok') {
         setBilling(result.billing);
-        setForm(result.billing.details ?? EMPTY_DETAILS);
+        setForm(result.billing.details ?? { ...EMPTY_DETAILS, full_name: fullName });
       } else if (result.kind === 'error') {
         setMessage({ tone: 'danger', text: result.message });
       }
@@ -53,7 +55,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
     return () => {
       active = false;
     };
-  }, [fetchImpl]);
+  }, [fetchImpl, fullName]);
 
   // Credit paid an invoice (TF-9): the new balance, without touching a form being filled in.
   async function refreshCredit() {
@@ -65,7 +67,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
     event.preventDefault();
     setSaving(true);
     setMessage(null);
-    const result = await saveBilling(form, csrfToken, fetchImpl);
+    const result = await saveBilling({ ...form, phone: billingPhone(form.phone, form.country) }, csrfToken, fetchImpl);
     setSaving(false);
     if (result.kind === 'ok') {
       setBilling(result.billing);
@@ -143,7 +145,7 @@ export function BillingScreen({ csrfToken, fetchImpl, canPay = true, canCancel =
                   autoComplete={AUTOCOMPLETE[field]}
                   maxLength={MAX[field]}
                   required={!field.endsWith('2') && !OPTIONAL.has(field)}
-                  {...(field === 'phone' ? { type: 'tel', hint: 'International format, e.g. +2348012345678' } : {})}
+                  {...(field === 'phone' ? { type: 'tel', hint: 'Nigerian numbers can start with 0; other countries need the + code.' } : {})}
                   className={field === 'address_line1' || field === 'address_line2' ? 'pc-form-grid__wide' : undefined}
                 />
               ))}
@@ -330,7 +332,7 @@ function OrdersCard({ csrfToken, fetchImpl, canPay, canCancel, onPaid }: { csrfT
 
 // CD-30: the postcode is required, because registrars need it for every domain.
 const OPTIONAL = new Set<BillingField>(['company', 'address_line2', 'tin']);
-const MAX: Record<BillingField, number> = { full_name: 100, company: 100, address_line1: 120, address_line2: 120, city: 80, region: 80, postcode: 20, country: 2, phone: 16, tin: 32 };
+const MAX: Record<BillingField, number> = { full_name: 100, company: 100, address_line1: 120, address_line2: 120, city: 80, region: 80, postcode: 20, country: 2, phone: 24, tin: 32 };
 const AUTOCOMPLETE: Record<BillingField, string> = {
   full_name: 'name',
   company: 'organization',

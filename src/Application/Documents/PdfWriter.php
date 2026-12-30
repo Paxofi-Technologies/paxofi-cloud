@@ -107,6 +107,39 @@ final class PdfWriter
         return self::bytesWidth(self::winAnsi($text), $size, $bold);
     }
 
+    /**
+     * $text as lines no wider than $maxWidth, for text() to draw one by one. It
+     * breaks at spaces, and inside a word only when the word alone is too wide.
+     *
+     * @return non-empty-list<string>
+     */
+    public static function wrap(string $text, float $maxWidth, float $size = 9.0, bool $bold = false): array
+    {
+        $lines = [];
+        $line = '';
+        foreach (explode(' ', $text) as $word) {
+            $longer = $line === '' ? $word : $line . ' ' . $word;
+            if (self::width($longer, $size, $bold) <= $maxWidth) {
+                $line = $longer;
+                continue;
+            }
+            if ($line !== '') {
+                $lines[] = $line;
+            }
+            $line = '';
+            foreach (mb_str_split($word) as $character) {
+                if ($line !== '' && self::width($line . $character, $size, $bold) > $maxWidth) {
+                    $lines[] = $line;
+                    $line = '';
+                }
+                $line .= $character;
+            }
+        }
+        $lines[] = $line;
+
+        return $lines;
+    }
+
     public function render(): string
     {
         if ($this->pages === []) {
