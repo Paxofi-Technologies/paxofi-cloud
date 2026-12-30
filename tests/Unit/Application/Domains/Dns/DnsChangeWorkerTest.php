@@ -6,6 +6,8 @@ namespace PaxofiCloud\Tests\Unit\Application\Domains\Dns;
 
 use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Contracts\DnsZones;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DepartedZone;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Domains\Dns\DnsChangeWorker;
 use PaxofiCloud\Application\Domains\Dns\DnsEdit;
 use PaxofiCloud\Domain\Dns\DnsRecord;
@@ -15,6 +17,7 @@ use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDnsZoneStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
+use PaxofiCloud\Tests\Support\InMemoryZoneCleanupStore;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
 use PaxofiCloud\Tests\Support\ScriptedDnsZones;
@@ -51,9 +54,9 @@ final class DnsChangeWorkerTest extends TestCase
     }
 
     /** @param list<DnsZones> $providers */
-    private function worker(array $providers, ?RecordingLogger $logger = null): DnsChangeWorker
+    private function worker(array $providers, ?RecordingLogger $logger = null, ?LeftoverZones $leftovers = null): DnsChangeWorker
     {
-        return new DnsChangeWorker($this->store, $this->clock, $providers, AuditFixtures::trail($this->audit), null, $logger);
+        return new DnsChangeWorker($this->store, $this->clock, $providers, AuditFixtures::trail($this->audit), null, $logger, $leftovers);
     }
 
     private function state(string $id): JobState
@@ -77,6 +80,25 @@ final class DnsChangeWorkerTest extends TestCase
         $event = $this->audit->events[0];
         self::assertSame(AuditEventType::DOMAIN_DNS_CHANGE_SUCCEEDED, $event->type);
         self::assertSame(['change' => $first, 'domain' => self::DOMAIN, 'type' => 'a', 'attempt' => 1], $event->details);
+    }
+
+    /** PV-400: the first record of a name that came back goes into an empty zone. */
+    public function testTheEarlierHoldersZoneIsRemovedBeforeTheFirstRecord(): void
+    {
+        $departed = new InMemoryZoneCleanupStore();
+        $departed->depart(new DepartedZone(str_repeat('9', 32), self::ACCOUNT, 'example.com', true, $this->clock->now()->modify('-2 days'), true, false, true));
+        $leftovers = new LeftoverZones($departed, AuditFixtures::trail(new InMemoryAuditLog()), $this->clock);
+        $id = $this->queue();
+        $stuck = new ScriptedDnsZones(true, [], deleteZone: JobOutcome::retry('transport'));
+        $this->worker([$stuck], leftovers: $leftovers)->runOnce();
+        self::assertSame(JobState::RetryWait, $this->state($id));
+        self::assertSame([[], []], [$stuck->zonesCreated, $stuck->calls], 'nothing is written while the old zone is there');
+
+        $this->clock->advance('+1 hour');
+        $provider = new ScriptedDnsZones(true, [JobOutcome::succeeded()]);
+        $this->worker([$provider], leftovers: $leftovers)->runOnce();
+        self::assertSame(JobState::Succeeded, $this->state($id));
+        self::assertSame([['example.com'], ['example.com']], [$provider->zonesDeleted, $provider->zonesCreated]);
     }
 
     public function testADeletedSetIsSentEmpty(): void

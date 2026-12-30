@@ -15,8 +15,10 @@ final readonly class DepartedZone
         public \DateTimeImmutable $leftAt,
         /** False when the domain is ours again (for example renewed after all): the zone is kept. */
         public bool $stillLeft,
-        /** True when another domain of the same name is held with us now, so the zone is theirs. */
+        /** True when another domain of the same name is held with us now and has put records on our DNS servers, so the zone is theirs. */
         public bool $nameInUse,
+        /** True when another domain of the same name is held with us now, whether or not it uses our DNS servers. */
+        public bool $nameHeld = false,
     ) {
     }
 }

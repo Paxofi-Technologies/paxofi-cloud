@@ -8,6 +8,8 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\AvailabilityChecker;
 use PaxofiCloud\Application\Contracts\ProviderCircuit;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\DepartedZone;
+use PaxofiCloud\Application\Domains\Dns\Cleanup\LeftoverZones;
 use PaxofiCloud\Application\Provisioning\ClaimedJob;
 use PaxofiCloud\Application\Provisioning\Registration\CircuitBreakingRegistrar;
 use PaxofiCloud\Application\Provisioning\Registration\DomainRegistrar;
@@ -27,11 +29,14 @@ use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\TldCost;
 use PaxofiCloud\Domain\Registrar\TldCostList;
 use PaxofiCloud\Domain\Registrar\TldName;
+use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FixedClock;
 use PaxofiCloud\Tests\Support\FixedOrderLevels;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
 use PaxofiCloud\Tests\Support\InMemoryFxRateStore;
+use PaxofiCloud\Tests\Support\InMemoryZoneCleanupStore;
+use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\PricingFixtures;
 use PaxofiCloud\Tests\Support\RecordingCircuit;
 use PaxofiCloud\Tests\Support\RecordingLogger;
@@ -87,7 +92,7 @@ final class DomainRegisterHandlerTest extends TestCase
      * @param list<JobOutcome> $findReplies
      * @param list<string>|null $nameServers
      */
-    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = [], ?ScriptedDnsZones $zones = null, ?ProviderCircuit $circuit = null): DomainRegisterHandler
+    private function handler(array $registerReplies = [], array $findReplies = [], ?array $nameServers = [], ?ScriptedDnsZones $zones = null, ?ProviderCircuit $circuit = null, ?LeftoverZones $leftovers = null): DomainRegisterHandler
     {
         $test = $this;
         $store = new class ($test) implements RegistrationStore {
@@ -165,7 +170,7 @@ final class DomainRegisterHandlerTest extends TestCase
         };
         $clock = new FixedClock(new \DateTimeImmutable('2026-12-11T09:00:00Z'));
 
-        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, new FixedOrderLevels(), $zones === null ? [] : [$zones], $circuit, static fn (int $min, int $max): int => $max);
+        return new DomainRegisterHandler($store, [$registrar], $this->costs, ['go54' => 'live'], $this->rates, $nameServers, new AuditTrail($this->audit, $clock, new RecordingLogger()), $clock, $this->checkConnected ? $availability : null, new FixedOrderLevels(), $zones === null ? [] : [$zones], $circuit, static fn (int $min, int $max): int => $max, leftovers: $leftovers);
     }
 
     public function currentLine(): ?RegistrationLine
@@ -474,6 +479,30 @@ final class DomainRegisterHandlerTest extends TestCase
         $stuck = new ScriptedDnsZones(false, [], null, JobOutcome::retry('provider_unavailable'));
         $this->handler([JobOutcome::failed('registrar_refused')], [], self::OURS, $stuck)->run(self::job());
         self::assertSame([AuditEventType::DOMAIN_DNS_ZONE_LEFT], $this->audit->types(), 'a zone that could not be removed is recorded for staff');
+    }
+
+    /** PV-400: a name another customer once had here is bought with an empty zone, or not at all. */
+    public function testTheEarlierHoldersZoneIsRemovedBeforeTheNameIsBought(): void
+    {
+        $clock = new MutableClock(new \DateTimeImmutable('2027-02-01T09:00:00Z'));
+        $store = new InMemoryZoneCleanupStore();
+        $leftovers = new LeftoverZones($store, AuditFixtures::trail(new InMemoryAuditLog()), $clock);
+        $earlier = static fn (bool $left): DepartedZone => new DepartedZone(str_repeat('9', 32), str_repeat('8', 32), 'example.com.ng', false, $clock->now()->modify('-2 days'), $left, false);
+
+        $store->depart($earlier(false));
+        $zones = new ScriptedDnsZones(false, []);
+        $held = $this->handler([], [], self::OURS, $zones, leftovers: $leftovers)->run(self::job());
+        self::assertSame([JobOutcome::NEEDS_STAFF, 'dns_zone_in_use'], [$held->result, $held->code]);
+        self::assertSame([[], [], []], [$zones->zonesDeleted, $zones->zonesCreated, $this->registered]);
+
+        $store->departures = [];
+        $store->depart($earlier(true));
+        $stuck = $this->handler([], [], self::OURS, new ScriptedDnsZones(false, [], deleteZone: JobOutcome::retry('transport')), leftovers: $leftovers)->run(self::job());
+        self::assertSame([JobOutcome::RETRY, 'dns_zone_pending'], [$stuck->result, $stuck->code]);
+        self::assertSame([], $this->registered);
+
+        self::assertSame(JobOutcome::SUCCEEDED, $this->handler([JobOutcome::succeeded('12345')], [], self::OURS, $zones, leftovers: $leftovers)->run(self::job())->result);
+        self::assertSame([['example.com.ng'], ['example.com.ng']], [$zones->zonesDeleted, $zones->zonesCreated]);
     }
 
     public function testAZoneOfADomainHeldWithUsIsNeverRemoved(): void

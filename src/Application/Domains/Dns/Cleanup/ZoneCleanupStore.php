@@ -19,6 +19,14 @@ interface ZoneCleanupStore
      */
     public function due(\DateTimeImmutable $now, \DateTimeImmutable $checkedBefore, int $limit): array;
 
+    /**
+     * Every other domain we have held under this name (PV-400): for a new registration ($domainId null) all of them,
+     * otherwise those with a departure not yet finished. nameInUse says whether $domainId has put records on our DNS servers.
+     *
+     * @return list<DepartedZone>
+     */
+    public function earlierHolders(string $name, bool $simulated, ?string $domainId, \DateTimeImmutable $now): array;
+
     /** Notes a check that left the zone in place, with a fixed code. */
     public function checked(string $domainId, \DateTimeImmutable $now, string $code): void;
 

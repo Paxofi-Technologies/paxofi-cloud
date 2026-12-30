@@ -913,6 +913,15 @@ CEO decision, 30 Dec 2026: domains and hosting launch together on 13 January 202
 
 **Turning it on.** Real writes need the PowerDNS key, the deploy ceiling `DNS_WRITES` (workflow actions `dns-writes-on` and `dns-writes-off`) and the *DNS writes* switch, which takes two people to turn on (PRODUCTION-GO-LIVE.md section 3a). Until all three are in place, a registration waits for staff and nothing is bought.
 
+### 4.50 A name that comes back finds an empty zone (PV-400, PV-401)
+
+Closes R-59 (CEO, 30 Dec 2026: fix it now). A departed holder's zone stays for up to 30 days (PV-351) and a zone that exists counts as made (PV-249), so the next holder of the name could have been given the old one, with records they cannot see.
+
+| ID | Decision |
+|---|---|
+| PV-400 | **The old zone goes first.** Before a registration, when any domain of that name was ever held with us, its zone is removed and a new one made: the registry has just said the name is free (PV-71). If our own list says a customer still holds it, nothing is removed or bought and the job goes to staff (`dns_zone_in_use`). A domain that came back by a transfer or was added by staff is cleared the first time it uses our DNS servers (a move to our name servers or its first record), and never once it has a record of its own there. If the old zone cannot be removed, the step waits as in PV-249. The departure ends as `in_use`; the removal is audited as `domain.dns_zone_removed` with reason `name_taken_again` and the earlier holder's account. |
+| PV-401 | **The clean-up and a name held again.** Amends PV-350: the zone counts as the new holder's only once they have a record there. Until then it is the earlier holder's and goes as soon as the registry sends the domain elsewhere. While the registry still sends the new holder's domain to us, it is not removed at the 30-day deadline, because that would cut a live domain off; the daily staff summary counts it (PV-354). |
+
 ## 5. Threats (STRIDE)
 
 | ID | STRIDE | Threat | L | I | Mitigation | Test |
@@ -1088,6 +1097,7 @@ CEO decision, 30 Dec 2026: domains and hosting launch together on 13 January 202
 | PV-T169 | I | A copy of the database, or a member without a need, shows customers' names, addresses and phone numbers | 2 | 2 | PV-389 permission; PV-390 encrypted under a key that is not in the database; PV-391 | `CustomerRoleMiddlewareTest`, `ContactVaultTest`, `DomainContactsIntegrationTest` |
 | PV-T170 | E/T | A stolen password, with no second factor, repoints a domain's name servers or unlocks it and gets its transfer code | 3 | 3 | PV-393 two-step verification required; PV-394 only two staff can relax it; the 48-hour holds and the owner emails still apply | `MfaSettingsTest`, `DomainTransferOutControllerTest`, `DomainsControllerNameServersTest`, `SwitchReadersTest` |
 | PV-T171 | D | A domain is sent to our name servers before its zone is there, or a new domain never gets them, so its website and email do not work | 2 | 3 | PV-395, PV-396, PV-398; section 4.30 | `DomainRegisterHandlerTest`, `DomainNameServerWorkerTest`, `ProvisioningStoreIntegrationTest`, `OurNameServersSettingTest` |
+| PV-T172 | S, I | The records of an earlier holder of a name answer for its next holder, sending their visitors or mail elsewhere | 2 | 4 | PV-400, PV-401 | `LeftoverZonesTest`, `DomainRegisterHandlerTest`, `DomainNameServerWorkerTest`, `DnsChangeWorkerTest`, `DnsZoneCleanupTest`, `DnsZoneCleanupIntegrationTest`, `deploy/dns/test/run.sh` |
 
 ## 6. Residual risks
 
@@ -1150,7 +1160,7 @@ CEO decision, 30 Dec 2026: domains and hosting launch together on 13 January 202
 | R-56 | The Namecheap and Dynadot name checks are built from client libraries, not from the registrars' own documentation (PV-381). If a format is wrong the answer is `unknown`: nothing is bought, and the order waits and is then refunded. | Open: try each once with the real account before launch. |
 | R-57 | Orders placed before version 2026-12-26 have no recorded agreement (PV-383). | Accepted: staging only; production has no customers yet. |
 | R-58 | PV-390 covers the contacts changed here. Billing details and the invoice bill-to, which is also a new domain's first contact (PV-17), are still stored in clear. | Accepted for now: needs its own design, because invoices must stay readable for years. |
-| R-59 | A domain that leaves us keeps its zone for up to 30 days (PV-351). If another customer brings the same name back within that time and moves it to our name servers, the old zone counts as made (PV-249), so the earlier holder's records can still answer and the new holder does not see them. Most extensions do not let a domain move in its first 60 days, so for them this cannot happen before March 2027. | Claude: empty a departed holder's zone before it is used again. Before March 2027. |
+| R-59 | **Closed 30 Dec 2026 by PV-400 and PV-401.** A domain that leaves us keeps its zone for up to 30 days (PV-351). If another customer brings the same name back within that time and moves it to our name servers, the old zone counts as made (PV-249), so the earlier holder's records can still answer and the new holder does not see them. Most extensions do not let a domain move in its first 60 days, so for them this cannot happen before March 2027. | Done |
 | R-50 | **Closed 20 Dec 2026 by PV-301.** DomainNameAPI's transfer call has no privacy field (PV-293), so a domain transferred in there keeps the privacy it had at the losing registrar, not the privacy the customer ordered (PV-264). | Claude: after a DomainNameAPI transfer completes, queue the ordered privacy as a change with no person as requester (PV-118 path); must ship before DomainNameAPI joins the PV-268 list (PV-300). |
 
 ## 7. Review log
@@ -1232,3 +1242,4 @@ CEO decision, 30 Dec 2026: domains and hosting launch together on 13 January 202
 | 28 Dec 2026 | Before code: section 4.47 (notices to the account owner and the domain's contacts, who reads the contact, encrypted contacts, PV-387 to PV-392), PV-T168, PV-T169, R-58. Amends PV-174, PV-322 and PV-327. CEO decision in chat; built the same day, with migration 0095. |
 | 29 Dec 2026 | Section 4.48 (two-step verification for name servers, unlock, transfer code and owner contact; a switch to relax it), PV-393, PV-394, PV-T170. Amends PV-166, PV-273 and PV-323. CEO decision in chat after the security self-test v1.1 (ST-07). |
 | 30 Dec 2026 | Section 4.49 (our name servers for real domains, the zone before a move to us, a DNS page for customers), PV-395 to PV-399, PV-T171, R-59; closes R-20. Amends PV-173 and PV-178. CEO decision in chat. |
+| 30 Dec 2026 | Section 4.50 (an earlier holder's zone is removed before the name is used again), PV-400, PV-401, PV-T172; closes R-59, amends PV-249 and PV-350. |

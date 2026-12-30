@@ -203,6 +203,15 @@ dc primary up -d --wait >/dev/null 2>&1 || die "the primary does not come back"
 dc ns2 down -v -t 1 >/dev/null 2>&1; dc ns2 up -d --wait >/dev/null 2>&1
 until_ok 90 "an emptied public server refills itself" answers ns2 www.customer.example 192.0.2.10
 
+say "A name that comes back to another customer (PV-400)"
+[ "$(api DELETE /zones/customer.example)" = 204 ] || die "zone not deleted"
+[ "$(api POST /zones "$(zone customer.example)")" = 201 ] || die "zone not made again"
+[ "$(api PATCH /zones/customer.example "$(a back.customer.example 192.0.2.20)")" = 204 ] || die "record not written"
+for n in ns1 ns2 ns3; do
+  until_ok 90 "$n serves the new holder's record" answers "$n" back.customer.example 192.0.2.20
+  until_ok 40 "$n no longer serves the earlier holder's" answers "$n" www.customer.example ""
+done
+
 say "A departed customer"
 [ "$(api DELETE /zones/customer.example)" = 204 ] || die "zone not deleted"
 for n in ns1 ns2 ns3; do until_ok 90 "$n no longer has the zone" absent "$n" customer.example; done

@@ -91,7 +91,7 @@ final class DnsZoneCleanup
     private function check(DepartedZone $zone, \DateTimeImmutable $now): bool
     {
         if (!$zone->stillLeft || $zone->nameInUse) {
-            // PV-350: the domain is ours again, or the same name is held with us now: that zone is in use.
+            // PV-350: the domain is ours again, or the same name's holder with us now has records there: that zone is in use.
             $this->store->finish($zone->domainId, $now, 'in_use');
 
             return false;
@@ -104,7 +104,8 @@ final class DnsZoneCleanup
             return false;
         }
         $outcome = null;
-        if ($now >= $zone->leftAt->modify('+' . self::DEADLINE_DAYS . ' days')) {
+        // PV-401: another customer's domain may still be sent to this zone, so it goes by the registry alone, never by the deadline.
+        if (!$zone->nameHeld && $now >= $zone->leftAt->modify('+' . self::DEADLINE_DAYS . ' days')) {
             $outcome = 'deadline';
         } else {
             $registry = $zone->simulated ? $this->simulatedRegistry : $this->registry;

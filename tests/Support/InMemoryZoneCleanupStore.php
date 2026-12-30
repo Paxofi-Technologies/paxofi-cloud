@@ -51,6 +51,19 @@ final class InMemoryZoneCleanupStore implements ZoneCleanupStore
         return array_slice($due, 0, $limit);
     }
 
+    public function earlierHolders(string $name, bool $simulated, ?string $domainId, \DateTimeImmutable $now): array
+    {
+        $found = [];
+        foreach ($this->departures as $id => $row) {
+            $zone = $row['zone'];
+            if ($zone->name === $name && $zone->simulated === $simulated && (string) $id !== $domainId && ($domainId === null || $row['outcome'] === null)) {
+                $found[] = $zone;
+            }
+        }
+
+        return $found;
+    }
+
     public function checked(string $domainId, \DateTimeImmutable $now, string $code): void
     {
         $row = $this->departures[$domainId];

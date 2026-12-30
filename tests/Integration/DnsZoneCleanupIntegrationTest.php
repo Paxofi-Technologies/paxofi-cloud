@@ -94,7 +94,9 @@ final class DnsZoneCleanupIntegrationTest extends IntegrationTestCase
         self::assertSame('2026-11-30 10:00:00', $byId[self::LAPSED]->leftAt->format('Y-m-d H:i:s'), 'expiry plus grace plus redemption');
         self::assertTrue($byId[self::OUT]->stillLeft && $byId[self::LAPSED]->stillLeft && $byId[self::REUSED_OLD]->stillLeft);
         self::assertFalse($byId[self::LAPSED]->nameInUse);
-        self::assertTrue($byId[self::REUSED_OLD]->nameInUse, 'the same name is live in another account');
+        self::assertTrue($byId[self::REUSED_OLD]->nameHeld, 'the same name is live in another account');
+        self::assertFalse($byId[self::REUSED_OLD]->nameInUse, 'which has no record on our DNS servers yet');
+        self::assertFalse($byId[self::LAPSED]->nameHeld);
 
         $this->store->checked(self::OUT, $this->now, 'still_delegated');
         $this->store->finish(self::LAPSED, $this->now, 'not_registered');
@@ -107,6 +109,34 @@ final class DnsZoneCleanupIntegrationTest extends IntegrationTestCase
         self::pdo()->exec("UPDATE domains SET expires_at = '2027-10-01 10:00:00' WHERE id = '" . self::REUSED_OLD . "'");
         $again = array_values(array_filter($this->store->due($nextDay, $nextDay->modify('-1 day'), 20), static fn ($z): bool => $z->domainId === self::REUSED_OLD));
         self::assertFalse($again[0]->stillLeft);
+    }
+
+    /** PV-400: what the next holder of a name must have removed first. */
+    public function testEarlierHoldersOfAName(): void
+    {
+        $ids = fn (string $name, ?string $holder, bool $simulated = false): array => array_map(
+            static fn ($z): string => $z->domainId . ($z->stillLeft ? ' left' : ' held') . ($z->nameInUse ? ' in use' : ''),
+            $this->store->earlierHolders($name, $simulated, $holder, $this->now),
+        );
+        self::assertSame([self::LAPSED . ' left'], $ids('lapsed.com', null));
+        self::assertSame([self::LIVE . ' held'], $ids('live.com', null));
+        self::assertSame([], $ids('lapsed.com', null, true), 'a simulated name is another name');
+        self::assertSame([], $ids('never-held.com', null));
+        self::assertSame([], $ids('reused.com', self::REUSED_NEW), 'not found as departed yet');
+
+        $this->store->recordDepartures($this->now);
+        self::assertSame([self::REUSED_OLD . ' left'], $ids('reused.com', self::REUSED_NEW));
+        self::assertSame([], $ids('lapsed.com', self::LAPSED), 'never its own');
+
+        // Once the holder's own record is there, the zone is theirs.
+        self::pdo()->prepare("INSERT INTO dns_changes (id, domain_id, account_id, name, type, actor_id, state, attempts, requested_at, state_changed_at)
+            VALUES (REPEAT('b', 32), ?, ?, '@', 'A', ?, 'succeeded', 1, NOW(6), NOW(6))")->execute([self::REUSED_NEW, self::BOB, self::IDENTITY]);
+        self::assertSame([self::REUSED_OLD . ' left in use'], $ids('reused.com', self::REUSED_NEW));
+        $due = array_filter($this->store->due($this->now, $this->now->modify('-1 day'), 20), static fn ($z): bool => $z->domainId === self::REUSED_OLD);
+        self::assertTrue(array_values($due)[0]->nameInUse);
+
+        $this->store->finish(self::REUSED_OLD, $this->now, 'in_use');
+        self::assertSame([], $ids('reused.com', self::REUSED_NEW), 'removed once');
     }
 
     public function testTheDatabaseRefusesAnInconsistentDeparture(): void

@@ -28,6 +28,10 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
     private const string JOIN_O = " LEFT JOIN domain_extension_settings oes ON oes.tld = SUBSTRING(o.name, LOCATE('.', o.name) + 1)";
     private const string TRANSFERRED_D = 'EXISTS (SELECT 1 FROM domain_transfers_out tx WHERE tx.domain_id = d.id AND tx.left_at IS NOT NULL)';
     private const string TRANSFERRED_O = 'EXISTS (SELECT 1 FROM domain_transfers_out otx WHERE otx.domain_id = o.id AND otx.left_at IS NOT NULL)';
+    /** Another live domain of the same name; `o` is that domain. */
+    private const string HELD_O = 'EXISTS (SELECT 1 FROM domains o' . self::JOIN_O
+        . ' WHERE o.name = d.name AND o.id <> d.id AND NOT ' . self::TRANSFERRED_O . ' AND ' . self::END_O . ' >= ';
+    private const string WROTE_O = " AND EXISTS (SELECT 1 FROM dns_changes oc WHERE oc.domain_id = o.id AND oc.state = 'succeeded')";
     private const int MAX_DUE = 100;
     private const int MAX_RECORDS = 10_000;
 
@@ -58,30 +62,36 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
         $rows = $this->repository->fetchAll(
             'SELECT p.domain_id, d.account_id, d.name, d.simulated, p.left_at,
                     (' . self::TRANSFERRED_D . ' OR ' . self::END_D . ' < :now_s) AS still_left,
-                    EXISTS (SELECT 1 FROM domains o' . self::JOIN_O
-                . ' WHERE o.name = d.name AND o.id <> d.id AND NOT ' . self::TRANSFERRED_O
-                . ' AND ' . self::END_O . ' >= :now_o) AS name_in_use
+                    ' . self::HELD_O . ':now_h) AS name_held,
+                    ' . self::HELD_O . ':now_o' . self::WROTE_O . ') AS name_in_use
              FROM dns_zone_departures p
              JOIN domains d ON d.id = p.domain_id' . self::JOIN_D . '
              WHERE p.done_at IS NULL AND (p.checked_at IS NULL OR p.checked_at < :cut)
              ORDER BY p.checked_at IS NOT NULL, p.checked_at, p.left_at, p.domain_id
              LIMIT ' . self::MAX_DUE,
-            ['now_s' => self::time($now), 'now_o' => self::time($now), 'cut' => self::time($checkedBefore)],
+            ['now_s' => self::time($now), 'now_h' => self::time($now), 'now_o' => self::time($now), 'cut' => self::time($checkedBefore)],
         );
-        $zones = [];
-        foreach (array_slice($rows, 0, max(1, $limit)) as $row) {
-            $zones[] = new DepartedZone(
-                Row::string($row, 'domain_id'),
-                Row::string($row, 'account_id'),
-                Row::string($row, 'name'),
-                Row::int($row, 'simulated') === 1,
-                new \DateTimeImmutable(Row::string($row, 'left_at'), new \DateTimeZone('UTC')),
-                Row::int($row, 'still_left') === 1,
-                Row::int($row, 'name_in_use') === 1,
-            );
-        }
 
-        return $zones;
+        return array_map(self::zone(...), array_slice($rows, 0, max(1, $limit)));
+    }
+
+    public function earlierHolders(string $name, bool $simulated, ?string $domainId, \DateTimeImmutable $now): array
+    {
+        $rows = $this->repository->fetchAll(
+            'SELECT d.id AS domain_id, d.account_id, d.name, d.simulated, COALESCE(p.left_at, ' . self::END_D . ') AS left_at,
+                    (' . self::TRANSFERRED_D . ' OR ' . self::END_D . ' < :now_s) AS still_left,
+                    (:holder_h IS NOT NULL) AS name_held,
+                    EXISTS (SELECT 1 FROM dns_changes c WHERE c.domain_id = :holder_c AND c.state = \'succeeded\') AS name_in_use
+             FROM domains d' . self::JOIN_D . '
+             LEFT JOIN dns_zone_departures p ON p.domain_id = d.id
+             WHERE d.name = :name AND d.simulated = :simulated
+               AND (:holder_n IS NULL OR (d.id <> :holder_d AND p.domain_id IS NOT NULL AND p.done_at IS NULL))
+             ORDER BY d.id',
+            ['now_s' => self::time($now), 'holder_h' => $domainId, 'holder_c' => $domainId, 'name' => $name, 'simulated' => $simulated ? 1 : 0,
+                'holder_n' => $domainId, 'holder_d' => $domainId],
+        );
+
+        return array_map(self::zone(...), $rows);
     }
 
     public function checked(string $domainId, \DateTimeImmutable $now, string $code): void
@@ -150,6 +160,21 @@ final readonly class MysqlZoneCleanupStore implements ZoneCleanupStore
         }
 
         return $added;
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function zone(array $row): DepartedZone
+    {
+        return new DepartedZone(
+            Row::string($row, 'domain_id'),
+            Row::string($row, 'account_id'),
+            Row::string($row, 'name'),
+            Row::int($row, 'simulated') === 1,
+            new \DateTimeImmutable(Row::string($row, 'left_at'), new \DateTimeZone('UTC')),
+            Row::int($row, 'still_left') === 1,
+            Row::int($row, 'name_in_use') === 1,
+            Row::int($row, 'name_held') === 1,
+        );
     }
 
     private static function time(\DateTimeImmutable $time): string
