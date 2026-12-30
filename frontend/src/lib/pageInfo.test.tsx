@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HTML from '../../index.html?raw';
 import { App } from '../App';
-import { pageInfo, SITE_DESCRIPTION } from './pageInfo';
+import { HOME_TITLE, pageInfo, SITE_DESCRIPTION } from './pageInfo';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const answering = (status: number, body: unknown) =>
@@ -35,10 +35,10 @@ describe('page titles and descriptions (WCAG 2.4.2)', () => {
     expect(description()).toBe('The Privacy Policy of PaxofiCloud, a service of Paxofi Technologies.');
   });
 
-  it('gives the home page the name of the site', async () => {
+  it('gives the home page its own title', async () => {
     render(<App path="/" fetchImpl={answering(401, {})} navigate={vi.fn()} />);
     await screen.findByRole('heading', { level: 1, name: 'Claim your place on the internet' });
-    expect(document.title).toBe('PaxofiCloud');
+    expect(document.title).toBe(HOME_TITLE);
     expect(description()).toBe(SITE_DESCRIPTION);
   });
 

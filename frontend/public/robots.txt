@@ -1,7 +1,16 @@
 User-agent: *
+# The public pages need these to show their content, prices and plans.
+Allow: /api/v1/auth/session$
+Allow: /api/v1/catalogue$
+Allow: /api/v1/domains/prices
 Disallow: /api/
 Disallow: /billing
 Disallow: /checkout
+Disallow: /dns
 Disallow: /my-domains
+Disallow: /my-hosting
+Disallow: /notifications
 Disallow: /security
 Allow: /
+
+Sitemap: https://cloud.paxofi.com/sitemap.xml

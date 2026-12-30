@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CheckIcon, SearchIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 import type { PriceRow } from '../screens/DomainPriceList';
+import { FAQ } from './faq';
 import { PublicLayout } from './PublicLayout';
 import { extensionSearchPath, fetchHomeData, type HomeData, type HomePlan, type HomeProduct } from './homeData';
 import { reveal, revealItems, revealScene } from './reveal';
@@ -69,14 +70,6 @@ const REASONS = [
   { icon: 'shield', title: 'Two-step sign-in', text: 'Protect your account with an authenticator app. We also email you about sign-ins from a new browser.' },
   { icon: 'card', title: 'Card details stay away', text: 'Paystack or Flutterwave handles your payment. We never see your card number.' },
   { icon: 'cookie', title: 'No tracking cookies', text: 'We set only the cookies needed to sign you in and keep you secure.' },
-] as const;
-
-const FAQ = [
-  { q: 'Which domain names can I buy?', a: 'Nigerian names such as .ng and .com.ng, and global names such as .com. The prices page lists every extension we sell, with its registration, transfer and renewal price.' },
-  { q: 'How do I pay?', a: 'Check out with Paystack or Flutterwave, in naira or dollars. The renewal price is shown before you pay, and your invoices are on your billing page.' },
-  { q: 'Can I move my domain to PaxofiCloud?', a: 'Yes, for extensions with a transfer price. Sign in, open My domains and start a transfer. You need the transfer code (also called an EPP or auth code) from your current registrar.' },
-  { q: 'What happens before my domain expires?', a: 'We email you 60, 30, 7 and 1 days before the expiry date. You can also turn on auto-renew.' },
-  { q: 'How do I protect my account?', a: 'Turn on two-step sign-in from the Security page. You can also see where you are signed in there, and sign out other sessions.' },
 ] as const;
 
 /** Domain or transfer search. An ending is added only when one is chosen and the name has none. */
