@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { formatRate, readBilling } from '../lib/billing';
+import { billingPhone, formatRate, readBilling } from '../lib/billing';
 import { BillingScreen } from './BillingScreen';
 import { expectLabelledCells } from '../test/stackedTable';
 
@@ -55,6 +55,31 @@ describe('BillingScreen (ACC-004, PRC-003, CD-21)', () => {
     expect(screen.getByText('VAT 7.5%')).toBeInTheDocument();
   });
 
+  it('offers the sign-up name and takes a Nigerian number starting with 0, as sign-up does', async () => {
+    const user = userEvent.setup();
+    let body: Record<string, string> | null = null;
+    const fetchImpl = vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/account/billing' && init?.method === 'POST') body = JSON.parse(String(init.body)) as Record<string, string>;
+      return Promise.resolve(json(200, { details: init?.method === 'POST' ? SAVED : null, currency: null, currency_locked: false, tax: null, countries: COUNTRIES }));
+    }) as unknown as typeof fetch;
+
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} fullName="Ada Test" />);
+    expect(await screen.findByDisplayValue('Ada Test')).toBe(screen.getByLabelText('Full name'));
+    await user.selectOptions(screen.getByLabelText('Country'), 'NG');
+    await user.type(screen.getByLabelText(/^Phone/), '0800 000 0000');
+    await user.click(screen.getByRole('button', { name: 'Save billing details' }));
+
+    expect(await screen.findByText('Billing details saved.')).toBeInTheDocument();
+    expect(body).toMatchObject({ full_name: 'Ada Test', phone: '+2348000000000' });
+  });
+
+  it('keeps the saved name, not the sign-up name, once details are saved', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(json(200, { details: SAVED, currency: 'NGN', currency_locked: false, tax: null, countries: COUNTRIES }))) as unknown as typeof fetch;
+    render(<BillingScreen csrfToken="csrf-1" fetchImpl={fetchImpl} fullName="Another Name" />);
+    expect(await screen.findByDisplayValue('Ada Test')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('Another Name')).not.toBeInTheDocument();
+  });
+
   it('shows field errors from the API next to their fields', async () => {
     const user = userEvent.setup();
     const fetchImpl = vi.fn((_path: string, init?: RequestInit) =>
@@ -104,6 +129,13 @@ describe('BillingScreen (ACC-004, PRC-003, CD-21)', () => {
 });
 
 describe('billing helpers', () => {
+  it('reads a phone starting with 0 as Nigerian only for an address in Nigeria', () => {
+    expect(billingPhone('0800-000-0000', 'NG')).toBe('+2348000000000');
+    expect(billingPhone(' +234 800 000 0000 ', 'GH')).toBe('+2348000000000');
+    expect(billingPhone('0800 000 0000', 'GH')).toBe('0800 000 0000');
+    expect(billingPhone('12', 'NG')).toBe('12');
+  });
+
   it('drops malformed API values', () => {
     const state = readBilling({ details: { full_name: 5 }, currency: 'EUR', tax: { name: 'VAT', rate_bp: '750' }, countries: [{ code: 'ng', name: 'x' }, { code: 'NG', name: 'Nigeria' }] });
     expect(state.details?.full_name).toBe('');

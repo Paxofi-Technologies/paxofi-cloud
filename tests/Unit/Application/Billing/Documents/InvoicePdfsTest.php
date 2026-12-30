@@ -102,6 +102,21 @@ final class InvoicePdfsTest extends TestCase
         self::assertStringNotContainsString('...', $text, 'the status line wraps instead of being cut');
     }
 
+    public function testALongDescriptionIsPrintedInFull(): void
+    {
+        $longest = str_repeat('a', 63) . '.' . str_repeat('b', 63) . '.com.ng';
+        $this->store->invoice = self::invoice(lines: [
+            new InvoiceLine('Domain registration: rehearsal-shop.com (1 year)', 100_000_000, 7_500_000, 107_500_000),
+            new InvoiceLine('Web hosting: Starter for ' . $longest . ' (1 year)', 1_000, 75, 1_075),
+        ]);
+
+        $text = PdfInspector::text($this->pdfs()->customerInvoice(self::ACCOUNT, self::ORDER)->bytes);
+
+        self::assertStringContainsString('Domain registration: rehearsal-shop.com (1 year)', (string) preg_replace('/\s+/', ' ', $text));
+        self::assertStringContainsString('Webhosting:Starterfor' . $longest . '(1year)', (string) preg_replace('/\s+/', '', $text));
+        self::assertStringNotContainsString('...', $text);
+    }
+
     public function testManyLinesRunOntoMorePagesWithTheTotalsOnce(): void
     {
         $lines = [];
