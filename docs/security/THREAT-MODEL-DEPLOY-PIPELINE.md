@@ -143,6 +143,7 @@ The cost is that the existing Cloudflare API token needs three more account-leve
 | 2026-10-31 | P-14 and D-13: the compose file ships inside the php image and is checked and kept per version by the agent; cloud-init carries only the agent, so container changes no longer replace the staging server. The change itself needs one last infra apply. |
 | 2026-12-11 | P-15: the agent prints the fixed refusal code of `staff-bootstrap` and `staff-reset-sign-in` (CEO request after a founder bootstrap was refused with no reason shown). Takes effect after Infra Staging plan + apply replaces the host's agent. |
 | 28 Dec 2026 | §11 added: review of secrets, rotation and access (DEVOPS-03). Register and test built; SA-1 to SA-5 proposed. PR-R8 needs no new code. |
+| 30 Dec 2026 | §10 PR-12: a backup right before every production release; the release stops if it fails (CEO request). |
 
 ## 10. Production (added 19 Dec 2026; re-reviewed against live production 20 Dec 2026, §10.1)
 
@@ -162,6 +163,7 @@ What differs from staging:
 | PR-9 | **Public customer host.** No Access in front of `cloud.<zone>`; the app's own controls (Turnstile, rate limits, Origin guard, webhook signatures) and Cloudflare's edge face the internet. The staff console keeps Access plus the staff sign-in. The pentest scope covers the public host. **Accepted by the CEO on 20 Dec 2026** (D5). |
 | PR-10 | **Backups.** Hourly `mysqldump` plus `/etc/paxoficloud`, encrypted on the host with `age` to a public key whose private half stays offline (password manager), uploaded with curl SigV4 to a backup-only bucket; the bucket credentials reach curl on stdin, never argv; settings arrive through the agent's format-checked `backup-config` verb. A stolen backup, bucket token or host cannot read older backups. Restores are proven by the restore drill workflow (throwaway database, `audit:verify`, `ledger:verify`); the private key is a GitHub secret only for the duration of a drill. Residual: the bucket token can delete objects; R2 lifecycle keeps 7 days hourly and 35 days daily, and Hetzner backups are a second copy. |
 | PR-11 | **Uptime.** A secretless scheduled check of the public health endpoint and certificate; a failure notifies by GitHub's failed-run email. An optional backup heartbeat alerts on a missed backup. |
+| PR-12 | **A backup before every release (30 Dec 2026, asked for by the CEO).** The `deploy` action runs `backup-now` right before `release`, so a wrong migration loses minutes of data instead of up to an hour. It fails closed: a failed backup, or a server that does not say which release it runs, stops the deploy before anything changes. Only a server without a release passes without one. There is no way around it: when the backup bucket is down, an urgent fix waits until the bucket works. A `rollback` changes no table and takes none; a `restore` has just loaded one. Residual: what customers do between this backup and a restore is lost and must be checked against the registrars and gateways (§13). |
 
 The CEO created the separate production credentials and accepted PR-8 and
 PR-9 on 20 Dec 2026. Production was built and first released the same day,
