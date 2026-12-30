@@ -70,6 +70,7 @@ jobs:
         run: |
           tofu init -backend=false -lockfile=readonly
           tofu validate
+          tofu test
 
       - name: Renewing the deploy token never locks the deploys out
         run: infra/tests/renew-deploy-token-test.sh staging
@@ -140,8 +141,8 @@ jobs:
             echo "Server type override: $STAGING_SERVER_TYPE"
           fi
           if [ -n "${STAGING_LOCATION:-}" ]; then
-            if ! [[ "$STAGING_LOCATION" =~ ^[a-z]{3}[0-9]$ ]]; then
-              echo "::error::STAGING_LOCATION must be a Hetzner location such as nbg1, fsn1 or hel1"
+            if ! [[ "$STAGING_LOCATION" =~ ^(nbg1|fsn1|hel1)$ ]]; then
+              echo "::error::STAGING_LOCATION must be nbg1, fsn1 or hel1; check the spelling"
               exit 1
             fi
             echo "TF_VAR_location=$STAGING_LOCATION" >> "$GITHUB_ENV"
