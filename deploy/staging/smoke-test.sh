@@ -161,7 +161,7 @@ curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_h
   | has '"code":"invitation_invalid"' || fail "staff sign-in setup not wired"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin-api/v1/auth/session")" = 404 || fail "admin API reachable on the customer host"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin.html")" = 404 || fail "admin console served on the customer host"
-curl -s "$base/" | has '<title>PaxofiCloud</title>' || fail "customer host does not serve the portal"
+curl -s "$base/" | has '<title>Domain names and web hosting in Nigeria | PaxofiCloud</title>' || fail "customer host does not serve the portal"
 "${compose[@]}" exec -T php php -r 'exit(ini_get("expose_php") || ini_get("opcache.validate_timestamps") ? 1 : 0);' || fail "production php.ini not applied"
 "${compose[@]}" exec -T php php -r 'exit(extension_loaded("bcmath") && extension_loaded("sodium") && extension_loaded("xmlreader") ? 0 : 1);' || fail "required PHP extensions missing"
 
