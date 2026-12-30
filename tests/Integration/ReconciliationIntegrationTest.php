@@ -84,10 +84,12 @@ final class ReconciliationIntegrationTest extends HostingIntegrationTestCase
         $own = self::rows('SELECT reference, gateway_transaction_id, paid_minor FROM payment_attempts')[0];
         $attempt = function (string $last, string $state, ?string $transaction, bool $page = true) use ($invoiceId): string {
             $at = $this->clock->now()->format('Y-m-d H:i:s');
-            self::pdo()->prepare(
+            $values = [str_pad(strtolower($last), 32, '0'), self::REF . $last, self::ALICE, $invoiceId, self::ALICE_ID, $state, 'key-000000000000' . $last, $page ? 'https://checkout.paystack.com/x' : null, $at, $at, $transaction, $transaction === null ? null : 500_000, $transaction === null ? null : 'NGN'];
+            $insert = self::pdo()->prepare(
                 "INSERT INTO payment_attempts (id, reference, account_id, invoice_id, initiated_by, gateway, state, amount_minor, currency, idempotency_key, request_hash, checkout_url, created_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency)
                  VALUES (?, ?, ?, ?, ?, 'paystack', ?, 500000, 'NGN', ?, REPEAT('a', 64), ?, ?, ?, ?, ?, ?)",
-            )->execute([str_pad(strtolower($last), 32, '0'), self::REF . $last, self::ALICE, $invoiceId, self::ALICE_ID, $state, 'key-000000000000' . $last, $page ? 'https://checkout.paystack.com/x' : null, $at, $at, $transaction, $transaction === null ? null : 500_000, $transaction === null ? null : 'NGN']);
+            );
+            $insert->execute($values);
 
             return self::REF . $last;
         };
