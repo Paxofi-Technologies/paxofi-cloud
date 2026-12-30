@@ -17,6 +17,11 @@
  * customer's agreement to the sharing, ICANN and data escrow, and the United
  * Kingdom for DomainNameAPI (provisioning PV-384). The CEO confirmed in chat the
  * same day that counsel approves it (recorded on its pull request).
+ *
+ * Version 2026-12-27: web hosting in the Terms (section 4) and the Refund Policy
+ * (hosting HO-58), getting ended hosting back (HO-85) and account credit
+ * (TF-10). The CEO confirmed in chat on 29 Dec 2026 that the lawyer approves it
+ * (recorded on its pull request).
  */
 export const LEGAL_TEXT_APPROVED = true;
 
@@ -25,7 +30,7 @@ export const LEGAL_TEXT_APPROVED = true;
  * server's TERMS_VERSION default (config/identity.php), which sign-up records
  * with the time of acceptance (PW-T5); legalInfo.test.ts checks this.
  */
-export const LEGAL_VERSION = '2026-12-26';
+export const LEGAL_VERSION = '2026-12-27';
 
 /** The five legal pages, by path. */
 export const LEGAL_PAGES = [
