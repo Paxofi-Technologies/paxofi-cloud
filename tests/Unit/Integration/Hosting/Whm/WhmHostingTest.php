@@ -9,6 +9,8 @@ use PaxofiCloud\Application\Hosting\NewHostingAccount;
 use PaxofiCloud\Domain\Hosting\HostingApp;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\ServerState;
+use PaxofiCloud\Application\Reconciliation\ListedHostingAccount;
+use PaxofiCloud\Integration\Hosting\Whm\WhmAccountLister;
 use PaxofiCloud\Integration\Hosting\Whm\WhmClient;
 use PaxofiCloud\Integration\Hosting\Whm\WhmHostingAccounts;
 use PaxofiCloud\Integration\Hosting\Whm\WhmServerReader;
@@ -26,6 +28,7 @@ final class WhmHostingTest extends TestCase
     private FakeProviderTransport $transport;
     private WhmHostingAccounts $accounts;
     private WhmServerReader $reader;
+    private WhmAccountLister $lister;
     /** @var list<array{string, int}> */
     private array $opened = [];
     private int $credentialReads = 0;
@@ -50,6 +53,7 @@ final class WhmHostingTest extends TestCase
         );
         $this->accounts = new WhmHostingAccounts($client);
         $this->reader = new WhmServerReader($client);
+        $this->lister = new WhmAccountLister($client);
     }
 
     public function testEveryCallGoesToThatServersWhmNameWithItsOwnToken(): void
@@ -92,6 +96,17 @@ final class WhmHostingTest extends TestCase
         self::assertNotNull($stopped);
         self::assertSame(['shop.example.ng', 'cloud_start', null], [$running->domain, $running->package, $running->suspendReason]);
         self::assertSame('paxofi:unpaid', $stopped->suspendReason);
+    }
+
+    /** THREAT-MODEL-RECONCILIATION.md RC-7. */
+    public function testTheWholeListForTheNightlyComparison(): void
+    {
+        $this->answer('listaccts', ['acct' => [['user' => 'ab12cd34', 'domain' => 'Shop.example.ng', 'suspended' => 1, 'email' => 'SECRET'], ['user' => 'other', 'domain' => 'other.com', 'suspended' => 0]]], ['api.version' => 1, 'want' => 'user,domain,suspended']);
+        $accounts = $this->lister->accounts($this->server());
+        self::assertEquals([new ListedHostingAccount('ab12cd34', 'shop.example.ng', true), new ListedHostingAccount('other', 'other.com', false)], $accounts);
+
+        $this->answer('listaccts', ['acct' => [['user' => 'ab12cd34', 'domain' => 'shop.example.ng']]]);
+        self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->lister->accounts($this->server())));
     }
 
     /** HO-75: only a clear, empty list means "no such account"; a refusal never does. */

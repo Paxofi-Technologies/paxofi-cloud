@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Cli;
 
+use PaxofiCloud\Application\Reconciliation\DomainReconciliation;
+use PaxofiCloud\Application\Reconciliation\HostingReconciliation;
 use PaxofiCloud\Application\Domains\Dns\Outside\OutsideDomainWorker;
 use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
@@ -83,6 +85,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): HostingDeletionRun)|null $hostingDeletions deleting ended accounts that staff approved, one at a time (THREAT-MODEL-HOSTING.md HO-86 to HO-91)
      * @param (\Closure(): CredentialReviewReminders)|null $credentialReviews warnings before a stored key's review date (THREAT-MODEL-DEPLOY-PIPELINE.md SA-1), once an hour
      * @param (\Closure(): OutsideDomainWorker)|null $outsideDomains domains registered elsewhere whose DNS is kept with us (THREAT-MODEL-PROVISIONING.md PV-404, PV-408), every loop
+     * @param (\Closure(): list<DomainReconciliation|HostingReconciliation>)|null $reconciliations the nightly comparisons with registrars and hosting servers (THREAT-MODEL-RECONCILIATION.md RC-5, RC-7), one a loop at most
      */
     public function __construct(
         private \Closure $intake,
@@ -111,6 +114,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $hostingDeletions = null,
         private ?\Closure $credentialReviews = null,
         private ?\Closure $outsideDomains = null,
+        private ?\Closure $reconciliations = null,
     ) {
     }
 
@@ -338,6 +342,18 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // By class only: a message could hold an owner's details (ED-3).
                     $this->console->error('Existing domains sync failed: ' . $e::class);
+                }
+            }
+            if ($this->reconciliations !== null && !$once) {
+                try {
+                    // Built once and kept: they remember when they last looked. Background work, like the readings above.
+                    $reconciliations ??= ($this->reconciliations)();
+                    foreach ($reconciliations as $reconciliation) {
+                        $reconciliation->runOnce();
+                    }
+                } catch (\Throwable $e) {
+                    // Not checked: it is tried again, and the page says when it last worked (RC-8). Names are never logged.
+                    $this->console->error('Reconciliation failed: ' . $e::class);
                 }
             }
             if ($this->serviceAlerts !== null && !$once) {

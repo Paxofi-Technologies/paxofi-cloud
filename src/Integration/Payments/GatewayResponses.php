@@ -111,6 +111,32 @@ final class GatewayResponses
         return is_string($id) && preg_match('/^[1-9][0-9]{0,19}$/D', $id) === 1 ? $id : null;
     }
 
+    /** The reference of a listed payment: ours, or any other company's text cut to a harmless length. */
+    public static function reference(mixed $value): string
+    {
+        return is_string($value) ? substr($value, 0, 100) : '';
+    }
+
+    /**
+     * The rows of a list answer.
+     *
+     * @param array<array-key, mixed> $document
+     * @return list<array<array-key, mixed>>
+     */
+    public static function list(array $document): array
+    {
+        $data = $document['data'] ?? null;
+        if (!is_array($data) || !array_is_list($data)) {
+            throw new GatewayUnavailable('malformed');
+        }
+        $rows = [];
+        foreach ($data as $item) {
+            $rows[] = is_array($item) ? $item : throw new GatewayUnavailable('malformed');
+        }
+
+        return $rows;
+    }
+
     public static function timestamp(mixed $value): ?\DateTimeImmutable
     {
         if (!is_string($value) || strlen($value) > 40 || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/D', $value) !== 1) {

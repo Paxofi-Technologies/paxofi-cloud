@@ -76,6 +76,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -330,6 +331,7 @@ final class HttpProvider implements Provider
             static fn (): AdminCustomerCreditController => Resolve::get($c, AdminCustomerCreditController::class),
             static fn (): AdminNotificationsController => Resolve::get($c, AdminNotificationsController::class),
             static fn (): AdminSupportController => Resolve::get($c, AdminSupportController::class),
+            static fn (): AdminReconciliationController => Resolve::get($c, AdminReconciliationController::class),
         );
     }
 

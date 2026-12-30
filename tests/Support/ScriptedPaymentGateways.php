@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayRefund;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
@@ -41,6 +42,10 @@ final class ScriptedPaymentGateways implements PaymentGateways
     public ?\Closure $refundStatusAnswer = null;
     /** @var \Closure(string): (list<GatewayRefund>|\Throwable|null)|null */
     public ?\Closure $refundsForAnswer = null;
+    /** @var list<list<ListedPayment>|\Throwable> the pages of the gateways' lists, in the order they are asked for; then empty ones */
+    public array $pages = [];
+    /** @var list<array{Gateway, int}> */
+    public array $pagesRead = [];
 
     public function for(Gateway $gateway): PaymentGateway
     {
@@ -99,6 +104,17 @@ final class ScriptedPaymentGateways implements PaymentGateways
                 $answer = $this->script->refundStatusAnswer !== null
                     ? ($this->script->refundStatusAnswer)($gatewayRefundId)
                     : throw new \LogicException('No refund status scripted.');
+                if ($answer instanceof \Throwable) {
+                    throw $answer;
+                }
+
+                return $answer;
+            }
+
+            public function successfulPayments(\DateTimeImmutable $from, \DateTimeImmutable $to, int $page): array
+            {
+                $this->script->pagesRead[] = [$this->gateway, $page];
+                $answer = array_shift($this->script->pages) ?? [];
                 if ($answer instanceof \Throwable) {
                     throw $answer;
                 }

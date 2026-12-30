@@ -130,7 +130,8 @@ Domain expiry reminders (PV-219 to PV-226) need no setting: the provider
 worker emails the account owner 60, 30, 7 and 1 days before a domain expires
 and at expiry, once per stage, so outgoing email must work before launch.
 Reminders trust our own expiry record (R-43): a domain renewed directly at the
-registrar can still get one until nightly reconciliation exists.
+registrar can still get one until somebody looks at the difference on the
+Reconciliation page.
 
 `DOMAIN_DEFAULT_NAMESERVERS` (provider worker, set in the compose file) gives new
 domains our own name servers, so finish §3a before the first real order. A

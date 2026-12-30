@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
@@ -172,5 +173,28 @@ final class FlutterwaveClientTest extends TestCase
         }
         $this->transport->expectRaw('GET', '/transactions/verify_by_reference', 400, '{"status":"error","message":"No transaction was found"}');
         self::assertSame(PaymentOutcome::NotFound, $this->client()->verify(self::reference())->outcome);
+    }
+
+    /** THREAT-MODEL-RECONCILIATION.md RC-2, RC-T3. */
+    public function testTheListOfSuccessfulPayments(): void
+    {
+        $row = ['id' => 288200108, 'tx_ref' => self::REF, 'status' => 'successful', 'amount' => 25.5, 'currency' => 'USD', 'customer' => ['email' => 'SECRET@example.test']];
+        $this->transport->expect('GET', '/transactions', 200, ['status' => 'success', 'data' => [$row, ['id' => 9, 'currency' => 'KES', 'tx_ref' => 'shop'] + $row]], ['from' => '2027-01-10', 'to' => '2027-01-15', 'status' => 'successful', 'page' => 1]);
+        $from = new \DateTimeImmutable('2027-01-11T01:00:00Z');
+        $to = new \DateTimeImmutable('2027-01-14T01:00:00Z');
+
+        $payments = $this->client()->successfulPayments($from, $to, 1);
+        self::assertEquals([new ListedPayment('288200108', self::REF, new Money(2_550, Currency::USD)), new ListedPayment('9', 'shop', null)], $payments);
+        self::assertStringNotContainsString('SECRET', serialize($payments));
+
+        foreach ([['status' => 'error', 'data' => []], ['status' => 'success', 'data' => null], ['status' => 'success', 'data' => [['status' => 'failed'] + $row]], ['status' => 'success', 'data' => [['amount' => 'x'] + $row]]] as $answer) {
+            $this->transport->expect('GET', '/transactions', 200, $answer);
+            try {
+                $this->client()->successfulPayments($from, $to, 1);
+                self::fail('A malformed list was accepted.');
+            } catch (GatewayUnavailable $e) {
+                self::assertSame('malformed', $e->reason);
+            }
+        }
     }
 }

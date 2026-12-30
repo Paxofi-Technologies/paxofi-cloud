@@ -14,6 +14,7 @@ use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Integration\Payments\Flutterwave\FlutterwaveClient;
+use PaxofiCloud\Integration\Payments\GatewayResponses;
 use PaxofiCloud\Integration\Payments\Paystack\PaystackClient;
 use PaxofiCloud\Integration\Provider\Http\ProviderHttpClient;
 use PaxofiCloud\Integration\Provider\Http\ProviderTransport;
@@ -57,7 +58,7 @@ final readonly class ConfiguredPaymentGateways implements PaymentGateways
             Gateway::Flutterwave => FlutterwaveClient::endpoint(),
         };
 
-        $http = new ProviderHttpClient([$endpoint], connectTimeoutMs: 3_000, totalTimeoutMs: 15_000, maxResponseBytes: 65_536);
+        $http = new ProviderHttpClient([$endpoint], connectTimeoutMs: 3_000, totalTimeoutMs: 15_000, maxResponseBytes: GatewayResponses::MAX_BODY_BYTES);
         $service = match ($gateway) {
             Gateway::Paystack => MonitoredService::Paystack,
             Gateway::Flutterwave => MonitoredService::Flutterwave,

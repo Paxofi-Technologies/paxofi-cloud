@@ -19,7 +19,7 @@ Sprint 3 turns a placed order into a paid one. This model covers:
 - **Invoice and order transitions** on payment, expiry after 72 hours and customer cancellation (CRT-006, ORD-006).
 - **Refunds and credit notes** with four-eyes approval above ₦500,000 / US$500 (PAY-009, INV-004, BR-17).
 
-Out of scope: saved cards and renewal auto-charge (PAY-010, Sprint 8), provisioning after payment (Sprint 4), nightly full reconciliation against gateway transaction lists (REC-002, Sprint 9), invoice PDF layout (INV-005: see §12), additional gateways (Phase 2).
+Out of scope: saved cards and renewal auto-charge (PAY-010, Sprint 8), provisioning after payment (Sprint 4), the nightly comparison with the gateways' payment lists (REC-002; THREAT-MODEL-RECONCILIATION.md), invoice PDF layout (INV-005: see §12), additional gateways (Phase 2).
 
 ## 2. What we know about the gateways
 

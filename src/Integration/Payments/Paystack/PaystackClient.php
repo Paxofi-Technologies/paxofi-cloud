@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
@@ -208,6 +209,41 @@ final readonly class PaystackClient implements PaymentGateway
         }
 
         return $refunds;
+    }
+
+    public function successfulPayments(\DateTimeImmutable $from, \DateTimeImmutable $to, int $page): array
+    {
+        $utc = new \DateTimeZone('UTC');
+        $response = $this->send(ProviderRequest::get('/transaction', [
+            'status' => 'success',
+            'from' => $from->setTimezone($utc)->format('Y-m-d\TH:i:s.v\Z'),
+            'to' => $to->setTimezone($utc)->format('Y-m-d\TH:i:s.v\Z'),
+            'perPage' => 25,
+            'page' => $page,
+        ]));
+        GatewayResponses::failIfUnusable($response->status);
+        if ($response->status >= 300) {
+            throw new GatewayUnavailable('rejected');
+        }
+        $document = GatewayResponses::document($response->body);
+        if (($document['status'] ?? null) !== true) {
+            throw new GatewayUnavailable('malformed');
+        }
+        $payments = [];
+        foreach (GatewayResponses::list($document) as $item) {
+            if (($item['domain'] ?? null) !== $this->mode->value) {
+                throw new GatewayUnavailable('key_mode_mismatch');
+            }
+            $id = GatewayResponses::transactionId($item['id'] ?? null);
+            $minor = self::minor($item['amount'] ?? null);
+            if ($id === null || $minor === null || ($item['status'] ?? null) !== 'success') {
+                throw new GatewayUnavailable('malformed');
+            }
+            $currency = is_string($item['currency'] ?? null) ? Currency::tryFrom($item['currency']) : null;
+            $payments[] = new ListedPayment($id, GatewayResponses::reference($item['reference'] ?? null), $currency === null ? null : new Money($minor, $currency));
+        }
+
+        return $payments;
     }
 
     /**

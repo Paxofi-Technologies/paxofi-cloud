@@ -304,7 +304,7 @@
 .pc-table tbody tr:hover { background: var(--pc-semantic-surface-subtle); }
 .pc-button:not(:disabled):active { transform: translateY(1px); }
 .pc-button { transition: background-color var(--pc-motion-fast), border-color var(--pc-motion-fast), box-shadow var(--pc-motion-fast), transform 80ms ease; }
-.pc-modal__actions { display: flex; justify-content: flex-end; gap: var(--pc-space-3); margin-top: var(--pc-space-4); }
+.pc-modal__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--pc-space-3); margin-top: var(--pc-space-4); }
 @media (max-width: 560px) { .pc-modal__actions > * { flex: 1; } }
 .pc-ext__name { font-weight: var(--pc-font-weight-semibold); }
 .pc-ext__cost { color: var(--pc-semantic-text-secondary); font-style: italic; }

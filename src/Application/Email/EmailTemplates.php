@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Application\Email;
 
+use PaxofiCloud\Domain\Reconciliation\Area;
 use PaxofiCloud\Domain\Support\Department;
 use PaxofiCloud\Domain\Support\Priority;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
@@ -73,6 +74,8 @@ final readonly class EmailTemplates
     /** THREAT-MODEL-SUPPORT.md SU-6: a ticket was received, answered or closed; and to staff. */
     public const string SUPPORT_TICKET = 'support-ticket';
     public const string SUPPORT_STAFF = 'support-staff';
+    /** THREAT-MODEL-RECONCILIATION.md RC-11. */
+    public const string RECONCILIATION_SERIOUS = 'reconciliation-serious';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
@@ -262,7 +265,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -319,6 +322,7 @@ final readonly class EmailTemplates
             self::HOSTING_READY => $this->hostingReady($to, $name, $parameters, $idempotencyKey),
             self::SUPPORT_TICKET => $this->supportTicket($to, $name, $parameters, $idempotencyKey),
             self::SUPPORT_STAFF => $this->supportStaff($to, $name, $parameters, $idempotencyKey),
+            self::RECONCILIATION_SERIOUS => $this->reconciliationSerious($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
@@ -1741,6 +1745,38 @@ final readonly class EmailTemplates
             "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$link}\n\n{$footer}\n\n{$this->productName}",
             $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), 'Open support tickets', $link, $footer, $rows),
             self::SUPPORT_STAFF,
+            $key,
+        );
+    }
+
+    /** @param array<string, string> $parameters */
+    private function reconciliationSerious(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $number = $parameters['number'] ?? '';
+        if (preg_match('/^[1-9][0-9]{0,5}$/D', $number) !== 1) {
+            throw new \InvalidArgumentException('Malformed number of differences.');
+        }
+        $what = match (Area::tryFrom($parameters['area'] ?? '')) {
+            Area::Payments => 'payments',
+            Area::Domains => 'domains',
+            Area::Hosting => 'hosting',
+            null => throw new \InvalidArgumentException('Unknown area.'),
+        };
+        $subject = "Our {$what} records need a look";
+        $lead = ($number === '1' ? 'The nightly comparison found 1 new serious difference' : "The nightly comparison found {$number} new serious differences")
+            . " between our {$what} records and the company we use for them. Nothing was changed. Please look at it today.";
+        $footer = 'You get this email because you look after these records or manage staff.';
+        $link = $this->adminUrl . '/reconciliation';
+
+        return new EmailMessage(
+            $to,
+            $subject,
+            "Hi {$name},\n\n{$lead}\n\n{$link}\n\n{$footer}\n\n{$this->productName}",
+            $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), 'Open Reconciliation', $link, $footer),
+            self::RECONCILIATION_SERIOUS,
             $key,
         );
     }

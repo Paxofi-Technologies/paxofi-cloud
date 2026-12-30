@@ -422,3 +422,4 @@
 .pc-editor__box--short { min-height: 7rem; }
 .pc-editor__box--long { min-height: 12rem; }
 .pc-link-button.pc-ticket-title { padding-inline: 0; text-align: left; overflow-wrap: anywhere; }
+.pc-break { overflow-wrap: anywhere; }

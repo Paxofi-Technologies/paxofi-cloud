@@ -368,6 +368,11 @@ final class AuditEventType
     public const string HOSTING_OPENED = 'hosting.opened';
     public const string HOSTING_OPEN_REFUSED = 'hosting.open_refused';
 
+    /** THREAT-MODEL-RECONCILIATION.md RC-12: one comparison, staff asking for one, and a change to a difference. */
+    public const string RECONCILIATION_COMPARED = 'reconciliation.compared';
+    public const string RECONCILIATION_REQUESTED = 'reconciliation.requested';
+    public const string RECONCILIATION_CHANGED = 'reconciliation.changed';
+
     private function __construct()
     {
     }

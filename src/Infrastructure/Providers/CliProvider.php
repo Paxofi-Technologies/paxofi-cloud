@@ -267,6 +267,17 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Reconciliation\DomainReconciliation;
+use PaxofiCloud\Application\Reconciliation\HostingReconciliation;
+use PaxofiCloud\Application\Reconciliation\NightlyRun;
+use PaxofiCloud\Application\Reconciliation\PaymentReconciliation;
+use PaxofiCloud\Application\Reconciliation\ReconciliationAlerts;
+use PaxofiCloud\Infrastructure\Reconciliation\MysqlOurDomains;
+use PaxofiCloud\Infrastructure\Reconciliation\MysqlOurHosting;
+use PaxofiCloud\Infrastructure\Reconciliation\MysqlOurPayments;
+use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
+use PaxofiCloud\Infrastructure\Reconciliation\SimulatedAccountLister;
+use PaxofiCloud\Integration\Hosting\Whm\WhmAccountLister;
 use PaxofiCloud\Application\Support\SupportEmails;
 use PaxofiCloud\Application\Support\SupportWatch;
 use PaxofiCloud\Infrastructure\Support\MysqlStaffSupportStore;
@@ -1163,7 +1174,7 @@ final readonly class CliProvider implements Provider
                 ProviderConnection::environmentFor($appEnv),
                 new SystemClock(),
                 self::provisioningAlerts($c)->credentialReviewDue(...),
-            ), outsideDomains: static fn (): OutsideDomainWorker => self::outsideDomainWorker($c, $appEnv)));
+            ), outsideDomains: static fn (): OutsideDomainWorker => self::outsideDomainWorker($c, $appEnv), reconciliations: static fn (): array => self::reconciliations($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1201,7 +1212,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c), static fn (): WebhookSecretCopies => self::webhookSecrets($c)));
+            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c), static fn (): WebhookSecretCopies => self::webhookSecrets($c), static fn (): PaymentReconciliation => self::paymentReconciliation($c)));
             $registry->register(new StaffBootstrapCommand(
                 static fn (): StaffInvitations => Resolve::get($c, StaffInvitations::class),
                 $console,
@@ -1254,6 +1265,66 @@ final readonly class CliProvider implements Provider
         return new WhoisAvailability($whois, new WhoisServerDirectory($whois, $redis, $limiter), $limiter, CommerceProvider::privateExtensions($redis));
     }
 
+    /** THREAT-MODEL-RECONCILIATION.md: when a company is compared, and what is written and emailed about it. */
+    private static function nightlyRun(Container $c): NightlyRun
+    {
+        $logger = Resolve::get($c, Logger::class);
+
+        return new NightlyRun(self::reconciliationStore($c), new ReconciliationAlerts(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), $logger), Resolve::get($c, AuditTrail::class), new SystemClock(), $logger);
+    }
+
+    private static function reconciliationStore(Container $c): MysqlReconciliationStore
+    {
+        return new MysqlReconciliationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class));
+    }
+
+    /** RC-2: in the payments worker, the only process that can open the gateway keys (PY-3). */
+    private static function paymentReconciliation(Container $c): PaymentReconciliation
+    {
+        $env = Resolve::get($c, Configuration::class)->get('app.env');
+
+        return new PaymentReconciliation(
+            new MysqlOurPayments(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class), ProviderConnection::environmentFor(is_string($env) ? $env : '')),
+            self::paymentGateways($c),
+            self::reconciliationStore($c),
+            self::nightlyRun($c),
+            new SystemClock(),
+        );
+    }
+
+    /** @return list<DomainReconciliation|HostingReconciliation> RC-5, RC-7 */
+    private static function reconciliations(Container $c, string $appEnv): array
+    {
+        $repository = Resolve::get($c, Repository::class);
+        $night = self::nightlyRun($c);
+
+        return [
+            new DomainReconciliation(new MysqlOurDomains($repository), $night, new SystemClock()),
+            new HostingReconciliation(
+                new MysqlHostingServerStore(Resolve::get($c, Connection::class), $repository, Resolve::get($c, TransactionManager::class)),
+                $appEnv === 'production' ? new WhmAccountLister(self::whm($c)) : new SimulatedAccountLister($repository, $appEnv),
+                new MysqlOurHosting($repository),
+                $night,
+                new SystemClock(),
+            ),
+        ];
+    }
+
+    private static function paymentGateways(Container $c): ConfiguredPaymentGateways
+    {
+        $ring = KeyRing::fromNamedProcessEnvironment('PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY', '(payments worker only)')
+            ?? throw new \InvalidArgumentException('PAYMENTS_CREDENTIAL_KEYS and PAYMENTS_CREDENTIAL_ACTIVE_KEY must be set.');
+        $env = Resolve::get($c, Configuration::class)->get('app.env');
+        $env = is_string($env) ? $env : '';
+
+        return new ConfiguredPaymentGateways(
+            new MysqlProviderCredentialStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), new SecretCipher($ring), CredentialTable::PaymentGateways),
+            ProviderConnection::environmentFor($env),
+            GatewayMode::forEnvironment($env),
+            calls: new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
+        );
+    }
+
     /** The webhook secrets' own copies (WK-3): needs both rings, so only the payments worker builds it. */
     private static function webhookSecrets(Container $c): WebhookSecretCopies
     {
@@ -1285,11 +1356,7 @@ final readonly class CliProvider implements Provider
      */
     private static function paymentSteps(Container $c): array
     {
-        $ring = KeyRing::fromNamedProcessEnvironment('PAYMENTS_CREDENTIAL_KEYS', 'PAYMENTS_CREDENTIAL_ACTIVE_KEY', '(payments worker only)')
-            ?? throw new \InvalidArgumentException('PAYMENTS_CREDENTIAL_KEYS and PAYMENTS_CREDENTIAL_ACTIVE_KEY must be set.');
         $configuration = Resolve::get($c, Configuration::class);
-        $env = $configuration->get('app.env');
-        $env = is_string($env) ? $env : '';
         $appUrl = $configuration->get('app.url');
         $connection = Resolve::get($c, Connection::class);
         $repository = Resolve::get($c, Repository::class);
@@ -1297,12 +1364,7 @@ final readonly class CliProvider implements Provider
         $ledger = new MysqlLedger($connection, $repository, $transactions);
         $store = new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger);
         $refunds = new MysqlRefundStore($connection, $repository, $transactions, $ledger);
-        $gateways = new ConfiguredPaymentGateways(
-            new MysqlProviderCredentialStore($connection, $repository, new SecretCipher($ring), CredentialTable::PaymentGateways),
-            ProviderConnection::environmentFor($env),
-            GatewayMode::forEnvironment($env),
-            calls: new RedisServiceCallLog(static fn (): RedisClient => Resolve::get($c, RedisClient::class)),
-        );
+        $gateways = self::paymentGateways($c);
         $audit = Resolve::get($c, AuditTrail::class);
         $logger = Resolve::get($c, Logger::class);
 

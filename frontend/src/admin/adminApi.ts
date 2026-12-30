@@ -3270,3 +3270,70 @@ export const saveSupportReply = (reply: { id: string | null; title: string; body
   postJson(`${ADMIN_API}/support-replies`, reply, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const removeSupportReply = (id: string, csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/support-replies/remove`, { id }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Nightly reconciliation (THREAT-MODEL-RECONCILIATION.md), for staff with `reports.view`. */
+export type ReconciliationSource = { source: string; label: string; waiting: boolean; completedAt: string | null; late: boolean; code: string | null; compared: number; cutOff: boolean };
+export type DifferenceState = 'open' | 'seen' | 'solved';
+export type ReconciliationDifference = {
+  id: string;
+  label: string;
+  kind: string;
+  subject: string;
+  ours: string;
+  theirs: string;
+  critical: boolean;
+  state: DifferenceState;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  stateChangedAt: string;
+  changedBy: string | null;
+  mayChange: boolean;
+  notes: { name: string; body: string; createdAt: string }[];
+};
+export type Reconciliation = { sources: ReconciliationSource[]; counts: { open: number; critical: number }; differences: ReconciliationDifference[]; more: boolean; mayCheck: boolean };
+
+export async function fetchReconciliation(filters: { state: string; area: string; page: number }, fetchImpl: typeof fetch = fetch): Promise<Reconciliation | null> {
+  const query = new URLSearchParams({ state: filters.state, area: filters.area, page: String(filters.page) });
+  const body = obj((await getJson(`${ADMIN_API}/reconciliation?${query.toString()}`, fetchImpl))?.data);
+  const counts = obj(body?.counts);
+  if (body === null || counts === null || !Array.isArray(body.sources) || !Array.isArray(body.differences)) return null;
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  const maybe = (value: unknown) => (typeof value === 'string' ? value : null);
+  const rows = (value: unknown) => (Array.isArray(value) ? value : []).map(obj).filter((row): row is Record<string, unknown> => row !== null);
+  return {
+    sources: rows(body.sources).map((s) => ({
+      source: text(s.source),
+      label: text(s.label),
+      waiting: s.waiting === true,
+      completedAt: maybe(s.completed_at),
+      late: s.late !== false,
+      code: maybe(s.code),
+      compared: Number(s.compared) || 0,
+      cutOff: s.cut_off === true,
+    })),
+    counts: { open: Number(counts.open) || 0, critical: Number(counts.critical) || 0 },
+    differences: rows(body.differences).map((d) => ({
+      id: text(d.id),
+      label: text(d.label),
+      kind: text(d.kind),
+      subject: text(d.subject),
+      ours: text(d.ours),
+      theirs: text(d.theirs),
+      critical: d.critical === true,
+      state: d.state === 'seen' || d.state === 'solved' ? d.state : 'open',
+      firstSeenAt: text(d.first_seen_at),
+      lastSeenAt: text(d.last_seen_at),
+      stateChangedAt: text(d.state_changed_at),
+      changedBy: maybe(d.changed_by),
+      mayChange: d.may_change === true,
+      notes: rows(d.notes).map((n) => ({ name: text(n.name), body: text(n.body), createdAt: text(n.created_at) })),
+    })),
+    more: body.more === true,
+    mayCheck: body.may_check === true,
+  };
+}
+
+export const changeDifference = (change: { id: string; from: DifferenceState; state: DifferenceState; note: string }, csrfToken: string, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/reconciliation/change`, change, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const requestReconciliation = (csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/reconciliation/check`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });

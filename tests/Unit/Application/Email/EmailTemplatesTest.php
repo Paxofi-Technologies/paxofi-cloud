@@ -1442,4 +1442,25 @@ final class EmailTemplatesTest extends TestCase
         }
         self::assertSame(4, $refused);
     }
+
+    /** THREAT-MODEL-RECONCILIATION.md RC-11: how many and where, never what. */
+    public function testTheReconciliationAlertSaysOnlyHowMany(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', adminUrl: 'https://admin.example.test');
+        $to = new EmailAddress('bola@example.test');
+        $message = $templates->render($to, EmailTemplates::RECONCILIATION_SERIOUS, ['name' => 'Bola', 'area' => 'payments', 'number' => '3', 'subject' => 'SECRET'], 'k');
+
+        self::assertSame('Our payments records need a look', $message->subject);
+        self::assertStringContainsString('found 3 new serious differences', $message->textBody);
+        self::assertStringContainsString('https://admin.example.test/reconciliation', $message->textBody);
+        self::assertStringNotContainsString('SECRET', $message->textBody . $message->htmlBody);
+        self::assertStringContainsString('found 1 new serious difference between our hosting', $templates->render($to, EmailTemplates::RECONCILIATION_SERIOUS, ['name' => 'Bola', 'area' => 'hosting', 'number' => '1'], 'k')->textBody);
+        foreach ([['area' => 'x', 'number' => '1'], ['area' => 'domains', 'number' => '0'], ['area' => 'domains', 'number' => '<b>']] as $wrong) {
+            try {
+                $templates->render($to, EmailTemplates::RECONCILIATION_SERIOUS, $wrong, 'k');
+                self::fail('Rendered with wrong values.');
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
 }

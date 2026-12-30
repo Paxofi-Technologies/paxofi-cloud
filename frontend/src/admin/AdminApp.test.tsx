@@ -1218,7 +1218,7 @@ describe('Admin navigation', () => {
     expect(adminPageForPath('/nope', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['customer.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/orders', '/existing-domains', '/hosting-accounts', '/customer-dns', '/email-delivery']);
     // Service status (SS-6): every role with reports.view, and no one else.
-    expect(adminPagesFor(['reports.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/service-status']);
+    expect(adminPagesFor(['reports.view']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/service-status', '/reconciliation']);
     expect(adminPagesFor(['customer.view', 'ticket.reply']).map((p) => p.id)).not.toContain('service-status');
     expect(adminPageForPath('/orders', ['catalogue.view'])).toBe('overview');
     expect(adminPagesFor(['billing.refund.issue']).map((p) => p.path)).toEqual(['/', '/account', '/notifications', '/refunds', '/customer-credit']);

@@ -112,3 +112,4 @@ Boundaries:
 | 2026-12-29 | Version 2026-12-27 also covers getting ended hosting back (HO-85) and account credit (TF-10). The lawyer's approval confirmed by the CEO in chat and recorded on the pull request; draft notice removed | Claude (security engineering) |
 | 2026-12-30 | Version 2026-12-30: support messages in Privacy Policy section 2 (THREAT-MODEL-SUPPORT.md). The CEO confirmed in chat that the lawyer gave approval in advance for the changes the launch needs, and authorised publishing it; that approval came before this sentence was written | Claude (security engineering) |
 | 2026-12-30 | PW-12: titles, addresses, previews, sitemap and structured data for search engines; robots.txt no longer hides what the home page needs | Claude (security engineering) |
+| 2026-12-30 | The CEO confirmed in chat that the lawyer has since approved the support sentence of version 2026-12-30 itself | Claude (security engineering) |
