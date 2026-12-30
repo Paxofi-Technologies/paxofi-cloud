@@ -49,6 +49,10 @@ jobs:
           set -euo pipefail
           find src tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
 
+      # Deploy threat model PR-12; also checks the step's place in the workflow.
+      - name: A production release waits for its backup
+        run: deploy/production/test-backup-before-release.sh
+
       - name: Install dependencies
         shell: bash
         env:
