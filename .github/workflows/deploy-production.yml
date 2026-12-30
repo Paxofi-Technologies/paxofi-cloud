@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = build and release the head of main (it must have passed a staging deploy); rollback = go back once to the release before this one, when the database allows it (THREAT-MODEL-DEPLOY-PIPELINE.md §12); status = print the host, switch and mail status; restore = load the backup named below into a NEW, empty server and release the head of main on it (§13); restore-finish = after the written check, start the mail and payments workers that wait after a restore (§13); staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); dns-writes-on / dns-writes-off = allow or stop real changes on our name servers (§3a); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
+        description: "deploy = build, back up the database, then release the head of main (it must have passed a staging deploy); rollback = go back once to the release before this one, when the database allows it (THREAT-MODEL-DEPLOY-PIPELINE.md §12); status = print the host, switch and mail status; restore = load the backup named below into a NEW, empty server and release the head of main on it (§13); restore-finish = after the written check, start the mail and payments workers that wait after a restore (§13); staff-bootstrap = invite the first staff Security Admin (PRODUCTION_FIRST_ADMIN_EMAIL secret, PRODUCTION_FIRST_ADMIN_NAME variable); staff-reset-sign-in = reset an active staff member's sign-in (PRODUCTION_SIGN_IN_RESET_EMAIL secret); registrar-writes-on / registrar-writes-off = turn real domain registrations, renewals and name server changes on or off (PRODUCTION-GO-LIVE §3); dns-writes-on / dns-writes-off = allow or stop real changes on our name servers (§3a); hosting-writes-on / hosting-writes-off = allow or stop creating, changing and suspending accounts on real hosting servers (§3b); hosting-deletions-on / hosting-deletions-off = allow or stop deleting ended accounts that staff approved (§3b); backup-now = take an encrypted off-site backup now (§5); new-provider-keys / new-payment-keys = replace the encryption key of the stored provider or payment gateway keys (docs/engineering/SECRETS-AND-ACCESS.md)"
         type: choice
         options: [deploy, rollback, restore, restore-finish, status, staff-bootstrap, staff-reset-sign-in, registrar-writes-on, registrar-writes-off, dns-writes-on, dns-writes-off, hosting-writes-on, hosting-writes-off, hosting-deletions-on, hosting-deletions-off, backup-now, new-provider-keys, new-payment-keys]
         default: status
@@ -364,6 +364,11 @@ jobs:
               "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_BUCKET" "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" "$BACKUP_AGE_RECIPIENT"
             if [ -n "$BACKUP_HEARTBEAT_URL" ]; then printf 'BACKUP_HEARTBEAT_URL=%s\n' "$BACKUP_HEARTBEAT_URL"; fi
           } | ssh -F "$RUNNER_TEMP/ssh_config" production backup-config
+
+      # PR-12: nothing is released unless this backup succeeds.
+      - name: Back up before the release
+        if: inputs.action == 'deploy'
+        run: deploy/production/backup-before-release.sh "$RUNNER_TEMP/ssh_config"
 
       - name: Release (migrate, start, health check, automatic rollback)
         if: inputs.action == 'deploy' || inputs.action == 'restore'

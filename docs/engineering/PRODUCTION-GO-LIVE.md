@@ -273,6 +273,11 @@ restored successfully.
   3. Optional, recommended: a free dead-man's-switch check (for example
      healthchecks.io) with a 1-hour period and 30-minute grace; its ping URL
      goes into `BACKUP_HEARTBEAT_URL`, so a missed or failed backup emails you.
+- **Before every release:** the `deploy` action takes a backup right before the
+  new version starts, and stops if it fails. Every update of a running server
+  therefore has a restore point from just before it. The file is the newest
+  `hourly/` one, kept for 7 days; the run's log names it. Only the first release
+  on an empty server has none. An update never copies data from staging.
 - **First backup:** after the first release run the deploy workflow with
   `backup-now`. It prints the object names and size.
 - **Restore drill (before launch, then monthly):** add the private key as the
