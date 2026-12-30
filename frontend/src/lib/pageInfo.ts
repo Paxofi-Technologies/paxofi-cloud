@@ -13,6 +13,9 @@ export interface PageInfo {
 /** The same words as the description in index.html, which previews read without running scripts. */
 export const SITE_DESCRIPTION = 'Register .ng, .com.ng, .com and other domain names, pay in naira or dollars, and manage them all from one account.';
 
+/** The home page's title: the words people search for, then our name. */
+export const HOME_TITLE = 'Domain names and web hosting in Nigeria | PaxofiCloud';
+
 const PAGES: Readonly<Record<string, PageInfo>> = {
   '/search': { title: 'Find your domain', description: 'Search .ng, .com.ng, .com and more, and see the first-year price of every name before you order.' },
   '/prices': { title: 'Domain prices', description: 'Registration, renewal and transfer prices of every domain extension we sell, in naira and dollars.' },
@@ -34,7 +37,7 @@ export function pageInfo(path: string): PageInfo | null {
 
 /** Names the page in the browser tab (WCAG 2.4.2) and for search engines. Null leaves both as they are. */
 export function usePageInfo(info: PageInfo | null): void {
-  const title = info === null ? null : info.title === '' ? SITE : `${info.title} | ${SITE}`;
+  const title = info === null ? null : info.title === '' ? HOME_TITLE : `${info.title} | ${SITE}`;
   const description = info?.description;
   useEffect(() => {
     if (title === null) return;

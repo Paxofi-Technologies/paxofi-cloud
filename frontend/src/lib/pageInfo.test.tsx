@@ -1,15 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HTML from '../../index.html?raw';
 import { App } from '../App';
-import { pageInfo, SITE_DESCRIPTION } from './pageInfo';
+import { HOME_TITLE, pageInfo, SITE_DESCRIPTION } from './pageInfo';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const answering = (status: number, body: unknown) =>
   vi.fn((path: string) => Promise.resolve(path === '/api/v1/auth/session' ? json(status, body) : json(503, {}))) as unknown as typeof fetch;
 const signedIn = (permissions: string[]) => answering(200, { identity: { full_name: 'Ada Okafor', email: 'ada@example.ng' }, csrf_token: 'csrf-123', role: 'owner', permissions });
 const description = () => document.querySelector('meta[name="description"]')?.getAttribute('content');
+/** React sets the title just after it shows the page, so a heading can be found a moment before it. */
+const titled = (title: string) => waitFor(() => expect(document.title).toBe(title));
 
 describe('page titles and descriptions (WCAG 2.4.2)', () => {
   beforeEach(() => {
@@ -35,26 +37,26 @@ describe('page titles and descriptions (WCAG 2.4.2)', () => {
     expect(description()).toBe('The Privacy Policy of PaxofiCloud, a service of Paxofi Technologies.');
   });
 
-  it('gives the home page the name of the site', async () => {
+  it('gives the home page its own title', async () => {
     render(<App path="/" fetchImpl={answering(401, {})} navigate={vi.fn()} />);
     await screen.findByRole('heading', { level: 1, name: 'Claim your place on the internet' });
-    expect(document.title).toBe('PaxofiCloud');
+    await titled(HOME_TITLE);
     expect(description()).toBe(SITE_DESCRIPTION);
   });
 
   it('follows the page inside the portal', async () => {
     render(<App path="/" fetchImpl={signedIn(['orders.view', 'domains.view', 'billing.view'])} navigate={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Welcome back, Ada' });
-    expect(document.title).toBe('Dashboard | PaxofiCloud');
+    await titled('Dashboard | PaxofiCloud');
     await userEvent.click(screen.getByRole('button', { name: 'Security' }));
-    expect(document.title).toBe('Security | PaxofiCloud');
+    await titled('Security | PaxofiCloud');
     window.history.replaceState(null, '', '/');
   });
 
   it('names the page that is shown, not one the role may not open', async () => {
     render(<App path="/billing" fetchImpl={signedIn(['domains.view'])} navigate={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Welcome back, Ada' });
-    expect(document.title).toBe('Dashboard | PaxofiCloud');
+    await titled('Dashboard | PaxofiCloud');
   });
 
   it('keeps index.html, which link previews read without scripts, in the same words', () => {

@@ -135,6 +135,12 @@ grep -qi "^content-security-policy: default-src 'self'; script-src 'self' https:
 grep -qi '^x-frame-options: DENY' <<<"$web" || fail "web X-Frame-Options missing"
 grep -qi '^cache-control: no-cache' <<<"$web" || fail "index.html must not be cached"
 grep -q '<script>' <<<"$web" && fail "inline script in index.html breaks the CSP"
+echo "== pages for search engines (PW-12)"
+for path in search prices register legal/terms legal/privacy; do
+  curl -s "$base/$path" | has "rel=\"canonical\" href=\"https://cloud.paxofi.com/$path\"" || fail "/$path has no address of its own"
+done
+curl -s "$base/sitemap.xml" | has '<loc>https://cloud.paxofi.com/prices</loc>' || fail "sitemap.xml missing"
+curl -s "$base/admin" | has 'rel="canonical" href="https://cloud.paxofi.com/"' || fail "/admin does not serve the customer app"
 asset="$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' <<<"$web" | head -1)"
 test -n "$asset" || fail "no script asset referenced"
 curl -s -D - -o /dev/null "$base$asset" | tr -d '\r' | has -i '^cache-control: public, max-age=31536000, immutable' || fail "hashed assets not cached"
@@ -166,7 +172,7 @@ curl -s -X POST -H 'Content-Type: application/json' -H "Origin: https://$admin_h
   | has '"code":"invitation_invalid"' || fail "staff sign-in setup not wired"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin-api/v1/auth/session")" = 404 || fail "admin API reachable on the customer host"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/admin.html")" = 404 || fail "admin console served on the customer host"
-curl -s "$base/" | has '<title>PaxofiCloud</title>' || fail "customer host does not serve the portal"
+curl -s "$base/" | has '<title>Domain names and web hosting in Nigeria | PaxofiCloud</title>' || fail "customer host does not serve the portal"
 "${compose[@]}" exec -T php php -r 'exit(ini_get("expose_php") || ini_get("opcache.validate_timestamps") ? 1 : 0);' || fail "production php.ini not applied"
 "${compose[@]}" exec -T php php -r 'exit(extension_loaded("bcmath") && extension_loaded("sodium") && extension_loaded("xmlreader") ? 0 : 1);' || fail "required PHP extensions missing"
 
