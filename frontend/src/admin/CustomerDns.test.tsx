@@ -137,11 +137,11 @@ describe('CustomerDnsPage (PV-359 to PV-365)', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  it('says when a domain is on hold, not live, or uses other name servers', async () => {
-    const body = page({ records: [], changes: [] }, { abuse_hold: true, unavailable_reason: 'dns_not_live', uses_our_nameservers: 'none', nameservers: ['ns1.other.example'] });
+  it('says when a domain is on hold or uses other name servers', async () => {
+    const body = page({ records: [], changes: [] }, { abuse_hold: true, unavailable_reason: 'dns_elsewhere', uses_our_nameservers: 'none', nameservers: ['ns1.other.example'] });
     render(<CustomerDnsPage session={OPERATOR} fetchImpl={asFetch(api({ status: 200, body }))} initialName="adastores.example" />);
     expect(await screen.findByText(/on abuse hold/)).toBeInTheDocument();
-    expect(screen.getByText(/DNS hosting is not live for this domain yet/)).toBeInTheDocument();
+    expect(screen.getByText(/does not use our name servers, so its DNS is kept elsewhere/)).toBeInTheDocument();
     expect(screen.getByText('These records are not in use.')).toBeInTheDocument();
     expect(screen.getByText('This customer has not added any DNS records.')).toBeInTheDocument();
     expect(screen.getByText('No changes yet.')).toBeInTheDocument();

@@ -96,7 +96,10 @@ services:
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/credential-intake-secret.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/provider-credential-keys.env"
       - "${PAXOFICLOUD_ENV_DIR:-/etc/paxoficloud}/contact-data-keys.env"
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      # As in production (PV-395); staging makes the zones in the DNS simulator only.
+      DOMAIN_DEFAULT_NAMESERVERS: ns1.paxofi.cloud,ns2.paxofi.cloud,ns3.paxofi.cloud
     tmpfs: [/tmp]
     # data: MySQL; egress: HTTPS to allow-listed provider APIs (provider sync, next).
     networks: [data, egress]

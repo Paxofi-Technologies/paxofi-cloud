@@ -164,7 +164,7 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
             $this->removeZone($line, $zones);
         }
 
-        return $this->recorded($line, $registrar, $outcome);
+        return $this->recorded($line, $registrar, $outcome, true);
     }
 
     /** DM-16: null once the zone is on our DNS servers; otherwise why nothing may be bought yet. */
@@ -208,10 +208,15 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
         }
     }
 
-    /** PV-23: a success is written to `domains` before the job is finished; a crash in between leaves an uncertain job that finds it. */
-    private function recorded(RegistrationLine $line, DomainRegistrar $registrar, JobOutcome $outcome): JobOutcome
+    /**
+     * PV-23: a success is written to `domains` before the job is finished; a crash in between leaves an uncertain job that finds it.
+     * PV-396: only a register call that itself succeeded is known to have set the name servers. A domain found by a
+     * lookup, as every Spaceship one is, gets them right after; setting the same list twice is harmless.
+     */
+    private function recorded(RegistrationLine $line, DomainRegistrar $registrar, JobOutcome $outcome, bool $registeredNow = false): JobOutcome
     {
         if ($outcome->result === JobOutcome::SUCCEEDED) {
+            $ours = $this->nameServers !== null && OurNameServers::anyIn($this->nameServers) ? $this->nameServers : null;
             $now = $this->clock->now();
             $this->store->record(new RegisteredDomain(
                 bin2hex(random_bytes(16)),
@@ -224,6 +229,8 @@ final readonly class DomainRegisterHandler implements ProvisioningHandler
                 $registrar->simulated(),
                 $now,
                 $now->modify('+' . $line->years . ' years'),
+                $ours,
+                $registeredNow,
             ));
         }
 

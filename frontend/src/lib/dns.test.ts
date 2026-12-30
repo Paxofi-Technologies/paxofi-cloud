@@ -26,7 +26,7 @@ describe('parseZone (domain management DM-14)', () => {
   });
 
   it('is not editable when the server gives a reason, and null when it is not a zone', () => {
-    expect(parseZone({ ...ZONE, editable: true, unavailable_reason: 'dns_not_live' })?.editable).toBe(false);
+    expect(parseZone({ ...ZONE, editable: true, unavailable_reason: 'dns_elsewhere' })?.editable).toBe(false);
     expect(parseZone({ ...ZONE, records: 'none' })).toBeNull();
     expect(parseZone(null)).toBeNull();
   });

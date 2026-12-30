@@ -249,7 +249,6 @@ export const DNS_ERRORS: Readonly<Record<string, string>> = {
 
 /** Why a zone cannot be changed, in words. */
 export const UNAVAILABLE_TEXT: Readonly<Record<string, string>> = {
-  dns_not_live: 'DNS hosting is not available for this domain yet.',
   domain_expired: 'This domain has expired, so its DNS records cannot be changed. Renew it to make changes again.',
   dns_elsewhere: 'The DNS records of this domain are kept elsewhere, so they cannot be changed here. Change them where the name servers point, or move the domain to our name servers first.',
 };

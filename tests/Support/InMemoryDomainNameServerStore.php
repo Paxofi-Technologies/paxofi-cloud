@@ -84,7 +84,7 @@ final class InMemoryDomainNameServerStore implements DomainNameServerStore
             $this->domains->nameServerChanges[$id] = ['state' => JobState::Running, 'attempts' => $attempt, 'token' => $token, 'until' => $now->modify('+' . $leaseSeconds . ' seconds'), 'next' => null] + $c;
             $d = $this->domains->domains[$c['domain']];
 
-            return new ClaimedNameServerChange($id, $c['domain'], $c['account'], $d['order'], $d['name'], $d['registrar'], $d['simulated'], $c['hosts'], $attempt, $token);
+            return new ClaimedNameServerChange($id, $c['domain'], $c['account'], $d['order'], $d['name'], $d['registrar'], $d['simulated'], $c['hosts'], $attempt, $token, $c['actor'] === ClaimedNameServerChange::SYSTEM);
         }
 
         return null;

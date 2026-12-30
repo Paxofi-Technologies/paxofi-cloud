@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Infrastructure\Provisioning;
 
+use PaxofiCloud\Application\Domains\NameServers\ClaimedNameServerChange;
+use PaxofiCloud\Application\Domains\NameServers\NameServerHosts;
+use PaxofiCloud\Domain\Provisioning\JobState;
 use PaxofiCloud\Domain\Provisioning\WhoisPrivacy;
 use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
@@ -14,9 +17,10 @@ use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /**
- * The registration handler's reads and its one write (THREAT-MODEL-PROVISIONING.md
- * PV-17, PV-23): the paid line with the invoice's frozen bill-to and the
- * account owner's email; and the `domains` row, once per order line.
+ * The registration handler's reads and its write (THREAT-MODEL-PROVISIONING.md
+ * PV-17, PV-23, PV-395): the paid line with the invoice's frozen bill-to and the
+ * account owner's email; and the `domains` row with its name servers, once per
+ * order line.
  * The line's registrar is the newest failover move's, when there is one
  * (PV-318): order lines themselves are never edited.
  */
@@ -150,11 +154,45 @@ final readonly class MysqlRegistrationStore implements RegistrationStore
         } catch (\RuntimeException $e) {
             for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
                 if ($cause instanceof \PDOException && ($cause->errorInfo[1] ?? null) === 1062 && str_contains($cause->getMessage(), 'uq_domains_line')) {
+                    // A crash after the first record may have come before its name servers were written.
+                    $this->recordNameServers($domain);
+
                     return;
                 }
             }
             throw $e;
         }
+        $this->recordNameServers($domain);
+    }
+
+    /**
+     * PV-395, PV-396: the domain's first name server change, asked for by the
+     * system: done when the registration set them, else queued for the
+     * provider worker. Written once, and never after any other change.
+     */
+    private function recordNameServers(RegisteredDomain $domain): void
+    {
+        if ($domain->ourNameServers === null) {
+            return;
+        }
+        $at = self::utc($domain->registeredAt);
+        $this->connection->execute(
+            'INSERT INTO domain_nameserver_changes (id, domain_id, account_id, nameservers, actor_id, requested_at, state, attempts, next_attempt_at, state_changed_at)
+             SELECT :id, d.id, d.account_id, :hosts, :actor, :at, :state, 0, :next, :changed FROM domains d
+             WHERE d.order_id = :order_id AND d.line_no = :line_no
+               AND NOT EXISTS (SELECT 1 FROM domain_nameserver_changes c WHERE c.domain_id = d.id)',
+            [
+                'id' => bin2hex(random_bytes(16)),
+                'hosts' => NameServerHosts::join($domain->ourNameServers),
+                'actor' => ClaimedNameServerChange::SYSTEM,
+                'at' => $at,
+                'state' => ($domain->nameServersSet ? JobState::Succeeded : JobState::Queued)->value,
+                'next' => $domain->nameServersSet ? null : $at,
+                'changed' => $at,
+                'order_id' => $domain->orderId,
+                'line_no' => $domain->lineNo,
+            ],
+        );
     }
 
     /** @param array<string, mixed> $row */

@@ -18,6 +18,14 @@ final readonly class RegisteredDomain
         public bool $simulated,
         public \DateTimeImmutable $registeredAt,
         public \DateTimeImmutable $expiresAt,
+        /**
+         * PV-395: our own name servers when the domain is to use them; null when it uses others.
+         *
+         * @var list<string>|null
+         */
+        public ?array $ourNameServers = null,
+        /** PV-396: whether the registration itself is known to have set them; if not, they are set right after. */
+        public bool $nameServersSet = false,
     ) {
     }
 }

@@ -59,7 +59,7 @@ they must be in the host's env files before the first release:
 | Payment gateways | Test mode; only test keys accepted | Live mode; only live keys accepted (PY-4) | Live keys are entered under Admin → API providers → Payment gateways, and the gateway dashboards point their webhooks at the production `/webhooks/paystack` and `/webhooks/flutterwave` URLs. |
 | Registrar sandboxes | Allowed | DomainNameAPI OTE, Namecheap and Dynadot sandboxes are refused | Registrar credentials are entered under Admin → API providers → Domain registrars. |
 | Domain registration | Always the simulated registrar; nothing is bought | Real registrars, but only with the switch in §3 | See §3. |
-| DNS records (ADR-003) | Records on domains held at the simulated registrar go to a simulated DNS provider | Customers can see records but not change them (`dns_not_live`). The provider worker can write to our PowerDNS primary only with the settings in §3a | Nothing to set for launch. Customer edits on real domains come with zone creation at registration, in a later change. |
+| DNS records (ADR-003) | Records on domains held at the simulated registrar go to a simulated DNS provider | New domains use our name servers and customers change their records on the DNS page (THREAT-MODEL-PROVISIONING.md §4.49). The provider worker writes to our PowerDNS primary only with the settings in §3a | **Needed before the first real order.** Until §3a is done, every paid registration waits for staff (`dns_unavailable` or `dns_zone_failed`) and nothing is bought. |
 
 ## 3. Turning on real domain registrations (DR-4, PV-16)
 
@@ -132,15 +132,15 @@ and at expiry, once per stage, so outgoing email must work before launch.
 Reminders trust our own expiry record (R-43): a domain renewed directly at the
 registrar can still get one until nightly reconciliation exists.
 
-Optional: `DOMAIN_DEFAULT_NAMESERVERS` (2 to 4 host names, provider worker) sets
-the name servers new domains get. When it is empty, DomainNameAPI uses its own
-parking name servers and go54 uses its default.
+`DOMAIN_DEFAULT_NAMESERVERS` (provider worker, set in the compose file) gives new
+domains our own name servers, so finish §3a before the first real order. A
+Spaceship domain gets them a moment after it is registered (PV-396).
 
 ## 3a. Connecting our DNS servers (ADR-003, DM-17)
 
 The provider worker writes DNS zones and records to the hidden PowerDNS primary
 only when all of these are in place. Until then, a DNS change on a real domain
-stops at "needs staff" and nothing is sent. The servers themselves are created
+stops at "needs staff" and nothing is sent, and no real domain is registered. The servers themselves are created
 with the **PaxofiCloud DNS Servers** workflow (`infra/dns/README.md`). If they
 were built before production, run that workflow with `apply` once more now: it
 connects production to their private network.
@@ -160,12 +160,15 @@ connects production to their private network.
 3. **Credential.** Enter the PowerDNS `api-key` under Admin → API providers →
    Server providers → PowerDNS: the value saved as the production secret
    `DNS_API_KEY`. It is never kept in the repository or deploy files.
-4. **Write switch.** Run the deploy agent's `switch dns-writes on`: it writes
+4. **Write switches.** Run **PaxofiCloud Production Deploy** with
+   `dns-writes-on`, then ask for and approve *DNS writes* under Admin → Switches
+   (two Security Admins). The action runs the deploy agent's
+   `switch dns-writes on`: it writes
    `/etc/paxoficloud/dns-writes.env` (mode 0600) with the single line
    `DNS_WRITES=enabled`, which only the `provider-worker` service lists, and
    recreates the provider worker. Writes are refused in every other
    environment, and each refusal is audited as `dns.write_refused`. Run
-   `switch dns-writes off` to switch writes off again.
+   `dns-writes-off` to switch writes off again.
 
 With the switch off, a DNS change stops at "needs staff" with
 `writes_disabled`; with no key stored, with `credential_missing`.
@@ -303,7 +306,7 @@ restored successfully.
      at the gateway needs a decision for each customer.
   7. Run `restore-finish`: emails and payments start again. Emails that waited
      at the backup's time go out now, some for the second time.
-  8. Turn `registrar-writes-on`, `hosting-writes-on` and, if it was on,
+  8. Turn `registrar-writes-on`, `dns-writes-on`, `hosting-writes-on` and, if it was on,
      `hosting-deletions-on` on again, then run `backup-now`.
 - **Uptime:** **PaxofiCloud Production Uptime** checks every 5 minutes that
   `https://cloud.paxofi.com/health/ready` is healthy, the portal serves and the
@@ -326,3 +329,4 @@ restored successfully.
 | 26 Dec 2026 | §3b: connecting a cPanel hosting server and the `HOSTING_WRITES` switch. |
 | 29 Dec 2026 | §5: loading a backup into a new server. |
 | 30 Dec 2026 | §3b: the "Hosting sales" switch and its test customers. |
+| 30 Dec 2026 | §2, §3, §3a: new domains use our name servers; `dns-writes-on` and `dns-writes-off`. |

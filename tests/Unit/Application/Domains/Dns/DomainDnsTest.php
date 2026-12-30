@@ -14,6 +14,7 @@ use PaxofiCloud\Domain\Dns\DnsRecord;
 use PaxofiCloud\Domain\Dns\DnsRecordInvalid;
 use PaxofiCloud\Domain\Hosting\HostedMail;
 use PaxofiCloud\Domain\Provisioning\JobState;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryDnsZoneStore;
@@ -218,11 +219,11 @@ final class DomainDnsTest extends TestCase
         self::assertCount(DomainDns::LIMIT + 1, $this->store->records);
     }
 
-    public function testOnlySimulatedDomainsInGraceOrBeforeCanBeChanged(): void
+    public function testOnlyDomainsOnOurNameServersInGraceOrBeforeCanBeChanged(): void
     {
         $real = $this->dns->view(self::ACCOUNT, self::REAL)->toArray();
         self::assertFalse($real['editable']);
-        self::assertSame(DnsEditPlan::NOT_LIVE, $real['unavailable_reason']);
+        self::assertSame(DnsEditPlan::ELSEWHERE, $real['unavailable_reason']);
         self::assertSame(DomainDnsRefused::UNAVAILABLE, self::refusal(fn () => $this->add(domain: self::REAL))->reason);
 
         // Within grace a change is still allowed; once grace has ended it is not.
@@ -391,6 +392,38 @@ final class DomainDnsTest extends TestCase
         $refused = self::refusal(fn () => $this->setUpEmail(['plan' => $this->plan()]));
         self::assertSame([DomainDnsRefused::TOO_MANY, true], [$refused->reason, $refused->retryAfter > 0]);
         self::assertSame($records, $this->store->records, 'one change left is not enough for two: none is made');
+    }
+
+    /**
+     * PV-397: a real domain's records can be changed once it uses our name
+     * servers or a change to them is waiting, and no longer once it has left them.
+     */
+    public function testARealDomainIsManagedHereWhileItUsesOurNameServers(): void
+    {
+        $this->nameServers('c1', OurNameServers::HOSTS, JobState::Queued);
+        $this->add(domain: self::REAL);
+        $this->nameServers('c1', OurNameServers::HOSTS, JobState::Succeeded);
+        self::assertTrue($this->dns->view(self::ACCOUNT, self::REAL)->toArray()['editable']);
+        $this->hosting->addresses[self::ACCOUNT . ':example.net'] = '203.0.113.10';
+        self::assertNotSame([], $this->dns->previewHosting(self::ACCOUNT, ['domain_id' => self::REAL])['added'], 'its hosting can be pointed in one step');
+
+        $this->clock->advance('+1 hour');
+        $this->nameServers('c2', ['ns1.other.net', 'ns2.other.net'], JobState::Queued);
+        self::assertTrue($this->dns->view(self::ACCOUNT, self::REAL)->toArray()['editable'], 'ours still answer until the change is made');
+        $this->nameServers('c2', ['ns1.other.net', 'ns2.other.net'], JobState::Succeeded);
+        self::assertSame(DnsEditPlan::ELSEWHERE, $this->dns->view(self::ACCOUNT, self::REAL)->toArray()['unavailable_reason']);
+        $this->clock->advance('+1 hour');
+        $this->nameServers('c3', OurNameServers::HOSTS, JobState::Failed);
+        self::assertSame(DomainDnsRefused::UNAVAILABLE, self::refusal(fn () => $this->add(domain: self::REAL))->reason, 'a change that did not happen counts for nothing');
+    }
+
+    /** @param list<string> $hosts */
+    private function nameServers(string $id, array $hosts, JobState $state): void
+    {
+        $this->domains->nameServerChanges[$id] = [
+            'domain' => self::REAL, 'account' => self::ACCOUNT, 'hosts' => $hosts, 'actor' => self::ME, 'at' => $this->clock->now(),
+            'state' => $state, 'attempts' => 1, 'next' => null, 'token' => null, 'until' => null, 'code' => null,
+        ];
     }
 
     /** @param array<string, mixed> $input */

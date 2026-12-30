@@ -20,10 +20,8 @@ use PaxofiCloud\Domain\Domains\RenewalWindow;
  */
 final readonly class DnsEditPlan
 {
-    /** Real domains wait for our own DNS servers (ADR-003); until then only simulated domains have zones. */
-    public const string NOT_LIVE = 'dns_not_live';
     public const string EXPIRED = 'domain_expired';
-    /** ED-15: a domain we already held uses other name servers, so our zone would answer for nobody. */
+    /** ED-15, PV-397: the domain uses other name servers, so our zone would answer for nobody. */
     public const string ELSEWHERE = 'dns_elsewhere';
 
     /** @param list<array{0: string, 1: RecordType}> $sets the record sets that change, by name and type */
@@ -38,13 +36,10 @@ final readonly class DnsEditPlan
     /** Why this domain's zone cannot be changed now, or null when it can. */
     public static function unavailable(OwnedDomain $domain, \DateTimeImmutable $now): ?string
     {
-        if (!$domain->simulated) {
-            return self::NOT_LIVE;
-        }
         if ($now >= RenewalWindow::graceEnds($domain->expiresAt, $domain->graceDays)) {
             return self::EXPIRED;
         }
-        if ($domain->existing && !OurNameServers::anyIn($domain->nameServers ?? [])) {
+        if (($domain->existing || !$domain->simulated) && !$domain->usesOurNameServers()) {
             return self::ELSEWHERE;
         }
 
@@ -54,7 +49,7 @@ final readonly class DnsEditPlan
     /** Whether the domain's visitors read this zone and it can be changed now: it uses our name servers (THREAT-MODEL-HOSTING.md HO-38). */
     public static function answersFor(OwnedDomain $domain, \DateTimeImmutable $now): bool
     {
-        return self::unavailable($domain, $now) === null && ($domain->nameServers === null || OurNameServers::anyIn($domain->nameServers));
+        return self::unavailable($domain, $now) === null && $domain->usesOurNameServers();
     }
 
     /** @param list<ZoneRecord> $existing every record of the domain's zone */
