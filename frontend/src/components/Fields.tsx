@@ -31,25 +31,6 @@ function Field({ id, label, hint, error, children }: Pick<FieldProps, 'label' | 
 
 const describedBy = (id: string, hint?: string, error?: string) => [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
 
-/** A text field with several lines. */
-export function TextAreaField({ label, value, onChange, hint, error, rows = 5, maxLength }: FieldProps & { rows?: number; maxLength: number }) {
-  const id = useId();
-  return (
-    <Field id={id} label={label} hint={hint} error={error}>
-      <textarea
-        id={id}
-        className="pc-input"
-        rows={rows}
-        maxLength={maxLength}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy(id, hint, error)}
-      />
-    </Field>
-  );
-}
-
 export function SelectField({ label, value, onChange, hint, error, options }: FieldProps & { options: readonly (readonly [value: string, label: string])[] }) {
   const id = useId();
   return (

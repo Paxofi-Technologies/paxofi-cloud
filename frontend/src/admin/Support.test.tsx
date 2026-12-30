@@ -71,12 +71,12 @@ describe('SupportPage (THREAT-MODEL-SUPPORT.md)', () => {
     expect(screen.getByText(/Never ask for a password/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('Answer'), 'Hello Ada,');
     await user.selectOptions(screen.getByLabelText('Saved answer'), 'DNS delay');
-    expect(screen.getByLabelText('Answer')).toHaveValue('Hello Ada,\n\nIt can take a day.');
+    expect(screen.getByLabelText('Answer')).toHaveTextContent('Hello Ada,It can take a day.');
     await user.click(screen.getByLabelText('This solves it: close the ticket'));
     await user.click(screen.getByRole('button', { name: 'Send answer' }));
     expect(await screen.findByText('Your answer was sent and the ticket is closed.')).toBeInTheDocument();
     expect(sent(fetchImpl, `${T}/reply`)).toEqual([{ id: ID, message: 'Hello Ada,\n\nIt can take a day.', close: true }]);
-    expect(screen.getByLabelText('Answer')).toHaveValue('');
+    expect(screen.getByLabelText('Answer')).toBeEmptyDOMElement();
     expect(screen.queryByRole('button', { name: 'Close without an answer' })).toBeNull();
   });
 
@@ -87,7 +87,7 @@ describe('SupportPage (THREAT-MODEL-SUPPORT.md)', () => {
     await user.type(await screen.findByLabelText('Answer'), 'x');
     await user.click(screen.getByRole('button', { name: 'Send answer' }));
     expect(await screen.findByText(/This looks like a card number/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Answer')).toHaveValue('x');
+    expect(screen.getByLabelText('Answer')).toHaveTextContent('x');
     expect(screen.getByLabelText('New note')).toBeValid();
   });
 

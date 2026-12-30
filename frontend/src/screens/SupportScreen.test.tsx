@@ -55,7 +55,7 @@ describe('SupportScreen (THREAT-MODEL-SUPPORT.md)', () => {
     await user.type(screen.getByLabelText('Message'), 'My card is 1');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText(/This looks like a card number/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Message')).toHaveValue('My card is 1');
+    expect(screen.getByLabelText('Message')).toHaveTextContent('My card is 1');
     expect(screen.getByLabelText('Message')).toBeInvalid();
     expect(screen.getByLabelText('Subject')).toBeInvalid();
   });
@@ -78,7 +78,7 @@ describe('SupportScreen (THREAT-MODEL-SUPPORT.md)', () => {
     await user.type(screen.getByLabelText('Message'), 'Thank you');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Your message was sent.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(screen.getByLabelText('Message')).toBeEmptyDOMElement();
     expect(sent(fetchImpl, `${T}/reply`).body).toEqual({ id: ID, message: 'Thank you' });
 
     await user.click(screen.getByRole('button', { name: 'It is solved, close it' }));
@@ -99,7 +99,7 @@ describe('SupportScreen (THREAT-MODEL-SUPPORT.md)', () => {
       await user.type(await screen.findByLabelText('Message'), 'x');
       await user.click(screen.getByRole('button', { name: 'Send' }));
       expect(await screen.findByText(words)).toBeInTheDocument();
-      expect(screen.getByLabelText('Message')).toHaveValue('x');
+      expect(screen.getByLabelText('Message')).toHaveTextContent('x');
       unmount();
     }
   });

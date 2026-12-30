@@ -88,3 +88,12 @@ export const SignOutIcon = () => (
 export const BellIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 8h-17c0-1 2.5-2 2.5-8M10 20.5a2.2 2.2 0 0 0 4 0" /></svg>
 );
+export const BoldIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" strokeWidth="2.4" /></svg>
+);
+export const ItalicIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M10 5h7M7 19h7M14 5l-4 14" /></svg>
+);
+export const NumberedListIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M10 6h11M10 12h11M10 18h11M4 4.5 5.5 4v4.5M3.5 15.5c.4-1.2 2.6-1.2 2.6.3 0 1.2-2.6 2-2.6 3.7h2.8" /></svg>
+);

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, SelectField, SupportMessages, TextAreaField, TextField } from '../components';
+import { Alert, Badge, Button, Card, RichTextField, SelectField, SupportMessages, TextField } from '../components';
 import { LifebuoyIcon, ListIcon, MailIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import {
@@ -168,7 +168,7 @@ function NewTicketForm({ services, csrfToken, fetchImpl, onCancel, onOpened }: {
             />
           )}
           <TextField label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={SUBJECT_MAX} autoComplete="off" error={problem?.fields.subject} />
-          <TextAreaField label="Message" value={message} onChange={setMessage} rows={8} maxLength={MESSAGE_MAX} error={problem?.fields.message} />
+          <RichTextField label="Message" value={message} onChange={setMessage} size="long" maxLength={MESSAGE_MAX} error={problem?.fields.message} />
           {problem && <Alert tone="danger">{problem.message}</Alert>}
           <div className="pc-row">
             <Button type="submit" loading={sending}>
@@ -262,7 +262,7 @@ function TicketView({ id, initial, csrfToken, fetchImpl, canManage, onBack }: { 
                 }}
               >
                 {closed && <p className="pc-muted">This ticket is closed. Writing here opens it again.</p>}
-                <TextAreaField label="Message" value={message} onChange={setMessage} maxLength={MESSAGE_MAX} hint={NEVER_SEND} error={problem?.fields.message} />
+                <RichTextField label="Message" value={message} onChange={setMessage} maxLength={MESSAGE_MAX} hint={NEVER_SEND} error={problem?.fields.message} />
                 {problem && <Alert tone="danger">{problem.message}</Alert>}
                 <div className="pc-row">
                   <Button type="submit" loading={busy === 'reply'} disabled={busy !== null}>

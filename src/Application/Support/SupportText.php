@@ -54,6 +54,8 @@ final class SupportText
     /** 15 to 19 digits that start like a payment card and pass its check digit, also with spaces or dashes between them. */
     private static function holdsCardNumber(string $text): bool
     {
+        // The marks for bold and italic are not shown, so they must not hide a number either.
+        $text = str_replace(['*', '_', '\\'], '', $text);
         if (preg_match_all('/(?<![0-9])[2-6](?:[ -]?[0-9]){14,18}(?![0-9])/', $text, $found) < 1) {
             return false;
         }

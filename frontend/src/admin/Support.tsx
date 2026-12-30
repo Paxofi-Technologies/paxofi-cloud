@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, Modal, SelectField, SupportMessages, TextAreaField, TextField } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, Modal, RichTextField, SelectField, SupportMessages, TextField } from '../components';
 import { ClockIcon, LifebuoyIcon, ListIcon, MailIcon, SearchIcon, SlidersIcon, UserIcon } from '../components/icons';
 import { formatWhen } from '../lib/activity';
 import type { ApiResult } from '../lib/api';
@@ -233,7 +233,7 @@ function SavedReplies({ replies, csrfToken, fetchImpl, onChanged }: { replies: S
             }}
           >
             <TextField label="Name" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} maxLength={80} autoComplete="off" error={problem?.fields.title} />
-            <TextAreaField label="Text" value={editing.body} onChange={(body) => setEditing({ ...editing, body })} rows={8} maxLength={MESSAGE_MAX} error={problem?.fields.body} />
+            <RichTextField label="Text" value={editing.body} onChange={(body) => setEditing({ ...editing, body })} size="long" maxLength={MESSAGE_MAX} error={problem?.fields.body} />
             {problem && <Alert tone="danger">{problem.message}</Alert>}
             <div className="pc-modal__actions">
               {editing.id !== null && (
@@ -362,7 +362,7 @@ function Answer({ savedReplies, busy, error, closed, write }: { savedReplies: Sa
             options={[['', 'Choose one'], ...savedReplies.map((r) => [r.id, r.title] as const)]}
           />
         )}
-        <TextAreaField label="Answer" value={message} onChange={setMessage} rows={8} maxLength={MESSAGE_MAX} hint="Never ask for a password, a card number, a sign-in code or a transfer code." error={error} />
+        <RichTextField label="Answer" value={message} onChange={setMessage} size="long" maxLength={MESSAGE_MAX} hint="Never ask for a password, a card number, a sign-in code or a transfer code." error={error} />
         <Checkbox label="This solves it: close the ticket" checked={close} onChange={(e) => setClose(e.target.checked)} />
         <div className="pc-row">
           <Button type="submit" loading={busy === 'reply'} disabled={busy !== null}>
@@ -391,7 +391,7 @@ function Notes({ notes, busy, error, write }: { notes: AdminTicketDetail['notes'
     <Card title="Notes for staff" icon={<ListIcon />} subtitle="The customer never sees these.">
       {notes.length > 0 && <SupportMessages messages={notes} label="Notes" />}
       <form className="pc-stack" onSubmit={(e) => void submit(e)} noValidate>
-        <TextAreaField label="New note" value={message} onChange={setMessage} rows={3} maxLength={MESSAGE_MAX} error={error} />
+        <RichTextField label="New note" value={message} onChange={setMessage} maxLength={MESSAGE_MAX} error={error} />
         <div className="pc-row">
           <Button type="submit" variant="secondary" loading={busy === 'note'} disabled={busy !== null}>
             Add note

@@ -35,7 +35,7 @@ final class SupportTextTest extends TestCase
     {
         // Built here so that no scanner takes a published test number for a real one.
         $card = '4' . str_repeat('1', 15);
-        foreach ([$card, implode(' ', str_split($card, 4)), 'My card is ' . implode('-', str_split($card, 4)) . '.'] as $text) {
+        foreach ([$card, implode(' ', str_split($card, 4)), 'My card is ' . implode('-', str_split($card, 4)) . '.', '**' . implode('** _', str_split($card, 4)) . '_'] as $text) {
             self::assertSame([null, 'card_number'], SupportText::message($text));
         }
         self::assertSame([null, 'card_number'], SupportText::line($card));
