@@ -34,7 +34,7 @@ The [Notion register v1.0](https://app.notion.com/p/3d04cb59f25781fd8724f696c221
 | B-01 We own the control plane; providers can be replaced | ADR-001; contracts in `src/Application/Contracts` | In place |
 | B-02 PCF is the framework boundary | ADR-005, `LayeringTest` | In place |
 | B-03 One modular application before separate services | One code base, with separate worker processes | In place |
-| B-04 Provider work is asynchronous, safe to repeat, retried and reconciled | ADR-006 | In place for provisioning; the full nightly reconciliation is Sprint 9 |
+| B-04 Provider work is asynchronous, safe to repeat, retried and reconciled | ADR-006 | In place for provisioning; the nightly comparison of payments, domains and hosting is THREAT-MODEL-RECONCILIATION.md |
 | B-05 Customer and provider data have clear owners | Identity threat model D-13, `TenantIsolationRouteTest` | In place |
 | B-06 Browsers never call provider APIs | `IMPLEMENTATION-BOUNDARY.md` control 8 | In place; customers are sent only to the gateways' own checkout pages |
 | B-07 MySQL holds the records; Redis is for cache and coordination | ADR-006, ADR-007 | In place; Redis also holds sessions |

@@ -176,6 +176,10 @@ final readonly class RuntimeGrants
         'support_messages' => ['SELECT', 'INSERT'],
         'support_notes' => ['SELECT', 'INSERT'],
         'support_saved_replies' => self::CRUD,
+        // THREAT-MODEL-RECONCILIATION.md RC-12: what differed is never deleted, and a note is written once.
+        'reconciliation_sources' => self::CRUD,
+        'reconciliation_differences' => ['SELECT', 'INSERT', 'UPDATE (label, ours, theirs, critical, state, first_seen_at, last_seen_at, state_changed_at, changed_by, told_at)'],
+        'reconciliation_notes' => ['SELECT', 'INSERT'],
         // THREAT-MODEL-NOTIFICATIONS.md NB-5, NB-8: only whether it was read changes; old ones are deleted.
         'customer_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],
         'staff_notices' => ['SELECT', 'INSERT', 'UPDATE (read_at)', 'DELETE'],

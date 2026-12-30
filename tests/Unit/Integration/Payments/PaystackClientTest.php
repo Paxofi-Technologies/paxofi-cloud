@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\CheckoutRequest;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
@@ -209,5 +210,48 @@ final class PaystackClientTest extends TestCase
                 self::assertFalse($e->isRetryable());
             }
         }
+    }
+
+    /** THREAT-MODEL-RECONCILIATION.md RC-2, RC-T3: four fields leave the adapter, whatever else the list holds. */
+    public function testTheListOfSuccessfulPayments(): void
+    {
+        $row = ['id' => 4099260516, 'domain' => 'test', 'status' => 'success', 'reference' => self::REF, 'amount' => 1_773_750, 'currency' => 'NGN', 'customer' => ['email' => 'SECRET@example.test'], 'authorization' => ['last4' => 'SECRET']];
+        $this->transport->expect('GET', '/transaction', 200, ['status' => true, 'data' => [$row, ['id' => 7, 'reference' => 'shop-1', 'currency' => 'GHS'] + $row, ['id' => 8, 'reference' => null] + $row]], [
+            'status' => 'success', 'from' => '2027-01-11T01:00:00.000Z', 'to' => '2027-01-14T01:00:00.000Z', 'perPage' => 25, 'page' => 2,
+        ]);
+        $from = new \DateTimeImmutable('2027-01-11T02:00:00+01:00');
+        $to = new \DateTimeImmutable('2027-01-14T01:00:00Z');
+
+        $payments = $this->client()->successfulPayments($from, $to, 2);
+
+        self::assertEquals([new ListedPayment('4099260516', self::REF, new Money(1_773_750, Currency::NGN)), new ListedPayment('7', 'shop-1', null), new ListedPayment('8', '', new Money(1_773_750, Currency::NGN))], $payments);
+        self::assertStringNotContainsString('SECRET', serialize($payments));
+
+        $this->transport->expect('GET', '/transaction', 200, ['status' => true, 'data' => []]);
+        self::assertSame([], $this->client()->successfulPayments($from, $to, 3));
+
+        foreach ([
+            'key_mode_mismatch' => ['status' => true, 'data' => [['domain' => 'live'] + $row]],
+            'malformed' => ['status' => true, 'data' => [['status' => 'failed'] + $row]],
+        ] as $reason => $answer) {
+            $this->transport->expect('GET', '/transaction', 200, $answer);
+            self::assertSame($reason, $this->listReason($from, $to));
+        }
+        foreach ([['status' => false, 'data' => []], ['status' => true], ['status' => true, 'data' => ['x']], ['status' => true, 'data' => [['amount' => '1.5'] + $row]]] as $answer) {
+            $this->transport->expect('GET', '/transaction', 200, $answer);
+            self::assertSame('malformed', $this->listReason($from, $to));
+        }
+        $this->transport->assertScriptConsumed();
+    }
+
+    private function listReason(\DateTimeImmutable $from, \DateTimeImmutable $to): string
+    {
+        try {
+            $this->client()->successfulPayments($from, $to, 1);
+        } catch (GatewayUnavailable $e) {
+            return $e->reason;
+        }
+
+        return 'none';
     }
 }

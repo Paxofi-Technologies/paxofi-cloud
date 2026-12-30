@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Payments\GatewayRefundRefused;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -59,4 +60,15 @@ interface PaymentGateway
      * @throws GatewayUnavailable
      */
     public function refundsFor(string $gatewayTransactionId, Currency $currency): ?array;
+
+    /**
+     * One page of the payments that succeeded at the gateway, for the nightly
+     * comparison (THREAT-MODEL-RECONCILIATION.md RC-2). It may begin a little
+     * before $from. An empty page is the end of the list.
+     *
+     * @param int $page from 1
+     * @return list<ListedPayment>
+     * @throws GatewayUnavailable
+     */
+    public function successfulPayments(\DateTimeImmutable $from, \DateTimeImmutable $to, int $page): array;
 }

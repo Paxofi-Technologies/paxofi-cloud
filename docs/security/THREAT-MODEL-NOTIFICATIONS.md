@@ -52,3 +52,4 @@ notice comes from an email that is sent as well.
 | 27 Dec 2026 | Written before the code; the plan was approved by the CEO in chat. |
 | 27 Dec 2026 | Notices for a received payment, a registered domain and ready hosting, with their new emails (NB-R1). |
 | 30 Dec 2026 | A fifth area, `support`, and the staff alert about tickets (THREAT-MODEL-SUPPORT.md SU-6); both titles hold only a ticket reference. |
+| 30 Dec 2026 | The staff alert about serious differences (THREAT-MODEL-RECONCILIATION.md RC-11); its title holds only the kind of record. |

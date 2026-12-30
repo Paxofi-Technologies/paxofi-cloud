@@ -221,7 +221,10 @@ use PaxofiCloud\Application\Staff\Setup\StaffSignInResetByAdmin;
 use PaxofiCloud\Application\Staff\StaffManagerAlerts;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
+use PaxofiCloud\Application\Reconciliation\ReconciliationAdmin;
+use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
+use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
 use PaxofiCloud\Http\Controllers\SupportController;
 use PaxofiCloud\Application\Support\StaffSupportTickets;
 use PaxofiCloud\Application\Support\SupportEmails;
@@ -1179,6 +1182,14 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, AuditTrail::class),
             ), Resolve::get($c, Sessions::class));
         });
+        // Nightly reconciliation (THREAT-MODEL-RECONCILIATION.md): this page only reads what the workers wrote.
+        $container->singleton(AdminReconciliationController::class, static fn (Container $c): AdminReconciliationController => new AdminReconciliationController(new ReconciliationAdmin(
+            new MysqlReconciliationStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+            Resolve::get($c, StaffAuthorizer::class),
+            new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+            new SystemClock(),
+            Resolve::get($c, AuditTrail::class),
+        )));
         $container->singleton(AdminSupportController::class, static function (Container $c): AdminSupportController {
             [$connection, $repository, $directory] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, StaffDirectory::class)];
             $tickets = new MysqlSupportTicketStore($connection, $repository);

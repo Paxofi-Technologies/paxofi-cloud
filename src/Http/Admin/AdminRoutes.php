@@ -25,6 +25,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
@@ -78,9 +79,10 @@ final class AdminRoutes
      * @param \Closure(): AdminCustomerCreditController $customerCredit
      * @param \Closure(): AdminNotificationsController $notifications
      * @param \Closure(): AdminSupportController $support
+     * @param \Closure(): AdminReconciliationController $reconciliation
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -265,6 +267,11 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/support-tickets/close', $ticketReply, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $support()->close($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/support-replies', $ticketReply, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $support()->saveReply($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/support-replies/remove', $ticketReply, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $support()->removeReply($r, $c)),
+
+            // THREAT-MODEL-RECONCILIATION.md RC-10: seen with reports.view; a change also needs the permission of its area, checked in the service.
+            new AdminRoute('GET', '/admin-api/v1/reconciliation', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $reconciliation()->overview($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/reconciliation/change', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $reconciliation()->change($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/reconciliation/check', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $reconciliation()->check($r, $c)),
             // Provisioning PV-60: release an order held for fraud review (fresh code, fixed reason; the service checks the permission and the order again).
             new AdminRoute('POST', '/admin-api/v1/orders/release', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $jobs()->release($r, $c)),
             // Email delivery (email E-15, M-23): sent mail and provider reports, never an address; an address lookup is audited.

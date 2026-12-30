@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Payments\GatewayRefundStatus;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\GatewayVerification;
 use PaxofiCloud\Application\Payments\HostedCheckout;
+use PaxofiCloud\Application\Payments\ListedPayment;
 use PaxofiCloud\Application\Payments\PaymentOutcome;
 use PaxofiCloud\Application\Payments\RefundPayout;
 use PaxofiCloud\Domain\Money\Currency;
@@ -176,6 +177,37 @@ final readonly class FlutterwaveClient implements PaymentGateway
     public function refundsFor(string $gatewayTransactionId, Currency $currency): ?array
     {
         return null;
+    }
+
+    public function successfulPayments(\DateTimeImmutable $from, \DateTimeImmutable $to, int $page): array
+    {
+        // Whole days in a time zone the documentation does not name, so a day is added on either side.
+        $response = $this->send(ProviderRequest::get('/transactions', [
+            'from' => $from->modify('-1 day')->format('Y-m-d'),
+            'to' => $to->modify('+1 day')->format('Y-m-d'),
+            'status' => 'successful',
+            'page' => $page,
+        ]));
+        GatewayResponses::failIfUnusable($response->status);
+        if ($response->status >= 300) {
+            throw new GatewayUnavailable('rejected');
+        }
+        $document = GatewayResponses::document($response->body);
+        if (($document['status'] ?? null) !== 'success') {
+            throw new GatewayUnavailable('malformed');
+        }
+        $payments = [];
+        foreach (GatewayResponses::list($document) as $item) {
+            $id = GatewayResponses::transactionId($item['id'] ?? null);
+            $currency = is_string($item['currency'] ?? null) ? Currency::tryFrom($item['currency']) : null;
+            $amount = $currency === null ? null : self::amount($item['amount'] ?? null, $currency);
+            if ($id === null || ($item['status'] ?? null) !== 'successful' || ($currency !== null && $amount === null)) {
+                throw new GatewayUnavailable('malformed');
+            }
+            $payments[] = new ListedPayment($id, GatewayResponses::reference($item['tx_ref'] ?? null), $amount);
+        }
+
+        return $payments;
     }
 
     /**

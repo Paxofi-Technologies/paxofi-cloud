@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundPayouts;
+use PaxofiCloud\Application\Reconciliation\PaymentReconciliation;
 use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
 
@@ -39,6 +40,7 @@ final readonly class PaymentsWorkCommand implements Command
      * @param (\Closure(): RefundPayouts)|null $refunds built lazily, like the intake
      * @param (\Closure(): OrderCompensations)|null $compensations built lazily, like the intake (PV-34)
      * @param (\Closure(): WebhookSecretCopies)|null $webhookSecrets built lazily, like the intake (WK-3)
+     * @param (\Closure(): PaymentReconciliation)|null $reconciliation the nightly comparison with the gateways, one page a loop (THREAT-MODEL-RECONCILIATION.md RC-2)
      */
     public function __construct(
         private \Closure $intake,
@@ -50,6 +52,7 @@ final readonly class PaymentsWorkCommand implements Command
         private ?\Closure $refunds = null,
         private ?\Closure $compensations = null,
         private ?\Closure $webhookSecrets = null,
+        private ?\Closure $reconciliation = null,
     ) {
     }
 
@@ -79,6 +82,7 @@ final readonly class PaymentsWorkCommand implements Command
             $refunds = $this->refunds !== null ? ($this->refunds)() : null;
             $compensations = $this->compensations !== null ? ($this->compensations)() : null;
             $webhookSecrets = $this->webhookSecrets !== null ? ($this->webhookSecrets)() : null;
+            $reconciliation = $this->reconciliation !== null && !$once ? ($this->reconciliation)() : null;
         } catch (\InvalidArgumentException $e) {
             $this->console->error('Payments worker is not configured: ' . $e->getMessage());
 
@@ -136,12 +140,20 @@ final readonly class PaymentsWorkCommand implements Command
                     $this->console->error('Expiry step failed: ' . $e::class);
                 }
             }
+            $compared = 0;
+            try {
+                // Last, and one page at a time: checkouts and refunds come first (RC-T7).
+                $compared = $reconciliation?->runOnce() ?? 0;
+            } catch (\Throwable $e) {
+                // Not checked: it is tried again, and the page says when it last worked (RC-8).
+                $this->console->error('Reconciliation step failed: ' . $e::class);
+            }
             if ($once) {
                 $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s), %d compensated order(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $compensated, $expired));
 
                 return 0;
             }
-            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $compensated === 0 && $expired === 0) {
+            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $compensated === 0 && $expired === 0 && $compared === 0) {
                 $sleep(1);
             }
         } while (time() < $deadline);
