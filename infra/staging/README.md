@@ -11,7 +11,7 @@ is released by the **PaxofiCloud Staging Deploy** workflow
 
 | Resource | Purpose |
 |---|---|
-| `hcloud_server.staging` | Ubuntu 24.04 server (default type `cpx22`: 2 AMD vCPU, 4 GB RAM, 80 GB; location `nbg1`; override with the `staging` environment variables `STAGING_SERVER_TYPE` and `STAGING_LOCATION` if a type is out of stock), IPv4 and IPv6, configured by `cloud-init.yaml.tftpl`: Docker, `cloudflared` and the deploy agent (the runtime `compose.yaml` ships inside each release's php image; deploy threat model P-14) |
+| `hcloud_server.staging` | Ubuntu 24.04 server (default type `cpx22`: 2 AMD vCPU, 4 GB RAM, 80 GB; location `nbg1`; override with the `staging` environment variables `STAGING_SERVER_TYPE` and `STAGING_LOCATION` if a type is out of stock; a location is `nbg1`, `fsn1` or `hel1`, and a new location, or a smaller disk, means a new, empty server), IPv4 and IPv6, configured by `cloud-init.yaml.tftpl`: Docker, `cloudflared` and the deploy agent (the runtime `compose.yaml` ships inside each release's php image; deploy threat model P-14) |
 | `hcloud_firewall.staging` | **No rules: with a firewall attached, Hetzner drops every inbound packet.** The host only dials out. |
 | `hcloud_ssh_key.admin` | Admin public key on the server record (break-glass via the Hetzner Cloud console only; sshd listens on loopback) |
 | `terraform_data.host_generation` | Bumping it gives the tunnel a new identity, so a previous server that is still running cannot answer for staging |

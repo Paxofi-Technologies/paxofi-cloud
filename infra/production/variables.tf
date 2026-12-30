@@ -37,9 +37,11 @@ variable "location" {
   type        = string
   default     = "nbg1"
 
+  # The exact names, not their shape: with a mistyped one ("ngb1") a plan looks
+  # right, and its apply deletes the server before Hetzner refuses the new one.
   validation {
-    condition     = can(regex("^[a-z]{3}[0-9]$", var.location))
-    error_message = "location must be a Hetzner location code such as nbg1, fsn1 or hel1."
+    condition     = contains(["nbg1", "fsn1", "hel1"], var.location)
+    error_message = "location must be nbg1, fsn1 or hel1."
   }
 }
 
