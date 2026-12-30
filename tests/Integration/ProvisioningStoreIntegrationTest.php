@@ -532,6 +532,14 @@ final class ProvisioningStoreIntegrationTest extends IntegrationTestCase
         self::assertEquals(1, self::column("SELECT COUNT(*) FROM domains WHERE order_id = '{$this->orderId}'"));
         self::assertTrue($this->registrations->nameHeld('paxofi-test.com.ng'));
         self::assertFalse($this->registrations->nameHeld('another-name.com.ng'));
+        self::assertEquals(0, self::column('SELECT COUNT(*) FROM domain_nameserver_changes'), 'PV-395: other name servers are not recorded');
+
+        // PV-396: recording again after a crash writes the name servers that were still missing, once.
+        $ours = ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'];
+        foreach ([true, false] as $set) {
+            $this->registrations->record(new RegisteredDomain(str_repeat('c', 32), self::ALICE, $order, 2, 'paxofi-test.com.ng', 'go54', null, true, $at, $at->modify('+1 year'), $ours, $set));
+        }
+        self::assertSame('succeeded,0,-,' . self::ALICE, self::column("SELECT GROUP_CONCAT(CONCAT_WS(',', state, attempts, COALESCE(next_attempt_at, '-'), account_id)) FROM domain_nameserver_changes"));
         self::assertSame('SIM-1', self::column("SELECT provider_ref FROM domains WHERE order_id = '{$this->orderId}'"));
         self::assertEquals(1, self::column("SELECT simulated FROM domains WHERE order_id = '{$this->orderId}'"));
         // PV-66: the customer's order shows the simulated line, and only that line.

@@ -21,7 +21,12 @@ export interface NameServerInfo {
   current: string[] | null;
   change: NameServerChange | null;
   changeable: boolean;
+  /** PV-397: the domain uses our name servers, or is being moved to them, so its DNS records are kept here. */
+  ours: boolean;
 }
+
+/** Our own name servers (ADR-003 rule 4), the same for every customer. */
+export const OUR_HOSTS: readonly string[] = ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud'];
 
 export const MIN_HOSTS = 2;
 export const MAX_HOSTS = 4;
@@ -31,7 +36,7 @@ const STATES: readonly NameServerChangeState[] = ['queued', 'running', 'retry_wa
 /** Matches the server's rule (PV-167): lower-case LDH or punycode labels, at least two, no all-digit last label. */
 const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export const NOT_CHANGEABLE: NameServerInfo = { current: null, change: null, changeable: false };
+export const NOT_CHANGEABLE: NameServerInfo = { current: null, change: null, changeable: false, ours: false };
 
 function obj(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -52,7 +57,7 @@ export function parseNameServers(value: unknown): NameServerInfo {
     c && state && hosts && typeof c.requested_at === 'string'
       ? { nameservers: hosts, state, code: typeof c.code === 'string' ? c.code : null, requestedAt: c.requested_at }
       : null;
-  return { current: hostList(r.current), change, changeable: r.changeable === true && r.unchangeable_reason == null };
+  return { current: hostList(r.current), change, changeable: r.changeable === true && r.unchangeable_reason == null, ours: r.ours === true };
 }
 
 /** PV-169: a change is waiting while it is queued, running or between retries. */

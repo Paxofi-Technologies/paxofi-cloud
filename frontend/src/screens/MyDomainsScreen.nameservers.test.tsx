@@ -31,6 +31,23 @@ const domain = (nameservers: Record<string, unknown> = {}, over: Record<string, 
 const rowOf = async () => (await screen.findByText('example.com')).closest('article') as HTMLElement;
 
 describe('MyDomainsScreen name servers (THREAT-MODEL-PROVISIONING.md PV-166 to PV-173)', () => {
+  it('fills in our own name servers with one click, unless the domain already uses them', async () => {
+    const user = userEvent.setup();
+    const at = (ns: Record<string, unknown>) => server({ 'GET /api/v1/domains?page=1': () => json(200, { domains: [domain(ns)] }) });
+    const { unmount } = render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={at({ current: ['ns1.old.net', 'ns2.old.net'], ours: false })} />);
+    await user.click(within(await rowOf()).getByRole('button', { name: 'Change name servers for example.com' }));
+    let dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Use PaxofiCloud name servers' }));
+    expect([1, 2].map((n) => within(dialog).getByLabelText<HTMLInputElement>(`Name server ${n}`).value)).toEqual(['ns1.paxofi.cloud', 'ns2.paxofi.cloud']);
+    expect(within(dialog).getByLabelText('Name server 3 (optional)')).toHaveValue('ns3.paxofi.cloud');
+    unmount();
+
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={at({ current: ['ns1.paxofi.cloud', 'ns2.paxofi.cloud'], ours: true })} />);
+    await user.click(within(await rowOf()).getByRole('button', { name: 'Change name servers for example.com' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Use PaxofiCloud name servers' })).not.toBeInTheDocument();
+  });
+
   it('changes name servers with the password and code, sending the CSRF token', async () => {
     const user = userEvent.setup();
     const posted: unknown[] = [];

@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Domains\Privacy;
 
 use PaxofiCloud\Application\Domains\Abuse\AbuseHoldView;
 use PaxofiCloud\Application\Domains\Contacts\ContactChangeView;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Domains\Existing\StaffLink;
 use PaxofiCloud\Application\Domains\Verification\RegistrantVerificationView;
 use PaxofiCloud\Application\Domains\NameServers\NameServerChangeView;
@@ -134,7 +135,21 @@ final readonly class OwnedDomain
         return $this->nameServerChange?->isOpen() ?? false;
     }
 
-    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, transfer_lock: array{state: 'locked'|'unlocked'|'unknown', pending: ?string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
+    /**
+     * PV-397: whether visitors are sent to our DNS servers for this domain, or
+     * are about to be: its name servers, or a change to them that is waiting.
+     * A simulated domain ordered here uses the simulated ones from the start.
+     */
+    public function usesOurNameServers(): bool
+    {
+        $change = $this->nameServerChange;
+
+        return OurNameServers::anyIn($this->nameServers ?? [])
+            || ($change !== null && $change->isOpen() && OurNameServers::anyIn($change->hosts))
+            || ($this->simulated && !$this->existing && $this->nameServers === null);
+    }
+
+    /** @return array{id: string, name: string, expires_at: string, grace_ends_at: string, redemption_ends_at: string, registry_expires_at: ?string, gone_at_registrar: bool, suspended: ?string, contact_change: ?array{state: string, code: ?string, requested_at: string}, verification: ?array{state: string, confirm_by: ?string}, restore: array{renews_after_expiry: bool, requested_at: ?string}, renewal_order: ?array{order_id: string, order_number: string, invoice_number: string}, transfer_lock: array{state: 'locked'|'unlocked'|'unknown', pending: ?string}, privacy: string, privacy_known: bool, change: ?array{privacy: string, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string, nameservers: array{current: ?list<string>, ours: bool, change: ?array{nameservers: list<string>, state: string, code: ?string, requested_at: string}, changeable: bool, unchangeable_reason: ?string}} */
     public function toArray(): array
     {
         return [
@@ -181,6 +196,8 @@ final readonly class OwnedDomain
             // PV-173: the client also hides the change once the grace period has ended (PV-165).
             'nameservers' => [
                 'current' => $this->nameServers,
+                // PV-397: the DNS page says where the records are kept.
+                'ours' => $this->usesOurNameServers(),
                 'change' => $this->nameServerChange?->toArray(),
                 'changeable' => $this->nameServersUnchangeable === null,
                 'unchangeable_reason' => $this->nameServersUnchangeable,

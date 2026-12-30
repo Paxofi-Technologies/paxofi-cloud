@@ -133,6 +133,9 @@ services:
       POWERDNS_API_CA_FILE: /app/deploy/production/dns-api-ca.pem
       # Public addresses of ns1, ns2 and ns3, in that order (SS-14 to SS-18).
       DNS_SERVER_ADDRESSES: 94.130.150.40,188.245.52.149,5.222.89.118
+      # New domains use our name servers (ADR-003 rule 7). Each one's zone is made
+      # first; until our DNS servers are connected, registrations wait for staff.
+      DOMAIN_DEFAULT_NAMESERVERS: ns1.paxofi.cloud,ns2.paxofi.cloud,ns3.paxofi.cloud
     tmpfs: [/tmp, "/app/storage/cache:uid=33,gid=33,mode=0700,size=4m"]
     # data: MySQL; egress: HTTPS to allow-listed provider APIs (provider sync, next).
     networks: [data, egress]

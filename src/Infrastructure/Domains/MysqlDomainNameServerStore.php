@@ -135,7 +135,7 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
         return $this->transactions->transaction(function () use ($now, $leaseSeconds): ?ClaimedNameServerChange {
             $at = self::utc($now);
             $row = $this->repository->fetchAll(
-                "SELECT c.id, c.domain_id, c.nameservers, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated
+                "SELECT c.id, c.domain_id, c.nameservers, c.actor_id, c.state, c.attempts, d.account_id, COALESCE(d.order_id, d.id) AS order_id, d.name, d.registrar, d.simulated
                  FROM domain_nameserver_changes c JOIN domains d ON d.id = c.domain_id
                  WHERE c.state IN ('queued', 'retry_wait') AND c.next_attempt_at <= :now
                  ORDER BY c.next_attempt_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED",
@@ -171,6 +171,7 @@ final readonly class MysqlDomainNameServerStore implements DomainNameServerStore
                 NameServerHosts::split(Row::string($row, 'nameservers')),
                 $attempt,
                 $token,
+                Row::string($row, 'actor_id') === ClaimedNameServerChange::SYSTEM,
             );
         });
     }

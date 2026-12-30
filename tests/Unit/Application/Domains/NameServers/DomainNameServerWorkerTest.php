@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace PaxofiCloud\Tests\Unit\Application\Domains\NameServers;
 
 use PaxofiCloud\Application\Audit\AuditEventType;
+use PaxofiCloud\Application\Contracts\DnsZones;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
+use PaxofiCloud\Application\Domains\NameServers\ClaimedNameServerChange;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerChanger;
 use PaxofiCloud\Application\Domains\NameServers\DomainNameServerWorker;
 use PaxofiCloud\Application\Domains\NameServers\NewNameServerChange;
@@ -16,6 +19,7 @@ use PaxofiCloud\Tests\Support\InMemoryDomainNameServerStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainPrivacyStore;
 use PaxofiCloud\Tests\Support\MutableClock;
 use PaxofiCloud\Tests\Support\RecordingLogger;
+use PaxofiCloud\Tests\Support\ScriptedDnsZones;
 use PaxofiCloud\Tests\Support\ScriptedNameServerChanger;
 use PHPUnit\Framework\TestCase;
 
@@ -39,15 +43,19 @@ final class DomainNameServerWorkerTest extends TestCase
         $this->clock = new MutableClock(new \DateTimeImmutable('2026-12-14T09:00:00Z'));
     }
 
-    private function queue(): string
+    /** @param list<string> $hosts */
+    private function queue(array $hosts = ['ns1.host.net', 'ns2.host.net'], string $actor = 'd1000000000000000000000000000001'): string
     {
-        return (string) $this->store->add(new NewNameServerChange(self::DOMAIN, self::ACCOUNT, ['ns1.host.net', 'ns2.host.net'], 'd1000000000000000000000000000001', $this->clock->now()), 5, 86400)->changeId;
+        return (string) $this->store->add(new NewNameServerChange(self::DOMAIN, self::ACCOUNT, $hosts, $actor, $this->clock->now()), 5, 86400)->changeId;
     }
 
-    /** @param list<DomainNameServerChanger> $changers */
-    private function worker(array $changers, ?RecordingLogger $logger = null): DomainNameServerWorker
+    /**
+     * @param list<DomainNameServerChanger> $changers
+     * @param list<DnsZones> $zones
+     */
+    private function worker(array $changers, ?RecordingLogger $logger = null, array $zones = []): DomainNameServerWorker
     {
-        return new DomainNameServerWorker($this->store, $this->clock, $changers, AuditFixtures::trail($this->audit), null, $logger);
+        return new DomainNameServerWorker($this->store, $this->clock, $changers, AuditFixtures::trail($this->audit), null, $logger, $zones);
     }
 
     private function state(string $id): JobState
@@ -81,6 +89,46 @@ final class DomainNameServerWorkerTest extends TestCase
         self::assertNotNull($domain);
         self::assertNull($domain->nameServers, 'PV-173: a refused change is never shown as current');
         self::assertSame(AuditEventType::DOMAIN_NAMESERVERS_CHANGE_FAILED, $this->audit->events[0]->type);
+    }
+
+    /** PV-398: a domain is never sent to our name servers before its zone is there. */
+    public function testOurNameServersNeedTheZoneFirst(): void
+    {
+        $refused = JobOutcome::needsStaff('writes_disabled');
+        foreach ([
+            'dns_unavailable' => [[], JobState::NeedsStaff],
+            'dns_zone_failed' => [[new ScriptedDnsZones(false, [], $refused)], JobState::NeedsStaff],
+            'dns_zone_pending' => [[new ScriptedDnsZones(false, [], JobOutcome::retry('transport'))], JobState::RetryWait],
+        ] as $code => [$zones, $state]) {
+            $this->setUp();
+            $id = $this->queue(OurNameServers::HOSTS);
+            $changer = new ScriptedNameServerChanger('domainnameapi', false, [JobOutcome::succeeded()]);
+            $this->worker([$changer], null, [new ScriptedDnsZones(true, []), ...$zones])->runOnce();
+            self::assertSame([[], $state, $code], [$changer->calls, $this->state($id), $this->domains->nameServerChanges[$id]['code']]);
+        }
+
+        $this->setUp();
+        $id = $this->queue(OurNameServers::HOSTS);
+        $zones = new ScriptedDnsZones(false, []);
+        $this->worker([new ScriptedNameServerChanger('domainnameapi', false, [JobOutcome::succeeded()])], null, [$zones])->runOnce();
+        self::assertSame([['example.com'], JobState::Succeeded], [$zones->zonesCreated, $this->state($id)]);
+    }
+
+    public function testOtherNameServersNeedNoZone(): void
+    {
+        $id = $this->queue();
+        $zones = new ScriptedDnsZones(false, []);
+        $this->worker([new ScriptedNameServerChanger('domainnameapi', false, [JobOutcome::succeeded()])], null, [$zones])->runOnce();
+        self::assertSame([[], JobState::Succeeded], [$zones->zonesCreated, $this->state($id)]);
+    }
+
+    /** PV-396: no customer asked for it, so a refusal is for staff. */
+    public function testARefusalOfTheSystemsOwnChangeGoesToStaff(): void
+    {
+        $id = $this->queue(OurNameServers::HOSTS, ClaimedNameServerChange::SYSTEM);
+        $this->worker([new ScriptedNameServerChanger('domainnameapi', false, [JobOutcome::failed('nameservers_refused')])], null, [new ScriptedDnsZones(false, [])])->runOnce();
+        self::assertSame(JobState::NeedsStaff, $this->state($id));
+        self::assertSame(AuditEventType::DOMAIN_NAMESERVERS_CHANGE_NEEDS_STAFF, $this->audit->events[0]->type);
     }
 
     public function testRetriesWaitThenStaffDecide(): void

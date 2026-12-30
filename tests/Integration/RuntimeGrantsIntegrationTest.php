@@ -203,9 +203,10 @@ final class RuntimeGrantsIntegrationTest extends IntegrationTestCase
         $app = self::runtime();
         $store = new MysqlRegistrationStore(new PdoConnection($app), new PdoRepository($app));
         $at = new \DateTimeImmutable('2026-12-12 10:00:00 UTC');
-        $domain = static fn (): RegisteredDomain => new RegisteredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 1, 'grants-test.com', 'domainnameapi', 'sim-ref-1', true, $at, $at->modify('+1 year'));
+        $domain = static fn (): RegisteredDomain => new RegisteredDomain(bin2hex(random_bytes(16)), str_repeat('d', 32), str_repeat('o', 32), 1, 'grants-test.com', 'domainnameapi', 'sim-ref-1', true, $at, $at->modify('+1 year'), ['ns1.paxofi.cloud', 'ns2.paxofi.cloud', 'ns3.paxofi.cloud']);
         $store->record($domain());
         $store->record($domain());
+        self::assertSame('system ns1.paxofi.cloud,ns2.paxofi.cloud,ns3.paxofi.cloud queued', self::scalar($app, "SELECT GROUP_CONCAT(CONCAT_WS(' ', actor_id, nameservers, state)) FROM domain_nameserver_changes"));
         self::assertEquals(1, self::scalar($app, 'SELECT COUNT(*) FROM domains'), 'a second record of the same line is a no-op');
         self::assertDenied($app, "UPDATE domains SET name = 'other.com'");
         self::assertDenied($app, 'DELETE FROM domains');

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, AppShell, Button, CartButton, NotificationBell, type NavItem } from './components';
-import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon } from './components/icons';
+import { CloudIcon, GlobeIcon, HomeIcon, LifebuoyIcon, ListIcon, ReceiptIcon, ServerIcon, ShieldIcon, TagIcon } from './components/icons';
 import { BillingScreen } from './screens/BillingScreen';
 import { CheckoutScreen } from './screens/CheckoutScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
+import { DnsScreen } from './screens/DnsScreen';
 import { DomainSearchScreen } from './screens/DomainSearchScreen';
 import { HostingScreen } from './screens/HostingScreen';
 import { MyDomainsScreen } from './screens/MyDomainsScreen';
@@ -30,6 +31,7 @@ const NAV: readonly NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <HomeIcon /> },
   { id: 'domains', label: 'Domains', icon: <GlobeIcon />, section: 'Services' },
   { id: 'my-domains', label: 'My domains', icon: <TagIcon />, section: 'Services' },
+  { id: 'dns', label: 'DNS', icon: <ListIcon />, section: 'Services' },
   { id: 'hosting', label: 'Hosting', icon: <ServerIcon />, section: 'Services' },
   { id: 'my-hosting', label: 'My hosting', icon: <CloudIcon />, section: 'Services' },
   { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon', section: 'Services' },
@@ -38,7 +40,7 @@ const NAV: readonly NavItem[] = [
   { id: 'security', label: 'Security', icon: <ShieldIcon />, section: 'Account' },
 ];
 
-type Screen = 'dashboard' | 'domains' | 'my-domains' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security' | 'notifications';
+type Screen = 'dashboard' | 'domains' | 'my-domains' | 'dns' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security' | 'notifications';
 
 /** Where a notice leads (THREAT-MODEL-NOTIFICATIONS.md NB-7). */
 const NOTICE_SCREENS: Readonly<Record<NoticeArea, Screen>> = { billing: 'billing', domains: 'my-domains', hosting: 'my-hosting', security: 'security' };
@@ -52,6 +54,7 @@ const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
   dashboard: '/',
   domains: '/domains',
   'my-domains': '/my-domains',
+  dns: '/dns',
   hosting: '/hosting',
   'my-hosting': '/my-hosting',
   checkout: '/checkout',
@@ -237,7 +240,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     <AppShell
       nav={nav}
       current={shown === 'checkout' ? 'domains' : shown}
-      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
+      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'dns' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
       userName={session.fullName}
       userEmail={session.email}
       securityPage="security"
@@ -294,6 +297,15 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           canAutoRenew={can(session, 'payments.make')}
           onBilling={canSeeBilling ? () => go('billing') : undefined}
           mfaEnabled={mfaEnabled ?? false}
+        />
+      )}
+      {shown === 'dns' && (
+        <DnsScreen
+          csrfToken={session.csrfToken}
+          fetchImpl={fetchImpl}
+          canManage={can(session, 'domains.manage')}
+          mfaEnabled={mfaEnabled ?? false}
+          onFindDomains={canOrder ? () => go('domains') : undefined}
         />
       )}
       {shown === 'hosting' && (

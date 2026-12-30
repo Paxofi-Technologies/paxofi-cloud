@@ -13,9 +13,15 @@ describe('parseNameServers (THREAT-MODEL-PROVISIONING.md PV-173)', () => {
       current: ['ns1.host.net', 'ns2.host.net'],
       change: { nameservers: ['a.dns.net', 'b.dns.net'], state: 'retry_wait', code: 'provider_error', requestedAt: '2026-12-14T09:00:00+00:00' },
       changeable: true,
+      ours: false,
     });
     expect(nameServerChangeOpen(info)).toBe(true);
     expect(nameServerProblem(info)).toBeNull();
+  });
+
+  it('says whether our DNS servers answer for the domain only when the server does (PV-397)', () => {
+    expect(parseNameServers({ current: null, change: null, ours: true }).ours).toBe(true);
+    expect(parseNameServers({ current: ['ns1.paxofi.cloud', 'ns2.paxofi.cloud'], change: null, ours: 'yes' }).ours).toBe(false);
   });
 
   it('treats anything unexpected as not changeable', () => {

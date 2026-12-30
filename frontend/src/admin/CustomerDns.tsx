@@ -32,9 +32,8 @@ const CODES: Record<string, string> = {
 };
 
 const UNAVAILABLE: Record<string, string> = {
-  dns_not_live: 'DNS hosting is not live for this domain yet, so there is nothing on our DNS servers to change.',
   domain_expired: 'This domain has expired. The customer must renew it before its DNS can change.',
-  dns_elsewhere: 'This domain was with us before PaxofiCloud and does not use our name servers, so its DNS is kept elsewhere.',
+  dns_elsewhere: 'This domain does not use our name servers, so its DNS is kept elsewhere and nothing can be sent for it.',
 };
 
 const RESEND_ERRORS: Record<string, string> = {
@@ -43,7 +42,7 @@ const RESEND_ERRORS: Record<string, string> = {
   dns_change_not_found: 'That change was not found. Search for the domain again.',
   dns_change_not_waiting: 'That change is no longer stuck. Search for the domain again to see where it is.',
   dns_change_superseded: 'The customer has made a newer change to the same record, so this one is no longer needed.',
-  dns_unavailable: 'The DNS of this domain cannot be changed now: it has expired, left us, or is not live yet.',
+  dns_unavailable: 'The DNS of this domain cannot be changed now: it has expired, left us, or uses other name servers.',
   domain_suspended: 'This domain is on abuse hold, so nothing is sent for it.',
 };
 

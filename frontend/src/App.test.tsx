@@ -121,6 +121,17 @@ describe('App routing and session (§6.11)', () => {
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
   });
 
+  it('has a DNS page of its own in the menu', async () => {
+    window.history.replaceState(null, '', '/');
+    const fetchImpl = vi.fn((path: string) =>
+      Promise.resolve(path === '/api/v1/auth/session' ? json(200, SESSION) : path === '/api/v1/account/mfa' ? json(200, { totp_enabled: true, recovery_codes_left: 10 }) : json(200, { domains: [] })),
+    ) as unknown as typeof fetch;
+    render(<App path="/" fetchImpl={fetchImpl} navigate={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'DNS' }));
+    expect(await screen.findByRole('heading', { name: 'DNS' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/dns');
+  });
+
   it('hides what a read-only member cannot do and keeps them off those pages (THREAT-MODEL-IDENTITY §6.33)', async () => {
     window.history.replaceState(null, '', '/domains');
     const readOnly = { ...SESSION, role: 'read_only', permissions: ['orders.view', 'domains.view', 'billing.view'] };

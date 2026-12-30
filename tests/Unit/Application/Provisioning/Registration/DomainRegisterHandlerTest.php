@@ -485,6 +485,19 @@ final class DomainRegisterHandlerTest extends TestCase
         self::assertSame([], $zones->zonesDeleted);
     }
 
+    /** PV-395, PV-396: the record says which domains use our name servers, and whether they still have to be set. */
+    public function testTheRecordSaysWhetherOurNameServersWereSet(): void
+    {
+        $zones = new ScriptedDnsZones(false, []);
+        $this->handler([JobOutcome::succeeded('12345')], [], self::OURS, $zones)->run(self::job());
+        $this->handler([], [JobOutcome::succeeded()], self::OURS, $zones)->run(self::job(uncertain: true));
+        $this->handler([JobOutcome::succeeded('12345')], [], ['ns1.example.net', 'ns2.example.net'], $zones)->run(self::job());
+        $this->handler([JobOutcome::succeeded('12345')])->run(self::job());
+
+        self::assertSame([self::OURS, self::OURS, null, null], array_map(static fn (RegisteredDomain $d): ?array => $d->ourNameServers, $this->recorded));
+        self::assertSame([true, false], array_map(static fn (RegisteredDomain $d): bool => $d->nameServersSet, array_slice($this->recorded, 0, 2)), 'a domain found by a lookup gets them right after');
+    }
+
     public function testARetryOrAnUncertainJobKeepsTheZone(): void
     {
         $zones = new ScriptedDnsZones(false, []);

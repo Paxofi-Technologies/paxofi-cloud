@@ -10,6 +10,8 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Contracts\DnsZones;
+use PaxofiCloud\Application\Domains\Dns\OurNameServers;
 use PaxofiCloud\Application\Provisioning\ProvisioningStaffAlerts;
 use PaxofiCloud\Domain\Provisioning\JobOutcome;
 use PaxofiCloud\Domain\Provisioning\JobState;
@@ -20,7 +22,9 @@ use PaxofiCloud\Domain\Provisioning\JobState;
  * under a lease and calls the domain's registrar outside any transaction.
  * The same list twice is harmless, so an attempt that may have reached the
  * registrar is simply sent again. Simulated domains go only to a
- * simulator, real ones only to a real registrar.
+ * simulator, real ones only to a real registrar. When the new list has our
+ * own name servers, the domain's zone is made on our DNS servers first
+ * (PV-398), or the domain would stop resolving.
  */
 final readonly class DomainNameServerWorker
 {
@@ -32,8 +36,13 @@ final readonly class DomainNameServerWorker
 
     /** @var array<string, DomainNameServerChanger> "registrar:simulated" => changer */
     private array $changers;
+    /** @var array<string, DnsZones> "simulated" or "real" => our DNS servers */
+    private array $zones;
 
-    /** @param list<DomainNameServerChanger> $changers */
+    /**
+     * @param list<DomainNameServerChanger> $changers
+     * @param list<DnsZones> $zones the simulator for simulated domains, PowerDNS for real ones
+     */
     public function __construct(
         private DomainNameServerStore $store,
         private Clock $clock,
@@ -41,12 +50,18 @@ final readonly class DomainNameServerWorker
         private AuditTrail $audit,
         private ?ProvisioningStaffAlerts $alerts = null,
         private ?Logger $logger = null,
+        array $zones = [],
     ) {
         $byKey = [];
         foreach ($changers as $changer) {
             $byKey[self::key($changer->provider(), $changer->simulated())] = $changer;
         }
         $this->changers = $byKey;
+        $byKind = [];
+        foreach ($zones as $zone) {
+            $byKind[$zone->simulated() ? 'simulated' : 'real'] = $zone;
+        }
+        $this->zones = $byKind;
     }
 
     /** @return int changes run in this pass */
@@ -75,7 +90,9 @@ final readonly class DomainNameServerWorker
         // PV-171: a real domain never reaches the simulator, a simulated one never a real registrar.
         $changer = $this->changers[self::key($change->registrar, $change->simulated)] ?? null;
         try {
-            $outcome = $changer === null ? JobOutcome::needsStaff('registrar_unsupported') : $changer->changeNameServers($change->domain, $change->hosts);
+            $outcome = $changer === null
+                ? JobOutcome::needsStaff('registrar_unsupported')
+                : ($this->zoneNotReady($change) ?? $changer->changeNameServers($change->domain, $change->hosts));
         } catch (\Throwable $e) {
             $outcome = JobOutcome::retry('handler_error');
             $this->logger?->error('domain_nameservers.change_error', ['change' => $change->id, 'error' => $e::class, 'at' => basename($e->getFile()) . ':' . $e->getLine()]);
@@ -84,8 +101,8 @@ final readonly class DomainNameServerWorker
         $wait = self::WAITS[$change->attempt] ?? null;
         [$state, $next] = match ($outcome->result) {
             JobOutcome::SUCCEEDED => [JobState::Succeeded, null],
-            // PV-172: a registry refusal of the hosts is the customer's to fix.
-            JobOutcome::FAILED => [JobState::Failed, null],
+            // PV-172: a registry refusal of the hosts is the customer's to fix; PV-396: of ours at registration, staff's.
+            JobOutcome::FAILED => [$change->bySystem ? JobState::NeedsStaff : JobState::Failed, null],
             JobOutcome::RETRY, JobOutcome::DEFERRED => $wait === null || $change->attempt >= self::MAX_ATTEMPTS
                 ? [JobState::NeedsStaff, null]
                 : [JobState::RetryWait, $now->modify('+' . $wait . ' seconds')],
@@ -103,6 +120,24 @@ final readonly class DomainNameServerWorker
         } elseif ($state === JobState::NeedsStaff) {
             $this->needsStaff($change->id, $change->accountId, $change->orderId, $code ?? 'needs_staff', $change->domainId);
         }
+    }
+
+    /** PV-398: null when the list is not ours or the zone is on our DNS servers; otherwise why the domain must not be sent there yet. */
+    private function zoneNotReady(ClaimedNameServerChange $change): ?JobOutcome
+    {
+        if (!OurNameServers::anyIn($change->hosts)) {
+            return null;
+        }
+        $zones = $this->zones[$change->simulated ? 'simulated' : 'real'] ?? null;
+        if ($zones === null) {
+            return JobOutcome::needsStaff('dns_unavailable');
+        }
+
+        return match ($zones->createZone($change->domain)->result) {
+            JobOutcome::SUCCEEDED => null,
+            JobOutcome::RETRY, JobOutcome::DEFERRED => JobOutcome::retry('dns_zone_pending'),
+            default => JobOutcome::needsStaff('dns_zone_failed'),
+        };
     }
 
     private function needsStaff(string $changeId, string $accountId, string $orderId, string $code, ?string $domainId = null): void

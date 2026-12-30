@@ -2,31 +2,32 @@ import { useState, type FormEvent } from 'react';
 import { Alert, Button, Modal, TextField } from '../components';
 import { describeWait } from '../lib/api';
 import { parseDomain, type OwnedDomain } from '../lib/myDomains';
-import { checkHosts, MAX_HOSTS, NAMESERVER_ERRORS, requestNameServerChange } from '../lib/nameServers';
+import { checkHosts, MAX_HOSTS, NAMESERVER_ERRORS, OUR_HOSTS, requestNameServerChange } from '../lib/nameServers';
 
 export interface NameServersDialogProps {
   domain: OwnedDomain | null;
   csrfToken: string;
   /** Whether two-step verification is on; the server asks for a code anyway if this is stale. */
   mfaEnabled: boolean;
+  /** Opens with our own name servers filled in, to move the domain's DNS to us. */
+  toOurs?: boolean;
   fetchImpl?: typeof fetch | undefined;
   onClose: () => void;
   onDone: (updated: OwnedDomain | null) => void;
 }
 
-const blankFields = (domain: OwnedDomain | null): string[] => {
-  const current = domain?.nameServers.current ?? [];
-  return Array.from({ length: MAX_HOSTS }, (_, i) => current[i] ?? '');
-};
+const fieldsOf = (hosts: readonly string[]): string[] => Array.from({ length: MAX_HOSTS }, (_, i) => hosts[i] ?? '');
+
+const blankFields = (domain: OwnedDomain | null, toOurs: boolean): string[] => fieldsOf(toOurs ? OUR_HOSTS : (domain?.nameServers.current ?? []));
 
 /**
  * Change a domain's name servers (THREAT-MODEL-PROVISIONING.md PV-166,
  * PV-167): 2 to 4 host names, then the member's password (and code) again,
  * because this moves the domain's website and email.
  */
-export function NameServersDialog({ domain, csrfToken, mfaEnabled, fetchImpl, onClose, onDone }: NameServersDialogProps) {
+export function NameServersDialog({ domain, csrfToken, mfaEnabled, toOurs = false, fetchImpl, onClose, onDone }: NameServersDialogProps) {
   const [shownFor, setShownFor] = useState<string | null>(null);
-  const [fields, setFields] = useState<string[]>(() => blankFields(domain));
+  const [fields, setFields] = useState<string[]>(() => blankFields(domain, toOurs));
   const [password, setPassword] = useState('');
   const [factor, setFactor] = useState('');
   const [needsCode, setNeedsCode] = useState(mfaEnabled);
@@ -38,7 +39,7 @@ export function NameServersDialog({ domain, csrfToken, mfaEnabled, fetchImpl, on
   // A new domain opens a fresh form (state adjusted during render, not in an effect).
   if ((domain?.id ?? null) !== shownFor) {
     setShownFor(domain?.id ?? null);
-    setFields(blankFields(domain));
+    setFields(blankFields(domain, toOurs));
     setPassword('');
     setFactor('');
     setErrors({});
@@ -110,6 +111,20 @@ export function NameServersDialog({ domain, csrfToken, mfaEnabled, fetchImpl, on
             onChange={(e) => setFields((list) => list.map((f, j) => (j === i ? e.target.value : f)))}
           />
         ))}
+        {domain && !domain.nameServers.ours && (
+          <div className="pc-stack">
+            {!toOurs && (
+              <div>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setFields(fieldsOf(OUR_HOSTS))}>
+                  Use PaxofiCloud name servers
+                </Button>
+              </div>
+            )}
+            <p className="pc-small pc-muted">
+              Moving to PaxofiCloud name servers lets you manage this domain's DNS records here. Copy your current records first: we cannot copy them for you, and the website and email stop working until the records are added here.
+            </p>
+          </div>
+        )}
         <p className="pc-small pc-muted">
           To keep your domain safe, confirm it's you with your password{needsCode ? ' and a code from your authenticator app' : ''}. We'll email you about this change.
         </p>

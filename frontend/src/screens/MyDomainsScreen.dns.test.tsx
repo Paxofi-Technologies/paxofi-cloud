@@ -150,13 +150,13 @@ describe('MyDomainsScreen DNS records (domain management DM-2, DM-14, DM-15)', (
     expect(within(dialog).getByText(/Your role can view these records/)).toBeInTheDocument();
     unmount();
 
-    const notLive = server({
+    const elsewhere = server({
       'GET /api/v1/domains?page=1': () => json(200, { domains: [DOMAIN] }),
-      [ZONE_PATH]: () => json(200, zone([], { editable: false, unavailable_reason: 'dns_not_live' })),
+      [ZONE_PATH]: () => json(200, zone([], { editable: false, unavailable_reason: 'dns_elsewhere' })),
     });
-    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={notLive} />);
+    render(<MyDomainsScreen csrfToken="csrf-1" fetchImpl={elsewhere} />);
     dialog = await openDns(user);
-    expect(await within(dialog).findByText('DNS hosting is not available for this domain yet.')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/The DNS records of this domain are kept elsewhere/)).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
   });
 

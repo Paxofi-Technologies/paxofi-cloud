@@ -7,7 +7,7 @@ import { DnsDialog } from './DnsDialog';
 const ID = 'f1000000000000000000000000000001';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const zone = (records: unknown[], editable = true) => ({
-  zone: { domain_id: ID, domain: 'example.com', records, pending: false, problem: null, editable, unavailable_reason: editable ? null : 'dns_not_live', max_records: 500 },
+  zone: { domain_id: ID, domain: 'example.com', records, pending: false, problem: null, editable, unavailable_reason: editable ? null : 'dns_elsewhere', max_records: 500 },
 });
 const MX = { name: '@', type: 'MX', ttl: 3600, value: 'smtp.google.com', priority: 1 };
 const OLD = { name: '@', type: 'MX', ttl: 3600, value: 'mail.old.example', priority: 10 };

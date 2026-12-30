@@ -890,6 +890,8 @@ final readonly class CliProvider implements Provider
                         Resolve::get($c, AuditTrail::class),
                         $alerts,
                         Resolve::get($c, Logger::class),
+                        // PV-398: the zone is on our DNS servers before a domain is sent to them.
+                        $appEnv === 'production' ? self::powerDns($c, $appEnv) : [new SimulatedDnsZones($appEnv)],
                     ),
                     // PV-224: expiry reminder emails, at most every 15 minutes per worker.
                     reminders: new DomainExpiryReminders(
