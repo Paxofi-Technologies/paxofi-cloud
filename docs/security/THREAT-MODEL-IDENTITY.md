@@ -376,6 +376,8 @@ Staging finding: a Super Admin grant was requested for a member, but the only st
 | `domains.manage` | change WHOIS privacy, read a domain's owner contact (provisioning PV-389) | ✓ | ✓ | – | ✓ | – |
 | `hosting.view` | My hosting list | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `hosting.manage` | open cPanel and mailboxes (THREAT-MODEL-HOSTING.md HO-33) | ✓ | ✓ | – | ✓ | – |
+| `support.view` | read the account's support tickets (THREAT-MODEL-SUPPORT.md SU-1) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `support.manage` | open, answer and close them | ✓ | ✓ | ✓ | ✓ | – |
 | `account.billing_details` | save billing details (the invoice and registrant contact) | ✓ | – | – | – | – |
 
 - **Roles read on every request (T-68).** The gate reads the caller's row in `account_members` for the session's account on each request; it is never cached in the session. A role change or removal applies to the next request. A session whose identity is no longer a member of its account gets `403 account_role_forbidden`, like a missing permission.

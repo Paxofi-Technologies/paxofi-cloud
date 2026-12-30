@@ -37,7 +37,7 @@ describe('public pages need no session (PW-4)', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByText(`Version ${LEGAL_VERSION}`)).toBeInTheDocument();
-    // PW-8: the lawyer approved version 2026-12-27 (CEO, 29 Dec 2026), so no page says it is a draft.
+    // PW-8: version 2026-12-30 is approved (CEO, 30 Dec 2026), so no page says it is a draft.
     expect(LEGAL_TEXT_APPROVED).toBe(true);
     expect(screen.queryByText(/Draft: under legal review/)).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();

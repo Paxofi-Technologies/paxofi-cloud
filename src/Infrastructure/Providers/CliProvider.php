@@ -267,6 +267,10 @@ use PaxofiCloud\Application\Audit\AuditTrail;
 use PaxofiCloud\Application\Contracts\EmailOutbox;
 use PaxofiCloud\Application\Contracts\StaffCredentialStore;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
+use PaxofiCloud\Application\Support\SupportEmails;
+use PaxofiCloud\Application\Support\SupportWatch;
+use PaxofiCloud\Infrastructure\Support\MysqlStaffSupportStore;
+use PaxofiCloud\Infrastructure\Support\MysqlSupportTicketStore;
 use PaxofiCloud\Application\Contracts\StaffPasskeyStore;
 use PaxofiCloud\Domain\Providers\ProviderConnection;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
@@ -387,6 +391,20 @@ final readonly class CliProvider implements Provider
                 $clock,
                 Resolve::get($c, Logger::class),
             );
+            // Support tickets past their target, and old ones (THREAT-MODEL-SUPPORT.md SU-8, SU-12).
+            $support = static function () use ($c, $clock): SupportWatch {
+                [$connection, $repository] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)];
+                $tickets = new MysqlSupportTicketStore($connection, $repository);
+
+                return new SupportWatch(
+                    $tickets,
+                    new MysqlStaffSupportStore($connection, $repository),
+                    new SupportEmails($tickets, Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class)),
+                    Resolve::get($c, TransactionManager::class),
+                    $clock,
+                    Resolve::get($c, Logger::class),
+                );
+            };
             $registry->register(new MailWorkCommand(static fn (): EmailWorker => MailWorkerFactory::create(
                 Resolve::get($c, Configuration::class),
                 Resolve::get($c, Connection::class),
@@ -396,7 +414,7 @@ final readonly class CliProvider implements Provider
                     $deliveryAlerts()->providerFailed($failure);
                 },
                 calls: $calls,
-            ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention));
+            ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention, support: $support));
             $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
             $registry->register(new MailStatusCommand(new MysqlOutboxReport(Resolve::get($c, Repository::class)), $console));

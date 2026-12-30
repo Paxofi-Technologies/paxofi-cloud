@@ -19,7 +19,7 @@ notice comes from an email that is sent as well.
 | NB-4 | **Whose it is.** The identity whose current email address the email went to, when it is active. No such identity, no notice; nothing tells the sender which. A copy sent to the contact address of a linked domain makes none, because that person may not own it here. |
 | NB-5 | **Reading.** `GET /api/v1/notifications` and `POST /api/v1/notifications/read` belong to the signed-in identity only; there is no identity or account parameter. Another person's notice answers the same as an unknown one. Marking as read needs the CSRF token and changes only `read_at`. |
 | NB-6 | **No timer.** The portal asks when a page is opened and when the bell is opened. Asking on a timer would keep an unattended session alive past its idle limit. |
-| NB-7 | **No outside link and no HTML.** The answer names one of four areas (`billing`, `domains`, `hosting`, `security`); the portal maps it to its own page and leaves the button out when the role cannot open it. Titles are shown as text. |
+| NB-7 | **No outside link and no HTML.** The answer names one of five areas (`billing`, `domains`, `hosting`, `security`, `support`); the portal maps it to its own page and leaves the button out when the role cannot open it. Titles are shown as text. |
 | NB-8 | **90 days**, like sent emails (E-16): older notices are not shown and the mail worker deletes them daily. The list holds the newest 100. |
 | NB-9 | **Staff.** The same place writes staff notices in their own table, for the active staff member the alert email went to. `StaffNotices::PAGES` lists the kinds and `kindsFor` the permissions that send each alert; they are checked again on every read, count and mark, so a removed role takes its old alerts away too. News about a member's own sign-in needs no permission. Sign-in codes, invitations and set-up links never make one. NB-3 to NB-8 hold here as well; the page a notice names opens only when the role may open it. |
 
@@ -51,3 +51,4 @@ notice comes from an email that is sent as well.
 |---|---|
 | 27 Dec 2026 | Written before the code; the plan was approved by the CEO in chat. |
 | 27 Dec 2026 | Notices for a received payment, a registered domain and ready hosting, with their new emails (NB-R1). |
+| 30 Dec 2026 | A fifth area, `support`, and the staff alert about tickets (THREAT-MODEL-SUPPORT.md SU-6); both titles hold only a ticket reference. |

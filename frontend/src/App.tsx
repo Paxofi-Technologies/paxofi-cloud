@@ -16,6 +16,7 @@ import { ResetPasswordScreen } from './screens/ResetPasswordScreen';
 import { EmailChangeLinkScreen } from './screens/EmailChangeLinkScreen';
 import { CancelMfaResetScreen } from './screens/CancelMfaResetScreen';
 import { SecurityScreen } from './screens/SecurityScreen';
+import { SupportScreen } from './screens/SupportScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
 import { LandingPage } from './site/LandingPage';
@@ -37,15 +38,15 @@ const NAV: readonly NavItem[] = [
   { id: 'my-hosting', label: 'My hosting', icon: <CloudIcon />, section: 'Services' },
   { id: 'vps', label: 'Cloud servers', icon: <CloudIcon />, comingIn: 'Soon', section: 'Services' },
   { id: 'billing', label: 'Billing', icon: <ReceiptIcon />, section: 'Account' },
-  { id: 'support', label: 'Support', icon: <LifebuoyIcon />, comingIn: 'Soon', section: 'Account' },
+  { id: 'support', label: 'Support', icon: <LifebuoyIcon />, section: 'Account' },
   { id: 'security', label: 'Security', icon: <ShieldIcon />, section: 'Account' },
 ];
 
-type Screen = 'dashboard' | 'domains' | 'my-domains' | 'dns' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security' | 'notifications';
+type Screen = 'dashboard' | 'domains' | 'my-domains' | 'dns' | 'hosting' | 'my-hosting' | 'checkout' | 'billing' | 'security' | 'support' | 'notifications';
 
 /** Where a notice leads (THREAT-MODEL-NOTIFICATIONS.md NB-7). */
-const NOTICE_SCREENS: Readonly<Record<NoticeArea, Screen>> = { billing: 'billing', domains: 'my-domains', hosting: 'my-hosting', security: 'security' };
-const NOTICE_ICONS: Readonly<Record<NoticeArea, ReactNode>> = { billing: <ReceiptIcon />, domains: <GlobeIcon />, hosting: <ServerIcon />, security: <ShieldIcon /> };
+const NOTICE_SCREENS: Readonly<Record<NoticeArea, Screen>> = { billing: 'billing', domains: 'my-domains', hosting: 'my-hosting', security: 'security', support: 'support' };
+const NOTICE_ICONS: Readonly<Record<NoticeArea, ReactNode>> = { billing: <ReceiptIcon />, domains: <GlobeIcon />, hosting: <ServerIcon />, security: <ShieldIcon />, support: <LifebuoyIcon /> };
 const isArea = (area: string): area is NoticeArea => Object.hasOwn(NOTICE_SCREENS, area);
 const noticeIcon = (area: string): ReactNode => (isArea(area) ? NOTICE_ICONS[area] : null);
 const NO_NOTICES = 'News about your domains, hosting, payments and security appears here.';
@@ -61,6 +62,7 @@ const SCREEN_PATHS: Readonly<Record<Screen, string>> = {
   checkout: '/checkout',
   billing: '/billing',
   security: '/security',
+  support: '/support',
   notifications: '/notifications',
 };
 
@@ -92,6 +94,7 @@ function shownScreen(screen: Screen, session: SignedIn): Screen {
   const canOrder = can(session, 'orders.place');
   if ((screen === 'domains' || screen === 'hosting' || screen === 'checkout') && !canOrder) return 'dashboard';
   if (screen === 'billing' && !can(session, 'billing.view')) return 'dashboard';
+  if (screen === 'support' && !can(session, 'support.view')) return 'dashboard';
   return screen === 'my-hosting' && !can(session, 'hosting.view') ? 'dashboard' : screen;
 }
 
@@ -227,7 +230,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
   const canOrder = can(session, 'orders.place');
   const canSeeBilling = can(session, 'billing.view');
   const canSeeHosting = can(session, 'hosting.view');
-  const nav = NAV.filter((item) => (item.id === 'domains' || item.id === 'hosting' ? canOrder : item.id === 'my-hosting' ? canSeeHosting : item.id === 'billing' ? canSeeBilling : true));
+  const nav = NAV.filter((item) => (item.id === 'domains' || item.id === 'hosting' ? canOrder : item.id === 'my-hosting' ? canSeeHosting : item.id === 'billing' ? canSeeBilling : item.id === 'support' ? can(session, 'support.view') : true));
   const shown = shownScreen(screen, session);
 
   function go(next: Screen) {
@@ -256,7 +259,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
     <AppShell
       nav={nav}
       current={shown === 'checkout' ? 'domains' : shown}
-      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'dns' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' ? id : 'dashboard')}
+      onNavigate={(id) => go(id === 'domains' || id === 'my-domains' || id === 'dns' || id === 'hosting' || id === 'my-hosting' || id === 'billing' || id === 'security' || id === 'support' ? id : 'dashboard')}
       userName={session.fullName}
       userEmail={session.email}
       securityPage="security"
@@ -358,6 +361,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
           canEditDetails={can(session, 'account.billing_details')}
         />
       )}
+      {shown === 'support' && <SupportScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} canManage={can(session, 'support.manage')} />}
       {shown === 'security' && <SecurityScreen csrfToken={session.csrfToken} fetchImpl={fetchImpl} onStatusChange={(status) => setMfaEnabled(status.totpEnabled)} />}
     </AppShell>
   );

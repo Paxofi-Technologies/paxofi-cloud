@@ -139,6 +139,12 @@ final class CustomerRoutes
         'POST /api/v1/domains/outside' => 'domains.manage',
         'POST /api/v1/domains/outside/check' => 'domains.manage',
         'POST /api/v1/domains/outside/remove' => 'domains.manage',
+        // THREAT-MODEL-SUPPORT.md SU-1.
+        'GET /api/v1/support/tickets' => 'support.view',
+        'GET /api/v1/support/tickets/detail' => 'support.view',
+        'POST /api/v1/support/tickets' => 'support.manage',
+        'POST /api/v1/support/tickets/reply' => 'support.manage',
+        'POST /api/v1/support/tickets/close' => 'support.manage',
         'POST /api/v1/account/billing' => 'account.billing_details',
     ];
 

@@ -13,6 +13,8 @@ export { Modal } from './Modal';
 export { SettingList, SettingRow } from './SettingList';
 export { Switch } from './Switch';
 export { TextField } from './TextField';
+export { SelectField, TextAreaField } from './Fields';
+export { SupportMessages } from './SupportMessages';
 export { RecentActivity } from './RecentActivity';
 export { RecoveryCodesView } from './RecoveryCodesView';
 export { SignedInDevices } from './SignedInDevices';

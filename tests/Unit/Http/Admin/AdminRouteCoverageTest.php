@@ -42,6 +42,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Http\StaffSessionCookie;
@@ -181,6 +182,14 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/customer-dns' => 'customer.view',
         'POST /admin-api/v1/customer-dns/outside' => 'service.suspend.abuse',
         'POST /admin-api/v1/customer-dns/resend' => 'provisioning.job.manage',
+        'GET /admin-api/v1/support-tickets' => 'ticket.reply',
+        'GET /admin-api/v1/support-tickets/detail' => 'ticket.reply',
+        'POST /admin-api/v1/support-tickets/reply' => 'ticket.reply',
+        'POST /admin-api/v1/support-tickets/note' => 'ticket.reply',
+        'POST /admin-api/v1/support-tickets/sort' => 'ticket.reply',
+        'POST /admin-api/v1/support-tickets/close' => 'ticket.reply',
+        'POST /admin-api/v1/support-replies' => 'ticket.reply',
+        'POST /admin-api/v1/support-replies/remove' => 'ticket.reply',
         'POST /admin-api/v1/orders/release' => 'provisioning.job.manage',
         'GET /admin-api/v1/email-deliveries' => 'customer.view',
         'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
@@ -407,6 +416,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminExistingDomainsController => throw new ReachedController(),
             static fn (): AdminCustomerCreditController => throw new ReachedController(),
             static fn (): AdminNotificationsController => throw new ReachedController(),
+            static fn (): AdminSupportController => throw new ReachedController(),
         );
     }
 }

@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailRetention;
+use PaxofiCloud\Application\Support\SupportWatch;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 
 /**
@@ -19,7 +20,10 @@ use PaxofiCloud\Infrastructure\Email\EmailWorker;
  * 15 minutes it checks the delivery rates for staff alerts (E-17), and every
  * hour Brevo's remaining credits (E-18). In the
  * same daily hour it also purges audit request context older than 180 days
- * (identity threat model T-51, §6.14), with the same failure rule.
+ * (identity threat model T-51, §6.14), with the same failure rule. Every five
+ * minutes it looks for support tickets past their first answer target, and with
+ * the retention run it deletes those closed 3 years ago (THREAT-MODEL-SUPPORT.md
+ * SU-8, SU-12).
  */
 final readonly class MailWorkCommand implements Command
 {
@@ -29,6 +33,7 @@ final readonly class MailWorkCommand implements Command
      * @param (\Closure(): EmailRetention)|null $retention the daily clean-up (E-16), also built lazily
      * @param (\Closure(): DeliveryAlerts)|null $alerts the delivery alerts (E-17), also built lazily
      * @param (\Closure(): AuditContextRetention)|null $auditContext the daily audit context purge (T-51), also built lazily
+     * @param (\Closure(): SupportWatch)|null $support support ticket targets and retention, also built lazily
      */
     public function __construct(
         private \Closure $worker,
@@ -37,6 +42,7 @@ final readonly class MailWorkCommand implements Command
         private ?\Closure $retention = null,
         private ?\Closure $alerts = null,
         private ?\Closure $auditContext = null,
+        private ?\Closure $support = null,
     ) {
     }
 
@@ -73,6 +79,7 @@ final readonly class MailWorkCommand implements Command
         $auditContextDone = $once || $this->auditContext === null;
         $nextAlertCheck = $once || $this->alerts === null ? null : time();
         $nextQuotaCheck = $nextAlertCheck;
+        $nextSupportCheck = $once || $this->support === null ? null : time();
         do {
             $processed = $worker->runOnce();
             if ($nextAlertCheck !== null && time() >= $nextAlertCheck && $this->alerts !== null) {
@@ -91,6 +98,15 @@ final readonly class MailWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // A quota check never stops mail (E-18, M-38).
                     $this->console->error('Email quota check failed: ' . $e::class);
+                }
+            }
+            if ($nextSupportCheck !== null && time() >= $nextSupportCheck && $this->support !== null) {
+                $nextSupportCheck = time() + SupportWatch::CHECK_EVERY_SECONDS;
+                try {
+                    ($this->support)()->checkTargets();
+                } catch (\Throwable $e) {
+                    // Tickets never stop mail (SU-8).
+                    $this->console->error('Support ticket check failed: ' . $e::class);
                 }
             }
             if (!$retentionDone && $this->retention !== null) {
@@ -139,6 +155,13 @@ final readonly class MailWorkCommand implements Command
         $run = $retention->run();
         if ($run->failed) {
             $this->console->error('Email retention stopped early; see the email.retention_failed log line.');
+        }
+        if ($this->support !== null) {
+            try {
+                ($this->support)()->deleteOld();
+            } catch (\Throwable $e) {
+                $this->console->error('Support ticket retention failed: ' . $e::class);
+            }
         }
     }
 }

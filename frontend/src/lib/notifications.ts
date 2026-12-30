@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { postJson } from './api';
 
 /** The parts of the portal a notice can belong to (THREAT-MODEL-NOTIFICATIONS.md NB-7). The server never sends a link. */
-export type NoticeArea = 'billing' | 'domains' | 'hosting' | 'security';
+export type NoticeArea = 'billing' | 'domains' | 'hosting' | 'security' | 'support';
 
 export interface Notice {
   id: string;

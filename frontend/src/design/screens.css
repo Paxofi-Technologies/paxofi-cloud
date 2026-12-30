@@ -401,3 +401,9 @@
   .pc-service > .pc-badge { margin-left: calc(2.5rem + var(--pc-space-4)); }
   .pc-service > .pc-button { margin-left: auto; }
 }
+/* ---------- Support tickets: what was written, kept as it was typed ---------- */
+.pc-messages > .pc-messages__item { border-left: 3px solid var(--pc-semantic-border-default); padding-left: var(--pc-space-4); }
+.pc-messages > .pc-messages__item--staff { border-left-color: var(--pc-color-blue-500); }
+.pc-messages > .pc-messages__item--note { border-left-color: var(--pc-semantic-feedback-warningText); }
+.pc-messages__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-link-button.pc-ticket-title { padding-inline: 0; text-align: left; overflow-wrap: anywhere; }

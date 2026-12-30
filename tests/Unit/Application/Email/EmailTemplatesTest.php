@@ -1411,4 +1411,35 @@ final class EmailTemplatesTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $templates->render($to, EmailTemplates::BILLING_CREDIT_HOLD, ['name' => 'Chika', 'event' => 'held', 'account' => '<b>'], 'k6');
     }
+
+    /** THREAT-MODEL-SUPPORT.md SU-6 (SU-T4): what happened and the reference, nothing that anyone wrote. */
+    public function testSupportEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', adminUrl: 'https://admin.example.test');
+        $to = new EmailAddress('ada@example.test');
+        $ticket = ['name' => 'Ada', 'reference' => 'S-ABCD2345', 'department' => 'technical', 'priority' => 'high', 'subject' => 'SECRET WORDS', 'message' => 'SECRET WORDS'];
+        foreach ([
+            [EmailTemplates::SUPPORT_TICKET, 'received', 'We received your support ticket S-ABCD2345', 'https://cloud.paxofi.com/support'],
+            [EmailTemplates::SUPPORT_TICKET, 'answered', 'We answered your support ticket S-ABCD2345', 'https://cloud.paxofi.com/support'],
+            [EmailTemplates::SUPPORT_TICKET, 'closed', 'We closed your support ticket S-ABCD2345', 'https://cloud.paxofi.com/support'],
+            [EmailTemplates::SUPPORT_STAFF, 'opened', 'New support ticket S-ABCD2345', 'https://admin.example.test/support'],
+            [EmailTemplates::SUPPORT_STAFF, 'replied', 'A customer wrote again in ticket S-ABCD2345', 'https://admin.example.test/support'],
+            [EmailTemplates::SUPPORT_STAFF, 'overdue', 'Support ticket S-ABCD2345 is past its target', 'https://admin.example.test/support'],
+        ] as [$template, $event, $subject, $link]) {
+            $message = $templates->render($to, $template, ['event' => $event] + $ticket, 'k-' . $event);
+            self::assertSame($subject, $message->subject);
+            self::assertStringContainsString($link, $message->textBody);
+            self::assertStringNotContainsString('SECRET', $message->textBody . $message->htmlBody);
+        }
+        self::assertStringContainsString("Department: Technical\nPriority: High", $message->textBody);
+        $refused = 0;
+        foreach ([[EmailTemplates::SUPPORT_TICKET, ['event' => 'x']], [EmailTemplates::SUPPORT_TICKET, ['event' => 'closed', 'reference' => '<b>']], [EmailTemplates::SUPPORT_STAFF, ['event' => 'opened', 'department' => 'x']], [EmailTemplates::SUPPORT_STAFF, ['event' => 'opened', 'priority' => 'x']]] as [$template, $wrong]) {
+            try {
+                $templates->render($to, $template, $wrong + $ticket, 'k');
+            } catch (\InvalidArgumentException) {
+                ++$refused;
+            }
+        }
+        self::assertSame(4, $refused);
+    }
 }

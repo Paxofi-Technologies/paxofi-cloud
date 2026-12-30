@@ -196,6 +196,11 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `POST /api/v1/domains/outside` | domains.manage | `domain` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
 | `POST /api/v1/domains/outside/check` | domains.manage | `id` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
 | `POST /api/v1/domains/outside/remove` | domains.manage | `id` | 200 | `can_add`, `can_transfer`, `limit`, `nameservers`, `domains` |
+| `GET /api/v1/support/tickets` | support.view | nothing | 200 | `tickets`, `services` |
+| `GET /api/v1/support/tickets/detail` | support.view | `id` | 200 | `ticket`, `messages` |
+| `POST /api/v1/support/tickets` | support.manage | `department`, `priority`, `subject`, `message`, `service_type`, `service_id` | 201 | `ticket`, `messages` |
+| `POST /api/v1/support/tickets/reply` | support.manage | `id`, `message` | 200 | `ticket`, `messages` |
+| `POST /api/v1/support/tickets/close` | support.manage | `id` | 200 | `ticket`, `messages` |
 | `POST /api/v1/account/billing` | account.billing_details | `full_name`, `company`, `address_line1`, `address_line2`, `city`, `region`, `postcode`, `country`, `phone`, `tin` | 200 | `details`, `currency`, `currency_locked`, `tax`, `credit`, `credit_on_hold`, `countries` |
 
 `POST /api/v1/auth/sign-in` answers `signed_in` with a `csrf_token`, or `mfa_required` without one.
@@ -336,8 +341,11 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `term_ending` | 409 | The paid period is about to end; renew first. |
 | `terms_not_accepted` | 422 | The customer must accept the terms. |
 | `throttled` | 429 | Too many PDF downloads. |
+| `ticket_full` | 409 | The support ticket has as many messages as it may; open a new one. |
+| `ticket_not_found` | 404 | The account has no such support ticket. |
 | `too_many_attempts` | 429 | Too many tries at something that is guarded. |
 | `too_many_open_attempts` | 409 | The invoice has as many open payments as allowed. |
+| `too_many_open_tickets` | 409 | The account has as many open support tickets as it may. |
 | `too_many_requests` | 429 | Too many requests in a period. |
 | `top_up_amount` | 422 | The amount is outside the limits. |
 | `top_up_off` | 409 | Top-ups are turned off. |
