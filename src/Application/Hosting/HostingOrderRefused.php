@@ -7,7 +7,7 @@ namespace PaxofiCloud\Application\Hosting;
 /** Why a hosting plan or its domain was refused (THREAT-MODEL-HOSTING.md HO-7 to HO-9). Fixed codes only. */
 final class HostingOrderRefused extends \RuntimeException
 {
-    /** Hosting is not sold here yet (HO-27). */
+    /** Hosting is not sold here yet (HO-93). */
     public const string UNAVAILABLE = 'hosting_unavailable';
     public const string PLAN_NOT_FOR_SALE = 'plan_not_for_sale';
     public const string INVALID_DOMAIN = 'invalid_domain';

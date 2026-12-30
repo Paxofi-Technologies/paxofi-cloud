@@ -2947,8 +2947,8 @@ export const cancelStaffMfaReset = (csrfToken: string, body: { id: string; code:
   postJson(`${ADMIN_API}/customer-mfa-resets/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** THREAT-MODEL-OPERATING-SWITCHES: one switch at one registrar (scope '' for a global switch). */
-/** OS-14: the settings of the "New domain orders" switch, loosest first. */
-export const ORDER_LEVELS = ['on', 'backup', 'off', 'paused'] as const;
+/** OS-14, OS-25: every setting a switch may have, loosest first; the server says which a switch has. */
+export const ORDER_LEVELS = ['on', 'backup', 'test', 'off', 'paused'] as const;
 export type OrderLevel = (typeof ORDER_LEVELS)[number];
 
 const orderLevel = (value: unknown): OrderLevel | null => ORDER_LEVELS.find((l) => l === value) ?? null;
@@ -3041,13 +3041,36 @@ export const approveSwitchOn = (csrfToken: string, body: { id: string; code: str
 export const cancelSwitchRequest = (csrfToken: string, body: { id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/operating-switches/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-/** OS-16: a tighter "New domain orders" setting applies at once; a looser one waits for a different staff member. */
+/** OS-16: a tighter setting applies at once; a looser one waits for a different staff member. */
 export const setOrderLevel = (csrfToken: string, body: { switch: string; scope: string; level: OrderLevel; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/operating-switches/set-level`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** OS-6: turns a switch off at once, one person. */
 export const turnSwitchOff = (csrfToken: string, body: { switch: string; scope: string; reason: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/operating-switches/turn-off`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** A customer who may buy hosting while "Hosting sales" is "Test customers only" (THREAT-MODEL-HOSTING HO-94). */
+export interface HostingTestCustomer {
+  accountId: string;
+  email: string | null;
+  addedAt: string;
+}
+
+export async function fetchHostingTestCustomers(fetchImpl: typeof fetch = fetch): Promise<HostingTestCustomer[] | null> {
+  const result = await getJson(`${ADMIN_API}/operating-switches/test-customers`, fetchImpl);
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body || !Array.isArray(body.customers)) return null;
+  return body.customers.flatMap((value) => {
+    const c = obj(value);
+    return c && typeof c.account_id === 'string' && typeof c.added_at === 'string' ? [{ accountId: c.account_id, email: nullableString(c.email), addedAt: c.added_at }] : [];
+  });
+}
+
+export const addHostingTestCustomer = (csrfToken: string, body: { email: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/test-customers`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const removeHostingTestCustomer = (csrfToken: string, body: { account_id: string; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/operating-switches/test-customers/remove`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Customer DNS (THREAT-MODEL-PROVISIONING §4.43): one domain's records and changes, by exact name. */
 export interface CustomerDnsChange {

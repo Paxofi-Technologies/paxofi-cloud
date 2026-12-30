@@ -29,6 +29,8 @@ enum OperatingSwitch: string
     case HostingWrites = 'hosting_writes';
     // THREAT-MODEL-HOSTING.md HO-90.
     case HostingDeletions = 'hosting_deletions';
+    // THREAT-MODEL-HOSTING.md HO-93.
+    case HostingSales = 'hosting_sales';
     // THREAT-MODEL-EXISTING-DOMAINS.md ED-20.
     case DomainMatching = 'domain_matching';
     // THREAT-MODEL-PAYMENTS.md TF-12.
@@ -40,7 +42,7 @@ enum OperatingSwitch: string
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -57,6 +59,7 @@ enum OperatingSwitch: string
             self::NewOrders => 'New domain orders',
             self::HostingWrites => 'Hosting changes',
             self::HostingDeletions => 'Hosting deletions',
+            self::HostingSales => 'Hosting sales',
             self::DomainMatching => 'Automatic linking of existing domains',
             self::TopUp => 'Top up',
             self::PasswordOnlyDomainChanges => 'Domain changes without two-step verification',
@@ -75,6 +78,7 @@ enum OperatingSwitch: string
             self::NewOrders => 'Which registrars get new domain orders. On: the cheapest registrar that is on gets the order. Backup only: used only when the chosen registrar is down. Off: no new orders; paid orders still complete. Paused: no new orders, and paid orders not yet sent wait. Domains customers already own are not affected.',
             self::HostingWrites => 'Creating web hosting accounts on our hosting servers. Off stops it; paid orders go to staff. Customers can still open the hosting they already have.',
             self::HostingDeletions => 'Deleting the accounts of ended hosting that staff approved on Hosting accounts, with their files, mailboxes and databases. Off stops it at once; approved accounts wait. "Hosting changes" must be on too.',
+            self::HostingSales => 'Who can buy new web hosting. On: every customer. Test customers only: just the accounts staff named. Off: nobody. Hosting customers already have is not affected: it still renews and can change plan. "Hosting changes" must be on too, or paid orders go to staff.',
             self::DomainMatching => 'A domain already in our registrar accounts goes to the customer whose confirmed email is the owner email at the registrar. Off: such domains wait for staff on the Existing domains page. Add the emails that belong to Paxofi or are shared there first; it cannot be turned on without them.',
             self::TopUp => 'Customers can add money to their account credit with Paystack or Flutterwave. Off stops new top-ups; a payment already started is still added, and customers can still spend their credit.',
             self::PasswordOnlyDomainChanges => 'Off (recommended): customers must turn on two-step verification before they can change name servers, unlock a domain, get its transfer code or change its owner contact. On: their password alone is enough, so a stolen password could move a domain. Customers with two-step on always give their code.',
@@ -91,7 +95,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::DomainMatching, self::TopUp, self::PasswordOnlyDomainChanges => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,
@@ -103,7 +107,21 @@ enum OperatingSwitch: string
     /** OS-14: this switch has a setting (OrderLevel), not on or off. */
     public function hasLevels(): bool
     {
-        return $this === self::NewOrders;
+        return $this === self::NewOrders || $this === self::HostingSales;
+    }
+
+    /**
+     * The settings this switch may have for a scope, loosest first; none for an on/off switch.
+     *
+     * @return list<OrderLevel>
+     */
+    public function levels(string $scope): array
+    {
+        return match ($this) {
+            self::NewOrders => OrderScope::levels($scope),
+            self::HostingSales => [OrderLevel::On, OrderLevel::Test, OrderLevel::Off],
+            default => [],
+        };
     }
 
     /** True when the scope is valid for this switch here (OS-3, OS-T6). */

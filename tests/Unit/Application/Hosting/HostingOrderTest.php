@@ -17,6 +17,7 @@ use PaxofiCloud\Application\Hosting\HostingDomainProof;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingDomains;
 use PaxofiCloud\Application\Hosting\HostingOffers;
+use PaxofiCloud\Application\Hosting\HostingSales;
 use PaxofiCloud\Application\Hosting\HostingOrderRefused;
 use PaxofiCloud\Application\Hosting\HostingPlanDraft;
 use PaxofiCloud\Domain\Catalogue\PlanState;
@@ -34,6 +35,7 @@ use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Integration\Hosting\Simulated\SimulatedDomainProofs;
 use PaxofiCloud\Tests\Support\AuditFixtures;
 use PaxofiCloud\Tests\Support\FixedOrderLevels;
+use PaxofiCloud\Tests\Support\InMemoryHostingSalesStore;
 use PaxofiCloud\Tests\Support\InMemoryAuditLog;
 use PaxofiCloud\Tests\Support\InMemoryBillingStore;
 use PaxofiCloud\Tests\Support\InMemoryDomainCostStore;
@@ -67,7 +69,7 @@ final class HostingOrderTest extends TestCase
     private InMemoryAuditLog $audit;
     private ScriptedRateLimiter $limiter;
     private MutableClock $clock;
-    private bool $open = true;
+    private InMemoryHostingSalesStore $sales;
 
     protected function setUp(): void
     {
@@ -91,6 +93,7 @@ final class HostingOrderTest extends TestCase
         $id = $this->plans->create('starter', self::draft(2_000_000), $this->clock->now()->modify('-1 day'));
         $this->plans->move($id, $this->plans->plans[$id]->version, PlanState::Active, $this->clock->now());
         $this->domains->owned = [self::ALICE => ['mine-test.com']];
+        $this->sales = new InMemoryHostingSalesStore('on');
     }
 
     private static function draft(int $firstNaira): HostingPlanDraft
@@ -117,7 +120,7 @@ final class HostingOrderTest extends TestCase
 
     private function offers(): HostingOffers
     {
-        return new HostingOffers($this->plans, $this->servers, $this->clock, $this->open);
+        return new HostingOffers($this->plans, $this->servers, $this->clock, new HostingSales($this->sales));
     }
 
     private function hostingDomains(): HostingDomains
@@ -222,15 +225,50 @@ final class HostingOrderTest extends TestCase
     public function testNothingIsSoldWhereHostingIsClosedOrNoServerCanTakeIt(): void
     {
         $this->cart()->add(self::ALICE, 'starter', 'annual', 'mine-test.com', DomainSource::Account, []);
-        $this->open = false;
-        self::assertSame([], $this->offers()->all());
+        $this->sales->level = 'off';
+        self::assertSame([], $this->offers()->forSaleTo(self::ALICE));
+        self::assertCount(1, $this->offers()->all(), 'HO-93: customers with hosting can still change plan');
         self::assertSame('hosting_unavailable', self::reason(fn () => $this->cart()->add(self::ALICE, 'starter', 'annual', 'mine-test.com', DomainSource::Account, [])));
         $id = $this->checkout()->startReview(self::ALICE, 'NG');
         self::assertSame('review_blocked', self::reason(fn () => $this->place($id)), 'a cart from before is not ordered either');
 
-        $this->open = true;
+        $this->sales->level = 'on';
         $this->servers->move(str_repeat('5', 32), ServerState::Open, ServerState::Draining, 'staff', $this->clock->now());
         self::assertSame([], $this->offers()->all(), 'no server takes new accounts');
+    }
+
+    /** HO-93, HO-94: on test, only the named accounts buy; the setting is read again when the order is placed. */
+    public function testOnTestOnlyTheNamedAccountsBuy(): void
+    {
+        $bob = str_repeat('b', 32);
+        $this->domains->owned[$bob] = ['bob-test.com'];
+        $this->sales->level = 'test';
+        $this->sales->listed = [self::ALICE => $this->clock->now()];
+
+        self::assertSame([], $this->offers()->forSaleTo($bob));
+        self::assertSame('hosting_unavailable', self::reason(fn () => $this->cart()->add($bob, 'starter', 'annual', 'bob-test.com', DomainSource::Account, [])));
+
+        $this->cart()->add(self::ALICE, 'starter', 'annual', 'mine-test.com', DomainSource::Account, []);
+        $id = $this->checkout()->startReview(self::ALICE, 'NG');
+        $this->sales->listed = [];
+        self::assertSame('price_changed', self::reason(fn () => $this->place($id)), 'taken off the list between the review and the order');
+        self::assertSame([], $this->orders->orders);
+
+        $this->sales->listed = [self::ALICE => $this->clock->now()];
+        $this->place($this->checkout()->startReview(self::ALICE, 'NG'));
+        self::assertCount(1, $this->orders->orders);
+    }
+
+    public function testASettingThatIsMissingUnknownOrUnreadableIsOff(): void
+    {
+        foreach ([null, 'backup', 'paused', 'sometimes'] as $level) {
+            $this->sales->level = $level;
+            self::assertFalse($this->offers()->openTo(self::ALICE), (string) $level);
+        }
+        $this->sales->level = 'on';
+        self::assertTrue($this->offers()->openTo(self::ALICE));
+        $this->sales->fail = true;
+        self::assertFalse($this->offers()->openTo(self::ALICE));
     }
 
     public function testAChangedPriceARetiredPlanAndALostDomainStopTheOrder(): void

@@ -38,10 +38,10 @@ interface SwitchStore
     /** @return list<array{scope: string, level: string}> the "New domain orders" settings (OS-14) */
     public function orderLevels(): array;
 
-    /** Locks the "New domain orders" row of a scope (creating it, Off, if missing) and returns its setting. */
-    public function lockLevel(string $scope, \DateTimeImmutable $now): string;
+    /** Locks the row of a switch with settings (creating it, Off, if missing) and returns its setting. */
+    public function lockLevel(string $switch, string $scope, \DateTimeImmutable $now): string;
 
-    public function setLevel(string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void;
+    public function setLevel(string $switch, string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void;
 
     public function setSwitch(string $switch, string $scope, bool $on, string $by, \DateTimeImmutable $at, string $changeId): void;
 }

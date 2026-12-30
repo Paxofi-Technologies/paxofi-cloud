@@ -304,7 +304,7 @@ final class OperatingSwitchesTest extends TestCase
 
     private function seedLevel(string $scope, string $level): void
     {
-        $this->store->setLevel($scope, $level, 'migration', $this->clock->now(), 'x');
+        $this->store->setLevel('new_orders', $scope, $level, 'migration', $this->clock->now(), 'x');
     }
 
     private function level(string $scope): ?string
@@ -381,6 +381,40 @@ final class OperatingSwitchesTest extends TestCase
 
         $this->expectException(StaffPermissionDenied::class);
         $this->setLevel('namecheap', 'paused', self::SUPPORT);
+    }
+
+    /** OS-25: Off, Test customers only, On; each step up needs a second person, each step down is at once. */
+    public function testHostingSalesStartsOffAndOpensWithTwoPeople(): void
+    {
+        $hosting = ['switch' => 'hosting_sales'];
+        $level = fn (): ?string => $this->store->switches['hosting_sales:']['level'] ?? null;
+        foreach (['test', 'on'] as $to) {
+            $asked = $this->setLevel('', $to, self::ADA, $hosting);
+            self::assertFalse($asked['applied']);
+            self::assertSame($to === 'test' ? 'off' : 'test', $level());
+            self::assertSame(SwitchRefused::SELF_APPROVAL, $this->refusal(fn () => $this->switches->approve(self::ADA, AuditFixtures::client(), ['id' => $asked['id'], 'code' => self::GOOD_CODE])));
+            self::assertSame($to, $this->switches->approve(self::BOLA, AuditFixtures::client(), ['id' => $asked['id'], 'code' => self::GOOD_CODE]));
+            self::assertSame($to, $level());
+        }
+        self::assertTrue($this->setLevel('', 'test', self::BOLA, $hosting)['applied']);
+        self::assertTrue($this->setLevel('', 'off', self::BOLA, $hosting)['applied']);
+        self::assertSame('off', $level());
+    }
+
+    public function testEachSwitchTakesOnlyItsOwnSettings(): void
+    {
+        $this->seedLevel('namecheap', 'on');
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->setLevel('namecheap', 'test')), 'Test is for hosting');
+        foreach (['backup', 'paused'] as $level) {
+            self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->setLevel('', $level, self::ADA, ['switch' => 'hosting_sales'])));
+        }
+        self::assertSame(SwitchRefused::UNAVAILABLE, $this->refusal(fn () => $this->request(['switch' => 'hosting_sales', 'scope' => ''])), 'no single on');
+
+        foreach ($this->switches->board(self::SUPPORT, AuditFixtures::client())['switches'] as $row) {
+            if ($row['switch'] === 'hosting_sales') {
+                self::assertSame(['', 'off', ['on', 'test', 'off']], [$row['scope'], $row['level'], $row['levels']]);
+            }
+        }
     }
 
     public function testTheBoardShowsTheSettingAndWhatItMayBe(): void

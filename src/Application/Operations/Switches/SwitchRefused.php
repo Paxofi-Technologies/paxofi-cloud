@@ -20,6 +20,10 @@ final class SwitchRefused extends \RuntimeException
     public const string SELF_APPROVAL = 'second_person_required';
     /** Something it depends on is not set up yet, e.g. the shared emails for automatic linking (ED-9). */
     public const string NOT_READY = 'switch_not_ready';
+    /** THREAT-MODEL-HOSTING.md HO-94: the test customers of "Hosting sales". */
+    public const string CUSTOMER_NOT_FOUND = 'customer_not_found';
+    public const string ALREADY_LISTED = 'already_listed';
+    public const string LIST_FULL = 'list_full';
     public const string NOT_REQUESTER = 'not_requester';
 
     /** @param array<string, string> $errors */

@@ -71,6 +71,7 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-22 | **Top up** (26 Dec 2026). The switch `top_up` lets customers add money to their account credit (THREAT-MODEL-PAYMENTS.md TF-12). One switch for everything, off at first, two people to turn on. Off stops new top-ups only: a payment already started is still added and credit can still be spent. |
 | OS-23 | **Hosting deletions** (27 Dec 2026). The switch `hosting_deletions` allows deleting ended hosting accounts that staff approved, off at first, two people to turn on. Its ceiling in production is `HOSTING_DELETIONS`, and "Hosting changes" must be on too (THREAT-MODEL-HOSTING.md HO-90). Off stops the next deletion at once; approved accounts wait. Test sites obey it. |
 | OS-24 | **Domain changes without two-step verification** (29 Dec 2026). The switch `password_only_domain_changes` lets customers without two-step verification change name servers, unlock, get a transfer code and change the owner contact with their password alone (THREAT-MODEL-PROVISIONING.md PV-393, PV-394). One switch for everything, off at first, so two-step verification is required. It is looser when on, so turning it on needs two people (OS-7). It has no deploy ceiling: it changes what a customer must prove, not what is sent to a registrar. |
+| OS-25 | **Hosting sales** (CEO decision, 30 Dec 2026). The switch `hosting_sales` says who can buy new web hosting (THREAT-MODEL-HOSTING.md HO-93, HO-94). It has a setting, as in OS-14 to OS-16: **On**, every customer; **Test customers only**, just the accounts staff named; **Off**, nobody. It starts Off everywhere. A looser setting needs a second person, a tighter one is one person at once. The web tier reads it on every request, without the cache of OS-9; a setting that cannot be read is Off. It has no deploy ceiling of its own: it sells, and only `HOSTING_WRITES` and "Hosting changes" (OS-20) let anything reach a server. Unlike OS-12, test sites obey it. |
 
 ## 5. Threats (STRIDE)
 
@@ -88,6 +89,7 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-T10 | T | A setting makes another registrar sell a Nigerian extension, or go54 is stopped for Nigerian names by a change meant for the others | 1 | 3 | OS-15 separate scopes worked out in code; GO-13 applied independently | scope and quote tests |
 | OS-T11 | D | The settings cannot be read, so orders go to a registrar that was switched off, or paid orders are refunded | 2 | 2 | OS-18 unreadable is Paused; held orders are deferred, never failed | reader and handler tests |
 | OS-T12 | T | A paid order leaves a paused registrar through failover, or fails over to one that is off | 2 | 2 | OS-17: the pause is checked before failover; failover skips Off and Paused | handler and failover tests |
+| OS-T13 | E | One stolen staff session puts hosting on sale before it has been tested, or names its own account as a test customer | 2 | 2 | OS-16, OS-25 opening needs a second person; a name needs a fresh code, is audited, and matters only after two people chose Test customers only; the buyer pays the normal price | `OperatingSwitchesTest`, `HostingTestCustomersTest` |
 
 ## 6. Residual risks
 
@@ -108,3 +110,4 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | 26 Dec 2026 | Hosting changes added (OS-20), with part 3 of shared hosting. |
 | 26 Dec 2026 | Automatic linking of existing domains added (OS-21), with part 3 of existing domains. |
 | 27 Dec 2026 | Hosting deletions added (OS-23), with part 8b of shared hosting. |
+| 30 Dec 2026 | Hosting sales added (OS-25, OS-T13): Off, Test customers only and On. Approved by the CEO in chat before code. |

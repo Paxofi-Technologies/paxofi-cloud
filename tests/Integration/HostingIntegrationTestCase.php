@@ -17,6 +17,8 @@ use PaxofiCloud\Application\Hosting\HostingCreateHandler;
 use PaxofiCloud\Application\Hosting\HostingDomainProof;
 use PaxofiCloud\Application\Hosting\HostingLineChoice;
 use PaxofiCloud\Application\Hosting\HostingOffers;
+use PaxofiCloud\Application\Hosting\HostingSales;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingSalesStore;
 use PaxofiCloud\Application\Hosting\HostingPackageSwitch;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChanges;
@@ -160,7 +162,7 @@ abstract class HostingIntegrationTestCase extends IntegrationTestCase
         $this->billing = new MysqlBillingStore($connection, $repository);
         $this->changes = new HostingPlanChanges(
             $this->store,
-            new HostingOffers($plans, $this->servers, $this->clock, true),
+            new HostingOffers($plans, $this->servers, $this->clock, new HostingSales(new MysqlHostingSalesStore($connection, $repository))),
             $this->servers,
             new MysqlBillingStore($connection, $repository),
             new MysqlTaxRateStore($connection, $repository),

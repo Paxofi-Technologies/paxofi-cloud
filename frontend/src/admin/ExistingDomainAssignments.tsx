@@ -106,7 +106,7 @@ export function AddDomain({ registrars, checks, busy, onAdd }: { registrars: str
   );
 }
 
-export function CodeForm({ label, danger = false, ready, send, onClose, children }: { label: string; danger?: boolean; ready: () => string | null; send: (code: string) => Promise<ApiResult>; onClose: () => void; children?: ReactNode }) {
+export function CodeForm({ label, danger = false, ready, send, onClose, explain = refusal, children }: { label: string; danger?: boolean; ready: () => string | null; send: (code: string) => Promise<ApiResult>; onClose: () => void; explain?: (result: ApiResult) => string; children?: ReactNode }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -120,7 +120,7 @@ export function CodeForm({ label, danger = false, ready, send, onClose, children
     const result = await send(code);
     setSaving(false);
     setCode('');
-    if (result.kind !== 'ok') setError(refusal(result));
+    if (result.kind !== 'ok') setError(explain(result));
   }
 
   return (

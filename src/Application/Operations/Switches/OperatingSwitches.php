@@ -22,7 +22,8 @@ use PaxofiCloud\Domain\Staff\Permission;
  * staff member with their own fresh step-up within 24 hours (OS-7). Every
  * action is audited and emailed to every staff member who can manage switches
  * (OS-11). Only registrars whose calls are built can be switched (OS-3).
- * "New domain orders" has a setting instead (setLevel, OS-14): a tighter one
+ * "New domain orders" (OS-14) and "Hosting sales" (OS-25) have a setting
+ * instead (setLevel): a tighter one
  * is one person, a looser one is a request that a second person approves.
  */
 final readonly class OperatingSwitches
@@ -30,8 +31,8 @@ final readonly class OperatingSwitches
     public const int REQUEST_HOURS = 24;
     public const int HISTORY = 50;
     public const int ACTIONS_PER_HOUR = 20;
-    private const int STEP_UP_ATTEMPTS = 5;
-    private const int STEP_UP_WINDOW = 900;
+    public const int STEP_UP_ATTEMPTS = 5;
+    public const int STEP_UP_WINDOW = 900;
     private const string ID = '/^[a-f0-9]{32}$/D';
 
     /**
@@ -89,7 +90,7 @@ final readonly class OperatingSwitches
                     'on' => $state !== null && $state['on'],
                     // OS-14: the setting and the ones it may have, loosest first; null for an on/off switch.
                     'level' => $switch->hasLevels() ? ($state['level'] ?? OrderLevel::Off->value) : null,
-                    'levels' => $switch->hasLevels() ? array_column(OrderScope::levels($scope), 'value') : [],
+                    'levels' => array_column($switch->levels($scope), 'value'),
                     'changed_at' => $state === null ? null : self::iso($state['changed_at']),
                     'changed_by' => $state['changed_by'] ?? null,
                     'request' => $request === null ? null : [
@@ -164,7 +165,7 @@ final readonly class OperatingSwitches
     }
 
     /**
-     * OS-16: change the "New domain orders" setting of a registrar. A tighter
+     * OS-16, OS-25: change the setting of a switch that has one. A tighter
      * setting applies at once and cancels open requests; a looser one waits
      * for a different staff member.
      *
@@ -183,7 +184,7 @@ final readonly class OperatingSwitches
         $id = bin2hex(random_bytes(16));
         /** @var array{0: ?string, 1: bool} $result */
         $result = $this->transactions->transaction(function () use ($switch, $scope, $level, $reason, $staffId, $now, $expires, $id, $client): array {
-            $current = OrderLevel::from($this->store->lockLevel($scope, $now));
+            $current = OrderLevel::from($this->store->lockLevel($switch->value, $scope, $now));
             $open = $this->store->openRequests($switch->value, $scope);
             if ($level->looserThan($current)) {
                 foreach ($open as $openId) {
@@ -205,7 +206,7 @@ final readonly class OperatingSwitches
                 $this->store->decide($openId, 'cancelled', $staffId, $now);
             }
             $this->store->addChange($id, $switch->value, $scope, 'turn_off', $reason, $staffId, $now, null, 'done', $level->value);
-            $this->store->setLevel($scope, $level->value, $staffId, $now, $id);
+            $this->store->setLevel($switch->value, $scope, $level->value, $staffId, $now, $id);
 
             return [null, true];
         });
@@ -254,12 +255,12 @@ final readonly class OperatingSwitches
             }
             if ($switch->hasLevels()) {
                 $level = OrderLevel::tryFrom($change['level'] ?? '');
-                if ($level === null || !in_array($level, OrderScope::levels($change['scope']), true)) {
+                if ($level === null || !in_array($level, $switch->levels($change['scope']), true)) {
                     return [SwitchRefused::UNAVAILABLE, null, '', null, null];
                 }
-                $this->store->lockLevel($change['scope'], $now);
+                $this->store->lockLevel($switch->value, $change['scope'], $now);
                 $this->store->decide($id, 'approved', $staffId, $now);
-                $this->store->setLevel($change['scope'], $level->value, $staffId, $now, $id);
+                $this->store->setLevel($switch->value, $change['scope'], $level->value, $staffId, $now, $id);
 
                 return [null, $switch, $change['scope'], $change['requested_by'], $level];
             }
@@ -386,7 +387,7 @@ final readonly class OperatingSwitches
             throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::INVALID, $errors));
         }
         // OS-14, OS-15: a setting only where the switch has settings, and only one this scope may have.
-        $fits = $switch->hasLevels() === $levels && ($level === null || in_array($level, OrderScope::levels($scope), true));
+        $fits = $switch->hasLevels() === $levels && ($level === null || in_array($level, $switch->levels($scope), true));
         if (!$fits || !$switch->allows($scope, $this->appEnv)) {
             // OS-3, OS-T6: a registrar whose call is not built cannot be switched.
             throw $this->refused($staffId, $client, new SwitchRefused(SwitchRefused::UNAVAILABLE));

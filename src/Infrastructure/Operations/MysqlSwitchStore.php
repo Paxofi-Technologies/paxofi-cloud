@@ -9,7 +9,7 @@ use Paxofi\Core\Contracts\Repository;
 use PaxofiCloud\Application\Operations\Switches\SwitchStore;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
-/** MySQL storage for operating switches (migrations 0064 and 0073; THREAT-MODEL-OPERATING-SWITCHES.md OS-10). */
+/** MySQL storage for operating switches (migrations 0064, 0073 and 0097; THREAT-MODEL-OPERATING-SWITCHES.md OS-10). */
 final readonly class MysqlSwitchStore implements SwitchStore
 {
     private const string TIME = 'Y-m-d H:i:s.u';
@@ -126,27 +126,27 @@ final readonly class MysqlSwitchStore implements SwitchStore
         );
     }
 
-    public function lockLevel(string $scope, \DateTimeImmutable $now): string
+    public function lockLevel(string $switch, string $scope, \DateTimeImmutable $now): string
     {
-        $select = 'SELECT order_level FROM operating_switches WHERE switch_key = \'new_orders\' AND scope = :scope FOR UPDATE';
-        $rows = $this->repository->fetchAll($select, ['scope' => $scope]);
+        $select = 'SELECT order_level FROM operating_switches WHERE switch_key = :switch AND scope = :scope FOR UPDATE';
+        $rows = $this->repository->fetchAll($select, ['switch' => $switch, 'scope' => $scope]);
         if ($rows === []) {
-            // OS-18: a registrar never set is Off; its row is created so it can be locked.
+            // OS-18, OS-25: a setting never made is Off; its row is created so it can be locked.
             $this->connection->execute(
-                'INSERT IGNORE INTO operating_switches (switch_key, scope, is_on, order_level, changed_at, changed_by, change_id) VALUES (\'new_orders\', :scope, 0, \'off\', :at, \'system\', NULL)',
-                ['scope' => $scope, 'at' => self::time($now)],
+                'INSERT IGNORE INTO operating_switches (switch_key, scope, is_on, order_level, changed_at, changed_by, change_id) VALUES (:switch, :scope, 0, \'off\', :at, \'system\', NULL)',
+                ['switch' => $switch, 'scope' => $scope, 'at' => self::time($now)],
             );
-            $rows = $this->repository->fetchAll($select, ['scope' => $scope]);
+            $rows = $this->repository->fetchAll($select, ['switch' => $switch, 'scope' => $scope]);
         }
 
         return $rows === [] ? 'off' : Row::string($rows[0], 'order_level');
     }
 
-    public function setLevel(string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void
+    public function setLevel(string $switch, string $scope, string $level, string $by, \DateTimeImmutable $at, string $changeId): void
     {
         $this->connection->execute(
-            'UPDATE operating_switches SET is_on = :on, order_level = :level, changed_at = :at, changed_by = :by, change_id = :change WHERE switch_key = \'new_orders\' AND scope = :scope',
-            ['on' => $level === 'on' ? 1 : 0, 'level' => $level, 'at' => self::time($at), 'by' => $by, 'change' => $changeId, 'scope' => $scope],
+            'UPDATE operating_switches SET is_on = :on, order_level = :level, changed_at = :at, changed_by = :by, change_id = :change WHERE switch_key = :switch AND scope = :scope',
+            ['on' => $level === 'on' ? 1 : 0, 'level' => $level, 'at' => self::time($at), 'by' => $by, 'change' => $changeId, 'switch' => $switch, 'scope' => $scope],
         );
     }
 
