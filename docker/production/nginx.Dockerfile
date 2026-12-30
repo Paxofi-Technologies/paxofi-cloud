@@ -18,6 +18,7 @@ RUN rm -f /etc/nginx/conf.d/*.conf
 COPY docker/production/nginx.conf /etc/nginx/conf.d/paxoficloud.conf
 COPY docker/production/web-security-headers.conf /etc/nginx/snippets/web-security-headers.conf
 COPY docker/production/admin-security-headers.conf /etc/nginx/snippets/admin-security-headers.conf
+COPY --chmod=755 docker/production/trusted-proxy.sh /docker-entrypoint.d/10-trusted-proxy.sh
 COPY public/ /app/public/
 COPY --from=web /web/dist/ /app/web/
 

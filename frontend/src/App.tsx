@@ -352,6 +352,7 @@ function Portal({ path, fetchImpl, navigate }: { path: string; fetchImpl?: typeo
       {shown === 'billing' && paymentId === null && (
         <BillingScreen
           csrfToken={session.csrfToken}
+          fullName={session.fullName}
           fetchImpl={fetchImpl}
           canPay={can(session, 'payments.make')}
           canCancel={can(session, 'orders.cancel')}
