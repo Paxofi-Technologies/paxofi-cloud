@@ -244,10 +244,14 @@ final readonly class EmailTemplates
     /** Staff invitations link to the admin origin (§6.17); null when the admin console is not configured. */
     private ?string $adminUrl;
 
-    public function __construct(string $appUrl, private string $productName = 'PaxofiCloud', ?string $adminUrl = null)
+    /** E-20: the site the logo is loaded from; our own site unless set. */
+    private string $logoSite;
+
+    public function __construct(string $appUrl, private string $productName = 'PaxofiCloud', ?string $adminUrl = null, ?string $logoSite = null)
     {
         $this->appUrl = self::url($appUrl, 'APP_URL');
         $this->adminUrl = $adminUrl === null || $adminUrl === '' ? null : self::url($adminUrl, 'ADMIN_URL');
+        $this->logoSite = $logoSite === null || $logoSite === '' ? $this->appUrl : self::url($logoSite, 'EMAIL_LOGO_SITE');
     }
 
     /** @return list<string> */
@@ -2043,7 +2047,7 @@ final readonly class EmailTemplates
             // The line of the brand: blue, ending in the teal of the logo.
             . '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="6" style="height:6px;line-height:6px;font-size:0;background:#2F6BFF;border-radius:12px 0 0 0">&nbsp;</td><td width="72" height="6" style="width:72px;height:6px;line-height:6px;font-size:0;background:#00BFA6;border-radius:0 12px 0 0">&nbsp;</td></tr></table></td></tr>'
             . '<tr><td style="background:#ffffff;border-radius:0 0 12px 12px;padding:32px 28px 36px">'
-            . '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:10px"><img src="' . self::e($this->appUrl) . '/email/logo-mark.png" width="32" height="32" alt="" style="display:block;border:0"></td><td style="font-size:19px;line-height:32px;font-weight:bold">' . $name . '</td></tr></table>'
+            . '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:10px"><img src="' . self::e($this->logoSite) . '/email/logo-mark.png" width="32" height="32" alt="" style="display:block;border:0"></td><td style="font-size:19px;line-height:32px;font-weight:bold">' . $name . '</td></tr></table>'
             . '<h1 style="margin:32px 0 0;font-size:24px;line-height:32px;font-weight:bold;letter-spacing:-0.3px">' . self::e($title) . '</h1>'
             . '<p style="margin:20px 0 0;font-size:15px;line-height:24px">' . $greeting . '</p><p style="margin:12px 0 0;font-size:15px;line-height:24px;color:#1B2433">' . $lead . '</p>' . $codeBlock . $table
             . $action

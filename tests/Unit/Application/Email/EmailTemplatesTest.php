@@ -849,6 +849,25 @@ final class EmailTemplatesTest extends TestCase
         self::assertFileExists(dirname(__DIR__, 4) . '/frontend/public/email/logo-mark.png');
     }
 
+    /** E-20: staging loads the logo from the live site; the links in the email stay on staging. */
+    public function testTheLogoCanComeFromAnotherSiteWhileLinksStay(): void
+    {
+        $message = (new EmailTemplates('https://staging.example.test', logoSite: 'https://live.example.test/'))
+            ->render(new EmailAddress('ada@example.ng'), EmailTemplates::VERIFY_EMAIL, ['name' => 'Ada', 'token' => self::TOKEN], 'k');
+
+        self::assertSame(1, preg_match_all('/<img [^>]*src="([^"]*)"/', $message->htmlBody, $found));
+        self::assertSame(['https://live.example.test/email/logo-mark.png'], $found[1]);
+        self::assertSame(1, substr_count($message->htmlBody, 'https://live.example.test'));
+        self::assertStringContainsString('href="https://staging.example.test/', $message->htmlBody);
+        self::assertStringNotContainsString('live.example.test', $message->textBody);
+    }
+
+    public function testTheLogoSiteMustBeHttps(): void
+    {
+        $this->expectExceptionMessage('EMAIL_LOGO_SITE must be an https URL');
+        new EmailTemplates('https://staging.example.test', logoSite: 'http://live.example.test');
+    }
+
     /** Payments PT-90, PT-92: the staff and customer emails about a top-up name the top-up, not an invoice. */
     public function testTopUpProblemsAreNamedAsTopUps(): void
     {

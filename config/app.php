@@ -13,6 +13,8 @@ return static fn (Environment $env): array => [
     'url' => $env->get('APP_URL', 'http://127.0.0.1:8080'),
     // The staff admin origin (WebAuthn relying party, §6.17). Empty = staff sign-in off.
     'admin_url' => $env->get('ADMIN_URL', ''),
+    // Where emails load the logo from (E-20): staging uses the live site, because mail programs cannot sign in to staging. Empty = 'url'.
+    'email_logo_site' => $env->get('EMAIL_LOGO_SITE', ''),
     'max_body_bytes' => $env->integer('APP_MAX_BODY_BYTES', 1_048_576),
     // Our own names: no customer hosting for them or anything under them (HO-8).
     'hosting_reserved_domains' => ['paxofi.com', 'paxoficloud.com', 'paxofi.cloud'],
