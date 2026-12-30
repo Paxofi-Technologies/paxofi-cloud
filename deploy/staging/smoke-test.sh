@@ -117,7 +117,7 @@ echo "== only the tunnel may name the visitor (ST-03)"
 [ "$("${compose[@]}" exec -T nginx grep -c '^set_real_ip_from ' /var/run/trusted-proxy.conf | tr -d '\r')" = 2 ] || fail "Nginx trusts more than loopback and the gateway"
 "${compose[@]}" exec -T nginx nginx -T 2>/dev/null | has 'set_real_ip_from .*/' && fail "Nginx trusts a whole address range"
 curl -s -o /dev/null -H 'CF-Connecting-IP: 203.0.113.7' "$base/health/live?from=tunnel"
-"${compose[@]}" exec -T php php -r 'file_get_contents("http://nginx:8080/health/live?from=container", false, stream_context_create(["http" => ["header" => "CF-Connecting-IP: 203.0.113.8"]]));'
+"${compose[@]}" exec -T php php -r '$c = fsockopen("nginx", 8080); fwrite($c, "GET /health/live?from=container HTTP/1.1\r\nHost: nginx\r\nCF-Connecting-IP: 203.0.113.8\r\nConnection: close\r\n\r\n"); exit(str_contains((string) stream_get_contents($c), " 200 ") ? 0 : 1);' || fail "another container could not reach Nginx"
 access="$("${compose[@]}" logs --no-log-prefix nginx 2>&1)"
 grep -q '^203\.0\.113\.7 .*from=tunnel' <<<"$access" || fail "the visitor's address from the tunnel was not used"
 grep -q 'from=container' <<<"$access" || fail "the request from another container was not logged"
