@@ -92,10 +92,11 @@ jobs:
         shell: bash
         env:
           BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           umask 077
-          printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$RUNNER_TEMP/identity.txt"
+          deploy/production/write-age-identity.sh "$RUNNER_TEMP/identity.txt" "$BACKUP_AGE_RECIPIENT"
           deploy/production/restore-test.sh "$RUNNER_TEMP/backup.pxbk" "$RUNNER_TEMP/identity.txt" "paxoficloud-php:$GITHUB_SHA" "$BACKUP_OBJECT"
 
       - name: Remove the identity and the backup from the runner
