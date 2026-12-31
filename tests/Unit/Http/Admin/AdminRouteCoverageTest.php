@@ -43,6 +43,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -199,6 +200,7 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/email-deliveries/events' => 'customer.view',
         'GET /admin-api/v1/service-status' => 'reports.view',
         'POST /admin-api/v1/service-status/check' => 'reports.view',
+        'GET /admin-api/v1/customer-counts' => 'reports.view',
         'GET /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/cancel' => 'billing.refund.issue',
@@ -422,6 +424,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminNotificationsController => throw new ReachedController(),
             static fn (): AdminSupportController => throw new ReachedController(),
             static fn (): AdminReconciliationController => throw new ReachedController(),
+            static fn (): AdminCustomerCountsController => throw new ReachedController(),
         );
     }
 }

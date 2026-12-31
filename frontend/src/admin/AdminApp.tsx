@@ -69,6 +69,7 @@ import {
   type StaffSessionState,
 } from './adminApi';
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
+import { CustomerCountsSection } from './CustomerCounts';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField, StepUpPasskeyProvider } from './StepUpCode';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
@@ -833,7 +834,7 @@ function Dashboard({
     >
       <StepUpPasskeyProvider value={{ csrfToken: session.csrfToken, fetchImpl, credentials, hasPasskey: session.signIn.passkeys > 0 }}>
         <div className="pc-stack">
-          {page === 'overview' && <Overview session={session} pages={listed} notices={notices} onOpen={go} />}
+          {page === 'overview' && <Overview session={session} pages={listed} notices={notices} onOpen={go} fetchImpl={fetchImpl} />}
           {page === 'notifications' && <NotificationsScreen state={notices} about="Alerts for your role from the last 90 days. They are emailed to you too." empty={NO_NOTICES} iconFor={noticeIcon} onOpen={openNotice} />}
           {page === 'account' && (
             <>
@@ -896,7 +897,19 @@ function Dashboard({
   );
 }
 
-function Overview({ session, pages, notices, onOpen }: { session: StaffSession; pages: AdminPageSpec[]; notices: NoticesState; onOpen: (page: AdminPage) => void }) {
+function Overview({
+  session,
+  pages,
+  notices,
+  onOpen,
+  fetchImpl,
+}: {
+  session: StaffSession;
+  pages: AdminPageSpec[];
+  notices: NoticesState;
+  onOpen: (page: AdminPage) => void;
+  fetchImpl?: typeof fetch | undefined;
+}) {
   const [now] = useState(() => new Date());
   const firstName = session.fullName.trim().split(/\s+/)[0] ?? '';
   const sections = new Map<string, AdminPageSpec[]>();
@@ -929,6 +942,8 @@ function Overview({ session, pages, notices, onOpen }: { session: StaffSession; 
           )}
         </section>
       </div>
+      {/* Identity §6.38: counts only, for staff who see reports; the API checks reports.view again. */}
+      {session.permissions.includes('reports.view') && <CustomerCountsSection fetchImpl={fetchImpl} />}
       {[...sections].sort(([a], [b]) => Number(a === 'Your account') - Number(b === 'Your account')).map(([name, list]) => (
         <section key={name} className="pc-tiles" aria-label={name}>
           <h2>{name}</h2>

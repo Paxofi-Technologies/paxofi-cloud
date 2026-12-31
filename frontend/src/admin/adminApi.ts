@@ -2889,6 +2889,39 @@ export async function fetchServiceStatus(fetchImpl: typeof fetch = fetch): Promi
 export const requestServiceCheck = (csrfToken: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/service-status/check`, {}, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** Identity §6.38: how many customers we have, for the Overview. Counts only; test accounts are left out of all but `testLeftOut`. */
+export interface CustomerCounts {
+  /** Sign-ups with a confirmed email, active or suspended. */
+  customers: number;
+  /** Of those, the ones who signed up since the start of this month in Lagos. */
+  newThisMonth: number;
+  /** Of those, the ones whose own account has a paid order. */
+  paid: number;
+  suspended: number;
+  /** Sign-ups that have not confirmed their email; not counted as customers. */
+  unconfirmed: number;
+  testLeftOut: number;
+  /** When the counts were read, ISO 8601. */
+  countedAt: string;
+}
+
+export type CustomerCountsResult = { kind: 'loaded'; counts: CustomerCounts } | { kind: 'forbidden' } | { kind: 'failed' };
+
+const count = (value: unknown): number | null => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+export async function fetchCustomerCounts(fetchImpl: typeof fetch = fetch): Promise<CustomerCountsResult> {
+  const result = await getJson(`${ADMIN_API}/customer-counts`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  const body = obj(result?.data);
+  if (result === null || result.status !== 200 || !body) return { kind: 'failed' };
+  const figures = [body.customers, body.new_this_month, body.paid, body.suspended, body.unconfirmed, body.test_left_out].map(count);
+  const [customers, newThisMonth, paid, suspended, unconfirmed, testLeftOut] = figures;
+  if (customers == null || newThisMonth == null || paid == null || suspended == null || unconfirmed == null || testLeftOut == null || typeof body.counted_at !== 'string') {
+    return { kind: 'failed' };
+  }
+  return { kind: 'loaded', counts: { customers, newThisMonth, paid, suspended, unconfirmed, testLeftOut, countedAt: body.counted_at } };
+}
+
 /** §6.35: the identity checks staff may record before a two-step reset; the server keeps the same fixed list. */
 export const MFA_RESET_CHECKS = [
   { code: 'sign_in_inbox', label: 'Wrote from the sign-in email address' },

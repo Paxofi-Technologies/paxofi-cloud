@@ -23,6 +23,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminSessionsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGo54ApiCheckController;
 use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
@@ -80,9 +81,10 @@ final class AdminRoutes
      * @param \Closure(): AdminNotificationsController $notifications
      * @param \Closure(): AdminSupportController $support
      * @param \Closure(): AdminReconciliationController $reconciliation
+     * @param \Closure(): AdminCustomerCountsController $customerCounts
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -280,6 +282,8 @@ final class AdminRoutes
             // Service status (SS-6, SS-7): what real calls to outside APIs saw, and Check now for the provider worker (one shared run, rate-limited, audited).
             new AdminRoute('GET', '/admin-api/v1/service-status', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $serviceStatus()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/service-status/check', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $serviceStatus()->check($r, $c)),
+            // Identity §6.38: how many customers we have, counts only, for the Overview.
+            new AdminRoute('GET', '/admin-api/v1/customer-counts', $reportsView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCounts()->overview($r, $c)),
 
             // Refunds (PY-22 to PY-26, PY-31): billing.refund.issue requests and cancels; billing.refund.approve decides, never on its own request, and retries a failed payout.
             new AdminRoute('GET', '/admin-api/v1/refunds', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $refunds()->list($r, $c)),

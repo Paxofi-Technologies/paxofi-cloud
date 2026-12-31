@@ -1637,3 +1637,29 @@ describe('Staff sessions (identity threat model §6.25)', () => {
     expect(await screen.findByText('Cy Invited has already finished setting up or is no longer invited.')).toBeInTheDocument();
   });
 });
+
+describe('Customer count on the overview (identity §6.38)', () => {
+  const counts = { customers: 9, new_this_month: 4, paid: 3, suspended: 0, unconfirmed: 2, test_left_out: 0, month_start: '2026-11-30T23:00:00+00:00', counted_at: '2026-12-31T00:30:00+00:00' };
+
+  it('shows the counts to staff with reports.view', async () => {
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: { ...manager, staff: { ...manager.staff, roles: ['finance'], permissions: ['customer.view', 'reports.view', 'audit.view'] } } },
+      'GET /admin-api/v1/customer-counts': { status: 200, body: counts },
+    });
+    render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    const section = within(await screen.findByRole('region', { name: 'Customer numbers' }));
+    expect(await section.findByRole('list', { name: 'Customer counts' })).toBeInTheDocument();
+    expect(section.getByText('9')).toBeInTheDocument();
+    expect(calls(fetchImpl, 'GET /admin-api/v1/customer-counts')).toHaveLength(1);
+  });
+
+  it('neither shows nor asks for them without reports.view', async () => {
+    const fetchImpl = adminApi({ 'GET /admin-api/v1/auth/session': { status: 200, body: manager } });
+    render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Ada$/ });
+    expect(screen.queryByRole('region', { name: 'Customer numbers' })).not.toBeInTheDocument();
+    expect(calls(fetchImpl, 'GET /admin-api/v1/customer-counts')).toHaveLength(0);
+  });
+});

@@ -265,6 +265,7 @@
 .pc-tiles h2 { font-size: var(--pc-font-size-md); margin-bottom: var(--pc-space-3); }
 .pc-tiles ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--pc-space-4); }
 .pc-tiles li { display: grid; }
+.pc-customer-counts > p.pc-muted { margin-top: var(--pc-space-3); }
 .pc-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; align-content: start; gap: var(--pc-space-1) var(--pc-space-4); padding: var(--pc-space-5); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-lg); background: var(--pc-semantic-surface-card); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--pc-motion-base), box-shadow var(--pc-motion-base); }
 .pc-tile:hover { border-color: var(--pc-semantic-text-brand); box-shadow: var(--pc-shadow-md); }
 .pc-tile:focus-visible { outline: none; box-shadow: var(--pc-shadow-focus); }
