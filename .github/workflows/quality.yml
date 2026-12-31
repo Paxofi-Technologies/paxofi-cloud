@@ -53,6 +53,13 @@ jobs:
       - name: A production release waits for its backup
         run: deploy/production/test-backup-before-release.sh
 
+      # A restore drill names a wrong BACKUP_AGE_IDENTITY (public key, other
+      # key pair, cut copy) instead of failing deep inside age.
+      - name: The backup key secret is checked before a restore
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          deploy/production/test-write-age-identity.sh
+
       - name: Install dependencies
         shell: bash
         env:

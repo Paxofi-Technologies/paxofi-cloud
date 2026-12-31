@@ -290,7 +290,10 @@ restored successfully.
   `backup-now`. It prints the object names and size.
 - **Restore drill (before launch, then monthly):** add the private key as the
   production secret `BACKUP_AGE_IDENTITY`, run **PaxofiCloud Restore Drill**
-  (newest daily backup by default), then delete the secret. The drill
+  (newest daily backup by default), then delete the secret. The secret may be
+  the `AGE-SECRET-KEY-1` line or the whole key file; the drill first checks it
+  is a private key that matches `BACKUP_AGE_RECIPIENT` and says what is wrong
+  if not (`deploy/production/write-age-identity.sh`). The drill
   decrypts, checks checksums and the key files, imports into a throwaway
   MySQL and runs `migrate:status`, `audit:verify` and `ledger:verify`. It
   never touches the production host.
