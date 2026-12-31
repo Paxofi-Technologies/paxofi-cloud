@@ -223,6 +223,9 @@ use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Application\Reconciliation\ReconciliationAdmin;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
+use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
+use PaxofiCloud\Application\Identity\CustomerCounts;
+use PaxofiCloud\Infrastructure\Identity\MysqlCustomerCountSource;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
 use PaxofiCloud\Http\Controllers\SupportController;
@@ -1259,6 +1262,13 @@ final class IdentityProvider implements Provider
                 new MysqlDomainPrivacyStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
             ), Resolve::get($c, InvoicePdfs::class));
         });
+
+        // Identity §6.38: the customer count on the staff Overview (counts only, reports.view).
+        $container->singleton(AdminCustomerCountsController::class, static fn (Container $c): AdminCustomerCountsController => new AdminCustomerCountsController(new CustomerCounts(
+            Resolve::get($c, StaffAuthorizer::class),
+            new MysqlCustomerCountSource(Resolve::get($c, Repository::class)),
+            new SystemClock(),
+        )));
 
         // Service status (THREAT-MODEL-SERVICE-STATUS.md SS-5 to SS-7): reads real-call outcomes; Check now is queued for the provider worker.
         $container->singleton(AdminServiceStatusController::class, static function (Container $c): AdminServiceStatusController {

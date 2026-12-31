@@ -472,6 +472,22 @@ A review of every customer route, then tests that repeat it on every change.
 - **Found: central log redaction (T-40) did not exist.** No log call writes a secret, but the message of an unexpected error is logged and could carry an email address or a token. `RedactingLogger` now stands in front of the log stream for the web, the workers and the commands. It removes values by field name and by shape (email addresses, our 43-character tokens, bearer and basic credentials, gateway keys, authenticator links, passwords in URLs), and keeps a line whose text is not valid UTF-8, which was lost before.
 - **Limits.** Redaction by shape is a safety net and cannot know every secret; callers still leave them out. Names, postal addresses and phone numbers in an error message are not recognised.
 
+### 6.38 Customer count on the staff Overview (CEO request 31 Dec 2026)
+
+The CEO asked where the console shows how many customers PaxofiCloud has. It showed none: every customer page finds one customer at a time. The SRS has no requirement for it yet; the nearest are OPS-002 (business counters) and RPT-002 (operational dashboard).
+
+- **What counts.** A customer is a sign-up in `identities` whose email is confirmed (`active` or `suspended`). Staff live in `staff_members` and are never counted. A sign-up that owns an account on the hosting test list (HO-94) is left out of every figure and only counted as "test accounts left out", so a test run never reads as growth.
+- **The figures.** Customers; new this month (signed up since midnight on the 1st in Lagos); have paid for an order (their own account holds an order in a status reached only after payment: paid, fraud review, fulfilling, fulfilled, partly fulfilled or failed; cancelled is left out because it may never have been paid); suspended (included in customers); sign-ups whose email is not confirmed yet (not customers).
+- **Who.** `GET /admin-api/v1/customer-counts` needs `reports.view` (Billing, Provisioning Operator, Catalogue, Finance and Super Admin hold it), at the admin gate and again in `CustomerCounts`. The Overview shows the section only to those members and makes no request otherwise.
+- **What leaves the database.** One aggregate query returns six integers. No id, name, email or order leaves it, so the answer cannot be used to find or list a customer. Viewing is not audited, as for Service status; a refusal is (`staff.permission_denied`).
+- **A failed read says so.** The console shows that the count could not be read, never zero.
+
+| ID | Type | Threat | Likelihood | Impact | Control |
+|---|---|---|---|---|---|
+| T-85 | I | The count leaks who our customers are, or reaches staff who should not see business figures | 1 | 1 | Counts only from one aggregate query; `reports.view` at the gate and in the service; `AdminRouteCoverageTest` holds the rule |
+
+**Tests:** `CustomerCountsTest` (permission, refusal audited before any count, the Lagos month at its edges), `CustomerCountsIntegrationTest` on MySQL 8.4 (confirmed, suspended, unconfirmed, test, paid and unpaid order statuses, a non-owner member, both sides of midnight in Lagos), `AdminRouteCoverageTest`, and the console tests in `CustomerCounts.test.tsx` and `AdminApp.test.tsx`.
+
 ## 7. Sprint 1 security test plan
 
 Every test below must exist and pass before the Identity epic can close. They
@@ -736,3 +752,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-22 | §6.35 amended (staff domain-control policy, provisioning §4.40): a second member approves every support-led two-step recovery (T-81, migration 0071), and domain control waits 48 hours after one completes (T-82). CEO approved in chat before the code. | Claude (security engineering) |
 | 2026-12-28 | §6.37 SEC-02 verification: isolation tests for every signed-in customer route (T-35, T-36), customer and staff sessions not interchangeable (T-31), and central log redaction (T-40), all three required by this model and missing until now; O-6 added. | Claude (security engineering) |
 | 2026-12-26 | §6.36 proposed: resetting a staff member's sign-in from the Staff page (CEO request), not for admins, who keep the GitHub action; T-83, T-84. Approved by the CEO in chat before the code ("Approve both designs, start building"), then built. | Claude (security engineering) |
+| 2026-12-31 | §6.38 customer count on the staff Overview (CEO request): counts only from one aggregate query, `reports.view`, test accounts and staff left out, "this month" in Lagos; T-85. | Claude (security engineering) |
