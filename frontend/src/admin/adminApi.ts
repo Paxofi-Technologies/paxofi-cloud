@@ -2922,6 +2922,22 @@ export async function fetchCustomerCounts(fetchImpl: typeof fetch = fetch): Prom
   return { kind: 'loaded', counts: { customers, newThisMonth, paid, suspended, unconfirmed, testLeftOut, countedAt: body.counted_at } };
 }
 
+/** Identity §6.39: how much waits beside each menu page, by page id. The server sends only the pages this member may act on. */
+export type AttentionCounts = Readonly<Partial<Record<string, number>>>;
+
+/** Null when the counts could not be read; the menu then keeps what it showed and never guesses. */
+export async function fetchAttentionCounts(fetchImpl: typeof fetch = fetch): Promise<AttentionCounts | null> {
+  const result = await getJson(`${ADMIN_API}/attention-counts`, fetchImpl);
+  const counts = obj(obj(result?.data)?.counts);
+  if (result === null || result.status !== 200 || counts === null) return null;
+  const read: Record<string, number> = {};
+  for (const [page, value] of Object.entries(counts)) {
+    const n = count(value);
+    if (n !== null) read[page] = n;
+  }
+  return read;
+}
+
 /** §6.35: the identity checks staff may record before a two-step reset; the server keeps the same fixed list. */
 export const MFA_RESET_CHECKS = [
   { code: 'sign_in_inbox', label: 'Wrote from the sign-in email address' },

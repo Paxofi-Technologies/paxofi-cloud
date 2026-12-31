@@ -44,6 +44,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -95,6 +96,7 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/account/step-up/passkey' => 'signed-in',
         'GET /admin-api/v1/notifications' => 'signed-in',
         'POST /admin-api/v1/notifications/read' => 'signed-in',
+        'GET /admin-api/v1/attention-counts' => 'signed-in',
         'GET /admin-api/v1/account/sessions' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke' => 'signed-in',
         'POST /admin-api/v1/account/sessions/revoke-others' => 'signed-in',
@@ -425,6 +427,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminSupportController => throw new ReachedController(),
             static fn (): AdminReconciliationController => throw new ReachedController(),
             static fn (): AdminCustomerCountsController => throw new ReachedController(),
+            static fn (): AdminAttentionCountsController => throw new ReachedController(),
         );
     }
 }

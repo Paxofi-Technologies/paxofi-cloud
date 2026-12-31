@@ -1663,3 +1663,60 @@ describe('Customer count on the overview (identity §6.38)', () => {
     expect(calls(fetchImpl, 'GET /admin-api/v1/customer-counts')).toHaveLength(0);
   });
 });
+
+describe('Counts beside menu pages (identity §6.39)', () => {
+  const support = { ...manager, staff: { ...manager.staff, roles: ['support'], permissions: ['customer.view', 'customer.mfa_reset', 'ticket.reply', 'operations.switches.view', 'audit.view_own'] } };
+
+  it('shows what waits beside each page the member may open, and asks again on every page change', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: support },
+      'GET /admin-api/v1/attention-counts': [
+        { status: 200, body: { counts: { support: 3, 'mfa-resets': 0 }, counted_at: '2026-12-31T10:00:00+00:00' } },
+        { status: 200, body: { counts: { support: 2, 'mfa-resets': 1 }, counted_at: '2026-12-31T10:01:00+00:00' } },
+      ],
+      'GET /admin-api/v1/customer-mfa-resets': { status: 200, body: { resets: [] } },
+    });
+    render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    const menu = within(await screen.findByRole('navigation', { name: 'Main' }));
+    expect(await menu.findByRole('button', { name: 'Support, 3 tickets waiting for an answer' })).toBeInTheDocument();
+    // Nothing waits on Two-step resets: no count.
+    expect(menu.getByRole('button', { name: 'Two-step resets' })).toBeInTheDocument();
+
+    await user.click(menu.getByRole('button', { name: 'Two-step resets' }));
+
+    expect(await menu.findByRole('button', { name: 'Support, 2 tickets waiting for an answer' })).toBeInTheDocument();
+    expect(menu.getByRole('button', { name: 'Two-step resets, 1 two-step reset request waiting for approval', current: 'page' })).toBeInTheDocument();
+    expect(calls(fetchImpl, 'GET /admin-api/v1/attention-counts')).toHaveLength(2);
+  });
+
+  it('never shows a count beside a page the member cannot open, whatever the answer holds', async () => {
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: manager },
+      'GET /admin-api/v1/attention-counts': { status: 200, body: { counts: { staff: 1, support: 9 }, counted_at: '2026-12-31T10:00:00+00:00' } },
+    });
+    render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    const menu = within(await screen.findByRole('navigation', { name: 'Main' }));
+    expect(await menu.findByRole('button', { name: 'Staff, 1 role grant waiting for approval' })).toBeInTheDocument();
+    expect(menu.queryByRole('button', { name: /^Support/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the counts it showed when a later read fails, and never shows zero for a failure', async () => {
+    const user = userEvent.setup();
+    const fetchImpl = adminApi({
+      'GET /admin-api/v1/auth/session': { status: 200, body: support },
+      'GET /admin-api/v1/attention-counts': [{ status: 200, body: { counts: { support: 3 }, counted_at: '2026-12-31T10:00:00+00:00' } }, { status: 500, body: {} }],
+      'GET /admin-api/v1/customer-mfa-resets': { status: 200, body: { resets: [] } },
+    });
+    render(<AdminApp path="/" fetchImpl={fetchImpl} credentials={authenticator()} />);
+
+    const menu = within(await screen.findByRole('navigation', { name: 'Main' }));
+    await menu.findByRole('button', { name: 'Support, 3 tickets waiting for an answer' });
+    await user.click(menu.getByRole('button', { name: 'Two-step resets' }));
+
+    await waitFor(() => expect(calls(fetchImpl, 'GET /admin-api/v1/attention-counts')).toHaveLength(2));
+    expect(menu.getByRole('button', { name: 'Support, 3 tickets waiting for an answer' })).toBeInTheDocument();
+  });
+});

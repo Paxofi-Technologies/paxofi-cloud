@@ -67,9 +67,11 @@ import {
   type StaffMember,
   type StaffSession,
   type StaffSessionState,
+  type AttentionCounts,
 } from './adminApi';
 import { ConfirmWithCode, StaffDevices } from './StaffDevices';
 import { CustomerCountsSection } from './CustomerCounts';
+import { attentionBadge, useAttentionCounts } from './attention';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField, StepUpPasskeyProvider } from './StepUpCode';
 import { DomainExtensionsPage } from './DomainExtensions';
 import { DomainSearchPage } from './DomainSearch';
@@ -738,13 +740,17 @@ export function adminPageForPath(path: string, permissions: readonly string[]): 
   return adminPagesFor(permissions).find((page) => page.path === target)?.id ?? 'overview';
 }
 
-/** The sidebar: pages in table order, grouped pages under their heading where the first of them appears. */
-export function adminNav(pages: readonly AdminPageSpec[]): NavItem[] {
+/**
+ * The sidebar: pages in table order, grouped pages under their heading where the first of them appears,
+ * each with the count of what waits there (identity §6.39) when there is any.
+ */
+export function adminNav(pages: readonly AdminPageSpec[], attention: AttentionCounts = {}): NavItem[] {
   const nav: NavItem[] = [];
   const groups = new Map<AdminGroup, NavItem[]>();
   for (const page of pages) {
     const section = page.section === undefined ? {} : { section: page.section };
-    const item: NavItem = { id: page.id, label: page.label, icon: page.icon };
+    const badge = attentionBadge(page.id, attention);
+    const item: NavItem = { id: page.id, label: page.label, icon: page.icon, ...(badge === undefined ? {} : { badge }) };
     if (page.group === undefined) {
       nav.push({ ...item, ...section });
       continue;
@@ -809,7 +815,9 @@ function Dashboard({
   }
 
   const listed = pages.filter((p) => p.hidden !== true);
-  const nav = adminNav(listed);
+  // Identity §6.39: the server counts only the pages this member may act on; the menu lists only the pages they may open.
+  const attention = useAttentionCounts(page, fetchImpl);
+  const nav = adminNav(listed, attention);
   // THREAT-MODEL-NOTIFICATIONS.md NB-9: the server sends only what this member's roles may see now.
   const notices = useNotices('/admin-api/v1', true, page, session.csrfToken, fetchImpl);
   const noticeIcon = (area: string): ReactNode => ADMIN_PAGES.find((p) => p.id === area)?.icon;
