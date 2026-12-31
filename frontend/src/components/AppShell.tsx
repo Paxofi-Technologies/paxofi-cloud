@@ -13,6 +13,12 @@ export interface NavItem {
   children?: readonly NavItem[];
   /** A label shown above this item when the item before it has a different one. It is text, not a control. */
   section?: string;
+  /**
+   * How much waits on this page, shown as a count beside its name and read out
+   * with `label` ("3 tickets waiting for an answer"). Left out, or 0, shows
+   * nothing. Only pages carry one; a group heading shows none.
+   */
+  badge?: { count: number; label: string };
 }
 
 export interface AppShellProps {
@@ -192,6 +198,15 @@ function NavEntry({ item, current, onChoose }: { item: NavItem; current: string;
           {item.icon}
         </span>
         <span>{item.label}</span>
+        {item.badge !== undefined && item.badge.count > 0 && (
+          <>
+            {/* The number is for the eye; the whole sentence is part of the button's name for a screen reader. */}
+            <span className="pc-nav__badge" aria-hidden="true" title={item.badge.label}>
+              {item.badge.count > 99 ? '99+' : item.badge.count}
+            </span>
+            <span className="pc-visually-hidden">, {item.badge.label}</span>
+          </>
+        )}
         {disabled && <span className="pc-nav__soon">{item.comingIn}</span>}
       </button>
     </li>

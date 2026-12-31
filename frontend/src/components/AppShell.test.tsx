@@ -209,3 +209,47 @@ describe('AppShell account menu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AppShell counts beside pages (identity §6.39)', () => {
+  function withBadges(support: number, orders: number) {
+    render(
+      <AppShell
+        nav={[
+          { id: 'home', label: 'Overview', icon: <span /> },
+          { id: 'support', label: 'Support', icon: <span />, badge: { count: support, label: `${support} tickets waiting for an answer` } },
+          { id: 'orders', label: 'Orders', icon: <span />, badge: { count: orders, label: `${orders} orders waiting for staff` } },
+        ]}
+        current="home"
+        onNavigate={vi.fn()}
+        userName="Ada"
+        userEmail="ada@example.ng"
+        securityPage="home"
+        onSignOut={vi.fn()}
+      >
+        <p>Page</p>
+      </AppShell>,
+    );
+  }
+
+  it('shows the count and reads the whole sentence as part of the page name', () => {
+    withBadges(3, 0);
+
+    const support = screen.getByRole('button', { name: 'Support, 3 tickets waiting for an answer' });
+    expect(support.querySelector('.pc-nav__badge')).toHaveTextContent('3');
+    expect(support.querySelector('.pc-nav__badge')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('shows nothing at zero', () => {
+    withBadges(0, 0);
+
+    expect(screen.getByRole('button', { name: 'Support' })).toBeInTheDocument();
+    expect(document.querySelector('.pc-nav__badge')).toBeNull();
+  });
+
+  it('caps a long queue at 99+ but still reads the real number', () => {
+    withBadges(1, 250);
+
+    const orders = screen.getByRole('button', { name: 'Orders, 250 orders waiting for staff' });
+    expect(orders.querySelector('.pc-nav__badge')).toHaveTextContent('99+');
+  });
+});

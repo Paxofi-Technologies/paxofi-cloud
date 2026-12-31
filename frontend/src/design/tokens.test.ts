@@ -39,6 +39,7 @@ const TEXT_PAIRS: [string, string][] = [
   ['semantic.text.inverse', 'semantic.surface.inverse'],
   ['semantic.nav.text', 'semantic.surface.inverse'],
   ['semantic.nav.textMuted', 'semantic.surface.inverse'],
+  ['semantic.nav.badgeText', 'semantic.nav.badge'],
   ['semantic.action.onPrimary', 'semantic.action.primary'],
   ['semantic.action.onPrimary', 'semantic.action.primaryHover'],
   ['semantic.action.onPrimary', 'semantic.action.danger'],
@@ -57,6 +58,7 @@ const TEXT_PAIRS: [string, string][] = [
 
 const UI_PAIRS: [string, string][] = [
   ['semantic.action.switchOn', 'semantic.surface.card'],
+  ['semantic.nav.badge', 'semantic.surface.inverse'],
   ['color.neutral.400', 'semantic.surface.card'],
   ['semantic.border.input', 'semantic.surface.card'],
   ['semantic.focus.ring', 'semantic.surface.card'],

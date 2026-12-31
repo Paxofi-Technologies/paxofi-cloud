@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\HttpRequest;
 use Paxofi\Core\Contracts\HttpResponse;
 use PaxofiCloud\Domain\Staff\Permission;
 use PaxofiCloud\Http\Controllers\Admin\AdminAccountController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuditLogController;
 use PaxofiCloud\Http\Controllers\Admin\AdminEmailDeliveriesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAuthController;
@@ -82,9 +83,10 @@ final class AdminRoutes
      * @param \Closure(): AdminSupportController $support
      * @param \Closure(): AdminReconciliationController $reconciliation
      * @param \Closure(): AdminCustomerCountsController $customerCounts
+     * @param \Closure(): AdminAttentionCountsController $attentionCounts
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts, \Closure $attentionCounts): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -135,6 +137,8 @@ final class AdminRoutes
             // THREAT-MODEL-NOTIFICATIONS.md NB-9: the member's own notices, filtered by the roles they hold now.
             new AdminRoute('GET', '/admin-api/v1/notifications', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $notifications()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/notifications/read', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $notifications()->read($r, $c)),
+            // Identity §6.39: the counts beside menu pages; the service reads the roles again and counts only the pages the member may act on.
+            new AdminRoute('GET', '/admin-api/v1/attention-counts', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $attentionCounts()->overview($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/account/sessions', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->list($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/sessions/revoke', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->revoke($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/account/sessions/revoke-others', $signedIn, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $sessions()->revokeOthers($r, $c)),

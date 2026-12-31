@@ -488,6 +488,32 @@ The CEO asked where the console shows how many customers PaxofiCloud has. It sho
 
 **Tests:** `CustomerCountsTest` (permission, refusal audited before any count, the Lagos month at its edges), `CustomerCountsIntegrationTest` on MySQL 8.4 (confirmed, suspended, unconfirmed, test, paid and unpaid order statuses, a non-owner member, both sides of midnight in Lagos), `AdminRouteCoverageTest`, and the console tests in `CustomerCounts.test.tsx` and `AdminApp.test.tsx`.
 
+### 6.39 Counts beside menu pages in the staff console (CEO request 31 Dec 2026)
+
+The CEO asked for a count beside Support, and any other menu page that needs it, so staff can see at a glance where something waits for them. Until now staff had to open each page, or wait for an email or the bell.
+
+- **Which pages, and what is counted.** Each count is something a person has to do, and it goes down when they do it. Where the rule is that a different person decides, what the member asked for themselves is left out, because the action would refuse them; each query repeats the rules of the action that clears it.
+  - **Support:** open tickets, which wait for our answer (SU-7).
+  - **Orders:** orders in fraud review (a staff check before work starts, which every paid transfer in gets, PV-287) and orders with a provisioning job that needs staff (PV-25). An order with both counts once.
+  - **Refunds:** refunds waiting for approval that the member did not request (PY-23), and refunds whose daily checks ended without an answer, where nobody has said whether the gateway paid them yet or someone else said and the member can confirm it (PS-2).
+  - **Existing domains:** proposals to give a domain to a customer made by someone else (ED-11, ED-18).
+  - **Two-step resets:** requests made by someone else, under 24 hours old, for a customer the approval would still accept (T-81).
+  - **Reconciliation:** differences in the `open` state, which nobody has looked at (RC-9).
+  - **Switches:** requests to turn a switch on made by someone else that have not expired.
+  - **Staff:** pending grants that are neither to the member nor asked for by them, for a member who is not disabled (SEC-017, §6.32).
+- **Left out on purpose.** Failed refund payouts (one that is not sent again stays failed, so its count would never go down; they stay under "Needs attention" on Orders), hosting accounts waiting for deletion (HO-83 decides that from closures, not from a queue), and the bell's notices, which stay as they are.
+- **Who sees which count.** A member sees a page's count only when they hold the permission that opens the page and the one that acts on what is counted: Support `ticket.reply`; Orders `customer.view` and `provisioning.job.manage`; Refunds `billing.refund.issue` and `billing.refund.approve` (so Finance, which requests refunds but never approves them, gets none); Existing domains `customer.view` and `domains.link`; Two-step resets `customer.mfa_reset`; Reconciliation `reports.view`; Switches `operations.switches.view` and `operations.switches.manage`; Staff `staff.manage`. `GET /admin-api/v1/attention-counts` is a signed-in route; `AttentionCounts` reads the member's roles again and counts only those pages, and the console also draws a count only beside a page the member can open. A page the member may not act on is left out, not refused, so nothing is audited: the console asks on every page change, and a refusal there would fill the audit log.
+- **What leaves the database.** One `COUNT` per page returns a number; no id, name, email or amount leaves it. Each reads an indexed column where the table can grow; migration 0101 adds `idx_orders_status` for the Orders count, which read every order before.
+- **How often.** The console asks on each page change and when its window comes back into view or focus, at most once in 5 seconds. There is no timer, as for the bell (NB-6), so an unattended console does not keep its session alive. A count can therefore be a page change behind.
+- **A failed read says nothing new.** It keeps the counts already shown and never shows zero for a failure. At zero no count is shown.
+- **Accessible.** The number is drawn for the eye; the button's name carries the sentence ("Support, 3 tickets waiting for an answer"), and the number has a tooltip with the same words. The colours are design tokens checked for contrast (navy on orange, 4.5:1 or more), with a border in forced-colours mode. A queue over 99 shows "99+" and still reads the real number.
+
+| ID | Type | Threat | Likelihood | Impact | Control |
+|---|---|---|---|---|---|
+| T-86 | I | A count tells a member how much waits in an area they may not see, or the counts become a way to read customer data | 1 | 1 | Counts only, one aggregate query per page; every permission of the page and its action checked in `AttentionCounts` after the gate; the console draws counts only on pages the member may open; `AdminRouteCoverageTest` holds the route rule |
+
+**Tests:** `AttentionCountsTest` (every role sees only its pages, nothing is read for a page it may not act on or for a member who is not active, the 24-hour reset window, each page needs the permission that opens it), `AttentionCountsIntegrationTest` on MySQL 8.4 (each count with the rows its action would and would not take, own requests and answers left out, an order counted once, the reset window at its edge, the app's wiring), `AdminRouteCoverageTest`, and the console tests in `attention.test.ts`, `AppShell.test.tsx` and `AdminApp.test.tsx`.
+
 ## 7. Sprint 1 security test plan
 
 Every test below must exist and pass before the Identity epic can close. They
@@ -753,3 +779,4 @@ Decision (CEO, 24 Oct 2026): a **founder bootstrap**, through the existing `staf
 | 2026-12-28 | §6.37 SEC-02 verification: isolation tests for every signed-in customer route (T-35, T-36), customer and staff sessions not interchangeable (T-31), and central log redaction (T-40), all three required by this model and missing until now; O-6 added. | Claude (security engineering) |
 | 2026-12-26 | §6.36 proposed: resetting a staff member's sign-in from the Staff page (CEO request), not for admins, who keep the GitHub action; T-83, T-84. Approved by the CEO in chat before the code ("Approve both designs, start building"), then built. | Claude (security engineering) |
 | 2026-12-31 | §6.38 customer count on the staff Overview (CEO request): counts only from one aggregate query, `reports.view`, test accounts and staff left out, "this month" in Lagos; T-85. | Claude (security engineering) |
+| 2026-12-31 | §6.39 counts beside menu pages in the staff console (CEO request): eight pages, counts only, each page's permissions checked in the service, own requests left out where a second person decides, no timer; migration 0101; T-86. | Claude (security engineering) |

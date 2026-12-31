@@ -226,6 +226,9 @@ use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Application\Identity\CustomerCounts;
 use PaxofiCloud\Infrastructure\Identity\MysqlCustomerCountSource;
+use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
+use PaxofiCloud\Application\Staff\AttentionCounts;
+use PaxofiCloud\Infrastructure\Staff\MysqlAttentionCountSource;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
 use PaxofiCloud\Http\Controllers\SupportController;
@@ -1267,6 +1270,13 @@ final class IdentityProvider implements Provider
         $container->singleton(AdminCustomerCountsController::class, static fn (Container $c): AdminCustomerCountsController => new AdminCustomerCountsController(new CustomerCounts(
             Resolve::get($c, StaffAuthorizer::class),
             new MysqlCustomerCountSource(Resolve::get($c, Repository::class)),
+            new SystemClock(),
+        )));
+
+        // Identity §6.39: the counts beside menu pages (numbers only, for the pages the member may act on).
+        $container->singleton(AdminAttentionCountsController::class, static fn (Container $c): AdminAttentionCountsController => new AdminAttentionCountsController(new AttentionCounts(
+            Resolve::get($c, StaffDirectory::class),
+            new MysqlAttentionCountSource(Resolve::get($c, Repository::class)),
             new SystemClock(),
         )));
 
