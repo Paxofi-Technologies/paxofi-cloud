@@ -180,21 +180,23 @@ final class AttentionCountsIntegrationTest extends IntegrationTestCase
     private function ticket(string $status): void
     {
         $closed = $status === 'closed';
+        $reference = sprintf('T%09d', $this->ids);
         $this->pdo->prepare(
             "INSERT INTO support_tickets (id, reference, account_id, opened_by, department, priority, subject, status, created_at, last_message_at, answer_due_at, closed_at, closed_by)
              VALUES (?, ?, ?, ?, 'technical', 'normal', 'Help', ?, ?, ?, ?, ?, ?)",
-        )->execute([$this->id(), sprintf('T%09d', $this->ids), $this->id(), $this->id(), $status, self::NOW, self::NOW, self::NOW, $closed ? self::NOW : null, $closed ? 'staff' : null]);
+        )->execute([$this->id(), $reference, $this->id(), $this->id(), $status, self::NOW, self::NOW, self::NOW, $closed ? self::NOW : null, $closed ? 'staff' : null]);
     }
 
     /** @param list<string> $jobs the state of each job, one line each */
     private function order(string $status, array $jobs): void
     {
         $order = $this->id();
+        $number = sprintf('PXO-2026-%06d', $this->ids);
         $this->pdo->prepare(
             "INSERT INTO orders (id, number, account_id, placed_by, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
                                  billing_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
              VALUES (?, ?, ?, ?, ?, 'NGN', 1000, 75, 1075, 'NG', 'VAT', 750, 'NG', ?, 'v1', ?, ?, ?, ?, ?)",
-        )->execute([$order, sprintf('PXO-2026-%06d', $this->ids), $this->id(), $this->id(), $status, $status === 'fraud_review' ? 1 : 0, $order, str_repeat('0', 64), self::NOW, self::NOW, self::NOW]);
+        )->execute([$order, $number, $this->id(), $this->id(), $status, $status === 'fraud_review' ? 1 : 0, $order, str_repeat('0', 64), self::NOW, self::NOW, self::NOW]);
         foreach ($jobs as $line => $state) {
             $due = in_array($state, ['queued', 'retry_wait'], true) ? self::NOW : null;
             $this->pdo->prepare(
@@ -285,10 +287,11 @@ final class AttentionCountsIntegrationTest extends IntegrationTestCase
 
     private function difference(string $state): void
     {
+        $subject = sprintf('payment:%d', $this->ids + 1);
         $this->pdo->prepare(
             "INSERT INTO reconciliation_differences (id, source, area, label, kind, subject, ours, theirs, critical, state, first_seen_at, last_seen_at, state_changed_at)
              VALUES (?, 'paystack', 'payments', 'A payment', 'amount', ?, '1000', '900', 0, ?, ?, ?, ?)",
-        )->execute([$this->id(), 'payment:' . $this->ids, $state, self::NOW, self::NOW, self::NOW]);
+        )->execute([$this->id(), $subject, $state, self::NOW, self::NOW, self::NOW]);
     }
 
     private function switchChange(string $action, string $state, string $requestedBy, ?string $expiresAt, ?string $decidedBy = null): void
@@ -302,9 +305,10 @@ final class AttentionCountsIntegrationTest extends IntegrationTestCase
     private function member(string $id, string $status): void
     {
         $email = $id . '@paxofi.test';
+        $name = 'Staff ' . $id;
         $this->pdo->prepare(
             'INSERT INTO staff_members (id, email, email_lookup, full_name, status, created_at, webauthn_user_handle) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        )->execute([$id, $email, hash('sha256', $email), 'Staff ' . $id, $status, self::NOW, random_bytes(32)]);
+        )->execute([$id, $email, hash('sha256', $email), $name, $status, self::NOW, random_bytes(32)]);
     }
 
     private function grant(string $staffId, string $role, string $status, ?string $grantedBy): void
