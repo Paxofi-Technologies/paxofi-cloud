@@ -74,17 +74,24 @@ final class CustomerCountsIntegrationTest extends IntegrationTestCase
         $pdo = self::pdo();
         $identity = self::id($key, 'identity');
         $account = self::id($key, 'account');
-        $pdo->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', ?)")->execute([$account, 'Customer ' . $key]);
+        $name = "Customer {$key}";
+        $email = "{$key}@example.ng";
+        $lookup = hash('sha256', $email);
+        $verifiedAt = $status === 'pending_verification' ? null : $createdAt;
+        $pdo->prepare("INSERT INTO accounts (id, type, name) VALUES (?, 'personal', ?)")->execute([$account, $name]);
         $pdo->prepare("INSERT INTO identities (id, email, email_lookup, full_name, phone_e164, password_hash, status, terms_version, terms_accepted_at, verified_at, created_at)
             VALUES (?, ?, ?, ?, '+2348000000000', '\$argon2id\$x', ?, 'v1', ?, ?, ?)")
-            ->execute([$identity, $key . '@example.ng', hash('sha256', $key . '@example.ng'), 'Customer ' . $key, $status, $createdAt, $status === 'pending_verification' ? null : $createdAt, $createdAt]);
+            ->execute([$identity, $email, $lookup, $name, $status, $createdAt, $verifiedAt, $createdAt]);
         $pdo->prepare("INSERT INTO account_members (account_id, identity_id, role) VALUES (?, ?, 'owner')")->execute([$account, $identity]);
         foreach ($orderStatuses as $orderStatus) {
             ++$this->orders;
+            $orderId = str_pad(dechex($this->orders), 32, 'c', STR_PAD_LEFT);
+            $number = 'PXO-2026-' . str_pad((string) $this->orders, 6, '0', STR_PAD_LEFT);
+            $idempotencyKey = 'key-' . str_pad((string) $this->orders, 16, '0', STR_PAD_LEFT);
             $pdo->prepare("INSERT INTO orders (id, number, account_id, placed_by, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
                     billing_country, visitor_country, flagged_for_review, terms_version, idempotency_key, request_hash, placed_at, expires_at, status_changed_at)
                 VALUES (?, ?, ?, ?, ?, 'NGN', 100, 0, 100, 'NG', 'VAT', 750, 'NG', NULL, 0, 'v1', ?, REPEAT('h', 64), NOW(6), NOW(6), NOW(6))")
-                ->execute([str_pad(dechex($this->orders), 32, 'c', STR_PAD_LEFT), sprintf('PXO-2026-%06d', $this->orders), $account, $identity, $orderStatus, sprintf('key-%016d', $this->orders)]);
+                ->execute([$orderId, $number, $account, $identity, $orderStatus, $idempotencyKey]);
         }
 
         return $account;
