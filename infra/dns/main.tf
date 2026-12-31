@@ -16,9 +16,6 @@ locals {
   # NS-13: host updates on a different day for each server.
   update_day = { primary = "Sun", ns1 = "Mon", ns2 = "Wed", ns3 = "Fri" }
 
-  # To rebuild a broken server, raise its number and run the workflow.
-  generation = { primary = 1, ns1 = 1, ns2 = 1, ns3 = 1 }
-
   # The production server's ID, or nothing while it does not exist.
   production_ids = [for s in data.hcloud_servers.all.servers : s.id if s.name == var.production_server_name]
 
@@ -221,7 +218,6 @@ locals {
     env        = local.primary_env
     tls        = { "api.crt" = tls_locally_signed_cert.api.cert_pem, "api.key" = tls_private_key.api.private_key_pem }
     update_day = local.update_day.primary
-    generation = local.generation.primary
   })
 
   public_user_data = {
@@ -239,7 +235,6 @@ locals {
       ])
       tls        = {}
       update_day = local.update_day[ns]
-      generation = local.generation[ns]
     })
   }
 }
@@ -253,7 +248,8 @@ resource "hcloud_server" "primary" {
   ssh_keys     = [data.hcloud_ssh_key.admin.id]
   firewall_ids = [hcloud_firewall.primary.id]
   user_data    = local.primary_user_data
-  # So MySQL stops cleanly before the volume moves to the new server.
+  # roll.sh also shuts it down before the plan detaches the volume, which
+  # OpenTofu does before it deletes the server.
   shutdown_before_deletion = true
 
   public_net {
@@ -270,7 +266,11 @@ resource "hcloud_server" "primary" {
   depends_on = [hcloud_network_subnet.dns]
 
   lifecycle {
-    ignore_changes = [image]
+    # A change to deploy/dns or a secret never rebuilds a server by itself: a
+    # rebuild deletes the server first, and its location may have none left
+    # to sell. Rebuilds are asked for by name in the workflow (`rebuild`).
+    # Delete protection is set by hand in the Hetzner Console and left alone.
+    ignore_changes = [image, user_data, delete_protection, rebuild_protection]
 
     precondition {
       condition     = length(local.primary_user_data) <= 32768
@@ -315,7 +315,8 @@ resource "hcloud_server" "public" {
   depends_on = [hcloud_network_subnet.dns]
 
   lifecycle {
-    ignore_changes = [image]
+    # As for the primary: rebuilt only when asked for by name; protection by hand.
+    ignore_changes = [image, user_data, delete_protection, rebuild_protection]
 
     precondition {
       condition     = length(local.public_user_data[each.key]) <= 32768

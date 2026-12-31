@@ -2,7 +2,7 @@
 # A PaxofiCloud DNS server (THREAT-MODEL-DNS-SERVERS.md), rendered by OpenTofu
 # from deploy/dns. It contains secrets: the rendered file exists only in
 # Hetzner user data and the encrypted state.
-# Build ${generation} of this server.
+# Changes reach a server only when it is rebuilt (the workflow's `rebuild`).
 
 package_update: true
 package_upgrade: true

@@ -24,6 +24,11 @@ on:
         type: choice
         options: [plan, apply]
         default: plan
+      rebuild:
+        description: "Rebuild one existing server on purpose (deletes it first; its location must have servers for sale). none = never rebuild."
+        type: choice
+        options: [none, primary, ns1, ns2, ns3]
+        default: none
 
 permissions:
   contents: read
@@ -135,6 +140,7 @@ jobs:
         shell: bash
         env:
           ACTION: ${{ inputs.action }}
+          REBUILD: ${{ inputs.rebuild }}
           TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}

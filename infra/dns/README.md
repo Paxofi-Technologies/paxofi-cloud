@@ -55,15 +55,40 @@ hidden primary must exist first. Before the first build only,
 
 ## Changing the servers
 
-Merge the change, then run `plan` and `apply`. `roll.sh` replaces the hidden
+Merge the change, then run `plan` and `apply`. `roll.sh` works on the hidden
 primary first, then `ns1`, `ns2` and `ns3`, checking each from outside before
-the next. It stops at the first problem and leaves the others alone. Addresses
-and the primary's database survive a replacement. A public server is away for a
-few minutes while the other two answer.
+the next. It stops at the first problem and leaves the others alone.
 
-To rebuild one broken server, raise its number under `generation` in `main.tf`,
-merge, and run the workflow. The rule that every other server must be healthy
-still applies.
+A change to `deploy/dns` or to a secret does **not** rebuild a server: a rebuild
+deletes the server first, and Hetzner may have no server of that type left in
+its location (the primary's volume can never leave its location). The new
+files reach a server only when it is rebuilt on purpose. Any plan that would
+rebuild a server nobody asked for is refused before anything changes.
+
+To rebuild one server, run the workflow with `apply` and `rebuild` set to its
+name (`primary`, `ns1`, `ns2` or `ns3`), one at a time. First check in the
+Hetzner Console that its location has servers of this type for sale. The rule
+that every other server must be healthy still applies. Addresses and the
+primary's database survive a rebuild; before a rebuild of the primary, the old
+one is shut down cleanly so MySQL is stopped before its volume is detached. A
+public server is away for a few minutes while the other two answer.
+
+**Delete protection** is set by hand in the Hetzner Console, and OpenTofu leaves
+it alone. While it is on, a rebuild of that server is refused before anything
+changes. Turn it off only for a rebuild you mean, and back on afterwards.
+
+## When the name servers serve old data
+
+If every run stops with `serves old data` at step 1, the hidden primary has
+stopped writing (its canary time no longer moves), so the workflow will not
+touch it. In the Hetzner Console:
+
+1. **Volumes** → `paxoficloud-dns-primary`: if it is not attached, **Attach** it
+   to the server `paxoficloud-dns-primary`, with automount off.
+2. **Servers** → `paxoficloud-dns-primary` → **Power**: **Reboot**, or
+   **Power on** if it is off. On start it mounts the volume and starts DNS.
+3. Wait about five minutes, then run `apply`. A volume attached by hand is
+   recorded, not attached twice.
 
 ## Restoring the primary's database
 

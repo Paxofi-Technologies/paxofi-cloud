@@ -6,6 +6,8 @@
 #                   other existing public server passes the outside check, and
 #                   the next one only after this one passes it. A new server
 #                   whose location is sold out is left for a later run.
+# An existing server is rebuilt only when REBUILD names it (primary, ns1, ns2
+# or ns3): a rebuild deletes it first, and its location may have none left.
 # Run by the workflow after `tofu init`. Its output goes to a PUBLIC log:
 # resource names, actions and results only.
 set -euo pipefail
@@ -13,6 +15,9 @@ cd "$(dirname "$0")"
 mode="${1:?usage: roll.sh plan|apply}"
 case "$mode" in plan|apply) ;; *) echo "usage: roll.sh plan|apply" >&2; exit 64 ;; esac
 CHECK="${DNS_CHECK:-../../deploy/dns/check.sh}"
+STOP="${DNS_STOP:-./stop-server.sh}"
+rebuild="${REBUILD:-none}"
+case "$rebuild" in none|primary|ns1|ns2|ns3) ;; *) echo "::error::rebuild must be none, primary, ns1, ns2 or ns3" >&2; exit 64 ;; esac
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs" tfplan' EXIT
 servers=(ns1 ns2 ns3)
@@ -28,10 +33,13 @@ run_tofu() { # run_tofu <what> <arguments>; 75 when $may_be_sold_out is yes and 
 }
 
 # make_plan <arguments>: writes tfplan, lists its changes and refuses a plan
-# that deletes anything but a server or a certificate being replaced.
+# that deletes anything but a server or a certificate being replaced. A server
+# is replaced only when REBUILD names it, and never while Hetzner's delete
+# protection is on for it: OpenTofu would detach the primary's volume first
+# and only then be refused, leaving the primary without its data.
 changes=""
 make_plan() {
-  local risky
+  local risky unasked protected
   run_tofu "tofu plan" plan -out=tfplan -lock-timeout=5m "$@"
   tofu show -json tfplan > "$logs/plan.json"
   changes="$(jq -r '.resource_changes[]? | select(.change.actions | (. != ["no-op"] and . != ["read"])) | "\(.change.actions | join("+"))\t\(.address)"' "$logs/plan.json" | sort)"
@@ -41,7 +49,20 @@ make_plan() {
     echo "::error::This plan would delete: $(tr '\n' ' ' <<<"$risky"). Not applied automatically."
     exit 1
   fi
+  unasked="$(jq -r --arg rebuild "$rebuild" '.resource_changes[]? | select(.type == "hcloud_server" and (.change.actions | index("delete"))) | (.address | if . == "hcloud_server.primary" then "primary" else capture("\\[\"(?<n>[^\"]+)\"\\]").n end) | select(. != $rebuild)' "$logs/plan.json")"
+  if [ -n "$unasked" ]; then
+    echo "::error::This plan would rebuild $(tr '\n' ' ' <<<"$unasked")without being asked. Nothing was changed. To rebuild a server on purpose, run apply with rebuild set to its name; its location must have servers for sale."
+    exit 1
+  fi
+  protected="$(jq -r '.resource_changes[]? | select(.type == "hcloud_server" and (.change.actions | index("delete")) and (.change.before.delete_protection == true)) | .address' "$logs/plan.json")"
+  if [ -n "$protected" ]; then
+    echo "::error::$(tr '\n' ' ' <<<"$protected")has delete protection on in Hetzner, so it cannot be rebuilt. Nothing was changed. Turn the protection off in the Hetzner Console only if you mean to rebuild it, then run apply again."
+    exit 1
+  fi
 }
+
+# The ID of a server the last plan replaces, from its state before the plan.
+replaced_id() { jq -r --arg a "$1" '.resource_changes[]? | select(.address == $a and (.change.actions | index("delete"))) | .change.before.id // empty' "$logs/plan.json"; }
 
 # Says so when the DNS servers run without production (last full plan).
 production_note() {
@@ -50,8 +71,9 @@ production_note() {
   fi
 }
 
+in_state() { tofu state list 2>/dev/null | grep -qxF "$1"; }
 address_of() { tofu output -json name_servers 2>/dev/null | jq -r --arg ns "$1" '.[$ns].ipv4 // empty'; }
-exists() { tofu state list 2>/dev/null | grep -qxF "hcloud_server.public[\"$1\"]"; }
+exists() { in_state "hcloud_server.public[\"$1\"]"; }
 healthy() { # healthy <server> <seconds to wait>
   local address
   address="$(address_of "$1")"
@@ -62,13 +84,29 @@ others_healthy() {
   local other
   for other in "${servers[@]}"; do
     [ "$other" != "$1" ] && exists "$other" || continue
-    healthy "$other" 120 || { echo "::error::$other is not healthy, so $1 is not touched. Stopped."; exit 1; }
+    healthy "$other" 120 || {
+      echo "::error::$other is not healthy, so $1 is not touched. Stopped."
+      if [ "$1" = primary ]; then echo "::notice::If every name server serves old data, the hidden primary has stopped: see \"When the name servers serve old data\" in infra/dns/README.md."; fi
+      exit 1
+    }
   done
+}
+
+# replace_for <server>: sets $replace to -replace for that server when REBUILD
+# names it and it exists, otherwise to nothing.
+replace=()
+replace_for() {
+  replace=()
+  [ "$rebuild" = "$1" ] || return 0
+  if [ "$1" = primary ]; then
+    if in_state hcloud_server.primary; then replace=("-replace=hcloud_server.primary"); fi
+  elif exists "$1"; then replace=("-replace=hcloud_server.public[\"$1\"]"); fi
 }
 
 if [ "$mode" = plan ]; then
   echo "Planned changes:"
-  make_plan
+  replace_for "$rebuild"
+  make_plan ${replace[@]+"${replace[@]}"}
   [ -n "$changes" ] || echo "  none"
   production_note
   exit 0
@@ -76,10 +114,25 @@ fi
 
 echo "1. Network, addresses, firewalls and the hidden primary"
 others_healthy primary
+# The data volume may have been attached again by hand (Hetzner Console) after
+# a run stopped half way. Record that attachment instead of attaching twice.
+if in_state hcloud_server.primary && ! in_state hcloud_volume_attachment.primary; then
+  volume_id="$(tofu show -json 2>/dev/null | jq -r '.values.root_module.resources[]? | select(.address == "hcloud_volume.primary") | .values.id // empty')"
+  if [ -n "$volume_id" ] && tofu import -lock-timeout=5m -no-color hcloud_volume_attachment.primary "$volume_id" > "$logs/import.log" 2>&1; then
+    echo "  the data volume is attached already: recorded"
+  else
+    echo "  the data volume is not attached: it will be attached"
+  fi
+fi
 targets=(hcloud_server_network.production hcloud_volume_attachment.primary hcloud_server.primary
   hcloud_primary_ip.ipv4 hcloud_primary_ip.ipv6 hcloud_firewall.public cloudflare_dns_record.api)
-make_plan "${targets[@]/#/-target=}"
+replace_for primary
+make_plan "${targets[@]/#/-target=}" ${replace[@]+"${replace[@]}"}
 if [ -n "$changes" ]; then
+  # OpenTofu detaches the volume before it deletes the old primary, so stop
+  # the old primary first: MySQL must not lose its disk while running.
+  old_primary="$(replaced_id hcloud_server.primary)"
+  if [ -n "$old_primary" ]; then "$STOP" "$old_primary" || { echo "::error::The old primary did not shut down. Nothing was changed."; exit 1; }; fi
   run_tofu "tofu apply" apply -lock-timeout=5m tfplan
   # A replaced primary must be feeding the existing public servers again.
   # Give their copies time to go stale first, or a dead primary would pass.
@@ -93,7 +146,8 @@ step=2
 sold_out=()
 for server in "${servers[@]}"; do
   echo "$step. $server"; step=$((step + 1))
-  make_plan "-target=hcloud_server.public[\"$server\"]"
+  replace_for "$server"
+  make_plan "-target=hcloud_server.public[\"$server\"]" ${replace[@]+"${replace[@]}"}
   if [ -z "$changes" ]; then echo "  no change"; continue; fi
   if extra="$(cut -f2 <<<"$changes" | grep -vxF "hcloud_server.public[\"$server\"]")"; then
     echo "::error::Rolling $server would also change: $(tr '\n' ' ' <<<"$extra"). Stopped."
