@@ -191,7 +191,9 @@ final class DomainContactsIntegrationTest extends IntegrationTestCase
         self::assertIsArray($row);
         self::assertSame(['change_id', 'domain_id', 'account_id', 'sealed', 'created_at'], array_keys($row));
         $stored = (string) json_encode($row);
-        foreach (['new@example.org', 'Ada', 'Obi', '+234', '2348', 'Ikeja', 'Street'] as $clear) {
+        // Whole values only: random ids (hex) and the sealed text (base64url)
+        // can contain a short piece such as "2348" or "Obi" by chance.
+        foreach (['new@example.org', 'Ada Obi', 'Obi & Sons', '+2348000000000', '2348000000000', 'Ikeja', '1 Street'] as $clear) {
             self::assertStringNotContainsString($clear, $stored);
         }
         self::assertStringStartsWith('v1.t1.', is_string($row['sealed']) ? $row['sealed'] : '');

@@ -273,8 +273,11 @@ restored successfully.
   1. Cloudflare R2: a private bucket for backups only (not the state bucket),
      with lifecycle rules: delete `hourly/` after 7 days and `daily/` after
      35 days. An R2 API token with **Object Read & Write** on that bucket only.
-  2. On your own computer: `age-keygen -o paxoficloud-backup.key`. The public
-     key (`age1…`) goes into `BACKUP_AGE_RECIPIENT`. The private key file goes
+  2. On your own computer: `age-keygen -pq=false -o paxoficloud-backup.key`.
+     age 1.4 makes a post-quantum key (`age1pq1…`, `AGE-SECRET-KEY-PQ-1…`) by
+     default, which the hosts and the drill refuse; `-pq=false` makes the
+     classic X25519 key they take. The public
+     key (`age1…`, 62 characters) goes into `BACKUP_AGE_RECIPIENT`. The private key file goes
      into the company password manager and a second offline copy; it is never
      stored in GitHub except during a drill or a restore. Losing it makes every backup
      unreadable.
