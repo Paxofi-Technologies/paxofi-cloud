@@ -6,6 +6,7 @@ namespace PaxofiCloud\Tests\Unit\Integration\Payments;
 
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -33,13 +34,13 @@ final class SignedGatewayWebhooksTest extends TestCase
     }
 
     /** @param array<string, string> $headers */
-    private function paystack(string $body, array $headers): WebhookHint|RefundHint|null
+    private function paystack(string $body, array $headers): WebhookHint|RefundHint|TransferHint|null
     {
         return $this->webhooks()->hint(Gateway::Paystack, $body, $headers);
     }
 
     /** @param array<string, string> $headers */
-    private function flutterwave(string $body, array $headers = ['verif-hash' => self::HASH]): WebhookHint|RefundHint|null
+    private function flutterwave(string $body, array $headers = ['verif-hash' => self::HASH]): WebhookHint|RefundHint|TransferHint|null
     {
         return $this->webhooks()->hint(Gateway::Flutterwave, $body, $headers);
     }

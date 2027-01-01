@@ -8,8 +8,10 @@ use Paxofi\Core\Contracts\Connection;
 use Paxofi\Core\Contracts\Repository;
 use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
+use PaxofiCloud\Application\Payments\Transfers\TransferReference;
 use PaxofiCloud\Application\Reconciliation\OurPayments;
 use PaxofiCloud\Domain\Payments\Gateway;
+use PaxofiCloud\Infrastructure\Payments\MysqlTransferReceipts;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
 /** Payment attempts for the nightly comparison (THREAT-MODEL-RECONCILIATION.md RC-3, RC-4). It never touches an amount, a state that is settled or the ledger. */
@@ -79,6 +81,25 @@ final readonly class MysqlOurPayments implements OurPayments
 
             return true;
         });
+    }
+
+    public function transfer(Gateway $gateway, string $gatewayTransactionId, string $reference, \DateTimeImmutable $now): bool
+    {
+        if ($gateway !== Gateway::Paystack) {
+            return false;
+        }
+        if ($this->repository->fetchAll(
+            "SELECT id FROM bank_transfer_receipts WHERE gateway = :gateway AND gateway_transaction_id = :tx AND state = 'credited'",
+            ['gateway' => $gateway->value, 'tx' => $gatewayTransactionId],
+        ) !== []) {
+            return true;
+        }
+        // RC-1 holds: this only makes the ordinary transfer check due (BT-5); a second night adds nothing.
+        if (TransferReference::valid($reference) !== null) {
+            (new MysqlTransferReceipts($this->connection))->record($gateway, $reference, 'reconciliation', null, $now);
+        }
+
+        return false;
     }
 
     /**

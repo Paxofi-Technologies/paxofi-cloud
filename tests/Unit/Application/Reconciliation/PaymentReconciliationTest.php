@@ -41,6 +41,10 @@ final class PaymentReconciliationTest extends TestCase
     public array $attempts = [];
     /** @var list<string> */
     public array $checked = [];
+    /** @var list<string> references handed over as possible transfers (PAYMENTS BT-11) */
+    public array $transfers = [];
+    /** @var list<string> gateway transactions already credited as transfers */
+    public array $creditedTransfers = [];
 
     protected function setUp(): void
     {
@@ -83,6 +87,13 @@ final class PaymentReconciliationTest extends TestCase
                 $this->test->checked[] = $attemptId;
 
                 return $attemptId !== 'no-page';
+            }
+
+            public function transfer(Gateway $gateway, string $gatewayTransactionId, string $reference, \DateTimeImmutable $now): bool
+            {
+                $this->test->transfers[] = $reference;
+
+                return in_array($gatewayTransactionId, $this->test->creditedTransfers, true);
             }
         };
         $night = new NightlyRun($this->store, new ReconciliationAlerts($this->staff, $this->outbox, new RecordingLogger()), AuditFixtures::trail($this->audit), $this->clock, new RecordingLogger());
@@ -193,6 +204,17 @@ final class PaymentReconciliationTest extends TestCase
 
         // RC-11: those who may change payment rows, a number and nothing else.
         self::assertSame([['bola@example.test', EmailTemplates::RECONCILIATION_SERIOUS, ['name' => 'Bola', 'area' => 'payments', 'number' => '4']]], array_map(array_values(...), $this->outbox->queued));
+    }
+
+    public function testABankTransferIsHandedOverAndNoLongerListedOnceCredited(): void
+    {
+        $this->creditedTransfers = ['8'];
+        $this->gateways->pages = [[self::paid('8', 'T800'), self::paid('9', 'T900')]];
+        $this->finish($this->reconciliation());
+
+        // PAYMENTS BT-11: both are handed over; only the one not yet credited is still a difference.
+        self::assertSame(['T800', 'T900'], $this->transfers);
+        self::assertSame([['payment_not_ours', 'transaction 9', 'no such payment', '5000.00 NGN', false]], $this->found());
     }
 
     public function testAnIncompleteListIsNotCheckedAndIsTriedAgainAfterAnHour(): void

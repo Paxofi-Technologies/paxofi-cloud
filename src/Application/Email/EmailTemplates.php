@@ -77,6 +77,8 @@ final readonly class EmailTemplates
     /** THREAT-MODEL-RECONCILIATION.md RC-11. */
     public const string RECONCILIATION_SERIOUS = 'reconciliation-serious';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
+    /** THREAT-MODEL-PAYMENTS.md BT-7, BT-9, BT-10: a bank transfer needs a person. */
+    public const string BILLING_TRANSFER_REVIEW = 'billing-transfer-review';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
@@ -265,7 +267,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_TRANSFER_REVIEW, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -324,6 +326,7 @@ final readonly class EmailTemplates
             self::SUPPORT_STAFF => $this->supportStaff($to, $name, $parameters, $idempotencyKey),
             self::RECONCILIATION_SERIOUS => $this->reconciliationSerious($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_TRANSFER_REVIEW => $this->billingTransferReview($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
@@ -1854,6 +1857,65 @@ final readonly class EmailTemplates
             $footer,
             ['Account' => $account],
         ), self::BILLING_TOP_UP_LIMIT, $key);
+    }
+
+    /**
+     * Payments BT-7, BT-9, BT-10: a bank transfer needs Billing. IDs, Paystack's
+     * reference and a fixed reason only; never the sender's name, bank or
+     * account number, and never an amount.
+     *
+     * @param array<string, string> $parameters kind, and transfer, reference and reason, or account
+     */
+    private function billingTransferReview(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $kind = $parameters['kind'] ?? '';
+        $link = $this->adminUrl . '/audit-log';
+        if ($kind === 'over_limit') {
+            $account = $parameters['account'] ?? '';
+            if (preg_match('/^[0-9a-f]{32}$/D', $account) !== 1) {
+                throw new \InvalidArgumentException('Template parameter "account" is missing or malformed.');
+            }
+            $subject = 'A bank transfer went past the top-up limits';
+            $lead = 'A customer sent more by bank transfer than one top-up or a day\'s top-ups may add, or their credit is now above the limit. The money arrived, so it was added to their credit.';
+            $footer = 'Look at the account\'s payments in the audit log and in the Paystack dashboard. You get this at most once a day for an account.';
+            $rows = ['Account' => $account];
+        } else {
+            $transfer = $parameters['transfer'] ?? '';
+            $reference = $parameters['reference'] ?? '';
+            $reason = $parameters['reason'] ?? '';
+            if (preg_match('/^[0-9a-f]{32}$/D', $transfer) !== 1 || preg_match('/^[A-Za-z0-9][A-Za-z0-9._=-]{0,99}$/D', $reference) !== 1 || preg_match('/^[a-z_]{1,32}$/D', $reason) !== 1) {
+                throw new \InvalidArgumentException('Template parameters "transfer", "reference" and "reason" are required.');
+            }
+            [$subject, $lead, $footer] = match ($kind) {
+                'unplaced' => [
+                    'A bank transfer could not be added to credit',
+                    'Paystack confirmed a payment that we could not match to a customer\'s transfer account, so nothing was added to anyone\'s credit. The money is in our Paystack balance.',
+                    'Find the payment by its Paystack reference in the Paystack dashboard. If it belongs to a customer, contact them; otherwise return it from the Paystack dashboard.',
+                ],
+                'unresolved' => [
+                    'A bank transfer was never confirmed',
+                    'We were told about a bank transfer, but Paystack did not confirm it as a successful transfer within a day, so nothing was added to credit.',
+                    'Find the payment by its Paystack reference in the Paystack dashboard and check what happened to it.',
+                ],
+                default => throw new \InvalidArgumentException('Unknown transfer review kind.'),
+            };
+            $rows = ['Paystack reference' => $reference, 'Reason' => $reason, 'Transfer ID' => $transfer];
+        }
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open the audit log',
+            $link,
+            $footer,
+            $rows,
+        ), self::BILLING_TRANSFER_REVIEW, $key);
     }
 
     /**

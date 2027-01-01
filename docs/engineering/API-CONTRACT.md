@@ -81,6 +81,7 @@ Other writes about money are safe in their own way: `POST /api/v1/payments/credi
 | `POST /api/v1/domains/lock`, `POST /api/v1/domains/transfer-code` | `GET /api/v1/domains/transfer-out` |
 | `POST /api/v1/domains/contact` | `GET /api/v1/domains/contact` |
 | the `POST /api/v1/domains/dns/…` writes | `GET /api/v1/domains/dns` |
+| `POST /api/v1/credit/transfer-account` | `GET /api/v1/credit/transfer-account` |
 
 A paid order is the same: `paid` is not `fulfilled`. Only the gateway's own confirmation marks an invoice paid. The page a customer returns to after paying proves nothing.
 
@@ -145,6 +146,8 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `GET /api/v1/credit/top-ups/options` | payments.make | `amount` | 200 | `enabled`, `currency`, `credit`, `on_hold`, `minimum`, `maximum`, `gateways`, `fees` |
 | `GET /api/v1/credit/top-ups` | billing.view | nothing | 200 | `top_ups` |
 | `POST /api/v1/credit/top-ups` | payments.make | `amount`, `gateway` | 201, 200 | `payment_id` |
+| `GET /api/v1/credit/transfer-account` | payments.make | nothing | 200 | `enabled`, `state`, `account_number`, `account_name`, `bank_name`, `currency_ok` |
+| `POST /api/v1/credit/transfer-account` | payments.make | `{}` | 202 | `state` |
 | `GET /api/v1/cart` | orders.place | nothing | 200 | `lines`, `total`, `hosting` |
 | `POST /api/v1/cart/domains` | orders.place | `domain` | 200 | `lines`, `total`, `hosting` |
 | `POST /api/v1/cart/remove` | orders.place | `id` | 200 | `lines`, `total`, `hosting` |
@@ -349,7 +352,10 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 | `too_many_requests` | 429 | Too many requests in a period. |
 | `top_up_amount` | 422 | The amount is outside the limits. |
 | `top_up_off` | 409 | Top-ups are turned off. |
+| `transfer_account_exists` | 409 | The account already has a transfer account, or one is on its way. |
+| `transfer_accounts_off` | 409 | New bank transfer account numbers are switched off. |
 | `transfer_busy` | 429 | Another transfer of this name is being placed; try again shortly. |
+| `transfer_currency` | 409 | Bank transfer accounts take naira only; the account bills in another currency. |
 | `transfer_out_pending` | 409 | A lock change or transfer code is already on its way. |
 | `transfer_out_unavailable` | 409 | The lock or code of this domain cannot be changed now. |
 | `transfer_pending` | 409 | The name already has an open transfer. |

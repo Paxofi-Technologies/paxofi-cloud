@@ -105,6 +105,7 @@ use PaxofiCloud\Application\Billing\Documents\InvoicePdfs;
 use PaxofiCloud\Infrastructure\Billing\MysqlSellerDetailsStore;
 use PaxofiCloud\Application\Staff\StaffAuthorizer;
 use PaxofiCloud\Infrastructure\Billing\MysqlInvoiceDocumentStore;
+use PaxofiCloud\Http\Controllers\BankTransferController;
 use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
@@ -116,9 +117,11 @@ use PaxofiCloud\Infrastructure\Secrets\KeyRing;
 use PaxofiCloud\Infrastructure\Secrets\MysqlProviderCredentialStore;
 use PaxofiCloud\Infrastructure\Secrets\SecretCipher;
 use PaxofiCloud\Application\Payments\CreditTopUps;
+use PaxofiCloud\Application\Payments\Transfers\BankTransferAccounts;
 use PaxofiCloud\Application\Payments\TopUpLimitAlert;
 use PaxofiCloud\Application\Payments\InvoicePayments;
 use PaxofiCloud\Application\Payments\OrderCancellation;
+use PaxofiCloud\Infrastructure\Payments\MysqlBankTransferStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlCreditTopUpStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentFeeSettingsStore;
@@ -587,6 +590,21 @@ final class CommerceProvider implements Provider
                     new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                     Resolve::get($c, Logger::class),
                 ),
+            ), Resolve::get($c, Sessions::class));
+        });
+        // Bank transfer accounts (payments §21): the web tier records the request; the payments worker asks Paystack.
+        $container->singleton(BankTransferController::class, static function (Container $c): BankTransferController {
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+
+            return new BankTransferController(new BankTransferAccounts(
+                new MysqlBankTransferStore($connection, $repository, $transactions, Resolve::get($c, MysqlLedger::class)),
+                new MysqlBillingStore($connection, $repository),
+                Resolve::get($c, SwitchReader::class),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                Resolve::get($c, AuditTrail::class),
+                new SystemClock(),
             ), Resolve::get($c, Sessions::class));
         });
         $container->singleton(PaymentsController::class, static function (Container $c): PaymentsController {

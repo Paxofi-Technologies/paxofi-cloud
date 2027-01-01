@@ -60,6 +60,8 @@ For Paystack, create a restricted key under API configuration with **Write** on 
 and nothing else, and enter it with the **webhook signing secret** (`whsec_…`) of the same mode. The full secret key
 (`sk_…`) is refused, because it could also pay money out (payments threat model section 20).
 
+Bank transfer accounts (THREAT-MODEL-PAYMENTS.md §21) also need **Write** on Customers and on Dedicated accounts. Add them only when the "Bank transfer accounts" switch is about to be turned on (BT-14); until then the key keeps the two permissions above. A key without them makes every request end "failed" with `permission_missing`, and nothing is sent to Paystack.
+
 For Flutterwave also enter the **webhook secret hash**: a long random value (32+ characters) you choose and
 enter in the same place in Flutterwave (Settings → Webhooks → Secret hash). Generate it with a password manager.
 

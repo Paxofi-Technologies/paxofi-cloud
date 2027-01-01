@@ -72,6 +72,9 @@ final class CustomerRoutes
         'GET /api/v1/credit/top-ups/options' => 'payments.make',
         'GET /api/v1/credit/top-ups' => 'billing.view',
         'POST /api/v1/credit/top-ups' => 'payments.make',
+        // Bank transfer accounts (payments BT-1).
+        'GET /api/v1/credit/transfer-account' => 'payments.make',
+        'POST /api/v1/credit/transfer-account' => 'payments.make',
         'GET /api/v1/cart' => 'orders.place',
         'POST /api/v1/cart/domains' => 'orders.place',
         'POST /api/v1/cart/remove' => 'orders.place',

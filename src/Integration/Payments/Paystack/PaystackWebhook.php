@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace PaxofiCloud\Integration\Payments\Paystack;
 
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
+use PaxofiCloud\Application\Payments\Transfers\TransferReference;
+use PaxofiCloud\Application\Payments\Transfers\TransferVerification;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Domain\Payments\PaymentReference;
@@ -16,7 +19,7 @@ final class PaystackWebhook
     public const array REFUND_EVENTS = ['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'];
 
     /** @param array<array-key, mixed> $document */
-    public static function hint(array $document): WebhookHint|RefundHint|null
+    public static function hint(array $document): WebhookHint|RefundHint|TransferHint|null
     {
         $event = $document['event'] ?? null;
         $data = $document['data'] ?? null;
@@ -33,7 +36,14 @@ final class PaystackWebhook
             return null;
         }
         $reference = PaymentReference::tryFrom($data['reference']);
+        if ($reference !== null) {
+            return new WebhookHint(Gateway::Paystack, $reference, $event);
+        }
+        // BT-5: a transfer into one of our bank transfer accounts carries Paystack's own reference.
+        $authorization = is_array($data['authorization'] ?? null) ? $data['authorization'] : [];
+        $channel = $data['channel'] ?? $authorization['channel'] ?? null;
+        $transfer = TransferReference::valid($data['reference']);
 
-        return $reference === null ? null : new WebhookHint(Gateway::Paystack, $reference, $event);
+        return $channel === TransferVerification::CHANNEL && $transfer !== null ? new TransferHint(Gateway::Paystack, $transfer, $event) : null;
     }
 }

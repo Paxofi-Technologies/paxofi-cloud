@@ -34,6 +34,7 @@ use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Http\Controllers\OutsideDomainsController;
 use PaxofiCloud\Http\Controllers\SupportController;
+use PaxofiCloud\Http\Controllers\BankTransferController;
 use PaxofiCloud\Http\Controllers\CreditTopUpController;
 use PaxofiCloud\Http\Controllers\PaymentsController;
 use PaxofiCloud\Http\Controllers\WebhookController;
@@ -251,6 +252,9 @@ final class HttpProvider implements Provider
             $router->get('/api/v1/credit/top-ups/options', static fn (HttpRequest $r): HttpResponse => $topUps()->options($r));
             $router->get('/api/v1/credit/top-ups', static fn (HttpRequest $r): HttpResponse => $topUps()->history($r));
             $router->post('/api/v1/credit/top-ups', static fn (HttpRequest $r): HttpResponse => $topUps()->start($r));
+            $transfers = static fn (): BankTransferController => Resolve::get($c, BankTransferController::class);
+            $router->get('/api/v1/credit/transfer-account', static fn (HttpRequest $r): HttpResponse => $transfers()->show($r));
+            $router->post('/api/v1/credit/transfer-account', static fn (HttpRequest $r): HttpResponse => $transfers()->request($r));
             $router->controller('GET', '/api/v1/auth/session', SessionController::class, $dispatcher);
             $router->controller('GET', '/api/v1/catalogue', CatalogueController::class, $dispatcher);
             $router->controller('GET', '/api/v1/domains/search', DomainSearchController::class, $dispatcher);

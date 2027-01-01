@@ -4,6 +4,7 @@ import { ReceiptIcon, UserIcon, WalletIcon } from '../components/icons';
 import { cancelOrder, fetchOrders, isHostingRenewal, orderItem, ORDER_STATUS_LABELS, type Order } from '../lib/checkout';
 import { formatMoney } from '../lib/money';
 import { TopUpButton } from './TopUpButton';
+import { TransferAccountButton } from './TransferAccountButton';
 import { InvoiceView } from './InvoiceView';
 import { TopUpsCard } from './TopUpsCard';
 import { BILLING_FIELDS, billingPhone, EMPTY_DETAILS, fetchBilling, formatRate, saveBilling, type BillingDetails, type BillingField, type BillingState } from '../lib/billing';
@@ -97,7 +98,12 @@ export function BillingScreen({ csrfToken, fetchImpl, fullName = '', canPay = tr
 
       {billing?.currency && (
         <div className="pc-records">
-          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} onHold={billing.creditOnHold} action={canPay && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+          {billing.credit !== null && <CreditCard credit={{ minor: billing.credit, currency: billing.currency }} onHold={billing.creditOnHold} action={canPay && (
+                <>
+                  <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />
+                  <TransferAccountButton csrfToken={csrfToken} fetchImpl={fetchImpl} />
+                </>
+              )} />}
         <Card title="How you pay" icon={<WalletIcon />} subtitle="The currency and tax on your orders.">
           <SettingList>
             <SettingRow

@@ -69,6 +69,14 @@ final readonly class WebhookReceiver
             return 400;
         }
         $this->genuine($gateway, $hint->event);
+        if ($hint instanceof TransferHint) {
+            // BT-5: only makes the transfer's check with the gateway due; the worker decides.
+            if ($this->events->recordTransfer($hint, hash('sha256', $rawBody), $this->clock->now())) {
+                $this->logger->info('payments.webhook_recorded', ['gateway' => $gateway->value, 'event' => $hint->event, 'kind' => 'transfer']);
+            }
+
+            return 200;
+        }
         if ($hint instanceof RefundHint) {
             // PY-30: brings the payment's submitted refunds forward; an event naming no payment of ours is ignored.
             if ($this->events->recordRefund($hint, hash('sha256', $rawBody), $this->clock->now())) {

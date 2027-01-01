@@ -10,6 +10,7 @@ use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundPayouts;
+use PaxofiCloud\Application\Payments\Transfers\BankTransferWork;
 use PaxofiCloud\Application\Reconciliation\PaymentReconciliation;
 use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
 use PaxofiCloud\Infrastructure\Secrets\CredentialIntakeWorker;
@@ -41,6 +42,7 @@ final readonly class PaymentsWorkCommand implements Command
      * @param (\Closure(): OrderCompensations)|null $compensations built lazily, like the intake (PV-34)
      * @param (\Closure(): WebhookSecretCopies)|null $webhookSecrets built lazily, like the intake (WK-3)
      * @param (\Closure(): PaymentReconciliation)|null $reconciliation the nightly comparison with the gateways, one page a loop (THREAT-MODEL-RECONCILIATION.md RC-2)
+     * @param (\Closure(): BankTransferWork)|null $transfers bank transfer accounts and the transfers into them (THREAT-MODEL-PAYMENTS.md BT-4, BT-5)
      */
     public function __construct(
         private \Closure $intake,
@@ -53,6 +55,7 @@ final readonly class PaymentsWorkCommand implements Command
         private ?\Closure $compensations = null,
         private ?\Closure $webhookSecrets = null,
         private ?\Closure $reconciliation = null,
+        private ?\Closure $transfers = null,
     ) {
     }
 
@@ -83,6 +86,7 @@ final readonly class PaymentsWorkCommand implements Command
             $compensations = $this->compensations !== null ? ($this->compensations)() : null;
             $webhookSecrets = $this->webhookSecrets !== null ? ($this->webhookSecrets)() : null;
             $reconciliation = $this->reconciliation !== null && !$once ? ($this->reconciliation)() : null;
+            $transfers = $this->transfers !== null ? ($this->transfers)() : null;
         } catch (\InvalidArgumentException $e) {
             $this->console->error('Payments worker is not configured: ' . $e->getMessage());
 
@@ -131,6 +135,12 @@ final readonly class PaymentsWorkCommand implements Command
             } catch (\Throwable $e) {
                 $this->console->error('Compensation step failed: ' . $e::class);
             }
+            $transferred = 0;
+            try {
+                $transferred = $transfers?->runOnce() ?? 0;
+            } catch (\Throwable $e) {
+                $this->console->error('Bank transfer step failed: ' . $e::class);
+            }
             $expired = 0;
             if ($expiry !== null && ($once || time() >= $nextExpiry)) {
                 $nextExpiry = time() + self::EXPIRY_EVERY_SECONDS;
@@ -149,11 +159,11 @@ final readonly class PaymentsWorkCommand implements Command
                 $this->console->error('Reconciliation step failed: ' . $e::class);
             }
             if ($once) {
-                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s), %d compensated order(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $compensated, $expired));
+                $this->console->line(sprintf('Handled %d gateway credential submission(s), %d payment start(s), %d payment check(s), %d refund payout step(s), %d compensated order(s), %d bank transfer step(s) and %d expired order(s).', $handled, $started, $checked, $refunded, $compensated, $transferred, $expired));
 
                 return 0;
             }
-            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $compensated === 0 && $expired === 0 && $compared === 0) {
+            if ($handled === 0 && $started === 0 && $checked === 0 && $refunded === 0 && $compensated === 0 && $transferred === 0 && $expired === 0 && $compared === 0) {
                 $sleep(1);
             }
         } while (time() < $deadline);

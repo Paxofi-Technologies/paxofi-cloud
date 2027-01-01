@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Audit\AuditEventType;
 use PaxofiCloud\Application\Audit\ClientContext;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookReceiver;
 use PaxofiCloud\Application\Payments\WebhookRejected;
@@ -85,6 +86,17 @@ final class WebhookReceiverTest extends TestCase
         self::assertSame(200, $this->receive(), 'a replay changes nothing');
 
         self::assertCount(1, $this->events->refundEvents, 'PT-50: recorded once, and only as a reason to fetch');
+        self::assertSame([], $this->events->broughtForward, 'no payment check is touched');
+    }
+
+    public function testATransferEventOnlyMakesItsCheckDue(): void
+    {
+        $this->webhooks->webhookAnswer = static fn (): TransferHint => new TransferHint(Gateway::Paystack, 'T123456789abc', 'charge.success');
+
+        self::assertSame(200, $this->receive());
+        self::assertSame(200, $this->receive(), 'a replay changes nothing');
+
+        self::assertSame(['T123456789abc'], $this->events->transfers, 'BT-5: recorded once, only as a reason to ask Paystack');
         self::assertSame([], $this->events->broughtForward, 'no payment check is touched');
     }
 

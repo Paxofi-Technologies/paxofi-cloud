@@ -888,6 +888,23 @@ final class EmailTemplatesTest extends TestCase
         $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TOP_UP_LIMIT, ['name' => 'Bola', 'account' => '<b>x</b>'], 'k4');
     }
 
+    /** Payments BT-7, BT-9, BT-10: Billing hears which transfer and why, never who sent it or how much. */
+    public function testBankTransferAlertsNameOnlyTheTransferAndTheReason(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $unplaced = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TRANSFER_REVIEW, ['name' => 'Bola', 'kind' => 'unplaced', 'transfer' => str_repeat('c', 32), 'reference' => 'T123456789abc', 'reason' => 'unknown_customer'], 'k1');
+        self::assertSame('A bank transfer could not be added to credit', $unplaced->subject);
+        self::assertStringContainsString('Paystack reference: T123456789abc', $unplaced->textBody);
+        self::assertStringContainsString('Reason: unknown_customer', $unplaced->textBody);
+        $unresolved = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TRANSFER_REVIEW, ['name' => 'Bola', 'kind' => 'unresolved', 'transfer' => str_repeat('c', 32), 'reference' => 'T1', 'reason' => 'unanswered'], 'k2');
+        self::assertSame('A bank transfer was never confirmed', $unresolved->subject);
+        $over = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TRANSFER_REVIEW, ['name' => 'Bola', 'kind' => 'over_limit', 'account' => str_repeat('a', 32)], 'k3');
+        self::assertStringContainsString('Account: ' . str_repeat('a', 32), $over->textBody);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TRANSFER_REVIEW, ['name' => 'Bola', 'kind' => 'unplaced', 'transfer' => str_repeat('c', 32), 'reference' => '<b>x</b>', 'reason' => 'x'], 'k4');
+    }
+
     public function testOrderCancelledByStaffEmailCarriesOnlyTheNumbers(): void
     {
         $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ORDER_CANCELLED_BY_STAFF, [

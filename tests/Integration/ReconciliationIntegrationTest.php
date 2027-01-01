@@ -127,6 +127,11 @@ final class ReconciliationIntegrationTest extends HostingIntegrationTestCase
             {
                 return $this->real->checkNow($attemptId, $now);
             }
+
+            public function transfer(\PaxofiCloud\Domain\Payments\Gateway $gateway, string $gatewayTransactionId, string $reference, \DateTimeImmutable $now): bool
+            {
+                return $this->real->transfer($gateway, $gatewayTransactionId, $reference, $now);
+            }
         };
         $reconciliation = new PaymentReconciliation($ours, $gateways, $this->reconciliation, $this->night, $this->clock);
         $before = [self::rows('SELECT * FROM invoices ORDER BY id'), self::rows('SELECT * FROM journal_entries ORDER BY id'), self::rows("SELECT * FROM payment_attempts WHERE state = 'succeeded' ORDER BY id")];

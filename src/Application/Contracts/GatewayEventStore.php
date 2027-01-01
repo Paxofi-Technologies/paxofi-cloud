@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 
 /**
@@ -30,4 +31,13 @@ interface GatewayEventStore
      * @return bool false when the event names no payment of ours or was already recorded
      */
     public function recordRefund(RefundHint $hint, string $payloadSha256, \DateTimeImmutable $now): bool;
+
+    /**
+     * BT-5: records a transfer into one of our bank transfer accounts once,
+     * by the gateway's reference, due for its first check now. It credits
+     * nothing; only the payments worker's own question to the gateway can.
+     *
+     * @return bool false when the same transfer was already recorded
+     */
+    public function recordTransfer(TransferHint $hint, string $payloadSha256, \DateTimeImmutable $now): bool;
 }
