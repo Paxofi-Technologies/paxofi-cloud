@@ -438,6 +438,14 @@
 .pc-wallet__action { margin-top: var(--pc-space-5); }
 .pc-wallet__action .pc-button { background: #fff; border-color: #fff; color: var(--pc-color-brand-navy); }
 .pc-wallet__action .pc-button:hover:not(:disabled) { background: var(--pc-semantic-surface-page); }
+.pc-wallet__action + .pc-wallet__action { margin-top: var(--pc-space-3); }
+.pc-wallet__action .pc-button--secondary { background: transparent; border-color: rgba(255, 255, 255, 0.72); color: #fff; }
+.pc-wallet__action .pc-button--secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.pc-transfer-account { display: grid; gap: var(--pc-space-3); margin: 0; }
+.pc-transfer-account div { display: grid; gap: var(--pc-space-1); }
+.pc-transfer-account dt { color: var(--pc-semantic-text-secondary); font-size: var(--pc-font-size-sm); }
+.pc-transfer-account dd { margin: 0; font-weight: var(--pc-font-weight-semibold); overflow-wrap: anywhere; }
+.pc-transfer-account__number { font-size: var(--pc-font-size-xl); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
 /* Quick amounts: one press fills the field. */
 .pc-quick { display: flex; flex-wrap: wrap; gap: var(--pc-space-2); }
 .pc-quick__item { min-height: var(--pc-size-control); padding: 0 var(--pc-space-4); border: 1px solid var(--pc-semantic-border-default); border-radius: var(--pc-radius-full, 999px); background: transparent; color: inherit; font: inherit; font-size: var(--pc-font-size-sm); font-weight: var(--pc-font-weight-medium); cursor: pointer; }

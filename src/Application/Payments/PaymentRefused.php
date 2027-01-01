@@ -31,6 +31,10 @@ final class PaymentRefused extends \RuntimeException
     public const string CREDIT_LIMIT = 'credit_limit';
     public const string BILLING_DETAILS = 'billing_details_required';
     public const string EMAIL_UNCONFIRMED = 'email_unconfirmed';
+    // Bank transfer accounts (BT-1, BT-13).
+    public const string TRANSFER_ACCOUNTS_OFF = 'transfer_accounts_off';
+    public const string TRANSFER_CURRENCY = 'transfer_currency';
+    public const string TRANSFER_ACCOUNT_EXISTS = 'transfer_account_exists';
 
     public function __construct(public readonly string $reason, public readonly int $retryAfter = 0)
     {

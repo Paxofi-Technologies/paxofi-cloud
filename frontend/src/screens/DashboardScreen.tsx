@@ -7,6 +7,7 @@ import { fetchMyHosting, type MyHosting } from '../lib/hosting';
 import { formatMoney, type Money } from '../lib/money';
 import { fetchMyDomains, type OwnedDomain } from '../lib/myDomains';
 import { TopUpButton } from './TopUpButton';
+import { TransferAccountButton } from './TransferAccountButton';
 import { attention, day, renewingSoon, serviceLines, type AttentionItem, type Where } from '../lib/overview';
 
 export interface DashboardScreenProps {
@@ -181,7 +182,12 @@ export function DashboardScreen({ onFindDomain, onBilling, onMyDomains, onMyHost
 
           <div className="pc-grid-2 pc-dash">
             <div className="pc-stack">
-              {credit && <CreditCard credit={credit} onHold={credit.onHold} action={canPay && csrfToken !== undefined && <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />} />}
+              {credit && <CreditCard credit={credit} onHold={credit.onHold} action={canPay && csrfToken !== undefined && (
+                <>
+                  <TopUpButton csrfToken={csrfToken} fetchImpl={fetchImpl} />
+                  <TransferAccountButton csrfToken={csrfToken} fetchImpl={fetchImpl} />
+                </>
+              )} />}
               <Card title="Next invoice" icon={<ClockIcon />} className={next ? 'pc-card--due' : undefined}>
                 {next ? (
                   <>

@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\GatewayWebhooks;
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -33,7 +34,7 @@ final readonly class SignedGatewayWebhooks implements GatewayWebhooks
     ) {
     }
 
-    public function hint(Gateway $gateway, string $rawBody, #[\SensitiveParameter] array $headers): WebhookHint|RefundHint|null
+    public function hint(Gateway $gateway, string $rawBody, #[\SensitiveParameter] array $headers): WebhookHint|RefundHint|TransferHint|null
     {
         if (strlen($rawBody) > GatewayResponses::MAX_BODY_BYTES) {
             throw new WebhookRejected('too_large');

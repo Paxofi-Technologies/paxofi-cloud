@@ -130,7 +130,10 @@ final class PaymentReconciliation
             $theirs = self::amount($payment->amount);
             $transaction = 'transaction ' . $payment->gatewayTransactionId;
             if (PaymentReference::tryFrom($payment->reference) === null) {
-                $found[] = new Difference(DifferenceKind::PaymentNotOurs, $transaction, 'no such payment', $theirs);
+                // PAYMENTS BT-11: a bank transfer we credited is ours; one we have not is checked like a webhook would have it checked.
+                if (!$this->payments->transfer($gateway, $payment->gatewayTransactionId, $payment->reference, $now)) {
+                    $found[] = new Difference(DifferenceKind::PaymentNotOurs, $transaction, 'no such payment', $theirs);
+                }
                 continue;
             }
             $attempt = $ours[$payment->reference] ?? null;

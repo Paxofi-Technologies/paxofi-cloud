@@ -10,6 +10,8 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Contracts\GatewayEventStore;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
+use PaxofiCloud\Domain\Payments\Gateway;
 use PaxofiCloud\Application\Payments\WebhookHint;
 
 /**
@@ -129,5 +131,15 @@ final readonly class MysqlGatewayEventStore implements GatewayEventStore
             }
             throw $e;
         }
+    }
+
+    public function recordTransfer(TransferHint $hint, string $payloadSha256, \DateTimeImmutable $now): bool
+    {
+        if ($hint->gateway !== Gateway::Paystack) {
+            return false;
+        }
+
+        // Only the payload hash is kept (BT-15).
+        return (new MysqlTransferReceipts($this->connection))->record($hint->gateway, $hint->reference, 'webhook', $payloadSha256, $now);
     }
 }

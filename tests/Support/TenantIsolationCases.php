@@ -112,6 +112,8 @@ final class TenantIsolationCases
         'GET /api/v1/credit/top-ups' => 'a list of the session\'s account',
         'GET /api/v1/credit/top-ups/options' => 'an amount only',
         'POST /api/v1/credit/top-ups' => 'an amount and a gateway only',
+        'GET /api/v1/credit/transfer-account' => 'the session\'s account',
+        'POST /api/v1/credit/transfer-account' => 'nothing; the session\'s account',
         'GET /api/v1/account/billing' => 'the session\'s account',
         'POST /api/v1/account/billing' => 'the session\'s account',
         'GET /api/v1/cart' => 'the session\'s account',

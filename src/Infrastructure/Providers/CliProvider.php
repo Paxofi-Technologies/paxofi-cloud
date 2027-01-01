@@ -189,6 +189,10 @@ use PaxofiCloud\Cli\PaymentsWorkCommand;
 use PaxofiCloud\Application\Payments\CheckoutStarter;
 use PaxofiCloud\Application\Payments\InvoiceExpiry;
 use PaxofiCloud\Application\Payments\PaymentNotices;
+use PaxofiCloud\Application\Payments\Transfers\BankTransferReceipts;
+use PaxofiCloud\Application\Payments\Transfers\BankTransferWork;
+use PaxofiCloud\Application\Payments\Transfers\TransferAccountIssuer;
+use PaxofiCloud\Application\Payments\Transfers\TransferAlerts;
 use PaxofiCloud\Application\Payments\PaymentVerifier;
 use PaxofiCloud\Application\Payments\OrderCompensations;
 use PaxofiCloud\Application\Payments\RefundCustomerNotice;
@@ -201,6 +205,7 @@ use PaxofiCloud\Infrastructure\Payments\MysqlInvoiceExpiryStore;
 use PaxofiCloud\Domain\Payments\GatewayMode;
 use PaxofiCloud\Infrastructure\Payments\ConfiguredPaymentGateways;
 use PaxofiCloud\Infrastructure\Payments\WebhookSecretCopies;
+use PaxofiCloud\Infrastructure\Payments\MysqlBankTransferStore;
 use PaxofiCloud\Infrastructure\Payments\MysqlPaymentAttemptStore;
 use PaxofiCloud\Cli\ProvidersWorkCommand;
 use PaxofiCloud\Application\Provisioning\FulfilmentStarter;
@@ -1212,7 +1217,7 @@ final readonly class CliProvider implements Provider
                     new SystemClock(),
                     Resolve::get($c, Logger::class),
                 );
-            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c), static fn (): WebhookSecretCopies => self::webhookSecrets($c), static fn (): PaymentReconciliation => self::paymentReconciliation($c)));
+            }, static fn (): RefundPayouts => self::paymentSteps($c)[2], static fn (): OrderCompensations => self::compensations($c), static fn (): WebhookSecretCopies => self::webhookSecrets($c), static fn (): PaymentReconciliation => self::paymentReconciliation($c), static fn (): BankTransferWork => self::bankTransfers($c)));
             $registry->register(new StaffBootstrapCommand(
                 static fn (): StaffInvitations => Resolve::get($c, StaffInvitations::class),
                 $console,
@@ -1391,6 +1396,31 @@ final readonly class CliProvider implements Provider
                 $logger,
             )),
         ];
+    }
+
+    /** THREAT-MODEL-PAYMENTS.md BT-4, BT-5: only this process holds the Paystack key, so only it asks for account numbers and checks transfers. */
+    private static function bankTransfers(Container $c): BankTransferWork
+    {
+        $connection = Resolve::get($c, Connection::class);
+        $repository = Resolve::get($c, Repository::class);
+        $transactions = Resolve::get($c, TransactionManager::class);
+        $ledger = new MysqlLedger($connection, $repository, $transactions);
+        $store = new MysqlBankTransferStore($connection, $repository, $transactions, $ledger);
+        $gateway = self::paymentGateways($c)->transferAccounts();
+        $audit = Resolve::get($c, AuditTrail::class);
+        $logger = Resolve::get($c, Logger::class);
+        $staff = Resolve::get($c, StaffDirectory::class);
+        $outbox = Resolve::get($c, EmailOutbox::class);
+
+        return new BankTransferWork(
+            new TransferAccountIssuer($store, $gateway, $audit, new SystemClock(), $logger),
+            new BankTransferReceipts($store, $gateway, $audit, new SystemClock(), $logger, new PaymentNotices(
+                new MysqlPaymentAttemptStore($connection, $repository, $transactions, $ledger),
+                $staff,
+                $outbox,
+                $logger,
+            ), new TransferAlerts($staff, $outbox, new RedisRateLimiter(Resolve::get($c, RedisClient::class)), $logger)),
+        );
     }
 
     /** PV-34: automatic refunds of undelivered lines; database only, the payout step sends the money. */

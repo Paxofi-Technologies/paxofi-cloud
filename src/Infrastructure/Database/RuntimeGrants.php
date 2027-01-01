@@ -40,6 +40,10 @@ final readonly class RuntimeGrants
         'payment_attempts' => ['SELECT', 'INSERT', 'UPDATE (state, checkout_url, failure_reason, claimed_at, state_changed_at, gateway_transaction_id, paid_minor, paid_currency, fee_minor, paid_at, checks, next_check_at)'],
         // Top-ups of account credit (payments TF-4): written once; their state is their payment attempt's.
         'credit_topups' => ['SELECT', 'INSERT'],
+        // Bank transfer accounts (payments BT-4): one per account; what Paystack returned is added, and a failed request may be asked again. Never removed.
+        'bank_transfer_accounts' => ['SELECT', 'INSERT', 'UPDATE (state, requested_by, customer_code, gateway_account_id, account_number, account_name, bank_name, failure_reason, tries, claimed_at, requested_at, issued_at, state_changed_at)'],
+        // Transfers to check (payments BT-5 to BT-11): the reference is written once; only the state, the outcome and the check columns move.
+        'bank_transfer_receipts' => ['SELECT', 'INSERT', 'UPDATE (state, reason, transfer_account_id, attempt_id, gateway_transaction_id, amount_minor, currency, checks, next_check_at, claimed_at, state_changed_at)'],
         // Holds on an account's credit (payments TF-11): who placed one and why is written once; only the lifting is added.
         'credit_holds' => ['SELECT', 'INSERT', 'UPDATE (lifted_at, lifted_by, lift_note)'],
         // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.

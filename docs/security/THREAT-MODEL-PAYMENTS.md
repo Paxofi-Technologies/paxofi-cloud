@@ -278,8 +278,11 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-26 | Section 18, step 4 built (18.6): refund of an unspent top-up and the hold on credit. Added while building: payouts not yet sent wait during a hold, and a refund made in the gateway dashboard lowers the credit before it is recorded. | Claude (security engineering) |
 | 2026-12-27 | Section 19 (SEC-04 review): PT-97 found and fixed; PS-1 and PS-2 proposed, waiting for the CEO. R-10 and R-12 brought up to date. | Claude (security engineering) |
 | 2026-12-27 | Section 19.3: the CEO approved PS-1 and PS-2; built with PS-3 (two people decide), PS-4 (a failed refund that was paid), threats PT-98 to PT-101 and migration 0094. PY-11, PY-28, PT-53 and R-11 brought up to date. | Claude (security engineering) |
+| 2027-01-01 | Section 21 (bank transfer accounts from Paystack, BT-1 to BT-15, PT-102 to PT-111, R-15 to R-17), approved by the CEO in chat and built with it (21.5, migration 0102, switch `bank_transfer_accounts` off). Section 11 points to it. RK-2 notes the two permissions it adds later. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
+
+**1 Jan 2027:** accounts that need no BVN are built in section 21. This section still describes what BVN handling would need.
 
 A bank account number per customer, shown in the dashboard, that the customer can pay into directly at any time. Paystack offers it (`/dedicated_account`, `/dedicated_account/assign`; NGN only; banks such as Wema or Titan). CBN rules mean every provider (Paystack, Flutterwave, Monnify and others) needs the customer's **BVN or NIN** and validated names and phone first; Paystack's customer validation is asynchronous and reports its result by webhook. BVN and NIN are sensitive personal data under the NDPA 2023, so this feature needs its own threat model before any code: whether we store BVN at all (preferred: pass it straight to the provider and keep only the provider's customer code and validation result), consent and retention, who may see it, and how money arriving in a virtual account maps to invoices and credit (the PY-8 verify rule and the ledger apply unchanged).
 
@@ -634,7 +637,7 @@ environment cannot open; RK-7 step 2 proves them on staging.
 | ID | Decision |
 |---|---|
 | RK-1 | **Two values instead of one.** The Paystack entry in API providers takes the restricted key and the webhook signing secret. Sealing, storage, key ring and the fresh code stay as in PY-2 and PY-3 |
-| RK-2 | **Only two permissions:** `transactions:write` and `disputes_refunds:write`. No transfers, balance, customers, plans or settings. The page says so next to the field |
+| RK-2 | **Only two permissions:** `transactions:write` and `disputes_refunds:write`. No transfers, balance, customers, plans or settings. The page says so next to the field. **1 Jan 2027:** bank transfer accounts (section 21) add customers and dedicated accounts, write, only once their switch is to go on (BT-14) |
 | RK-3 | **Production refuses a full key.** It takes only a live restricted key and a live signing secret; `sk_live_` is refused at entry and before each call. Staging takes test values only, as in PY-4, and uses a stored old test key until it is replaced (RK-7 step 3); the form takes only the new values |
 | RK-4 | **`payments-web` checks webhooks with the signing secret only.** Someone who steals it can fake a webhook, which only brings a check forward (PY-8). It cannot call Paystack. The signing secret has its own key ring, the only one `payments-web` holds (section 20.6) |
 | RK-5 | **A time limit on webhooks.** With the new header the signature is checked first, over time and raw body, in constant time; then the time must be within 300 seconds of ours. Any one matching signature is enough, so the secret can be replaced without a gap. At most 5 signatures are read |
@@ -704,3 +707,79 @@ before launch anyway.
 Going back a release works: the older `payments-web` still finds the payments
 key ring on the host. **CEO action:** rebuild staging before its first deploy
 with this change. No new keys and no new cost.
+
+## 21. Bank transfer accounts from Paystack (CEO decision 1 Jan 2027)
+
+**Status: approved by the CEO in chat on 1 Jan 2027** ("DO BOTH": this section and the manual bank credit of section 22, each behind its own switch that starts off). Written with the code. It replaces section 11 for the case where Paystack does not ask us for the customer's BVN. BVN stays out of scope (BT-3).
+
+A customer who prefers to pay by bank transfer asks for their own account number. Whatever they send to it becomes account credit, confirmed by Paystack, with no manual matching. This keeps PAY-011: money paid to a Paxofi bank account by hand is still not accepted here (section 22 is the exception, off by default).
+
+### 21.1 What Paystack documents
+
+Read on 1 Jan 2027 from Paystack's "Dedicated Virtual Accounts" guide and API reference. Rows marked *staging* are not shown in the documentation's samples and are proven on staging before the switch goes on (BT-14).
+
+| Fact | Value |
+|---|---|
+| Who can have it | Registered businesses in Nigeria and Ghana that finished going live. Paystack turns it on for the business |
+| Customer validation | Required only for Nigerian businesses in the Betting, Financial services and General services categories. Those may issue account numbers only to customers whose BVN and bank account Paystack has checked |
+| Customer | `POST /customer` {email, first_name, last_name, phone} → `data.customer_code` (`CUS_…`) |
+| Account | `POST /dedicated_account` {customer, preferred_bank} → `data.id`, `account_number`, `account_name`, `bank{name, slug}`, `active`, `assigned`, `customer{customer_code}`. With a test key, `preferred_bank` `test-bank` gives a test account (Nigeria only) |
+| Naming | "Product Name / Customer Name" |
+| Money in | `charge.success` webhook with `authorization.channel` `dedicated_nuban`, Paystack's own `reference`, the sender's name and bank, and `receiver_bank_account_number`. A transfer is reported only once it has completed |
+| Verify | `GET /transaction/verify/:reference` works for Paystack's own reference like any other; *staging:* that it carries `channel`, `customer.customer_code` and `authorization.receiver_bank_account_number` |
+| Limits | 1,000 accounts by default, more after review. A requery of one account at most every 10 minutes |
+| Restricted key | Creating customers and accounts needs permissions beyond RK-2 (Customers and Dedicated accounts, write) |
+
+### 21.2 Decisions
+
+| ID | Decision |
+|---|---|
+| BT-1 | **What it is.** "Pay by bank transfer" on the account credit card. A member with `payments.make` and a confirmed email asks for the account's transfer account. Paystack gives a Nigerian bank account number in the account's name. Every transfer to it becomes account credit of the same amount, and credit pays invoices as in section 18 (TF-9). One account number per PaxofiCloud account, naira only: the billing currency must be NGN |
+| BT-2 | **What Paystack gets.** The billing name (split into first and last name), the billing phone and the email of the member who asked. Nothing else. The screen says so before the member confirms |
+| BT-3 | **No BVN.** We never ask for, store or send a BVN, NIN or the customer's own bank account number. If Paystack tells us our business category needs customer validation, the switch stays off and BVN handling gets its own design and legal review (section 11 still describes it) |
+| BT-4 | **The web tier holds no key (PY-3).** It records the request. The payments worker creates the Paystack customer and account and stores what Paystack returned: customer code, account ID, account number, account name and bank name. These are **our** receiving account, not the customer's bank details (PY-19 unchanged). The screen polls until the number is shown |
+| BT-5 | **Credit only from a verified transfer (PY-8).** A genuine `charge.success` whose reference is not ours and whose channel is `dedicated_nuban` is recorded once as a transfer to check, with the body's hash only. The worker then asks Paystack (`/transaction/verify/` by Paystack's reference) and credits only when **all** hold: status `success`; `domain` is this environment's mode; channel `dedicated_nuban`; currency NGN; a positive whole amount; the customer code is one of our transfer accounts; and the receiving account number, when given, is that same account's |
+| BT-6 | **Exactly once.** The transfer becomes a top-up (TF-4) with a payment attempt that is `succeeded` from the start and carries Paystack's transaction ID, and the ledger entry `credit_topup:{attempt id}` (TF-6), all in one transaction under the account's credit lock (AR-3). Paystack's reference and transaction ID are each unique in `bank_transfer_receipts`, so a repeated webhook or check credits nothing more |
+| BT-7 | **Money that has arrived is always credited.** A transfer cannot be refused once it has reached us. Above the TF-3 single or daily limit or the ceiling it is still credited, and Billing is told (PT-92 email). A credit hold (TF-11) stays on: the money joins the held credit |
+| BT-8 | **Fee.** The customer gets credit for the whole amount they sent. Paystack's fee from the verify answer is posted as a gateway fee (LED-004), paid by us. No surcharge (PY-20 does not apply: there is no page to show it on) |
+| BT-9 | **A transfer we cannot place** (unknown customer code, other account number, wrong currency or mode, not a transfer) credits nothing. The receipt keeps its reason for staff, and Billing is told once. The money stays in our Paystack balance until staff return it by hand in the Paystack dashboard |
+| BT-10 | **Checks.** A transfer is checked at once, then after 1 minute, 10 minutes, 1 hour, 6 hours and 24 hours while Paystack cannot answer or does not yet say success. After the last check it is `unresolved` and Billing is told |
+| BT-11 | **Missed webhooks.** The nightly comparison (RECONCILIATION RC-4) already lists Paystack payments that carry no reference of ours. Each one is now also recorded as a transfer to check (BT-5), and no longer listed once it has been credited. So a lost webhook delays the credit by a night at most |
+| BT-12 | **Getting money back.** As for any top-up (TF-10): staff refund the unspent amount to the same Paystack transaction, with the second person above the threshold. Paystack may ask for the sender's bank details first (`needs-attention`); staff give them in the Paystack dashboard, and the refund stays pending here until then |
+| BT-13 | **Switch.** A new operating switch "Bank transfer accounts" (two people on, one person off), off at first in every environment. Off stops new account numbers only. Transfers into accounts already issued are still checked and credited, because the money is real (as TF-12) |
+| BT-14 | **Before the switch goes on in production:** Paystack has enabled the feature and confirmed that our category needs no customer validation; the live restricted key has the two extra permissions (RK-2 then reads "transactions, refunds, customers and dedicated accounts"); counsel has checked that the Privacy Policy covers the phone number given to Paystack; the accountant's TF-7 answer covers it; and one live transfer of ₦100 has been credited and refunded |
+| BT-15 | **Records.** Audited: account asked for (`payment.transfer_account_requested`), issued or failed (`payment.transfer_account_issued`, `payment.transfer_account_failed`), transfer credited (`payment.topped_up` with `via: transfer`) and transfer not placed (`payment.transfer_unplaced`). IDs and fixed reason codes only; never the sender's name, bank or account number |
+
+### 21.3 Threats
+
+| ID | STRIDE | Threat | L | I | Control | Test |
+|---|---|---|---|---|---|---|
+| PT-102 | S/T | A forged or replayed webhook adds credit nobody sent | 2 | 3 | BT-5 (only Paystack's verify answer counts), BT-6 | `BankTransferReceiptsTest`, `BankTransferIntegrationTest` |
+| PT-103 | T | A real transfer to one customer's account is credited to another account | 1 | 3 | BT-5 customer code and receiving account must both match one account | `BankTransferReceiptsTest` |
+| PT-104 | T | The same transfer is credited twice (webhook, retry, nightly comparison) | 2 | 3 | BT-6 unique reference and transaction ID; one source key per attempt | `BankTransferIntegrationTest` |
+| PT-105 | T | A test-mode transfer is credited in production | 1 | 3 | BT-5 `domain` check; PY-4 key mode | `PaystackTransferAccountsTest` |
+| PT-106 | E | A member without the right, or of another account, gets or sees an account number | 2 | 2 | BT-1, session-only account; tenant isolation cases | `BankTransferControllerTest`, `TenantIsolationTest` |
+| PT-107 | I | Customer personal data is sent to Paystack without reason, or kept | 2 | 2 | BT-2, BT-3; receipts keep no sender details | `PaystackTransferAccountsTest`, runtime grants |
+| PT-108 | D | Switching the feature off loses money already sent | 2 | 2 | BT-13 | `BankTransferIntegrationTest` |
+| PT-109 | D | A lost webhook leaves a customer's money uncredited | 2 | 2 | BT-10, BT-11 | `PaymentReconciliationTest` |
+| PT-110 | S/R | Transfers are used to move money: in by transfer, out to another account | 2 | 3 | TF-10 via BT-12: refunds only to the same Paystack transaction | Existing refund tests |
+| PT-111 | T | Many accounts are requested to use up Paystack's 1,000 | 2 | 1 | BT-1 one per account, confirmed email, 5 requests an hour per account | `BankTransferAccountsTest` |
+
+### 21.4 Residual risks
+
+| ID | Item |
+|---|---|
+| R-15 | If Paystack's verify answer for a transfer lacks the customer code, nothing is credited and every transfer ends `unplaced` for staff. BT-14 proves it on staging first |
+| R-16 | An account number cannot be closed from PaxofiCloud yet. If one must be closed (for example a closed account), staff do it in the Paystack dashboard; transfers to it afterwards fail at the bank |
+| R-17 | Paystack charges its fee on each transfer and we pay it (BT-8). Many tiny transfers cost us money. Review after the first month |
+
+### 21.5 As built (1 Jan 2027)
+
+Migration 0102: `bank_transfer_accounts` (one per account; customer code, account number, name and bank once issued) and `bank_transfer_receipts` (one per Paystack reference; state `pending`, `credited`, `unplaced` or `unresolved`, with a fixed reason). No sender details are stored. Runtime grants: SELECT, INSERT and named UPDATE columns, never DELETE.
+
+- **Customer.** `GET /api/v1/credit/transfer-account` and `POST /api/v1/credit/transfer-account` with `{}` (`payments.make`), at most 5 requests an hour per account. "Pay by bank transfer" sits beside "Top up" on the credit card of the dashboard and Billing, for naira accounts, while the switch is on or a number was already given out.
+- **Worker.** `payments:work` runs `TransferAccountIssuer` (up to 5 requests a loop) and `BankTransferReceipts` (up to 20 checks a loop) after the refund and compensation steps. An outage is tried again 5 minutes later, at most 5 times; a refusal, a missing permission or a wrong key ends the request as `failed` and the customer may ask again.
+- **Webhook.** A `charge.success` with Paystack's own reference and channel `dedicated_nuban` is recorded as a transfer to check (`GatewayEventStore::recordTransfer`). Any other event without our reference is still ignored.
+- **Credit.** A credited transfer is a top-up (`PXT-` number, `credit_topups`) with a payment attempt that is `succeeded` from the start, no checkout page and Paystack's transaction ID, and the ledger entries `credit_topup:{attempt}` and, when Paystack reports one, `gateway_fee:{attempt}`. The owner gets the usual `credit-added` receipt. Refunds, holds, the Billing list and the nightly comparison see it like any other top-up.
+- **Emails to Billing.** `billing-transfer-review`, for a transfer not placed, one never confirmed, and one that went past the TF-3 limits (at most once a day per account). IDs, Paystack's reference and the reason only.
+- **Not tried:** a transfer at Paystack, in test or live mode. BT-14 lists what comes first.

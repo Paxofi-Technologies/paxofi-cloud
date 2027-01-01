@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Contracts;
 
 use PaxofiCloud\Application\Payments\GatewayUnavailable;
 use PaxofiCloud\Application\Payments\RefundHint;
+use PaxofiCloud\Application\Payments\TransferHint;
 use PaxofiCloud\Application\Payments\WebhookHint;
 use PaxofiCloud\Application\Payments\WebhookRejected;
 use PaxofiCloud\Domain\Payments\Gateway;
@@ -26,5 +27,5 @@ interface GatewayWebhooks
      * @throws WebhookRejected
      * @throws GatewayUnavailable when the webhook secret cannot be loaded (WK-7)
      */
-    public function hint(Gateway $gateway, string $rawBody, array $headers): WebhookHint|RefundHint|null;
+    public function hint(Gateway $gateway, string $rawBody, array $headers): WebhookHint|RefundHint|TransferHint|null;
 }

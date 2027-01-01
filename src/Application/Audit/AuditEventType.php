@@ -187,6 +187,12 @@ final class AuditEventType
     // Topping up account credit (payments TF-3, TF-5): amounts and fixed codes only.
     public const string PAYMENT_TOPPED_UP = 'payment.topped_up';
     public const string PAYMENT_TOP_UP_REFUSED = 'payment.top_up_refused';
+    // Bank transfer accounts (payments BT-15): IDs and fixed codes only, never the sender's details.
+    public const string PAYMENT_TRANSFER_ACCOUNT_REQUESTED = 'payment.transfer_account_requested';
+    public const string PAYMENT_TRANSFER_ACCOUNT_ISSUED = 'payment.transfer_account_issued';
+    public const string PAYMENT_TRANSFER_ACCOUNT_FAILED = 'payment.transfer_account_failed';
+    public const string PAYMENT_TRANSFER_UNPLACED = 'payment.transfer_unplaced';
+    public const string PAYMENT_TRANSFER_UNRESOLVED = 'payment.transfer_unresolved';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';
     // Email delivery reports (email threat model E-15): provider and fixed reason only.
     public const string EMAIL_WEBHOOK_REJECTED = 'email.webhook_rejected';
