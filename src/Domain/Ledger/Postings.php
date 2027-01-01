@@ -108,6 +108,19 @@ final class Postings
         return new JournalEntry($entryId, EntryKind::CreditTopUp->value . ':' . $attemptId, EntryKind::CreditTopUp, $amount->currency, $at, $lines);
     }
 
+    /**
+     * Money a customer paid by hand into a Paxofi bank account, approved by a
+     * second member of staff (payments MC-6): DR bank receipts / CR the
+     * customer's credit. Taken back by reversing this entry (MC-7).
+     */
+    public static function manualCredit(string $entryId, string $manualCreditId, string $customerAccountId, Money $amount, \DateTimeImmutable $at): JournalEntry
+    {
+        return new JournalEntry($entryId, EntryKind::ManualCredit->value . ':' . $manualCreditId, EntryKind::ManualCredit, $amount->currency, $at, [
+            JournalLine::debit(LedgerAccount::BankReceipts, self::positive($amount)),
+            JournalLine::credit(LedgerAccount::CustomerCredit, $amount->minorUnits, $customerAccountId),
+        ]);
+    }
+
     /** A success whose amount or currency differs from the attempt (PY-8): DR clearing / CR unallocated receipts, invoice untouched. */
     public static function unallocated(string $entryId, string $attemptId, Gateway $gateway, Money $amount, \DateTimeImmutable $at): JournalEntry
     {

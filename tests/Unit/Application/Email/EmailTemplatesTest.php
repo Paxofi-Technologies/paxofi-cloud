@@ -905,6 +905,34 @@ final class EmailTemplatesTest extends TestCase
         $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_TRANSFER_REVIEW, ['name' => 'Bola', 'kind' => 'unplaced', 'transfer' => str_repeat('c', 32), 'reference' => '<b>x</b>', 'reason' => 'x'], 'k4');
     }
 
+    /** Payments MC-10: the customer gets the number, amount and day; staff also get the account and who acted, never the sender or reference. */
+    public function testManualCreditEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', 'PaxofiCloud', 'https://admin.paxofi.com');
+        $base = ['name' => 'Ada Obi', 'number' => 'PXM-2027-000001', 'amount_minor' => '2500000', 'currency' => 'NGN', 'received_on' => '2026-12-30'];
+        $added = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::MANUAL_CREDIT, $base + ['event' => 'added'], 'k1');
+        self::assertSame('Payment receipt: NGN 25,000.00 added to your credit', $added->subject);
+        self::assertStringContainsString('Receipt: PXM-2027-000001', $added->textBody);
+        self::assertStringContainsString('Paid by bank transfer on: 30 December 2026', $added->textBody);
+        $back = $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::MANUAL_CREDIT, $base + ['event' => 'taken_back'], 'k2');
+        self::assertSame('NGN 25,000.00 was taken back from your credit', $back->subject);
+
+        $staff = $templates->render(new EmailAddress('billing@paxofi.com'), EmailTemplates::BILLING_MANUAL_CREDIT, [
+            'name' => 'Bola', 'event' => 'requested', 'number' => 'PXM-2027-000001', 'account' => str_repeat('a', 32), 'amount_minor' => '2500000', 'currency' => 'NGN', 'actor_name' => 'Femi',
+        ], 'k3');
+        self::assertSame('Manual credit PXM-2027-000001 waits for approval', $staff->subject);
+        self::assertStringContainsString('Staff member: Femi', $staff->textBody);
+        self::assertStringContainsString('https://admin.paxofi.com/customer-credit', $staff->textBody);
+
+        foreach ([['event' => 'sideways'], ['number' => 'PXT-2027-000001'], ['received_on' => '2026-02-30']] as $bad) {
+            try {
+                $templates->render(new EmailAddress('ada@example.ng'), EmailTemplates::MANUAL_CREDIT, $bad + $base + ['event' => 'added'], 'k4');
+                self::fail('rendered ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
+
     public function testOrderCancelledByStaffEmailCarriesOnlyTheNumbers(): void
     {
         $message = (new EmailTemplates('https://cloud.paxofi.com'))->render(new EmailAddress('ada@example.ng'), EmailTemplates::ORDER_CANCELLED_BY_STAFF, [

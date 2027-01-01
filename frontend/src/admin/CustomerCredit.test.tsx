@@ -40,7 +40,13 @@ const REFUNDS = { can_approve: false, threshold_minor: { NGN: 50_000_000, USD: 5
 
 function api(customers: unknown[], write: { status: number; body: unknown } = { status: 200, body: { status: 'held', state: 'approved' } }) {
   return vi.fn((path: string, init?: RequestInit) => {
-    const reply = path.endsWith('/customer-credit/search') ? { status: 200, body: { customers } } : init?.method === 'POST' ? write : { status: 200, body: REFUNDS };
+    const reply = path.endsWith('/customer-credit/search')
+      ? { status: 200, body: { customers } }
+      : init?.method === 'POST'
+        ? write
+        : path.endsWith('/manual-credits')
+          ? { status: 200, body: { enabled: true, credits: [] } }
+          : { status: 200, body: REFUNDS };
     return Promise.resolve(new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'content-type': 'application/json' } }));
   });
 }
@@ -76,7 +82,7 @@ describe('CustomerCreditPage (Payments TF-10, TF-11)', () => {
     await user.clear(screen.getByLabelText(/Email, account ID/));
     await user.type(screen.getByLabelText(/Email, account ID/), 'ab{Enter}');
     expect(await screen.findByText(/Enter the full email address/)).toBeInTheDocument();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls.filter(([path]) => !path.endsWith('/manual-credits'))).toHaveLength(1);
   });
 
   it('refunds a top-up only to where it came from, at most what is unspent', async () => {
@@ -127,6 +133,36 @@ describe('CustomerCreditPage (Payments TF-10, TF-11)', () => {
     await open(api([customer({ hold: { ...HOLD, mine: true } })]));
     expect(await screen.findByText(/Another staff member must lift it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Lift the hold' })).toBeNull();
+  });
+
+  it('records a bank payment for approval, naira customers only', async () => {
+    const fetchImpl = api([customer()], { status: 200, body: { status: 'pending_approval', id: 'f'.repeat(32), number: 'PXM-2027-000001' } });
+    const user = await open(fetchImpl);
+    await user.click(await screen.findByRole('button', { name: 'Record a bank payment' }));
+    const form = screen.getByRole('form', { name: 'Record a bank payment' });
+    await user.type(within(form).getByLabelText('Amount received (₦)'), '25,000');
+    await user.type(within(form).getByLabelText('Day it arrived'), '2026-12-30');
+    await user.type(within(form).getByLabelText('Bank reference'), 'FT26364A1B');
+    await user.type(within(form).getByLabelText('Sender’s name'), 'ADA OBI STORES');
+    await user.type(within(form).getByLabelText('Last 4 digits of our account it went into'), '4821');
+    await user.type(within(form).getByLabelText('Authenticator code'), '123456');
+    await user.click(within(form).getByRole('button', { name: 'Ask for approval' }));
+    expect(within(form).getByText(/Say how the customer told us/)).toBeInTheDocument();
+    await user.type(within(form).getByLabelText('Note'), 'Customer emailed the transfer.');
+    await user.click(within(form).getByRole('button', { name: 'Ask for approval' }));
+
+    await waitFor(() =>
+      expect(sent(fetchImpl, '/manual-credits')).toEqual({
+        account_id: ACCOUNT, amount_minor: 2_500_000, received_on: '2026-12-30', reference: 'FT26364A1B', sender_name: 'ADA OBI STORES', receiving_last4: '4821', note: 'Customer emailed the transfer.', code: '123456',
+      }),
+    );
+    expect(await screen.findByText(/PXM-2027-000001 for ₦25,000.00 to Ada Okafor waits for another staff member/)).toBeInTheDocument();
+  });
+
+  it('does not offer a bank payment to a customer billed in dollars', async () => {
+    await open(api([customer({ currency: 'USD', top_ups: [] })]));
+    await screen.findByRole('heading', { name: 'Ada Okafor' });
+    expect(screen.queryByRole('button', { name: 'Record a bank payment' })).toBeNull();
   });
 
   it('records a refund made in the gateway dashboard', async () => {

@@ -44,6 +44,8 @@ final readonly class RuntimeGrants
         'bank_transfer_accounts' => ['SELECT', 'INSERT', 'UPDATE (state, requested_by, customer_code, gateway_account_id, account_number, account_name, bank_name, failure_reason, tries, claimed_at, requested_at, issued_at, state_changed_at)'],
         // Transfers to check (payments BT-5 to BT-11): the reference is written once; only the state, the outcome and the check columns move.
         'bank_transfer_receipts' => ['SELECT', 'INSERT', 'UPDATE (state, reason, transfer_account_id, attempt_id, gateway_transaction_id, amount_minor, currency, checks, next_check_at, claimed_at, state_changed_at)'],
+        // Manual bank credit (payments MC-2, MC-7): what staff entered is written once; only the decisions and their entries are added.
+        'manual_credits' => ['SELECT', 'INSERT', 'UPDATE (state, decided_by, decided_at, decision_note, entry_id, reversal_reason, reversal_note, reversal_requested_by, reversal_requested_at, reversal_decided_by, reversal_decided_at, reversal_entry_id, state_changed_at)'],
         // Holds on an account's credit (payments TF-11): who placed one and why is written once; only the lifting is added.
         'credit_holds' => ['SELECT', 'INSERT', 'UPDATE (lifted_at, lifted_by, lift_note)'],
         // Payment processing fee settings (payments PY-20): one row per gateway and currency, changed in place and audited.

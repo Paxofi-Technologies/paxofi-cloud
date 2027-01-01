@@ -22,4 +22,6 @@ enum EntryKind: string
     case CreditApplied = 'credit_applied';
     /** Money a customer added to their credit (payments TF-6): one per payment attempt. */
     case CreditTopUp = 'credit_topup';
+    /** Money paid by hand into a Paxofi bank account, approved by a second member of staff (payments MC-6): one per manual credit. */
+    case ManualCredit = 'manual_credit';
 }

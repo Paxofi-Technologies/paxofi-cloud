@@ -9,6 +9,7 @@ import { GATEWAY_LABELS, isGateway } from '../lib/payments';
 import { changeCreditHold, searchCustomerCredit, type AdminOutsideRefund, type CustomerCredit, type CustomerCreditResult, type CustomerCreditTopUp, type StaffSession } from './adminApi';
 import { RecordOutsideRefund, RefundFromOrder } from './Orders';
 import type { RefundStart } from './Refunds';
+import { ManualCreditsCard, ManualDecisionForm, manualTitle, RecordBankPaymentForm, type ManualTask } from './ManualCredits';
 import { isStepUpCode, STEP_UP_CODE_MISSING, STEP_UP_CODE_WRONG, StepUpCodeField } from './StepUpCode';
 
 const LOAD_ERRORS: Record<Exclude<CustomerCreditResult['kind'], 'loaded'>, string> = {
@@ -46,15 +47,18 @@ function holdFailure(result: ApiResult): string {
 type Task =
   | { kind: 'hold' | 'lift'; customer: CustomerCredit }
   | { kind: 'refund'; start: RefundStart }
-  | { kind: 'record'; outside: AdminOutsideRefund };
+  | { kind: 'record'; outside: AdminOutsideRefund }
+  | { kind: 'manual'; manual: ManualTask };
 
-const TITLES: Record<Task['kind'], string> = { hold: 'Put credit on hold', lift: 'Lift the hold', refund: 'Refund a top-up', record: 'Record an outside refund' };
+const TITLES: Record<Exclude<Task['kind'], 'manual'>, string> = { hold: 'Put credit on hold', lift: 'Lift the hold', refund: 'Refund a top-up', record: 'Record an outside refund' };
+const title = (task: Task): string => (task.kind === 'manual' ? manualTitle(task.manual) : TITLES[task.kind]);
 
 /**
  * Staff, Customer credit (THREAT-MODEL-PAYMENTS.md TF-10, TF-11): one
  * customer's balance and top-ups by exact match, refunding what is unspent to
  * where it came from, and holding credit after a bank dispute. A hold is
- * lifted by another member. The server decides every amount and rule again.
+ * lifted by another member. Bank payments recorded by staff (§22) are listed
+ * below. The server decides every amount and rule again.
  */
 export function CustomerCreditPage({ session, fetchImpl }: { session: StaffSession; fetchImpl?: typeof fetch | undefined }) {
   const [text, setText] = useState('');
@@ -62,6 +66,7 @@ export function CustomerCreditPage({ session, fetchImpl }: { session: StaffSessi
   const [result, setResult] = useState<CustomerCreditResult | 'loading' | null>(null);
   const [task, setTask] = useState<Task | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [manualVersion, setManualVersion] = useState(0);
 
   async function load(search: string) {
     setResult('loading');
@@ -79,7 +84,13 @@ export function CustomerCreditPage({ session, fetchImpl }: { session: StaffSessi
   function done(message: string) {
     setTask(null);
     setNotice(message);
-    void load(searched);
+    setManualVersion((v) => v + 1);
+    if (searched !== '') void load(searched);
+  }
+
+  function manual(next: ManualTask) {
+    setNotice(null);
+    setTask({ kind: 'manual', manual: next });
   }
 
   return (
@@ -126,10 +137,13 @@ export function CustomerCreditPage({ session, fetchImpl }: { session: StaffSessi
             }}
           />
         ))}
-      <Modal open={task !== null} title={task ? TITLES[task.kind] : 'Customer credit'} onClose={() => setTask(null)}>
+      <ManualCreditsCard session={session} fetchImpl={fetchImpl} version={manualVersion} onTask={manual} />
+      <Modal open={task !== null} title={task ? title(task) : 'Customer credit'} onClose={() => setTask(null)}>
         {task !== null && (task.kind === 'hold' || task.kind === 'lift') && <HoldForm action={task.kind} customer={task.customer} session={session} fetchImpl={fetchImpl} onCancel={() => setTask(null)} onDone={done} />}
         {task?.kind === 'refund' && <RefundFromOrder start={task.start} session={session} fetchImpl={fetchImpl} onCancel={() => setTask(null)} onDone={done} />}
         {task?.kind === 'record' && <RecordOutsideRefund topUp outside={task.outside} session={session} fetchImpl={fetchImpl} onCancel={() => setTask(null)} onDone={done} />}
+        {task?.kind === 'manual' && task.manual.kind === 'record' && <RecordBankPaymentForm customer={task.manual.customer} session={session} fetchImpl={fetchImpl} onCancel={() => setTask(null)} onDone={done} />}
+        {task?.kind === 'manual' && task.manual.kind !== 'record' && <ManualDecisionForm task={task.manual} session={session} fetchImpl={fetchImpl} onCancel={() => setTask(null)} onDone={done} />}
       </Modal>
     </>
   );
@@ -144,13 +158,20 @@ function CustomerCard({ customer, onTask }: { customer: CustomerCredit; onTask: 
       icon={<WalletIcon />}
       subtitle={customer.ownerEmail ?? undefined}
       actions={
-        hold === null ? (
-          <Button variant="secondary" onClick={() => onTask({ kind: 'hold', customer })}>
-            Put credit on hold
-          </Button>
-        ) : (
-          !hold.mine && <Button onClick={() => onTask({ kind: 'lift', customer })}>Lift the hold</Button>
-        )
+        <>
+          {customer.currency === 'NGN' && (
+            <Button variant="secondary" onClick={() => onTask({ kind: 'manual', manual: { kind: 'record', customer } })}>
+              Record a bank payment
+            </Button>
+          )}{' '}
+          {hold === null ? (
+            <Button variant="secondary" onClick={() => onTask({ kind: 'hold', customer })}>
+              Put credit on hold
+            </Button>
+          ) : (
+            !hold.mine && <Button onClick={() => onTask({ kind: 'lift', customer })}>Lift the hold</Button>
+          )}
+        </>
       }
     >
       <dl className="pc-facts">

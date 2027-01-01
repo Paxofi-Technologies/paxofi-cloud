@@ -193,6 +193,16 @@ final class AuditEventType
     public const string PAYMENT_TRANSFER_ACCOUNT_FAILED = 'payment.transfer_account_failed';
     public const string PAYMENT_TRANSFER_UNPLACED = 'payment.transfer_unplaced';
     public const string PAYMENT_TRANSFER_UNRESOLVED = 'payment.transfer_unresolved';
+    // Manual bank credit (payments MC-11): IDs, amounts and fixed codes only, never the sender's name, the bank reference or a note.
+    public const string PAYMENT_MANUAL_CREDIT_REQUESTED = 'payment.manual_credit_requested';
+    public const string PAYMENT_MANUAL_CREDIT_APPROVED = 'payment.manual_credit_approved';
+    public const string PAYMENT_MANUAL_CREDIT_REJECTED = 'payment.manual_credit_rejected';
+    public const string PAYMENT_MANUAL_CREDIT_CANCELLED = 'payment.manual_credit_cancelled';
+    public const string PAYMENT_MANUAL_CREDIT_REVERSAL_REQUESTED = 'payment.manual_credit_reversal_requested';
+    public const string PAYMENT_MANUAL_CREDIT_REVERSED = 'payment.manual_credit_reversed';
+    public const string PAYMENT_MANUAL_CREDIT_REVERSAL_REJECTED = 'payment.manual_credit_reversal_rejected';
+    public const string PAYMENT_MANUAL_CREDIT_REVERSAL_CANCELLED = 'payment.manual_credit_reversal_cancelled';
+    public const string PAYMENT_MANUAL_CREDIT_REFUSED = 'payment.manual_credit_refused';
     public const string PAYMENT_WEBHOOK_REJECTED = 'payment.webhook_rejected';
     // Email delivery reports (email threat model E-15): provider and fixed reason only.
     public const string EMAIL_WEBHOOK_REJECTED = 'email.webhook_rejected';
