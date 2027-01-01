@@ -2680,6 +2680,108 @@ export async function searchCustomerCredit(csrfToken: string, search: string, fe
 export const changeCreditHold = (csrfToken: string, action: 'hold' | 'lift', body: { account_id: string; note: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/customer-credit/${action}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
+/** A bank payment recorded by staff as account credit (THREAT-MODEL-PAYMENTS.md §22); every stage needs two members. */
+export interface ManualCredit {
+  id: string;
+  number: string;
+  accountId: string;
+  accountName: string | null;
+  ownerName: string | null;
+  ownerEmail: string | null;
+  amountMinor: number;
+  receivedOn: string;
+  bankReference: string;
+  senderName: string;
+  receivingLast4: string;
+  note: string;
+  state: 'pending_approval' | 'rejected' | 'cancelled' | 'credited' | 'reversal_pending' | 'reversed';
+  requestedByName: string | null;
+  requestedAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  reversalReason: string | null;
+  reversalNote: string | null;
+  reversalRequestedByName: string | null;
+  reversalDecidedByName: string | null;
+  mine: boolean;
+  reversalMine: boolean;
+}
+
+export type ManualCreditList = { kind: 'loaded'; enabled: boolean; credits: ManualCredit[] } | { kind: 'forbidden' | 'throttled' | 'failed' };
+
+const MANUAL_STATES: ManualCredit['state'][] = ['pending_approval', 'rejected', 'cancelled', 'credited', 'reversal_pending', 'reversed'];
+
+function manualCredit(raw: unknown): ManualCredit | null {
+  const m = obj(raw);
+  const amount = minor(m?.amount_minor);
+  const state = MANUAL_STATES.find((s) => s === m?.state);
+  if (!m || amount === null || state === undefined || m.currency !== 'NGN') return null;
+  const { id, number, account_id: accountId, received_on: receivedOn, bank_reference: bankReference, sender_name: senderName, receiving_last4: receivingLast4, note, requested_at: requestedAt } = m;
+  if (
+    typeof id !== 'string' || typeof number !== 'string' || typeof accountId !== 'string' || typeof receivedOn !== 'string' || typeof bankReference !== 'string'
+    || typeof senderName !== 'string' || typeof receivingLast4 !== 'string' || typeof note !== 'string' || typeof requestedAt !== 'string'
+  ) return null;
+  return {
+    id, number, accountId, receivedOn, bankReference, senderName, receivingLast4, note, requestedAt,
+    accountName: nullableString(m.account_name),
+    ownerName: nullableString(m.owner_name),
+    ownerEmail: nullableString(m.owner_email),
+    amountMinor: amount,
+    state,
+    requestedByName: nullableString(m.requested_by_name),
+    decidedByName: nullableString(m.decided_by_name),
+    decidedAt: nullableString(m.decided_at),
+    decisionNote: nullableString(m.decision_note),
+    reversalReason: nullableString(m.reversal_reason),
+    reversalNote: nullableString(m.reversal_note),
+    reversalRequestedByName: nullableString(m.reversal_requested_by_name),
+    reversalDecidedByName: nullableString(m.reversal_decided_by_name),
+    mine: m.mine === true,
+    reversalMine: m.reversal_mine === true,
+  };
+}
+
+export async function fetchManualCredits(fetchImpl: typeof fetch = fetch): Promise<ManualCreditList> {
+  const result = await getJson(`${ADMIN_API}/manual-credits`, fetchImpl);
+  if (result?.status === 403) return { kind: 'forbidden' };
+  if (result?.status === 429) return { kind: 'throttled' };
+  const data = obj(result?.data);
+  if (result === null || result.status !== 200 || !data || typeof data.enabled !== 'boolean' || !Array.isArray(data.credits)) return { kind: 'failed' };
+  return { kind: 'loaded', enabled: data.enabled, credits: data.credits.flatMap((c) => manualCredit(c) ?? []) };
+}
+
+export interface ManualCreditRequest {
+  account_id: string;
+  amount_minor: number;
+  received_on: string;
+  reference: string;
+  sender_name: string;
+  receiving_last4: string;
+  note: string;
+  code: string;
+}
+
+export const requestManualCredit = (csrfToken: string, body: ManualCreditRequest, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/manual-credits`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** MC-8: a decision names the stage it decides; approving a credit also says the money is on our own statement (MC-3). */
+export const decideManualCredit = (
+  csrfToken: string,
+  action: 'approve' | 'reject',
+  body: { id: string; stage: 'credit' | 'reversal'; note: string; code: string; statement_checked?: true },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/manual-credits/${action}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const cancelManualCredit = (csrfToken: string, body: { id: string; stage: 'credit' | 'reversal'; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/manual-credits/cancel`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+export const reverseManualCredit = (
+  csrfToken: string,
+  body: { id: string; reason: 'recorded_in_error' | 'returned_to_customer' | 'bank_recalled'; note: string; code: string },
+  fetchImpl: typeof fetch = fetch,
+) => postJson(`${ADMIN_API}/manual-credits/reverse`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
 /** Approve, reject or retry: each needs the member's own fresh code. */
 export const decideRefund = (csrfToken: string, action: 'approve' | 'reject' | 'retry', refundId: string, code: string, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/refunds/${action}`, { refund_id: refundId, code }, fetchImpl, { 'X-CSRF-Token': csrfToken });

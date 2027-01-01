@@ -34,6 +34,7 @@ final readonly class StaffNotices implements EmailOutbox
         EmailTemplates::BILLING_PAYMENT_REVIEW => 'audit-log',
         EmailTemplates::BILLING_TOP_UP_LIMIT => 'audit-log',
         EmailTemplates::BILLING_CREDIT_HOLD => 'customer-credit',
+        EmailTemplates::BILLING_MANUAL_CREDIT => 'customer-credit',
         EmailTemplates::SUPPORT_STAFF => 'support',
         EmailTemplates::RECONCILIATION_SERIOUS => 'reconciliation',
         EmailTemplates::BILLING_REFUND => 'refunds',
@@ -103,7 +104,7 @@ final readonly class StaffNotices implements EmailOutbox
             EmailTemplates::HOSTING_SUSPENSIONS_HELD => [Permission::ServiceSuspendBilling, Permission::StaffManage],
             EmailTemplates::HOSTING_TOKEN_EXPIRES, EmailTemplates::CREDENTIAL_REVIEW_DUE => [Permission::ProviderCredentialsManage, Permission::StaffManage],
             // These go to the Billing role, which alone (with break-glass) approves refunds, and to the staff managers.
-            EmailTemplates::BILLING_PAYMENT_REVIEW, EmailTemplates::BILLING_TOP_UP_LIMIT, EmailTemplates::BILLING_CREDIT_HOLD,
+            EmailTemplates::BILLING_PAYMENT_REVIEW, EmailTemplates::BILLING_TOP_UP_LIMIT, EmailTemplates::BILLING_CREDIT_HOLD, EmailTemplates::BILLING_MANUAL_CREDIT,
             EmailTemplates::BILLING_REFUND, EmailTemplates::BILLING_EXTERNAL_REFUND => [Permission::RefundApprove, Permission::StaffManage],
             EmailTemplates::OPERATING_SWITCH_CHANGED => [Permission::OperationsSwitchesManage],
             default => [Permission::StaffManage],

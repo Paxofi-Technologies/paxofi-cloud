@@ -80,6 +80,9 @@ final readonly class EmailTemplates
     /** THREAT-MODEL-PAYMENTS.md BT-7, BT-9, BT-10: a bank transfer needs a person. */
     public const string BILLING_TRANSFER_REVIEW = 'billing-transfer-review';
     public const string BILLING_CREDIT_HOLD = 'billing-credit-hold';
+    /** THREAT-MODEL-PAYMENTS.md MC-10: a manual bank credit, to the account owner and to Billing. */
+    public const string MANUAL_CREDIT = 'manual-credit';
+    public const string BILLING_MANUAL_CREDIT = 'billing-manual-credit';
     public const string REFUND_APPROVED = 'refund-approved';
     public const string BILLING_REFUND = 'billing-refund';
     public const string BILLING_EXTERNAL_REFUND = 'billing-external-refund';
@@ -267,7 +270,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_TRANSFER_REVIEW, self::BILLING_CREDIT_HOLD, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_TRANSFER_REVIEW, self::BILLING_CREDIT_HOLD, self::MANUAL_CREDIT, self::BILLING_MANUAL_CREDIT, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -328,6 +331,8 @@ final readonly class EmailTemplates
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TRANSFER_REVIEW => $this->billingTransferReview($to, $name, $parameters, $idempotencyKey),
             self::BILLING_CREDIT_HOLD => $this->billingCreditHold($to, $name, $parameters, $idempotencyKey),
+            self::MANUAL_CREDIT => $this->manualCredit($to, $name, $parameters, $idempotencyKey),
+            self::BILLING_MANUAL_CREDIT => $this->billingManualCredit($to, $name, $parameters, $idempotencyKey),
             self::REFUND_APPROVED => $this->refundApproved($to, $name, $parameters, $idempotencyKey),
             self::BILLING_REFUND => $this->billingRefund($to, $name, $parameters, $idempotencyKey),
             self::BILLING_EXTERNAL_REFUND => $this->billingExternalRefund($to, $name, $parameters, $idempotencyKey),
@@ -1829,6 +1834,90 @@ final readonly class EmailTemplates
     }
 
     /**
+     * MC-10: money paid into a Paxofi bank account was added to the customer's
+     * credit, or taken back. The number, amount and day only.
+     *
+     * @param array<string, string> $parameters event, number, amount_minor, currency, received_on
+     */
+    private function manualCredit(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        $number = self::manualNumber($parameters['number'] ?? '');
+        $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $parameters['received_on'] ?? '');
+        if ($day === false || $day->format('Y-m-d') !== ($parameters['received_on'] ?? '')) {
+            throw new \InvalidArgumentException('Template parameter "received_on" is missing or malformed.');
+        }
+        $received = $day->format('j F Y');
+        [$subject, $heading, $lead, $footer] = match ($parameters['event'] ?? '') {
+            'added' => [
+                'Payment receipt: ' . $amount . ' added to your credit',
+                'Your bank payment was added',
+                "We found your bank payment of {$amount} from {$received} and added it to your {$this->productName} account credit.",
+                'This is a payment receipt, not a tax invoice. You get an invoice for each service you pay for with your credit.',
+            ],
+            'taken_back' => [
+                $amount . ' was taken back from your credit',
+                'A bank payment was taken back',
+                "We took back {$amount} that we had added to your {$this->productName} account credit for a bank payment from {$received}.",
+                'If you did not expect this, reply to this email or open a support ticket and quote the receipt number.',
+            ],
+            default => throw new \InvalidArgumentException('Unknown manual credit event.'),
+        };
+        $link = $this->appUrl . '/billing';
+        $rows = ['Receipt' => $number, 'Amount' => $amount, 'Paid by bank transfer on' => $received];
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$footer}\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html($heading, sprintf('Hi %s,', self::e($name)), self::e($lead), 'View billing', $link, $footer, $rows), self::MANUAL_CREDIT, $key);
+    }
+
+    /**
+     * MC-10: a step on a manual bank credit, for Billing and the staff
+     * managers. Never the sender's name, the bank reference or a note.
+     *
+     * @param array<string, string> $parameters event, number, account, amount_minor, currency, actor_name
+     */
+    private function billingManualCredit(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        $account = $parameters['account'] ?? '';
+        if (preg_match('/^[0-9a-f]{32}$/D', $account) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "account" is missing or malformed.');
+        }
+        $number = self::manualNumber($parameters['number'] ?? '');
+        $amount = self::money($parameters['amount_minor'] ?? '', $parameters['currency'] ?? '');
+        $actor = trim($parameters['actor_name'] ?? '');
+        $actor = $actor === '' ? 'not recorded' : self::personName($actor);
+        [$subject, $lead] = match ($parameters['event'] ?? '') {
+            'requested' => ["Manual credit {$number} waits for approval", 'A staff member recorded a bank payment as account credit. Another member with refund approval must find it in our own bank statement before it is added.'],
+            'approved' => ["Manual credit {$number} was added", 'A bank payment recorded by staff was approved and added to the customer\'s account credit.'],
+            'rejected' => ["Manual credit {$number} was rejected", 'A bank payment recorded by staff was rejected. Nothing was added to the customer\'s credit.'],
+            'cancelled' => ["Manual credit {$number} was cancelled", 'The staff member who recorded a bank payment cancelled it. Nothing was added to the customer\'s credit.'],
+            'reversal_requested' => ["Taking back manual credit {$number} waits for approval", 'A staff member asked to take back a manual credit. Another member with refund approval must approve it.'],
+            'reversed' => ["Manual credit {$number} was taken back", 'A manual credit was taken back from the customer\'s account credit.'],
+            'reversal_rejected' => ["Taking back manual credit {$number} was rejected", 'A request to take back a manual credit was rejected. The credit stays added.'],
+            'reversal_cancelled' => ["Taking back manual credit {$number} was cancelled", 'The staff member who asked to take back a manual credit cancelled it. The credit stays added.'],
+            default => throw new \InvalidArgumentException('Unknown manual credit event.'),
+        };
+        $link = $this->adminUrl . '/customer-credit';
+        $rows = ['Number' => $number, 'Amount' => $amount, 'Account' => $account, 'Staff member' => $actor];
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $text = "Hi {$name},\n\n{$lead}\n\n{$lines}\n\nThe details are on the Customer credit page.\n\n{$link}\n\n{$this->productName}";
+
+        return new EmailMessage($to, $subject, $text, $this->html(
+            $subject,
+            sprintf('Hi %s,', self::e($name)),
+            self::e($lead),
+            'Open customer credit',
+            $link,
+            'You get this email because you hold the Billing role or manage staff.',
+            $rows,
+        ), self::BILLING_MANUAL_CREDIT, $key);
+    }
+
+    /**
      * PT-92: an account reached the hourly limit of top-ups. The account ID
      * only, never a name, address or card detail.
      *
@@ -2161,6 +2250,15 @@ final readonly class EmailTemplates
     }
 
     /** What a payment was for: an invoice (PXC) or a top-up of account credit (PXT). */
+    private static function manualNumber(string $value): string
+    {
+        if (preg_match('/^PXM-[0-9]{4}-[0-9]{6,12}$/D', $value) !== 1) {
+            throw new \InvalidArgumentException('Template parameter "number" is missing or malformed.');
+        }
+
+        return $value;
+    }
+
     private static function paidNumber(string $value): string
     {
         return preg_match('/^PXT-[0-9]{4}-[0-9]{6,12}$/D', $value) === 1 ? $value : self::invoiceNumber($value);

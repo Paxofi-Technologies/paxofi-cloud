@@ -227,7 +227,7 @@ final class SwitchReadersTest extends TestCase
                 }
             }
         }
-        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes', 'new_orders', 'hosting_writes', 'hosting_deletions', 'hosting_sales', 'outside_dns', 'domain_matching', 'top_up', 'bank_transfer_accounts', 'password_only_domain_changes'], array_column(OperatingSwitch::cases(), 'value'));
+        self::assertSame(['registrar_writes', 'dns_writes', 'renewals', 'transfers_in', 'transfers_out', 'contact_changes', 'new_orders', 'hosting_writes', 'hosting_deletions', 'hosting_sales', 'outside_dns', 'domain_matching', 'top_up', 'bank_transfer_accounts', 'manual_bank_credit', 'password_only_domain_changes'], array_column(OperatingSwitch::cases(), 'value'));
     }
 
     /** OS-15, OS-18, OS-T10, OS-T11. */

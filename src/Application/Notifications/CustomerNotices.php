@@ -27,6 +27,7 @@ final readonly class CustomerNotices implements EmailOutbox
         EmailTemplates::PAYMENT_CREDITED => 'billing',
         EmailTemplates::PAYMENT_AMOUNT_MISMATCH => 'billing',
         EmailTemplates::CREDIT_ADDED => 'billing',
+        EmailTemplates::MANUAL_CREDIT => 'billing',
         EmailTemplates::REFUND_APPROVED => 'billing',
         EmailTemplates::ORDER_CANCELLED_BY_STAFF => 'billing',
         EmailTemplates::HOSTING_RENEWAL => 'billing',

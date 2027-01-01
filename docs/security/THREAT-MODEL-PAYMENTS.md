@@ -279,6 +279,7 @@ Every PR carries happy-path, failure and security-negative tests from the table 
 | 2026-12-27 | Section 19 (SEC-04 review): PT-97 found and fixed; PS-1 and PS-2 proposed, waiting for the CEO. R-10 and R-12 brought up to date. | Claude (security engineering) |
 | 2026-12-27 | Section 19.3: the CEO approved PS-1 and PS-2; built with PS-3 (two people decide), PS-4 (a failed refund that was paid), threats PT-98 to PT-101 and migration 0094. PY-11, PY-28, PT-53 and R-11 brought up to date. | Claude (security engineering) |
 | 2027-01-01 | Section 21 (bank transfer accounts from Paystack, BT-1 to BT-15, PT-102 to PT-111, R-15 to R-17), approved by the CEO in chat and built with it (21.5, migration 0102, switch `bank_transfer_accounts` off). Section 11 points to it. RK-2 notes the two permissions it adds later. | Claude (security engineering) |
+| 2027-01-01 | Section 22 (manual bank credit, MC-1 to MC-12, PT-112 to PT-121, R-18 to R-20), approved by the CEO in chat and built with it (22.5, migration 0103, switch `manual_bank_credit` off). An exception to PAY-011. | Claude (security engineering) |
 
 ## 11. Future scope: dedicated virtual accounts (not MVP)
 
@@ -783,3 +784,61 @@ Migration 0102: `bank_transfer_accounts` (one per account; customer code, accoun
 - **Credit.** A credited transfer is a top-up (`PXT-` number, `credit_topups`) with a payment attempt that is `succeeded` from the start, no checkout page and Paystack's transaction ID, and the ledger entries `credit_topup:{attempt}` and, when Paystack reports one, `gateway_fee:{attempt}`. The owner gets the usual `credit-added` receipt. Refunds, holds, the Billing list and the nightly comparison see it like any other top-up.
 - **Emails to Billing.** `billing-transfer-review`, for a transfer not placed, one never confirmed, and one that went past the TF-3 limits (at most once a day per account). IDs, Paystack's reference and the reason only.
 - **Not tried:** a transfer at Paystack, in test or live mode. BT-14 lists what comes first.
+- **Paystack's answer (1 Jan 2027, from the CEO):** Paystack has turned Dedicated Virtual Accounts on for Paxofi, and our category needs no customer validation (no BVN). The other BT-14 items are still open.
+
+## 22. Manual bank credit (CEO decision 1 Jan 2027)
+
+**Status: approved by the CEO in chat on 1 Jan 2027** ("DO BOTH, then we can leave the manual credit off if we want"). Written with the code. It is a narrow exception to PAY-011 and stays off until the CEO turns it on.
+
+Some customers pay by hand into a Paxofi company bank account. No gateway tells us about that money, so a person has to say it arrived. This section lets staff record such a payment as account credit, with a second person who checks it against our own bank statement. Section 21 is the better route whenever it is available, because there Paystack confirms every naira.
+
+### 22.1 Decisions
+
+| ID | Decision |
+|---|---|
+| MC-1 | **What it is.** Staff record money that a customer paid into a Paxofi company bank account as account credit for that customer's account. Naira only: the account's billing currency must be NGN, and the amount is from ₦100 to ₦5,000,000. Credit pays invoices as in section 18 (TF-9). Nothing else changes: no invoice, no payment attempt, no gateway |
+| MC-2 | **Two people for every credit.** A member with `billing.refund.issue` asks for the credit with their own fresh code (§6.28). A **different** member with `billing.refund.approve` approves it with their own fresh code. There is no amount below which one person is enough, because no gateway confirms this money. The rule is in the code and in the database (`decided_by <> requested_by`) |
+| MC-3 | **What the approver checks.** Our own bank statement or internet banking, never a screenshot, receipt or email from the customer. To approve, the member must tick "I found this payment in our own bank statement". They see everything the asker entered and the customer it goes to (account name, owner name and email) |
+| MC-4 | **What is recorded.** The account; the amount; the day the money arrived (not in the future, at most 90 days ago); the bank's reference for the payment as it shows on our statement; the name of the sender as the bank shows it; the last 4 digits of the Paxofi account it arrived in; and a note. Each request gets a `PXM-` number (gap-free per year). No customer bank account number, BVN or card detail is ever asked for |
+| MC-5 | **One payment, one credit.** The bank reference, in capitals and without spaces, is unique among credits that are waiting or done. A rejected or cancelled request frees it. Two different payments with the same reference cannot both be recorded; staff add the date to the reference and say so in the note |
+| MC-6 | **The ledger.** A new account, `bank_receipts` (asset, debit-normal): money received in Paxofi bank accounts. On approval, the entry `manual_credit:{id}` posts DR `bank_receipts` / CR the customer's credit, in one transaction with the state change, under the account's credit lock (AR-3). A credit hold (TF-11) stays on: the money joins the held credit. The accountant reconciles `bank_receipts` against the bank statements every month |
+| MC-7 | **Taking it back.** A credit recorded in error, returned to the customer or recalled by the bank is reversed, again by two people (asked with `billing.refund.issue`, approved by another member with `billing.refund.approve`, each with a fresh code). The reversal takes back the **whole** amount with a reversing ledger entry, and only if the customer still has that much unspent credit when it is approved (balance less refunds on their way out, under the lock). If part was already spent, staff settle the rest outside PaxofiCloud and write that in the note. Paying money back to a customer happens in our bank, outside PaxofiCloud; the reversal records it |
+| MC-8 | **Bound decisions.** An approval or rejection names the stage it decides (`credit` or `reversal`), so a click on an old page can never decide a later stage. The member who asked can cancel their own request while it waits |
+| MC-9 | **Switch.** A new operating switch "Manual bank credit" (two people on, one person off), off at first in every environment. Off stops new requests and approvals; requests that wait stay waiting. Reversals still work, because taking back a wrong credit must never be blocked |
+| MC-10 | **Who is told.** Billing and the staff managers get an email for every request, approval, rejection, cancellation and reversal, with the number, the amount, the account ID and who did it. The account owner gets a receipt when the credit is added and an email when it is taken back. No email carries the sender's name, the bank reference or the note |
+| MC-11 | **Records.** Audited: `payment.manual_credit_requested`, `_approved`, `_rejected`, `_cancelled`, `_reversal_requested`, `_reversed`, `_reversal_rejected`, `_reversal_cancelled`, and `payment.manual_credit_refused` with a fixed reason. IDs, amounts and reason codes only |
+| MC-12 | **Limits.** At most 20 manual credit actions an hour per member, 10 code checks in 15 minutes, and 10 requests waiting for approval across the whole company at once |
+
+### 22.2 Threats
+
+| ID | STRIDE | Threat | L | I | Control | Test |
+|---|---|---|---|---|---|---|
+| PT-112 | E/T | One member of staff gives credit to their own or a friend's account with no money behind it | 2 | 3 | MC-2 two people, fresh codes, database check; MC-10 managers told; MC-6 monthly bank reconciliation | `ManualBankCreditTest`, `ManualBankCreditIntegrationTest` |
+| PT-113 | S | A customer sends a fake transfer receipt | 3 | 3 | MC-3 the approver checks our own statement | Procedure; tick box required by the server |
+| PT-114 | T | The same bank payment is credited twice | 2 | 3 | MC-5 unique reference; MC-10 Billing sees every credit | `ManualBankCreditIntegrationTest` |
+| PT-115 | T | Money is credited to the wrong customer's account | 2 | 2 | MC-3 the approver sees the account and its owner; MC-7 reversal | `ManualBankCreditTest` |
+| PT-116 | S | A stolen staff session asks for or approves a credit | 2 | 3 | MC-2 fresh code for each action; MC-12 code attempts limited | `ManualBankCreditTest` |
+| PT-117 | R | Staff deny asking for or approving a credit | 2 | 2 | MC-11; both names stored on the row, rows never deleted | Runtime grants |
+| PT-118 | T | A reversal takes more than the customer has, or races a purchase | 2 | 2 | MC-7 whole amount only, checked under the credit lock at approval | `ManualBankCreditIntegrationTest` |
+| PT-119 | T | A stale approval decides a later stage (a reversal nobody looked at) | 1 | 3 | MC-8 | `ManualBankCreditTest` |
+| PT-120 | E | Two members working together credit money that never arrived | 1 | 3 | Residual R-18 | — |
+| PT-121 | I | The sender's name and bank reference leak | 2 | 1 | Shown only to members with `billing.refund.issue`; not in emails or audit details (MC-10, MC-11) | `EmailTemplatesTest` |
+
+### 22.3 Residual risks
+
+| ID | Item |
+|---|---|
+| R-18 | Two members who work together can still credit money that never arrived. The monthly reconciliation of `bank_receipts` against the bank statements (MC-6) finds it afterwards; until then the emails to staff managers are the control. Keep the roles that can approve small |
+| R-19 | A customer with a transfer account (section 21) may also tell staff about the same transfer. The approver must check the customer's top-ups on the same page before approving |
+| R-20 | Manual credits are not yet listed in the customer's top-up history on the Billing page. The email receipt is the customer's record until then |
+
+### 22.4 Before the switch goes on in production
+
+The CEO decides which members hold `billing.refund.approve`. The accountant agrees how `bank_receipts` is reconciled each month and where the statements are kept. Counsel checks that the Refund Policy covers money paid by bank transfer and returned by bank transfer. One ₦100 payment is recorded, approved and reversed on staging.
+
+### 22.5 As built (1 Jan 2027)
+
+Migration 0103: ledger account `bank_receipts`, entry kind `manual_credit`, document kind `manual`, and `manual_credits` (one row per request; states `pending_approval`, `rejected`, `cancelled`, `credited`, `reversal_pending`, `reversed`; both people and both entries on the row). Runtime grants: SELECT, INSERT and named UPDATE columns, never DELETE.
+
+- **Admin.** On the Customer credit page: "Record a bank payment" on a found customer, and the list "Bank payments recorded by staff" with Approve, Reject, Cancel and Take back. Routes under `/admin-api/v1/manual-credits`.
+- **Emails.** `manual-credit` to the account owner (added, taken back) and `billing-manual-credit` to Billing and staff managers.

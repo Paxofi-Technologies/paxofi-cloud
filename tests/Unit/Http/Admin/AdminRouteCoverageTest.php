@@ -41,6 +41,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminHostingController;
 use PaxofiCloud\Http\Controllers\Admin\AdminMfaResetsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOperatingSwitchesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
+use PaxofiCloud\Http\Controllers\Admin\AdminManualCreditsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
@@ -214,6 +215,12 @@ final class AdminRouteCoverageTest extends TestCase
         'POST /admin-api/v1/customer-credit/search' => 'billing.refund.issue',
         'POST /admin-api/v1/customer-credit/hold' => 'billing.refund.issue',
         'POST /admin-api/v1/customer-credit/lift' => 'billing.refund.issue',
+        'GET /admin-api/v1/manual-credits' => 'billing.refund.issue',
+        'POST /admin-api/v1/manual-credits' => 'billing.refund.issue',
+        'POST /admin-api/v1/manual-credits/approve' => 'billing.refund.approve',
+        'POST /admin-api/v1/manual-credits/reject' => 'billing.refund.approve',
+        'POST /admin-api/v1/manual-credits/cancel' => 'billing.refund.issue',
+        'POST /admin-api/v1/manual-credits/reverse' => 'billing.refund.issue',
         'POST /admin-api/v1/refunds/external-check' => 'billing.refund.issue',
         'GET /admin-api/v1/payment-gateways/webhooks' => 'provider_credentials.manage',
         'GET /admin-api/v1/audit-events' => 'audit.view',
@@ -428,6 +435,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminReconciliationController => throw new ReachedController(),
             static fn (): AdminCustomerCountsController => throw new ReachedController(),
             static fn (): AdminAttentionCountsController => throw new ReachedController(),
+            static fn (): AdminManualCreditsController => throw new ReachedController(),
         );
     }
 }

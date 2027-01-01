@@ -183,6 +183,9 @@ use PaxofiCloud\Infrastructure\Payments\MysqlRefundStore;
 use PaxofiCloud\Application\Payments\Refunds;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
+use PaxofiCloud\Http\Controllers\Admin\AdminManualCreditsController;
+use PaxofiCloud\Application\Payments\ManualCredits\ManualBankCredits;
+use PaxofiCloud\Infrastructure\Payments\MysqlManualCreditStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
 use PaxofiCloud\Application\Provisioning\StaffJobActions;
@@ -1112,6 +1115,27 @@ final class IdentityProvider implements Provider
             return new AdminCustomerCreditController(new StaffCustomerCredit(
                 Resolve::get($c, StaffAuthorizer::class),
                 new MysqlCustomerCreditStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)),
+                new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+                Resolve::get($c, StaffDirectory::class),
+                Resolve::get($c, EmailOutbox::class),
+                Resolve::get($c, Logger::class),
+            ));
+        });
+
+        // Payments §22: manual bank credit, two members of staff for every credit and every reversal.
+        $container->singleton(AdminManualCreditsController::class, static function (Container $c): AdminManualCreditsController {
+            $secondFactor = self::staffSecondFactor($c);
+            $connection = Resolve::get($c, Connection::class);
+            $repository = Resolve::get($c, Repository::class);
+            $transactions = Resolve::get($c, TransactionManager::class);
+
+            return new AdminManualCreditsController(new ManualBankCredits(
+                Resolve::get($c, StaffAuthorizer::class),
+                new MysqlManualCreditStore($connection, $repository, $transactions, new MysqlLedger($connection, $repository, $transactions)),
+                Resolve::get($c, SwitchReader::class),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
                 static fn (string $staffId, string $code, ClientContext $client): bool => $secondFactor !== null && $secondFactor->verifyStepUp($staffId, $code, $client),
                 new SystemClock(),

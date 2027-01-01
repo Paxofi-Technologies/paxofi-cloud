@@ -26,6 +26,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminStaffController;
 use PaxofiCloud\Http\Controllers\Admin\AdminTaxRatesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
+use PaxofiCloud\Http\Controllers\Admin\AdminManualCreditsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
@@ -84,9 +85,10 @@ final class AdminRoutes
      * @param \Closure(): AdminReconciliationController $reconciliation
      * @param \Closure(): AdminCustomerCountsController $customerCounts
      * @param \Closure(): AdminAttentionCountsController $attentionCounts
+     * @param \Closure(): AdminManualCreditsController $manualCredits
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts, \Closure $attentionCounts): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts, \Closure $attentionCounts, \Closure $manualCredits): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -304,6 +306,13 @@ final class AdminRoutes
             new AdminRoute('POST', '/admin-api/v1/customer-credit/search', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->search($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-credit/hold', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->hold($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-credit/lift', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerCredit()->lift($r, $c)),
+            // Payments §22: manual bank credit. Asked with refund rights, approved or rejected by another member with approval rights, a fresh code each (MC-2, MC-7, MC-8).
+            new AdminRoute('GET', '/admin-api/v1/manual-credits', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->list($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/manual-credits', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->request($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/manual-credits/approve', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->approve($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/manual-credits/reject', $refundApprove, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->reject($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/manual-credits/cancel', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->cancel($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/manual-credits/reverse', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $manualCredits()->reverse($r, $c)),
             // Payments §13.3: ask the worker to check a payment for outside refunds now (ER-7); webhooks received per gateway (ER-9).
             new AdminRoute('POST', '/admin-api/v1/refunds/external-check', $refundIssue, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->refundCheck($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/payment-gateways/webhooks', $credentials, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $gatewayChecks()->webhooks($r, $c)),
