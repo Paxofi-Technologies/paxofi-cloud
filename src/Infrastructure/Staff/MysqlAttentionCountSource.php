@@ -24,15 +24,31 @@ final readonly class MysqlAttentionCountSource implements AttentionCountSource
         return $this->count("SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'");
     }
 
-    public function ordersNeedingStaff(): int
+    public function ordersNeedingStaff(bool $holdsAndJobs, bool $outsideRefunds): int
     {
-        // UNION removes an order counted on both sides; each side uses its own index.
+        if (!$holdsAndJobs && !$outsideRefunds) {
+            return 0;
+        }
+
+        // UNION removes an order counted on more than one side; each side uses its own index, and a
+        // bound flag switches a side off, so the SQL text never changes (SEC-011). The outside-refund
+        // side repeats what "Record this refund" accepts (ER-11, PT-80): completed at the gateway, not
+        // yet claimed by one of our refunds, on a payment that can still be refunded, in its currency.
+        // Asking to record it claims it, so it leaves this count and waits on Refunds for a second person;
+        // a rejected or cancelled ask frees it and it comes back here.
         return $this->count(
             "SELECT COUNT(*) AS n FROM (
-                SELECT o.id FROM orders o WHERE o.status = 'fraud_review'
+                SELECT o.id FROM orders o WHERE :held = 1 AND o.status = 'fraud_review'
                 UNION
-                SELECT pj.order_id FROM provisioning_jobs pj WHERE pj.state = 'needs_staff'
+                SELECT pj.order_id FROM provisioning_jobs pj WHERE :jobs = 1 AND pj.state = 'needs_staff'
+                UNION
+                SELECT i.order_id FROM external_refunds x
+                JOIN invoices i ON i.id = x.invoice_id
+                JOIN payment_attempts a ON a.id = x.attempt_id
+                WHERE :outside = 1 AND x.refund_id IS NULL AND x.status = 'completed'
+                  AND a.state IN ('succeeded', 'partially_refunded') AND a.paid_currency = x.currency
              ) waiting",
+            ['held' => $holdsAndJobs ? '1' : '0', 'jobs' => $holdsAndJobs ? '1' : '0', 'outside' => $outsideRefunds ? '1' : '0'],
         );
     }
 

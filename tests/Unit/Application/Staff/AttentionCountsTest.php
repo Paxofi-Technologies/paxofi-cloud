@@ -37,12 +37,14 @@ final class AttentionCountsTest extends TestCase
     public static function roles(): iterable
     {
         yield 'support: tickets and two-step resets' => [[StaffRole::Support], ['support', 'mfa-resets']];
-        yield 'billing: tickets, refunds to decide and reconciliation' => [[StaffRole::Billing], ['support', 'refunds', 'reconciliation']];
+        // Billing asks to record outside refunds (payments ER-11), so those orders wait for them.
+        yield 'billing: tickets, orders, refunds to decide and reconciliation' => [[StaffRole::Billing], ['support', 'orders', 'refunds', 'reconciliation']];
         yield 'provisioning operator: tickets, orders, domain proposals and reconciliation' => [[StaffRole::ProvisioningOperator], ['support', 'orders', 'existing-domains', 'reconciliation']];
         yield 'abuse: tickets' => [[StaffRole::Abuse], ['support']];
         yield 'catalogue: reconciliation' => [[StaffRole::Catalogue], ['reconciliation']];
-        // Finance requests refunds but never approves them (§6.31), so nothing on Refunds waits for them.
-        yield 'finance: reconciliation only' => [[StaffRole::Finance], ['reconciliation']];
+        // Finance requests refunds but never approves them (§6.31), so nothing on Refunds waits for them;
+        // it may ask to record an outside refund, so those orders do.
+        yield 'finance: orders and reconciliation' => [[StaffRole::Finance], ['orders', 'reconciliation']];
         yield 'security admin: switch requests and staff grants' => [[StaffRole::SecurityAdmin], ['switches', 'staff']];
         yield 'super admin: every page' => [[StaffRole::SuperAdmin], ['support', 'orders', 'refunds', 'existing-domains', 'mfa-resets', 'reconciliation', 'switches', 'staff']];
         yield 'two roles add up' => [[StaffRole::Support, StaffRole::SecurityAdmin], ['support', 'mfa-resets', 'switches', 'staff']];
@@ -114,6 +116,42 @@ final class AttentionCountsTest extends TestCase
         self::assertSame([], $this->source->asked);
     }
 
+    /** @return iterable<string, array{list<StaffRole>, bool, bool}> */
+    public static function orderWork(): iterable
+    {
+        yield 'provisioning operator: holds and jobs only' => [[StaffRole::ProvisioningOperator], true, false];
+        yield 'billing: outside refunds only' => [[StaffRole::Billing], false, true];
+        yield 'finance: outside refunds only' => [[StaffRole::Finance], false, true];
+        yield 'super admin: both' => [[StaffRole::SuperAdmin], true, true];
+        yield 'two roles add up' => [[StaffRole::ProvisioningOperator, StaffRole::Billing], true, true];
+    }
+
+    /** @param list<StaffRole> $roles */
+    #[DataProvider('orderWork')]
+    public function testOrdersCountsOnlyTheOrderWorkThisMemberMayActOn(array $roles, bool $holdsAndJobs, bool $outsideRefunds): void
+    {
+        $this->directory->add('a1000000000000000000000000000001', 'active', ...$roles);
+
+        $this->counts()->forStaff('a1000000000000000000000000000001');
+
+        self::assertSame([$holdsAndJobs, $outsideRefunds], $this->source->orderWork);
+    }
+
+    public function testOrdersNeedsOneOfTheActionsOnItsWorkAsWellAsThePage(): void
+    {
+        self::assertSame([Permission::ProvisioningJobManage, Permission::RefundIssue], AttentionArea::Orders->actsWithAnyOf());
+        // Support opens Orders (customer.view) but acts on neither holds, jobs nor outside refunds.
+        $this->directory->add('a1000000000000000000000000000001', 'active', StaffRole::Support);
+
+        self::assertArrayNotHasKey('orders', $this->counts()->forStaff('a1000000000000000000000000000001')['counts']);
+        self::assertNotContains('ordersNeedingStaff', $this->source->asked);
+        foreach (AttentionArea::cases() as $area) {
+            if ($area !== AttentionArea::Orders) {
+                self::assertSame([], $area->actsWithAnyOf(), $area->value);
+            }
+        }
+    }
+
     public function testEveryPageNeedsThePermissionThatOpensIt(): void
     {
         // The console's own table (ADMIN_PAGES in AdminApp.tsx) opens each page with the first permission listed.
@@ -154,6 +192,8 @@ final class RecordingAttentionSource implements AttentionCountSource
     public array $staff = [];
     public ?\DateTimeImmutable $mfaCutoff = null;
     public ?\DateTimeImmutable $switchesNow = null;
+    /** @var list<bool> */
+    public array $orderWork = [];
 
     public function supportWaiting(): int
     {
@@ -162,9 +202,10 @@ final class RecordingAttentionSource implements AttentionCountSource
         return 1;
     }
 
-    public function ordersNeedingStaff(): int
+    public function ordersNeedingStaff(bool $holdsAndJobs, bool $outsideRefunds): int
     {
         $this->asked[] = __FUNCTION__;
+        $this->orderWork = [$holdsAndJobs, $outsideRefunds];
 
         return 2;
     }
