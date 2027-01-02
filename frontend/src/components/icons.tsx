@@ -97,3 +97,9 @@ export const ItalicIcon = () => (
 export const NumberedListIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M10 6h11M10 12h11M10 18h11M4 4.5 5.5 4v4.5M3.5 15.5c.4-1.2 2.6-1.2 2.6.3 0 1.2-2.6 2-2.6 3.7h2.8" /></svg>
 );
+export const PauseIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M9 6v12M15 6v12" /></svg>
+);
+export const PlayIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+);

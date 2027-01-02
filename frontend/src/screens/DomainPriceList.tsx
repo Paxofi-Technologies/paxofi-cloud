@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Card, PromoLabel, TextField } from '../components';
+import { Button, Card, CardSlider, PromoLabel, TextField } from '../components';
 import { TagIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 
@@ -146,7 +146,7 @@ export function DomainPriceListView({
   return (
     <>
       {list.featured.length > 0 && (
-        <section aria-label="Featured extensions" className="pc-tldcards">
+        <CardSlider label="Featured extensions" className="pc-tldcards">
           {list.featured.map((row, i) => (
             <button key={row.tld} type="button" className="pc-tldcard" onClick={() => onPick(row.tld)} style={{ animationDelay: `${i * 60}ms` }}>
               <PromoLabel label={row.label} className="pc-tldcard__label" />
@@ -158,7 +158,7 @@ export function DomainPriceListView({
               {row.register && <span className="pc-tldcard__usd">{formatMoney({ minor: row.register.usd, currency: 'USD' })}/yr</span>}
             </button>
           ))}
-        </section>
+        </CardSlider>
       )}
       <Card title="Domain prices" icon={<TagIcon />}>
         <div className="pc-pricelist__tabs" role="tablist" aria-label="Extension categories">

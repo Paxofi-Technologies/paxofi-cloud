@@ -73,6 +73,8 @@
 .pc-result { display: flex; align-items: center; justify-content: space-between; gap: var(--pc-space-4); padding: var(--pc-space-4) 0; border-bottom: 1px solid var(--pc-semantic-border-default); flex-wrap: wrap; }
 .pc-result:last-child { border-bottom: 0; }
 .pc-result--exact { background: var(--pc-color-blue-50); margin: 0 calc(-1 * var(--pc-space-6)); padding-left: var(--pc-space-6); padding-right: var(--pc-space-6); }
+/* As wide as the card, whose padding is smaller on a phone. */
+@media (max-width: 560px) { .pc-content .pc-result--exact { margin-inline: calc(-1 * var(--pc-space-4)); padding-inline: var(--pc-space-4); } }
 .pc-result__name { display: flex; align-items: center; gap: var(--pc-space-2); flex-wrap: wrap; }
 .pc-result__domain { font-weight: var(--pc-font-weight-semibold); font-size: var(--pc-font-size-lg); }
 .pc-result__buy { display: flex; align-items: center; gap: var(--pc-space-4); }
@@ -163,6 +165,19 @@
 .pc-tldcard__price small { font-weight: var(--pc-font-weight-regular); opacity: 0.9; }
 .pc-tldcard__usd { position: absolute; top: var(--pc-space-2); left: var(--pc-space-3); font-size: var(--pc-font-size-xs); color: var(--pc-semantic-text-secondary); }
 .pc-tldcard__label { position: absolute; top: var(--pc-space-2); right: var(--pc-space-2); }
+/* On a phone the cards are one row to swipe, two at a time. Loaded before site.css, so the row rules name both classes. */
+.pc-slider__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--pc-space-3); }
+.pc-slider__toggle { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 0; border-radius: var(--pc-radius-md); background: none; color: var(--pc-semantic-text-secondary); cursor: pointer; }
+.pc-slider__toggle:focus-visible { outline: none; box-shadow: var(--pc-shadow-focus); }
+@media (max-width: 640px) {
+  .pc-slider > .pc-slider__row.pc-tldcards { display: flex; gap: var(--pc-space-3); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; padding-block: var(--pc-space-1) var(--pc-space-2); }
+  .pc-slider > .pc-slider__row::-webkit-scrollbar { display: none; }
+  .pc-slider__row > .pc-tldcard { flex: 0 0 calc((100% - var(--pc-space-3)) / 2); min-width: 0; scroll-snap-align: start; padding-inline: var(--pc-space-3); }
+  /* Room for the label above the name, which fills the narrow card. */
+  .pc-slider > .pc-slider__row > .pc-tldcard { padding-top: 2.25rem; }
+  .pc-slider__row > .pc-tldcard .pc-tldcard__name { font-size: 1.5rem; }
+  .pc-slider__row > .pc-tldcard .pc-tldcard__price { font-size: var(--pc-font-size-sm); }
+}
 .pc-pricelist__filter { max-width: 20rem; }
 .pc-pricelist th[scope='row'] { white-space: nowrap; }
 .pc-pricelist__tld { border: 0; background: none; padding: 0; font: inherit; font-weight: var(--pc-font-weight-semibold); color: var(--pc-semantic-text-link); cursor: pointer; }
