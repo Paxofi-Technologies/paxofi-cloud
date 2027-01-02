@@ -24,7 +24,6 @@ final readonly class WhmClient
     private const array CALLS = [
         'listaccts' => false,
         'listpkgs' => false,
-        'getdiskusage' => false,
         'showbw' => false,
         'uapi_cpanel' => false,
         'verify_new_username' => false,

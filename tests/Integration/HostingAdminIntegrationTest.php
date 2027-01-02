@@ -84,19 +84,20 @@ final class HostingAdminIntegrationTest extends IntegrationTestCase
         [, $servers] = $this->stores();
         $at = new \DateTimeImmutable('2026-12-01T10:00:00Z');
         $id = str_repeat('a', 32);
-        $servers->add(new HostingServer($id, 'Web 1', 'web1.hosting.test', ServerState::Draining, 200, 80), 'staff', $at);
+        $servers->add(new HostingServer($id, 'Web 1', 'web1.hosting.test', ServerState::Draining, 200, 80, diskGb: 120), 'staff', $at);
         self::assertNull($servers->find($id)?->reading);
+        self::assertSame(120, $servers->find($id)?->diskGb);
 
         $servers->recordReading($id, new ServerReading(3, 40, ['b', 'aa']), $at);
         $servers->recordReading($id, new ServerReading(4, 41, ['aa', 'cc']), $at->modify('+10 minutes'));
         $servers->recordFailure($id, 'unreachable', $at->modify('+20 minutes'));
-        $servers->change($id, 'Web one', 150, 70, 'staff', $at);
+        $servers->change($id, 'Web one', 150, 70, 140, 'staff', $at);
         self::assertTrue($servers->move($id, ServerState::Draining, ServerState::Open, 'staff', $at));
         self::assertFalse($servers->move($id, ServerState::Draining, ServerState::Off, 'staff', $at));
 
         $server = $servers->find($id);
         self::assertNotNull($server);
-        self::assertSame(['Web one', 150, 70, ServerState::Open, 'unreachable'], [$server->name, $server->maxAccounts, $server->maxDiskPercent, $server->state, $server->lastCode]);
+        self::assertSame(['Web one', 150, 70, 140, ServerState::Open, 'unreachable'], [$server->name, $server->maxAccounts, $server->maxDiskPercent, $server->diskGb, $server->state, $server->lastCode]);
         self::assertSame([4, 41, ['aa', 'cc']], [$server->reading?->accounts, $server->reading?->diskPercent, $server->reading?->packages]);
         self::assertSame('10:10', $server->readAt?->format('H:i'));
 

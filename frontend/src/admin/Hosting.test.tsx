@@ -43,6 +43,7 @@ const server = (over: Record<string, unknown> = {}) => ({
   state: 'draining',
   max_accounts: 200,
   max_disk_percent: 80,
+  disk_gb: 140,
   accounts: 3,
   disk_percent: 12,
   packages: ['paxofi_starter'],
@@ -157,8 +158,12 @@ describe('HostingServersPage', () => {
     await user.clear(within(form).getByLabelText('Server address'));
     await user.type(within(form).getByLabelText('Server address'), 'Web1.hosting.test');
     await user.click(within(form).getByRole('button', { name: 'Save server' }));
+    expect(await within(form).findByText('Enter the disk space for accounts, from 10 to 60000 GB.')).toBeInTheDocument();
+
+    await user.type(within(form).getByLabelText(/Disk space for accounts/), '140');
+    await user.click(within(form).getByRole('button', { name: 'Save server' }));
     await waitFor(() =>
-      expect(sent(fetchImpl, '/admin-api/v1/hosting-servers')).toEqual({ id: null, name: 'Web 1', host_name: 'web1.hosting.test', max_accounts: 200, max_disk_percent: 80, code: '123456' }),
+      expect(sent(fetchImpl, '/admin-api/v1/hosting-servers')).toEqual({ id: null, name: 'Web 1', host_name: 'web1.hosting.test', max_accounts: 200, max_disk_percent: 80, disk_gb: 140, code: '123456' }),
     );
   });
 

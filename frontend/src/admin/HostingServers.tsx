@@ -19,6 +19,7 @@ const PROBLEMS: Record<string, string> = {
   refused: 'The server refused our key at the last check.',
   bad_answer: 'The server gave an answer we could not use at the last check.',
   no_token: 'This server has no API token yet. Enter one under API providers, Server providers.',
+  no_disk_size: 'Set the disk space for accounts under Edit, so the server can be checked.',
 };
 
 /**
@@ -111,7 +112,10 @@ function ServerCard({ server, simulated, onEdit, onMove }: { server: HostingServ
         </div>
         <div>
           <dt>Disk used</dt>
-          <dd>{server.diskPercent === null ? 'Not checked yet' : `${server.diskPercent}% (limit ${server.maxDiskPercent}%)`}</dd>
+          <dd>
+            {server.diskPercent === null ? 'Not checked yet' : `${server.diskPercent}% (limit ${server.maxDiskPercent}%)`}
+            {server.diskGb === null ? ' · disk space for accounts not set' : ` of ${server.diskGb} GB for accounts`}
+          </dd>
         </div>
         <div>
           <dt>Packages</dt>
@@ -173,6 +177,7 @@ function ServerForm({
   const [host, setHost] = useState('');
   const [accounts, setAccounts] = useState(String(server?.maxAccounts ?? 200));
   const [disk, setDisk] = useState(String(server?.maxDiskPercent ?? 80));
+  const [space, setSpace] = useState(server?.diskGb === null || server?.diskGb === undefined ? '' : String(server.diskGb));
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -181,17 +186,19 @@ function ServerForm({
     event.preventDefault();
     const maxAccounts = whole(accounts, 1, 5000);
     const maxDisk = whole(disk, 10, 95);
+    const diskGb = whole(space, 10, 60000);
     const hostName = host.trim().toLowerCase();
     if (name.trim() === '') return setError('Enter a name for the server.');
     if (server === null && !hostName.endsWith(`.${suffix}`)) return setError(`The server address must end in .${suffix}`);
     if (maxAccounts === null) return setError('Enter the most accounts, from 1 to 5000.');
     if (maxDisk === null) return setError('Enter the most disk use, from 10 to 95 per cent.');
+    if (diskGb === null) return setError('Enter the disk space for accounts, from 10 to 60000 GB.');
     if (!isStepUpCode(code)) return setError(STEP_UP_CODE_MISSING);
     setSaving(true);
     setError(null);
     const result = await saveHostingServer(
       session.csrfToken,
-      { id: server?.id ?? null, name: name.trim(), ...(server === null ? { host_name: hostName } : {}), max_accounts: maxAccounts, max_disk_percent: maxDisk, code },
+      { id: server?.id ?? null, name: name.trim(), ...(server === null ? { host_name: hostName } : {}), max_accounts: maxAccounts, max_disk_percent: maxDisk, disk_gb: diskGb, code },
       fetchImpl,
     );
     setSaving(false);
@@ -214,6 +221,13 @@ function ServerForm({
         <div className="pc-form-grid">
           <TextField label="Most accounts" inputMode="numeric" value={accounts} onChange={(e) => setAccounts(e.target.value)} />
           <TextField label="Most disk use (%)" inputMode="numeric" value={disk} onChange={(e) => setDisk(e.target.value)} />
+          <TextField
+            label="Disk space for accounts (GB)"
+            hint="The server's disk less about 20 GB for the system and backups, for example 140 on a 160 GB server. Disk use is the accounts' own use against this."
+            inputMode="numeric"
+            value={space}
+            onChange={(e) => setSpace(e.target.value)}
+          />
         </div>
       </fieldset>
       <fieldset className="pc-form-section">

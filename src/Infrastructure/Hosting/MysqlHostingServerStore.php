@@ -17,7 +17,7 @@ use PaxofiCloud\Infrastructure\Persistence\Row;
 /** MySQL pool of hosting servers (migration 0074; THREAT-MODEL-HOSTING.md HO-2). */
 final readonly class MysqlHostingServerStore implements HostingServerStore
 {
-    private const string COLUMNS = 'SELECT id, name, host_name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code FROM hosting_servers';
+    private const string COLUMNS = 'SELECT id, name, host_name, state, max_accounts, max_disk_percent, disk_gb, read_at, accounts, disk_percent, tried_at, last_code FROM hosting_servers';
 
     public function __construct(private Connection $connection, private Repository $repository, private TransactionManager $transactions)
     {
@@ -50,20 +50,20 @@ final readonly class MysqlHostingServerStore implements HostingServerStore
     public function add(HostingServer $server, string $by, \DateTimeImmutable $at): void
     {
         $this->unique(fn () => $this->connection->execute(
-            'INSERT INTO hosting_servers (id, name, host_name, state, max_accounts, max_disk_percent, created_at, updated_at, updated_by)
-             VALUES (:id, :name, :host, :state, :accounts, :disk, :created, :updated, :by)',
+            'INSERT INTO hosting_servers (id, name, host_name, state, max_accounts, max_disk_percent, disk_gb, created_at, updated_at, updated_by)
+             VALUES (:id, :name, :host, :state, :accounts, :disk, :disk_gb, :created, :updated, :by)',
             [
                 'id' => $server->id, 'name' => $server->name, 'host' => $server->hostName, 'state' => $server->state->value,
-                'accounts' => $server->maxAccounts, 'disk' => $server->maxDiskPercent, 'created' => self::utc($at), 'updated' => self::utc($at), 'by' => $by,
+                'accounts' => $server->maxAccounts, 'disk' => $server->maxDiskPercent, 'disk_gb' => $server->diskGb, 'created' => self::utc($at), 'updated' => self::utc($at), 'by' => $by,
             ],
         ));
     }
 
-    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, string $by, \DateTimeImmutable $at): void
+    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, int $diskGb, string $by, \DateTimeImmutable $at): void
     {
         $this->unique(fn () => $this->connection->execute(
-            'UPDATE hosting_servers SET name = :name, max_accounts = :accounts, max_disk_percent = :disk, updated_at = :at, updated_by = :by WHERE id = :id',
-            ['id' => $id, 'name' => $name, 'accounts' => $maxAccounts, 'disk' => $maxDiskPercent, 'at' => self::utc($at), 'by' => $by],
+            'UPDATE hosting_servers SET name = :name, max_accounts = :accounts, max_disk_percent = :disk, disk_gb = :disk_gb, updated_at = :at, updated_by = :by WHERE id = :id',
+            ['id' => $id, 'name' => $name, 'accounts' => $maxAccounts, 'disk' => $maxDiskPercent, 'disk_gb' => $diskGb, 'at' => self::utc($at), 'by' => $by],
         ));
     }
 
@@ -111,6 +111,7 @@ final readonly class MysqlHostingServerStore implements HostingServerStore
             self::time($row['read_at'] === null ? null : Row::string($row, 'read_at')),
             self::time($row['tried_at'] === null ? null : Row::string($row, 'tried_at')),
             $row['last_code'] === null ? null : Row::string($row, 'last_code'),
+            $row['disk_gb'] === null ? null : Row::int($row, 'disk_gb'),
         );
     }
 
