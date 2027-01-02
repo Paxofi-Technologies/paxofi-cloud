@@ -21,6 +21,7 @@ import { SignInScreen } from './screens/SignInScreen';
 import { VerifyEmailScreen } from './screens/VerifyEmailScreen';
 import { LandingPage } from './site/LandingPage';
 import { PricesPage } from './site/PricesPage';
+import { ReportAbusePage } from './site/ReportAbusePage';
 import { PublicSearchPage } from './site/PublicSearchPage';
 import { AcceptableUsePage, CookiesPage, PrivacyPage, RefundsPage, TermsPage } from './site/legal/LegalTexts';
 import { fetchMfaStatus } from './lib/mfa';
@@ -133,6 +134,7 @@ export function App({ path = window.location.pathname, search = window.location.
   // The public website (THREAT-MODEL-PUBLIC-WEBSITE.md PW-4): these pages never ask who is signed in.
   if (path === '/search') return <PublicSearchPage initialName={searchedName(search)} fetchImpl={fetchImpl} />;
   if (path === '/prices') return <PricesPage fetchImpl={fetchImpl} onPick={(tld) => navigate(searchPath(`yourname.${tld}`))} />;
+  if (path === '/report-abuse') return <ReportAbusePage fetchImpl={fetchImpl} />;
   if (path === '/legal/terms') return <TermsPage />;
   if (path === '/legal/privacy') return <PrivacyPage />;
   if (path === '/legal/acceptable-use') return <AcceptableUsePage />;

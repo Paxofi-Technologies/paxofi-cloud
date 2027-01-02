@@ -1,7 +1,7 @@
 # Threat model: support tickets
 
-Written before the code. The CEO approved the design in chat on 30 Dec 2026 (SRS SUP-001, SUP-003, SUP-004). Attachments, answering by email and a public
-abuse form come later, each with its own review.
+Written before the code. The CEO approved the design in chat on 30 Dec 2026 (SRS SUP-001, SUP-003, SUP-004). Attachments and answering by email come
+later, each with its own review. The public abuse form has its own threat model (THREAT-MODEL-ABUSE-REPORTS.md).
 
 ## 1. What it is
 

@@ -46,6 +46,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAbuseReportsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -188,6 +189,11 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/customer-dns' => 'customer.view',
         'POST /admin-api/v1/customer-dns/outside' => 'service.suspend.abuse',
         'POST /admin-api/v1/customer-dns/resend' => 'provisioning.job.manage',
+        'GET /admin-api/v1/abuse-reports' => 'service.suspend.abuse',
+        'GET /admin-api/v1/abuse-reports/detail' => 'service.suspend.abuse',
+        'POST /admin-api/v1/abuse-reports' => 'service.suspend.abuse',
+        'POST /admin-api/v1/abuse-reports/take' => 'service.suspend.abuse',
+        'POST /admin-api/v1/abuse-reports/close' => 'service.suspend.abuse',
         'GET /admin-api/v1/support-tickets' => 'ticket.reply',
         'GET /admin-api/v1/support-tickets/detail' => 'ticket.reply',
         'POST /admin-api/v1/support-tickets/reply' => 'ticket.reply',
@@ -437,6 +443,7 @@ final class AdminRouteCoverageTest extends TestCase
             static fn (): AdminCustomerCountsController => throw new ReachedController(),
             static fn (): AdminAttentionCountsController => throw new ReachedController(),
             static fn (): AdminManualCreditsController => throw new ReachedController(),
+            static fn (): AdminAbuseReportsController => throw new ReachedController(),
         );
     }
 }

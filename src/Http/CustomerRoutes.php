@@ -38,6 +38,9 @@ final class CustomerRoutes
         'GET /api/v1/domains/prices' => self::PUBLIC,
         'POST /api/v1/domains/check' => self::PUBLIC,
         'GET /api/v1/domains/check' => self::PUBLIC,
+        // THREAT-MODEL-ABUSE-REPORTS.md AB-2: no account is needed to report abuse.
+        'GET /api/v1/abuse-reports' => self::PUBLIC,
+        'POST /api/v1/abuse-reports' => self::PUBLIC,
 
         'GET /api/v1/auth/session' => self::PERSONAL,
         'POST /api/v1/auth/sign-out' => self::PERSONAL,

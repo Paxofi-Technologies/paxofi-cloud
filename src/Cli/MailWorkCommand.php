@@ -8,6 +8,7 @@ use Paxofi\Core\Contracts\Command;
 use PaxofiCloud\Application\Audit\AuditContextRetention;
 use PaxofiCloud\Application\Email\DeliveryAlerts;
 use PaxofiCloud\Application\Email\EmailRetention;
+use PaxofiCloud\Application\Abuse\AbuseWatch;
 use PaxofiCloud\Application\Support\SupportWatch;
 use PaxofiCloud\Infrastructure\Email\EmailWorker;
 
@@ -34,6 +35,7 @@ final readonly class MailWorkCommand implements Command
      * @param (\Closure(): DeliveryAlerts)|null $alerts the delivery alerts (E-17), also built lazily
      * @param (\Closure(): AuditContextRetention)|null $auditContext the daily audit context purge (T-51), also built lazily
      * @param (\Closure(): SupportWatch)|null $support support ticket targets and retention, also built lazily
+     * @param (\Closure(): AbuseWatch)|null $abuse the same for abuse reports (THREAT-MODEL-ABUSE-REPORTS.md AB-10, AB-15)
      */
     public function __construct(
         private \Closure $worker,
@@ -43,6 +45,7 @@ final readonly class MailWorkCommand implements Command
         private ?\Closure $alerts = null,
         private ?\Closure $auditContext = null,
         private ?\Closure $support = null,
+        private ?\Closure $abuse = null,
     ) {
     }
 
@@ -79,7 +82,7 @@ final readonly class MailWorkCommand implements Command
         $auditContextDone = $once || $this->auditContext === null;
         $nextAlertCheck = $once || $this->alerts === null ? null : time();
         $nextQuotaCheck = $nextAlertCheck;
-        $nextSupportCheck = $once || $this->support === null ? null : time();
+        $nextSupportCheck = $once || ($this->support === null && $this->abuse === null) ? null : time();
         do {
             $processed = $worker->runOnce();
             if ($nextAlertCheck !== null && time() >= $nextAlertCheck && $this->alerts !== null) {
@@ -100,13 +103,15 @@ final readonly class MailWorkCommand implements Command
                     $this->console->error('Email quota check failed: ' . $e::class);
                 }
             }
-            if ($nextSupportCheck !== null && time() >= $nextSupportCheck && $this->support !== null) {
+            if ($nextSupportCheck !== null && time() >= $nextSupportCheck) {
                 $nextSupportCheck = time() + SupportWatch::CHECK_EVERY_SECONDS;
-                try {
-                    ($this->support)()->checkTargets();
-                } catch (\Throwable $e) {
-                    // Tickets never stop mail (SU-8).
-                    $this->console->error('Support ticket check failed: ' . $e::class);
+                // Neither ever stops mail (SU-8, AB-10), nor the other.
+                foreach (['Support ticket' => $this->support, 'Abuse report' => $this->abuse] as $what => $watch) {
+                    try {
+                        $watch === null || $watch()->checkTargets();
+                    } catch (\Throwable $e) {
+                        $this->console->error($what . ' check failed: ' . $e::class);
+                    }
                 }
             }
             if (!$retentionDone && $this->retention !== null) {
@@ -156,11 +161,11 @@ final readonly class MailWorkCommand implements Command
         if ($run->failed) {
             $this->console->error('Email retention stopped early; see the email.retention_failed log line.');
         }
-        if ($this->support !== null) {
+        foreach (['Support ticket' => $this->support, 'Abuse report' => $this->abuse] as $what => $watch) {
             try {
-                ($this->support)()->deleteOld();
+                $watch === null || $watch()->deleteOld();
             } catch (\Throwable $e) {
-                $this->console->error('Support ticket retention failed: ' . $e::class);
+                $this->console->error($what . ' retention failed: ' . $e::class);
             }
         }
     }

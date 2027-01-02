@@ -428,3 +428,9 @@
 .pc-editor__box--long { min-height: 12rem; }
 .pc-link-button.pc-ticket-title { padding-inline: 0; text-align: left; overflow-wrap: anywhere; }
 .pc-break { overflow-wrap: anywhere; }
+
+/* Abuse reports: text from outside, kept as typed and never wider than its card. */
+.pc-breakable { overflow-wrap: anywhere; }
+.pc-prewrap { margin-top: 0.75rem; white-space: pre-wrap; }
+.pc-abuse { width: 100%; max-width: 44rem; }
+.pc-stack > .pc-field textarea.pc-input { min-height: 8rem; resize: vertical; }

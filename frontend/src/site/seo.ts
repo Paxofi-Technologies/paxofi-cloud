@@ -12,7 +12,7 @@ import { LEGAL_PAGES } from './legalInfo';
 export const SITE_URL = 'https://cloud.paxofi.com';
 
 /** Pages people should find. */
-export const INDEXED_PATHS: readonly string[] = ['/', '/search', '/prices', '/register', ...LEGAL_PAGES.map((page) => page.path)];
+export const INDEXED_PATHS: readonly string[] = ['/', '/search', '/prices', '/report-abuse', '/register', ...LEGAL_PAGES.map((page) => page.path)];
 
 /** Every page with its own file. Nginx names the same paths (docker/production/nginx.conf). */
 export const PAGE_FILES: readonly string[] = [...INDEXED_PATHS.filter((path) => path !== '/'), '/sign-in'];

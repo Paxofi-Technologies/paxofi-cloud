@@ -329,6 +329,11 @@ final class AuditEventType
     public const string SUPPORT_TICKET_SORTED = 'support.ticket_sorted';
     public const string SUPPORT_NOTE_ADDED = 'support.note_added';
     public const string SUPPORT_SAVED_REPLY_CHANGED = 'support.saved_reply_changed';
+    // Abuse reports (THREAT-MODEL-ABUSE-REPORTS.md AB-16): ids and fixed codes only; never the words, the address or who reported.
+    public const string ABUSE_REPORT_RECEIVED = 'abuse.report_received';
+    public const string ABUSE_REPORT_VIEWED = 'abuse.report_viewed';
+    public const string ABUSE_REPORT_TAKEN = 'abuse.report_taken';
+    public const string ABUSE_REPORT_CLOSED = 'abuse.report_closed';
     /** PV-352: a record points at one of our host names that is not a live service. */
     public const string DOMAIN_DNS_RECORD_FLAGGED = 'domain.dns_record_flagged';
     // Transfer in (THREAT-MODEL-PROVISIONING.md PV-271): order, line, domain id and fixed codes only; never the name or the transfer code.

@@ -54,6 +54,7 @@ final class AttentionCountsIntegrationTest extends IntegrationTestCase
         $now = new \DateTimeImmutable(self::NOW . ' UTC');
 
         self::assertSame(0, $this->source->supportWaiting());
+        self::assertSame(0, $this->source->abuseReportsWaiting());
         self::assertSame(0, $this->source->ordersNeedingStaff(true, true));
         self::assertSame(0, $this->source->refundsToDecide(self::ME));
         self::assertSame(0, $this->source->domainProposalsToDecide(self::ME));

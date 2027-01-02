@@ -115,6 +115,8 @@ Two more finish elsewhere: a new email address counts once the link sent to it i
 | `GET /api/v1/domains/prices` | public | `q`, `category`, `page` | 200, 304 | `featured`, `categories`, `total`, `page`, `page_size`, `rows` |
 | `POST /api/v1/domains/check` | public | `domains`, `ideas` | 202 | `id` |
 | `GET /api/v1/domains/check` | public | `id` | 200 | `status`, `results` |
+| `GET /api/v1/abuse-reports` | public | nothing | 200 | `open` |
+| `POST /api/v1/abuse-reports` | public | `kind`, `address`, `details`, `name`, `email`, `turnstile_token` | 201 | `reference` |
 | `GET /api/v1/auth/session` | signed in | nothing | 200 | `identity`, `csrf_token`, `role`, `permissions` |
 | `POST /api/v1/auth/sign-out` | signed in | nothing | 204 | nothing |
 | `GET /api/v1/account/mfa` | signed in | nothing | 200 | `totp_enabled`, `recovery_codes_left` |
@@ -214,6 +216,7 @@ An unexpected HTTP error raised by the framework answers `http_` and its status.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
+| `abuse_form_closed` | 409 | The abuse report form is off; the page shows the email address. |
 | `account_role_forbidden` | 403 | The person's role in the account does not have the permission this route needs. |
 | `account_unavailable` | 403, 409 | The account cannot sign in, or cannot change its email address, at the moment. |
 | `already_hosted` | 422 | The domain already has hosting. |

@@ -8,6 +8,7 @@ import { fetchAttentionCounts, type AttentionCounts } from './adminApi';
  */
 const ATTENTION_LABELS: Readonly<Record<string, (n: number) => string>> = {
   support: (n) => `${n} ${n === 1 ? 'ticket' : 'tickets'} waiting for an answer`,
+  'abuse-reports': (n) => `${n} abuse ${n === 1 ? 'report' : 'reports'} nobody has taken`,
   orders: (n) => `${n} ${n === 1 ? 'order' : 'orders'} waiting for staff`,
   refunds: (n) => `${n} ${n === 1 ? 'refund' : 'refunds'} waiting for your decision`,
   'existing-domains': (n) => `${n} domain ${n === 1 ? 'proposal' : 'proposals'} waiting for your decision`,

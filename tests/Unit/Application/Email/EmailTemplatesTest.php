@@ -1488,6 +1488,33 @@ final class EmailTemplatesTest extends TestCase
         self::assertSame(4, $refused);
     }
 
+    /** THREAT-MODEL-ABUSE-REPORTS.md AB-5, AB-10, AB-11 (AB-T2): nothing that anyone wrote, not even the name. */
+    public function testAbuseReportEmails(): void
+    {
+        $templates = new EmailTemplates('https://cloud.paxofi.com', adminUrl: 'https://admin.example.test');
+        $to = new EmailAddress('ada@example.test');
+        $said = ['name' => 'SECRET', 'address' => 'SECRET', 'details' => 'SECRET'];
+        $receipt = $templates->render($to, EmailTemplates::ABUSE_RECEIPT, ['reference' => 'A-ABCD2345'] + $said, 'k1');
+        self::assertSame('We received your abuse report A-ABCD2345', $receipt->subject);
+        self::assertStringContainsString('Hi there', $receipt->textBody);
+        $arrived = $templates->render($to, EmailTemplates::ABUSE_STAFF, ['name' => 'Bola', 'event' => 'arrived', 'reference' => 'A-ABCD2345', 'kind' => 'phishing'] + $said, 'k2');
+        self::assertSame('New abuse report A-ABCD2345', $arrived->subject);
+        self::assertStringContainsString("Report: A-ABCD2345\nKind: Fake website or phishing\n\nhttps://admin.example.test/abuse-reports", $arrived->textBody);
+        foreach (['1' => 'An abuse report is past its target', '3' => '3 abuse reports are past their target'] as $number => $subject) {
+            self::assertSame($subject, $templates->render($to, EmailTemplates::ABUSE_STAFF, ['name' => 'Bola', 'event' => 'missed', 'number' => (string) $number], 'k3')->subject);
+        }
+        self::assertStringNotContainsString('SECRET', $receipt->textBody . $receipt->htmlBody . $arrived->textBody . $arrived->htmlBody);
+        $refused = 0;
+        foreach ([[EmailTemplates::ABUSE_RECEIPT, ['reference' => '<b>']], [EmailTemplates::ABUSE_STAFF, ['event' => 'arrived', 'reference' => 'A-ABCD2345', 'kind' => 'x']], [EmailTemplates::ABUSE_STAFF, ['event' => 'missed', 'number' => '0']], [EmailTemplates::ABUSE_STAFF, ['event' => 'x', 'number' => '1']]] as [$template, $wrong]) {
+            try {
+                $templates->render($to, $template, $wrong, 'k');
+            } catch (\InvalidArgumentException) {
+                ++$refused;
+            }
+        }
+        self::assertSame(4, $refused);
+    }
+
     /** THREAT-MODEL-RECONCILIATION.md RC-11: how many and where, never what. */
     public function testTheReconciliationAlertSaysOnlyHowMany(): void
     {

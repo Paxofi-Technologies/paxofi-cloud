@@ -19,6 +19,7 @@ final readonly class ChallengeGate
     public const string RESEND = 'resend';
     public const string SIGN_IN = 'sign_in';
     public const string PASSWORD_RESET = 'password_reset';
+    public const string ABUSE_REPORT = 'abuse_report';
 
     public function __construct(private HumanVerification $verification)
     {

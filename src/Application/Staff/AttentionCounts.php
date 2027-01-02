@@ -67,6 +67,7 @@ final readonly class AttentionCounts
     {
         return match ($area) {
             AttentionArea::Support => $this->source->supportWaiting(),
+            AttentionArea::AbuseReports => $this->source->abuseReportsWaiting(),
             // Only the kinds of order work this member may act on: holds and jobs, or recording outside refunds.
             AttentionArea::Orders => $this->source->ordersNeedingStaff(
                 $principal->can(Permission::ProvisioningJobManage),

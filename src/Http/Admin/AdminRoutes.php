@@ -29,6 +29,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCreditController;
 use PaxofiCloud\Http\Controllers\Admin\AdminManualCreditsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAbuseReportsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminPaymentFeesController;
 use PaxofiCloud\Http\Controllers\Admin\AdminGatewayChecksController;
@@ -86,9 +87,10 @@ final class AdminRoutes
      * @param \Closure(): AdminCustomerCountsController $customerCounts
      * @param \Closure(): AdminAttentionCountsController $attentionCounts
      * @param \Closure(): AdminManualCreditsController $manualCredits
+     * @param \Closure(): AdminAbuseReportsController $abuseReports
      * @return list<AdminRoute>
      */
-    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts, \Closure $attentionCounts, \Closure $manualCredits): array
+    public static function all(\Closure $auth, \Closure $enrolment, \Closure $staff, \Closure $codes, \Closure $account, \Closure $providers, \Closure $domainCosts, \Closure $auditLog, \Closure $sessions, \Closure $extensions, \Closure $taxRates, \Closure $domainSearch, \Closure $catalogueSettings, \Closure $paymentFees, \Closure $orders, \Closure $go54Api, \Closure $refunds, \Closure $sellerDetails, \Closure $gatewayChecks, \Closure $orderCancel, \Closure $jobs, \Closure $emailDeliveries, \Closure $serviceStatus, \Closure $mfaResets, \Closure $switches, \Closure $customerDns, \Closure $hosting, \Closure $existingDomains, \Closure $customerCredit, \Closure $notifications, \Closure $support, \Closure $reconciliation, \Closure $customerCounts, \Closure $attentionCounts, \Closure $manualCredits, \Closure $abuseReports): array
     {
         $credentials = AdminAccess::permission(Permission::ProviderCredentialsManage);
         $public = AdminAccess::public();
@@ -267,6 +269,12 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/customer-dns', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->view($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-dns/outside', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->changeOutside($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/customer-dns/resend', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $customerDns()->resend($r, $c)),
+            // THREAT-MODEL-ABUSE-REPORTS.md AB-6, AB-7: the reports; nothing here changes a service.
+            new AdminRoute('GET', '/admin-api/v1/abuse-reports', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $abuseReports()->list($r, $c)),
+            new AdminRoute('GET', '/admin-api/v1/abuse-reports/detail', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $abuseReports()->detail($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/abuse-reports', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $abuseReports()->enter($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/abuse-reports/take', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $abuseReports()->take($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/abuse-reports/close', $abuse, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $abuseReports()->close($r, $c)),
             // THREAT-MODEL-SUPPORT.md SU-9: the queue, one ticket, and answering; none of it changes anything else of the customer's (SU-10).
             new AdminRoute('GET', '/admin-api/v1/support-tickets', $ticketReply, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $support()->list($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/support-tickets/detail', $ticketReply, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $support()->detail($r, $c)),

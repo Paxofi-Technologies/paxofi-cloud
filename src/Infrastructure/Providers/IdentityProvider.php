@@ -232,6 +232,12 @@ use PaxofiCloud\Infrastructure\Identity\MysqlCustomerCountSource;
 use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
 use PaxofiCloud\Application\Staff\AttentionCounts;
 use PaxofiCloud\Infrastructure\Staff\MysqlAttentionCountSource;
+use PaxofiCloud\Application\Abuse\AbuseEmails;
+use PaxofiCloud\Application\Abuse\AbuseReports;
+use PaxofiCloud\Application\Abuse\StaffAbuseReports;
+use PaxofiCloud\Http\Controllers\AbuseReportController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAbuseReportsController;
+use PaxofiCloud\Infrastructure\Abuse\MysqlAbuseReportStore;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
 use PaxofiCloud\Http\Controllers\SupportController;
@@ -1232,6 +1238,35 @@ final class IdentityProvider implements Provider
                 Resolve::get($c, StaffAuthorizer::class),
                 Resolve::get($c, TransactionManager::class),
                 new RedisRateLimiter(Resolve::get($c, RedisClient::class)),
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+
+        // Abuse reports (THREAT-MODEL-ABUSE-REPORTS.md): the public form, and the staff page.
+        $container->singleton(AbuseReportController::class, static function (Container $c): AbuseReportController {
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+
+            return new AbuseReportController(new AbuseReports(
+                new MysqlAbuseReportStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new AbuseEmails(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), $limiter),
+                Resolve::get($c, SwitchReader::class),
+                Resolve::get($c, ChallengeGate::class),
+                Resolve::get($c, TransactionManager::class),
+                $limiter,
+                new SystemClock(),
+                Resolve::get($c, AuditTrail::class),
+            ));
+        });
+        $container->singleton(AdminAbuseReportsController::class, static function (Container $c): AdminAbuseReportsController {
+            $limiter = new RedisRateLimiter(Resolve::get($c, RedisClient::class));
+
+            return new AdminAbuseReportsController(new StaffAbuseReports(
+                new MysqlAbuseReportStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new AbuseEmails(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), $limiter),
+                Resolve::get($c, StaffAuthorizer::class),
+                Resolve::get($c, TransactionManager::class),
+                $limiter,
                 new SystemClock(),
                 Resolve::get($c, AuditTrail::class),
             ));
