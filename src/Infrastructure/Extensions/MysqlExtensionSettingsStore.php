@@ -11,11 +11,12 @@ use PaxofiCloud\Application\Extensions\ExtensionSettings;
 use PaxofiCloud\Domain\Money\BasisPoints;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\ProfitCap;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Infrastructure\Persistence\Row;
 
-/** MySQL domain pricing and extension settings (migration 0020). */
+/** MySQL domain pricing and extension settings (migrations 0020, 0104). */
 final readonly class MysqlExtensionSettingsStore implements ExtensionSettingsStore
 {
     private const string TIME_FORMAT = 'Y-m-d H:i:s.u';
@@ -26,28 +27,34 @@ final readonly class MysqlExtensionSettingsStore implements ExtensionSettingsSto
 
     public function pricing(): ?DomainPricingSettings
     {
-        $row = $this->repository->fetchAll('SELECT markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor FROM domain_pricing_settings WHERE id = 1')[0] ?? null;
+        $row = $this->repository->fetchAll('SELECT markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor FROM domain_pricing_settings WHERE id = 1')[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        $cap = self::nullableInt($row, 'max_profit_usd_minor');
 
-        return $row === null ? null : new DomainPricingSettings(
+        return new DomainPricingSettings(
             new Markup(Row::int($row, 'markup_bp')),
             new BasisPoints(Row::int($row, 'min_margin_bp')),
             new RoundingStep(Row::int($row, 'usd_step_minor')),
             new RoundingStep(Row::int($row, 'ngn_step_minor')),
+            $cap === null ? null : new ProfitCap($cap),
         );
     }
 
     public function savePricing(DomainPricingSettings $settings, string $staffId, \DateTimeImmutable $at): void
     {
         $this->connection->execute(
-            'INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, updated_by, updated_at)
-             VALUES (1, :markup, :margin, :usd, :ngn, :staff, :at)
+            'INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at)
+             VALUES (1, :markup, :margin, :usd, :ngn, :cap, :staff, :at)
              ON DUPLICATE KEY UPDATE markup_bp = VALUES(markup_bp), min_margin_bp = VALUES(min_margin_bp), usd_step_minor = VALUES(usd_step_minor),
-                 ngn_step_minor = VALUES(ngn_step_minor), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)',
+                 ngn_step_minor = VALUES(ngn_step_minor), max_profit_usd_minor = VALUES(max_profit_usd_minor), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)',
             [
                 'markup' => $settings->markup->basisPoints,
                 'margin' => $settings->minimumMargin->value,
                 'usd' => $settings->usdStep->minorUnits,
                 'ngn' => $settings->ngnStep->minorUnits,
+                'cap' => $settings->profitCap?->usdMinor,
                 'staff' => $staffId,
                 'at' => self::utc($at),
             ],

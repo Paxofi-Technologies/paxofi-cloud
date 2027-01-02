@@ -577,13 +577,25 @@ function PriceRow({
   );
 }
 
-/** What the settings do to a sample USD 10.00 cost, so the numbers are easy to check before saving. */
-export function pricingExample(markupBp: number, floorBp: number, usdStep: number): { price: number; floor: number } {
-  const cost = 1000;
+/**
+ * What the settings do to a sample cost (USD 10.00 unless given), so the numbers are easy to check before saving.
+ * With a profit cap (DX-17) a price that would earn more is lowered to cost + cap, rounded down to the step,
+ * but never below the floor (then the floor rounded up), mirroring the server's PriceDeriver.
+ */
+export function pricingExample(markupBp: number, floorBp: number, usdStep: number, capMinor: number | null = null, cost = 1000): { price: number; floor: number } {
   const raw = Math.ceil((cost * (10000 + markupBp)) / 10000);
-  const price = Math.ceil(raw / usdStep) * usdStep;
   const floor = Math.ceil((cost * (10000 + floorBp)) / 10000);
-  return { price: Math.max(price, floor), floor };
+  const price = Math.max(Math.ceil(raw / usdStep) * usdStep, floor);
+  if (capMinor === null || price <= cost + capMinor) return { price, floor };
+  const candidate = Math.floor((cost + capMinor) / usdStep) * usdStep;
+  return { price: candidate >= floor ? candidate : Math.min(price, Math.ceil(floor / usdStep) * usdStep), floor };
+}
+
+/** The profit cap box: empty = no cap (null), otherwise USD cents from 1 to 100,000; undefined = not valid. */
+export function profitCapMinor(text: string): number | null | undefined {
+  if (text.trim() === '') return null;
+  const minorUnits = amountToMinor(text);
+  return minorUnits !== null && minorUnits >= 1 && minorUnits <= 100000 ? minorUnits : undefined;
 }
 
 function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: DomainExtensions; session: StaffSession; fetchImpl?: typeof fetch | undefined; onSaved: () => void }) {
@@ -593,6 +605,7 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
   const [floor, setFloor] = useState(p ? bpToPercent(p.minMarginBp) : '');
   const [usdStep, setUsdStep] = useState(p ? minorToAmount(p.usdStep) : '0.01');
   const [ngnStep, setNgnStep] = useState(p ? minorToAmount(p.ngnStep) : '50');
+  const [cap, setCap] = useState(p && p.maxProfitUsd !== null ? minorToAmount(p.maxProfitUsd) : '');
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -600,7 +613,9 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
   const markupBp = percentToBp(markup);
   const floorBp = percentToBp(floor);
   const usdMinor = amountToMinor(usdStep);
-  const example = markupBp !== null && floorBp !== null && usdMinor !== null && usdMinor > 0 ? pricingExample(markupBp, floorBp, usdMinor) : null;
+  const capMinor = profitCapMinor(cap);
+  const example = markupBp !== null && floorBp !== null && usdMinor !== null && usdMinor > 0 ? pricingExample(markupBp, floorBp, usdMinor, capMinor ?? null) : null;
+  const capExample = example && capMinor ? pricingExample(markupBp ?? 0, floorBp ?? 0, usdMinor ?? 1, capMinor, 2000) : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -613,13 +628,17 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
       setError('The minimum margin cannot be higher than the markup.');
       return;
     }
+    if (capMinor === undefined) {
+      setError('Enter a maximum profit like 1.50 (up to 1000), or leave it empty for no cap.');
+      return;
+    }
     if (!isStepUpCode(code)) {
       setError(STEP_UP_CODE_MISSING);
       return;
     }
     setSaving(true);
     setError(null);
-    const result = await saveDomainPricing(session.csrfToken, { markup_bp: markupBp, min_margin_bp: floorBp, usd_step: usdMinor, ngn_step: ngn, code }, fetchImpl);
+    const result = await saveDomainPricing(session.csrfToken, { markup_bp: markupBp, min_margin_bp: floorBp, usd_step: usdMinor, ngn_step: ngn, max_profit_usd: capMinor, code }, fetchImpl);
     setSaving(false);
     setCode('');
     if (result.kind === 'ok') {
@@ -634,6 +653,9 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
         <p>
           Markup {bpToPercent(p.markupBp)}% on the registrar cost; no price below cost + {bpToPercent(p.minMarginBp)}%. Prices round up to{' '}
           {formatMinor(p.usdStep, 'USD')} and {formatMinor(p.ngnStep, 'NGN')}.
+          {p.maxProfitUsd !== null
+            ? ` No markup price earns more than ${formatMinor(p.maxProfitUsd, 'USD')} over cost, unless the minimum margin needs more.`
+            : ' No profit cap.'}
         </p>
       ) : (
         <Alert tone="warning">No pricing settings yet, so nothing is priced. Set the markup and minimum margin to start selling.</Alert>
@@ -670,6 +692,13 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
                 value={floor}
                 onChange={(e) => setFloor(e.target.value)}
               />
+              <TextField
+                label="Maximum profit per year (USD)"
+                hint="Optional cap on what any markup price earns over the registrar cost, for example 1.50. Leave empty for no cap. The minimum margin still wins, and your own prices per extension are not capped."
+                inputMode="decimal"
+                value={cap}
+                onChange={(e) => setCap(e.target.value)}
+              />
             </div>
           </fieldset>
           <fieldset className="pc-form-section">
@@ -682,6 +711,12 @@ function PricingSettingsCard({ data, session, fetchImpl, onSaved }: { data: Doma
           {example && (
             <p className="pc-ext__example" aria-live="polite">
               Example: a registrar cost of USD 10.00 sells for <strong>{formatMinor(example.price, 'USD')}</strong>. Nothing is sold below {formatMinor(example.floor, 'USD')}.
+              {capExample && (
+                <>
+                  {' '}
+                  With your cap, a USD 20.00 cost sells for <strong>{formatMinor(capExample.price, 'USD')}</strong>.
+                </>
+              )}
             </p>
           )}
           <fieldset className="pc-form-section">

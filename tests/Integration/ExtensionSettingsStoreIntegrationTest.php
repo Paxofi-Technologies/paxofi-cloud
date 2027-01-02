@@ -11,6 +11,7 @@ use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Money\BasisPoints;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\ProfitCap;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Infrastructure\Container\Resolve;
@@ -62,6 +63,13 @@ final class ExtensionSettingsStoreIntegrationTest extends IntegrationTestCase
         $this->store->savePricing($pricing, self::STAFF, $at);
         $this->store->savePricing($pricing, self::STAFF, $at);
         self::assertEquals($pricing, $this->store->pricing());
+
+        // DX-17: the profit cap is stored, and saving without one turns it off again.
+        $capped = new DomainPricingSettings(new Markup(1200), new BasisPoints(700), new RoundingStep(1), new RoundingStep(5000), new ProfitCap(150));
+        $this->store->savePricing($capped, self::STAFF, $at);
+        self::assertEquals($capped, $this->store->pricing());
+        $this->store->savePricing($pricing, self::STAFF, $at);
+        self::assertNull($this->store->pricing()?->profitCap);
     }
 
     public function testTheTablesRefuseOutOfRangeValues(): void
@@ -74,9 +82,11 @@ final class ExtensionSettingsStoreIntegrationTest extends IntegrationTestCase
             "UPDATE domain_extension_settings SET usd_register_minor = 0 WHERE tld = 'ng'",
             "UPDATE domain_extension_settings SET ngn_transfer_minor = 10000000001 WHERE tld = 'ng'",
             "INSERT INTO domain_extension_settings (tld, updated_at) VALUES ('BAD..TLD', NOW(6))",
-            "INSERT INTO domain_pricing_settings VALUES (1, 500, 1000, 1, 1, '" . self::STAFF . "', NOW(6))",
-            "INSERT INTO domain_pricing_settings VALUES (2, 2500, 1000, 1, 1, '" . self::STAFF . "', NOW(6))",
-            "INSERT INTO domain_pricing_settings VALUES (1, 2500, 1000, 0, 1, '" . self::STAFF . "', NOW(6))",
+            "INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at) VALUES (1, 500, 1000, 1, 1, NULL, '" . self::STAFF . "', NOW(6))",
+            "INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at) VALUES (2, 2500, 1000, 1, 1, NULL, '" . self::STAFF . "', NOW(6))",
+            "INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at) VALUES (1, 2500, 1000, 0, 1, NULL, '" . self::STAFF . "', NOW(6))",
+            "INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at) VALUES (1, 2500, 1000, 1, 1, 0, '" . self::STAFF . "', NOW(6))",
+            "INSERT INTO domain_pricing_settings (id, markup_bp, min_margin_bp, usd_step_minor, ngn_step_minor, max_profit_usd_minor, updated_by, updated_at) VALUES (1, 2500, 1000, 1, 1, 100001, '" . self::STAFF . "', NOW(6))",
         ] as $sql) {
             try {
                 self::pdo()->exec($sql);

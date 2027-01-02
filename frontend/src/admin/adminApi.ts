@@ -613,7 +613,8 @@ export interface DomainExtensions {
   registrars: string[];
   labels: string[];
   categories: string[];
-  pricing: { markupBp: number; minMarginBp: number; usdStep: number; ngnStep: number } | null;
+  /** maxProfitUsd: the DX-17 profit cap in US cents, null = no cap. */
+  pricing: { markupBp: number; minMarginBp: number; usdStep: number; ngnStep: number; maxProfitUsd: number | null } | null;
   fx: { fetchedAt: string; source: string } | null;
   total: number;
   page: number;
@@ -695,7 +696,13 @@ export async function fetchDomainExtensions(
       categories: strings(body.categories),
       pricing:
         p && minor(p.markup_bp) !== null
-          ? { markupBp: minor(p.markup_bp) ?? 0, minMarginBp: minor(p.min_margin_bp) ?? 0, usdStep: minor(p.usd_step) ?? 1, ngnStep: minor(p.ngn_step) ?? 1 }
+          ? {
+              markupBp: minor(p.markup_bp) ?? 0,
+              minMarginBp: minor(p.min_margin_bp) ?? 0,
+              usdStep: minor(p.usd_step) ?? 1,
+              ngnStep: minor(p.ngn_step) ?? 1,
+              maxProfitUsd: minor(p.max_profit_usd),
+            }
           : null,
       fx: fx && typeof fx.fetched_at === 'string' && typeof fx.source === 'string' ? { fetchedAt: fx.fetched_at, source: fx.source } : null,
       total: minor(body.total) ?? rows.length,
@@ -711,7 +718,7 @@ export type ExtensionPriceInput = { usd: Record<string, number | null>; ngn: Rec
 export const saveExtensionSettings = (csrfToken: string, body: Record<string, string | number | boolean | null | ExtensionPriceInput>, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/domain-extensions/settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
-export const saveDomainPricing = (csrfToken: string, body: Record<string, string | number>, fetchImpl: typeof fetch = fetch) =>
+export const saveDomainPricing = (csrfToken: string, body: Record<string, string | number | null>, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/domain-pricing-settings`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Formats integer minor units without floating point, e.g. 123456 USD → "USD 1,234.56". */

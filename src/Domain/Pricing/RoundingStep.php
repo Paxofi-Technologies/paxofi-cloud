@@ -27,4 +27,10 @@ final readonly class RoundingStep
 
         return $remainder === 0 ? $minorUnits : $minorUnits + ($this->minorUnits - $remainder);
     }
+
+    /** The largest whole number of steps at or below $minorUnits (DX-17 profit cap). */
+    public function roundDown(int $minorUnits): int
+    {
+        return $minorUnits - ($minorUnits % $this->minorUnits);
+    }
 }

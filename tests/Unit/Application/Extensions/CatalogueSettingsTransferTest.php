@@ -16,6 +16,7 @@ use PaxofiCloud\Application\Staff\StaffPermissionDenied;
 use PaxofiCloud\Domain\Money\BasisPoints;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\ProfitCap;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\TldName;
 use PaxofiCloud\Domain\Staff\StaffRole;
@@ -67,7 +68,7 @@ final class CatalogueSettingsTransferTest extends TestCase
     public function testAnExportImportsIntoAnEmptyCatalogueUnchanged(): void
     {
         [$from, $extensions, $search] = $this->transfer();
-        $extensions->pricing = new DomainPricingSettings(new Markup(2500), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000));
+        $extensions->pricing = new DomainPricingSettings(new Markup(2500), new BasisPoints(1000), new RoundingStep(1), new RoundingStep(5000), new ProfitCap(150));
         $extensions->save(new ExtensionSettings(new TldName('xyz'), featuredOrder: 4, label: 'promo', category: 'technology', privacyOffered: false), self::CATALOGUE, new \DateTimeImmutable());
         $extensions->save(new ExtensionSettings(new TldName('ng'), 'go54', 1, 'hot', 30, 0, 30, 5000), self::CATALOGUE, new \DateTimeImmutable());
         $search->saveSettings(new DomainSearchSettings(['ng', 'com.ng'], 12, ['get'], ['hq']), self::CATALOGUE, new \DateTimeImmutable());
@@ -83,6 +84,7 @@ final class CatalogueSettingsTransferTest extends TestCase
 
         self::assertSame(['pricing' => true, 'extensions_saved' => 2, 'extensions_skipped' => [], 'search' => true, 'lookups_saved' => 1], $result);
         self::assertEquals($extensions->pricing, $newExtensions->pricing);
+        self::assertSame(150, $newExtensions->pricing?->profitCap?->usdMinor, 'DX-17: the profit cap travels with the file');
         self::assertEquals($extensions->all(), $newExtensions->all());
         self::assertEquals($search->settings(), $newSearch->settings());
         self::assertEquals($search->lookups(), $newSearch->lookups());
@@ -106,6 +108,17 @@ final class CatalogueSettingsTransferTest extends TestCase
         self::assertSame([AuditEventType::CATALOGUE_SETTINGS_IMPORT_REFUSED], $this->audit->types());
     }
 
+    public function testAFileSavedBeforeTheProfitCapLoadsWithNoCap(): void
+    {
+        [$transfer, $extensions] = $this->transfer();
+        $file = ['format' => CatalogueSettingsTransfer::FORMAT, 'version' => 1, 'pricing' => ['markup_bp' => 2000, 'min_margin_bp' => 1000, 'usd_step' => 1, 'ngn_step' => 5000], 'extensions' => [], 'search' => null, 'lookups' => []];
+
+        $transfer->import(self::CATALOGUE, AuditFixtures::client(), ['settings' => $file, 'code' => self::CODE]);
+
+        self::assertSame(2000, $extensions->pricing?->markup->basisPoints);
+        self::assertNull($extensions->pricing?->profitCap);
+    }
+
     public function testAFileWithAnyInvalidPartSavesNothing(): void
     {
         $good = ['format' => CatalogueSettingsTransfer::FORMAT, 'version' => 1, 'pricing' => ['markup_bp' => 2000, 'min_margin_bp' => 1000, 'usd_step' => 1, 'ngn_step' => 5000], 'extensions' => [], 'search' => null, 'lookups' => []];
@@ -116,6 +129,7 @@ final class CatalogueSettingsTransferTest extends TestCase
             ['extensions' => [['tld' => 'ng', 'secret' => 'x']]] + $good,
             ['search' => ['search_tlds' => ['ng'], 'max_ideas' => 99, 'prefixes' => [], 'suffixes' => []]] + $good,
             ['costs' => []] + $good,
+            ['pricing' => ['max_profit_usd' => 0] + $good['pricing']] + $good,
         ] as $file) {
             [$transfer, $extensions, $search] = $this->transfer();
             try {

@@ -24,6 +24,7 @@ use PaxofiCloud\Domain\Pricing\Decimal;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\ExchangeRates;
 use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\ProfitCap;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\TldName;
@@ -69,7 +70,7 @@ final readonly class ExtensionsAdmin
     /**
      * @return array{
      *     can_manage: bool, registrars: list<string>, labels: list<string>, categories: list<string>,
-     *     pricing: ?array{markup_bp: int, min_margin_bp: int, usd_step: int, ngn_step: int},
+     *     pricing: ?array{markup_bp: int, min_margin_bp: int, usd_step: int, ngn_step: int, max_profit_usd: ?int},
      *     fx: ?array{fetched_at: string, source: string}, total: int, page: int, page_size: int,
      *     rows: list<array{
      *         tld: string, featured_order: ?int, label: string, pinned_registrar: ?string, pin_unavailable: bool,
@@ -174,6 +175,8 @@ final readonly class ExtensionsAdmin
                 'min_margin_bp' => $pricing->minimumMargin->value,
                 'usd_step' => $pricing->usdStep->minorUnits,
                 'ngn_step' => $pricing->ngnStep->minorUnits,
+                // DX-17: US cents, null = no cap.
+                'max_profit_usd' => $pricing->profitCap?->usdMinor,
             ],
             'fx' => $rates === null ? null : ['fetched_at' => $rates->fetchedAt->format(\DATE_ATOM), 'source' => $rates->rates->source],
             'total' => $total,
@@ -226,7 +229,7 @@ final readonly class ExtensionsAdmin
     }
 
     /**
-     * @param array<array-key, mixed> $input markup_bp, min_margin_bp, usd_step, ngn_step, code
+     * @param array<array-key, mixed> $input markup_bp, min_margin_bp, usd_step, ngn_step, max_profit_usd (optional, US cents; missing or null = no cap, DX-17), code
      * @throws ExtensionChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
      */
     public function savePricing(string $staffId, ClientContext $client, array $input): void
@@ -242,7 +245,7 @@ final readonly class ExtensionsAdmin
 
             throw new ExtensionChangeRefused(ExtensionChangeRefused::STEP_UP);
         }
-        if (array_diff(array_keys($input), ['markup_bp', 'min_margin_bp', 'usd_step', 'ngn_step', 'code']) !== []) {
+        if (array_diff(array_keys($input), ['markup_bp', 'min_margin_bp', 'usd_step', 'ngn_step', 'max_profit_usd', 'code']) !== []) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);
         }
         try {
@@ -251,6 +254,7 @@ final readonly class ExtensionsAdmin
                 new BasisPoints(self::requiredInt($input['min_margin_bp'] ?? null)),
                 new RoundingStep(self::requiredInt($input['usd_step'] ?? null)),
                 new RoundingStep(self::requiredInt($input['ngn_step'] ?? null)),
+                self::profitCap($input['max_profit_usd'] ?? null),
             );
         } catch (\InvalidArgumentException) {
             throw new ExtensionChangeRefused(ExtensionChangeRefused::INVALID);
@@ -263,7 +267,21 @@ final readonly class ExtensionsAdmin
             'min_margin_bp' => $next->minimumMargin->value,
             'usd_step' => $next->usdStep->minorUnits,
             'ngn_step' => $next->ngnStep->minorUnits,
+            // DX-17: US cents; 0 = no cap (audit details hold no nulls).
+            'max_profit_usd' => $next->profitCap?->usdMinor ?? 0,
         ]);
+    }
+
+    /**
+     * The optional profit cap (DX-17): null or missing = no cap.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function profitCap(mixed $value): ?ProfitCap
+    {
+        $cents = self::nullableInt($value);
+
+        return $cents === null ? null : new ProfitCap($cents);
     }
 
     /**
