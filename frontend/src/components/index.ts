@@ -7,6 +7,7 @@ export { PromoLabel, PROMO_LABELS } from './PromoLabel';
 export { PlanLabel, PLAN_LABELS } from './PlanLabel';
 export { Button } from './Button';
 export { Card } from './Card';
+export { CardSlider } from './CardSlider';
 export { CreditCard } from './CreditCard';
 export { Checkbox } from './Checkbox';
 export { Logo } from './Logo';
