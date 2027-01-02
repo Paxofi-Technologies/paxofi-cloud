@@ -94,6 +94,69 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     expect(screen.queryByText('Confirmed')).toBeNull();
   });
 
+  const found = (name: string, status = 'available') => ({ domain: name, tld: name.slice(name.indexOf('.') + 1), status, featured: true, label: 'none', register: { usd: 700, ngn: 1_000_000 }, renew: { usd: 700, ngn: 1_200_000 } });
+  const id = 'a'.repeat(32);
+  /** A search for shop-test, and what the registry says about it afterwards. */
+  const searching = (registry: Record<string, string>, post: (path: string) => Response | undefined) => (path: string, method: string) => {
+    if (path === '/api/v1/hosting/plans') return json(200, { ...PLANS, domains: [] });
+    if (path.startsWith('/api/v1/domains/search')) return json(200, { results: [found('shop-test.ng'), found('shop-test.com', 'taken'), found('shop-test.com.ng')], ideas: [] });
+    if (path === '/api/v1/domains/check') return json(200, { id });
+    if (path.startsWith('/api/v1/domains/check?')) return json(200, { status: 'done', results: Object.entries(registry).map(([domain, status]) => ({ domain, status, premium: false })) });
+    return method === 'POST' ? post(path) : json(200, cart());
+  };
+  async function search(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Choose Starter' }));
+    expect(screen.getByLabelText('Register a new domain')).toBeChecked();
+    await user.type(screen.getByLabelText('Search for a name'), 'shop-test.ng');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+  }
+
+  it('finds a new domain on the page and puts it in the cart together with the plan', async () => {
+    const user = userEvent.setup();
+    const t = setup(searching({ 'shop-test.ng': 'available', 'shop-test.com.ng': 'available' }, () => json(200, cart('shop-test.ng'))));
+    await search(user);
+    await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
+    expect(screen.queryByText('shop-test.com')).toBeNull();
+    // ₦10,000 for the name and ₦20,000 for the plan.
+    expect(screen.getByText('₦30,000.00')).toBeInTheDocument();
+    expect(t.calls.filter((c) => c.path.startsWith('/api/v1/cart'))).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+
+    expect(await screen.findByText('shop-test.ng and its Starter hosting are in your cart. You pay for both with one invoice.')).toBeInTheDocument();
+    expect(t.calls.filter((c) => c.path.startsWith('/api/v1/cart'))).toEqual([
+      { path: '/api/v1/cart/domains', body: { domain: 'shop-test.ng' } },
+      { path: '/api/v1/cart/hosting', body: { plan: 'starter', cycle: 'annual', domain: 'shop-test.ng', source: 'cart' } },
+    ]);
+  });
+
+  it('says that only the domain is in the cart when the plan is refused', async () => {
+    const user = userEvent.setup();
+    setup(searching({}, (path) => (path === '/api/v1/cart/domains' ? json(200, cart('shop-test.ng')) : json(422, { code: 'plan_not_for_sale' }))));
+    await search(user);
+    await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
+    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+    expect(await screen.findByText(/^shop-test.ng is in your cart, but the hosting could not be added:/)).toBeInTheDocument();
+  });
+
+  it('adds no plan when the domain is refused', async () => {
+    const user = userEvent.setup();
+    const t = setup(searching({}, () => json(422, { code: 'not_for_sale' })));
+    await search(user);
+    await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
+    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+    expect(await screen.findByText("We don't sell that extension right now.")).toBeInTheDocument();
+    expect(t.calls.some((c) => c.path === '/api/v1/cart/hosting')).toBe(false);
+  });
+
+  it('lets go of a chosen name when the registry says it is taken', async () => {
+    const user = userEvent.setup();
+    setup(searching({ 'shop-test.ng': 'taken' }, () => undefined));
+    await search(user);
+    await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
+    expect(await screen.findByText('shop-test.ng is not available after all. Please choose another name.', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to cart' })).toBeDisabled();
+  });
+
   it('says why a name is refused', async () => {
     const user = userEvent.setup();
     setup((path, method) => (path === '/api/v1/hosting/plans' ? json(200, PLANS) : method === 'POST' ? json(422, { code: 'domain_not_allowed' }) : json(200, cart())));

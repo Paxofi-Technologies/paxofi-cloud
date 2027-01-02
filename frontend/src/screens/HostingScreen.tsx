@@ -1,10 +1,15 @@
 import { useEffect, useId, useState } from 'react';
 import { Alert, Badge, Button, Card, PlanLabel, TextField } from '../components';
-import { GlobeIcon, ServerIcon } from '../components/icons';
+import { GlobeIcon, ReceiptIcon, ServerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
-import { fetchCart } from '../lib/cart';
+import { addDomainToCart, fetchCart } from '../lib/cart';
 import { addHostingToCart, CYCLE_LABELS, CYCLES, fetchPlans, fetchProof, proveDomain, type Cycle, type DomainProof, type DomainSource, type HostingPlans, type ProofState } from '../lib/hosting';
 import { formatMoney } from '../lib/money';
+import type { SearchResult } from './DomainSearchScreen';
+import { HostingNewDomain } from './HostingNewDomain';
+
+/** What the page offers: a new name, searched for right here, goes to the server as a domain from the cart. */
+type Choice = DomainSource | 'new';
 
 export interface HostingScreenProps {
   csrfToken: string;
@@ -39,8 +44,9 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cycle, setCycle] = useState<Cycle | null>(null);
   const [plan, setPlan] = useState<string | null>(null);
-  const [source, setSource] = useState<DomainSource>('cart');
+  const [source, setSource] = useState<Choice>('new');
   const [picked, setPicked] = useState<Partial<Record<'cart' | 'account', string>>>({});
+  const [fresh, setFresh] = useState<SearchResult | null>(null);
   const [typed, setTyped] = useState('');
   const [proof, setProof] = useState<DomainProof | null>(null);
   const [polls, setPolls] = useState(0);
@@ -62,7 +68,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
       setCartDomains(inCart);
       const offered = CYCLES.filter((c) => plans.plans.plans.some((p) => p.cycles.some((x) => x.cycle === c)));
       setCycle(offered.find((c) => c === 'annual') ?? offered[0] ?? null);
-      setSource(inCart.length > 0 ? 'cart' : plans.plans.domains.length > 0 ? 'account' : 'cart');
+      setSource(inCart.length > 0 ? 'cart' : plans.plans.domains.length > 0 ? 'account' : 'new');
     });
     return () => {
       active = false;
@@ -135,7 +141,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
   const shown = data.plans.flatMap((p) => p.cycles.filter((c) => c.cycle === cycle).map((c) => ({ plan: p, price: c })));
   const chosen = shown.find((s) => s.plan.slug === plan);
   const own = source === 'cart' ? cartDomains : source === 'account' ? data.domains : [];
-  const domain = source === 'outside' ? (proof?.state === 'verified' ? proof.domain : null) : (own.find((d) => d === picked[source]) ?? own[0] ?? null);
+  const domain = source === 'new' ? (fresh?.domain ?? null) : source === 'outside' ? (proof?.state === 'verified' ? proof.domain : null) : (own.find((d) => d === picked[source]) ?? own[0] ?? null);
   const naira = (minor: number) => formatMoney({ minor, currency: 'NGN' });
   const period = CYCLE_LABELS[cycle];
 
@@ -144,18 +150,30 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
     setBusy('add');
     setError(null);
     setAdded(null);
-    const r = await addHostingToCart({ plan: chosen.plan.slug, cycle, domain, source }, csrfToken, fetchImpl);
+    const isNew = source === 'new';
+    if (isNew && !cartDomains.includes(domain)) {
+      const d = await addDomainToCart(domain, csrfToken, fetchImpl);
+      if (d.kind === 'error') {
+        setBusy(null);
+        setError(d.message);
+        return;
+      }
+      setCartDomains(d.cart.lines.map((l) => l.domain));
+      onCartChange?.();
+    }
+    const r = await addHostingToCart({ plan: chosen.plan.slug, cycle, domain, source: isNew ? 'cart' : source }, csrfToken, fetchImpl);
     setBusy(null);
     if (r.kind === 'error') {
-      setError(r.message);
+      setError(isNew ? `${domain} is in your cart, but the hosting could not be added: ${r.message}` : r.message);
       return;
     }
-    setAdded(`${chosen.plan.name} hosting for ${domain} is in your cart.`);
+    setAdded(isNew ? `${domain} and its ${chosen.plan.name} hosting are in your cart. You pay for both with one invoice.` : `${chosen.plan.name} hosting for ${domain} is in your cart.`);
     onCartChange?.();
   }
 
-  const sources: { value: DomainSource; label: string }[] = [
-    { value: 'cart', label: 'A new domain from my cart' },
+  const sources: { value: Choice; label: string }[] = [
+    { value: 'new', label: 'Register a new domain' },
+    ...(cartDomains.length > 0 ? [{ value: 'cart' as const, label: 'A domain already in my cart' }] : []),
     { value: 'account', label: 'A domain I already have with PaxofiCloud' },
     { value: 'outside', label: 'A domain registered with another company' },
   ];
@@ -229,7 +247,8 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
           </div>
         </fieldset>
 
-        {source !== 'outside' && own.length > 0 && (
+        {source === 'new' && <HostingNewDomain fetchImpl={fetchImpl} chosen={fresh} onChoose={setFresh} />}
+        {(source === 'cart' || source === 'account') && own.length > 0 && (
           <div className="pc-field">
             <label className="pc-field__label" htmlFor={`${ids}-domain`}>
               Domain
@@ -243,18 +262,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
             </select>
           </div>
         )}
-        {source !== 'outside' && own.length === 0 && (
-          <Alert
-            tone="info"
-            action={
-              <Button size="sm" variant="secondary" onClick={onFindDomains}>
-                Find a domain
-              </Button>
-            }
-          >
-            {source === 'cart' ? 'There is no domain in your cart yet. Choose one first, then come back here.' : 'You have no active domain with us yet.'}
-          </Alert>
-        )}
+        {source === 'account' && own.length === 0 && <Alert tone="info">You have no active domain with us yet. You can register one here: choose “Register a new domain”.</Alert>}
 
         {source === 'outside' && (
           <div className="pc-stack">
@@ -321,6 +329,29 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
         )}
       </Card>
 
+      {source === 'new' && chosen && fresh && (
+        <Card title="Your order" icon={<ReceiptIcon />}>
+          <dl className="pc-facts">
+            <div>
+              <dt>{fresh.domain}, 1 year</dt>
+              <dd>{naira(fresh.register.ngn)}</dd>
+            </div>
+            <div>
+              <dt>
+                {chosen.plan.name} hosting, {period}
+              </dt>
+              <dd>{naira(chosen.price.ngn.first)}</dd>
+            </div>
+            <div>
+              <dt>Together, before tax</dt>
+              <dd>
+                <strong>{naira(fresh.register.ngn + chosen.price.ngn.first)}</strong>
+              </dd>
+            </div>
+          </dl>
+          <p className="pc-small pc-muted pc-facts__note">One order, one invoice, one payment. We register the domain first, then set up the hosting.</p>
+        </Card>
+      )}
       {error !== null && <Alert tone="danger">{error}</Alert>}
       {added !== null && (
         <Alert
@@ -336,7 +367,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
       )}
       <div className="pc-row">
         <Button onClick={() => void add()} loading={busy === 'add'} disabled={!chosen || domain === null || busy !== null}>
-          {chosen && domain !== null ? `Add ${chosen.plan.name} for ${domain}` : 'Add to cart'}
+          {chosen && domain !== null ? (source === 'new' ? `Add ${domain} and ${chosen.plan.name}` : `Add ${chosen.plan.name} for ${domain}`) : 'Add to cart'}
         </Button>
         {!chosen && <span className="pc-small pc-muted">Choose a plan first.</span>}
         {chosen && domain === null && <span className="pc-small pc-muted">{source === 'outside' ? 'Confirm your domain first.' : 'Choose a domain first.'}</span>}
