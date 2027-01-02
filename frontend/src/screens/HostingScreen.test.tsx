@@ -9,7 +9,7 @@ const cyc = (cycle: string, first: number) => ({ cycle, months: 12, ngn: { first
 const PLANS = {
   available: true,
   plans: [
-    { slug: 'starter', name: 'Starter', description: 'One website', cycles: [cyc('monthly', 200_000), cyc('annual', 2_000_000)] },
+    { slug: 'starter', name: 'Starter', description: 'One website', label: 'popular', cycles: [cyc('monthly', 200_000), cyc('annual', 2_000_000)] },
     { slug: 'pro', name: 'Pro', description: '', cycles: [cyc('annual', 4_000_000)] },
   ],
   domains: ['mine-test.com'],
@@ -40,6 +40,8 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     const t = setup((path, method) => (path === '/api/v1/hosting/plans' ? json(200, PLANS) : path === '/api/v1/cart' || method === 'POST' ? json(200, cart('new-test.com', 'two-test.com')) : undefined));
 
     expect(await screen.findByLabelText('1 year')).toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Starter POPULAR' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pro' })).toBeInTheDocument();
     expect(screen.getAllByText(/then ₦25,000.00 for 1 year/)).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Add to cart' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Choose Starter' }));

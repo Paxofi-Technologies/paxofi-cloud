@@ -132,6 +132,7 @@ final class AdminRouteCoverageTest extends TestCase
         'GET /admin-api/v1/hosting-plans' => 'catalogue.view',
         'POST /admin-api/v1/hosting-plans' => 'catalogue.manage',
         'POST /admin-api/v1/hosting-plans/state' => 'catalogue.manage',
+        'POST /admin-api/v1/hosting-plans/order' => 'catalogue.manage',
         'GET /admin-api/v1/existing-domains' => 'customer.view',
         'POST /admin-api/v1/existing-domains/sync' => 'provisioning.job.manage',
         'POST /admin-api/v1/existing-domains/hide' => 'provisioning.job.manage',

@@ -935,6 +935,7 @@ export interface HostingPlan {
   slug: string;
   name: string;
   description: string;
+  label: string;
   state: string;
   nextStates: string[];
   packageName: string;
@@ -981,6 +982,7 @@ export async function fetchHostingPlans(fetchImpl: typeof fetch = fetch): Promis
       description: typeof p.description === 'string' ? p.description : '',
       state: p.state,
       nextStates: texts(p.next_states),
+      label: typeof p.label === 'string' ? p.label : 'none',
       packageName: typeof p.package === 'string' ? p.package : '',
       cycles,
       missing: texts(p.missing),
@@ -994,6 +996,7 @@ export interface HostingPlanBody {
   version: string | null;
   name: string;
   description: string;
+  label: string;
   package: string;
   cycles: {
     cycle: string;
@@ -1012,6 +1015,10 @@ export const saveHostingPlan = (csrfToken: string, body: HostingPlanBody, fetchI
 
 export const moveHostingPlan = (csrfToken: string, body: { id: string; version: string; state: string; code: string }, fetchImpl: typeof fetch = fetch) =>
   postJson(`${ADMIN_API}/hosting-plans/state`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** The display order of the plans that are not retired: every ID, before and after (HO-97). */
+export const orderHostingPlans = (csrfToken: string, body: { from: string[]; to: string[]; code: string }, fetchImpl: typeof fetch = fetch) =>
+  postJson(`${ADMIN_API}/hosting-plans/order`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** One hosting server and what it last said about itself (THREAT-MODEL-HOSTING.md HO-2). */
 export interface HostingServer {

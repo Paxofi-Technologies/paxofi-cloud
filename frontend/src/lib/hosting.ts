@@ -17,6 +17,8 @@ export interface HostingPlan {
   slug: string;
   name: string;
   description: string;
+  /** What staff call out, such as popular (HO-98). */
+  label: string;
   cycles: PlanPrice[];
 }
 
@@ -83,7 +85,7 @@ export function readPlans(data: unknown): HostingPlans {
       const usd = price(c.usd);
       if (cycle !== undefined && ngn && usd) cycles.push({ cycle, ngn, usd });
     }
-    if (cycles.length > 0) plans.push({ slug: p.slug, name: p.name, description: typeof p.description === 'string' ? p.description : '', cycles });
+    if (cycles.length > 0) plans.push({ slug: p.slug, name: p.name, description: typeof p.description === 'string' ? p.description : '', label: typeof p.label === 'string' ? p.label : 'none', cycles });
   }
   return {
     available: body.available === true,

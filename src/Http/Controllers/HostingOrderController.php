@@ -40,7 +40,7 @@ final readonly class HostingOrderController
         $open = $this->offers->openTo($session->accountId);
         $plans = [];
         foreach ($open ? $this->offers->all() : [] as $offer) {
-            $plans[$offer->slug] ??= ['slug' => $offer->slug, 'name' => $offer->name, 'description' => $offer->description, 'cycles' => []];
+            $plans[$offer->slug] ??= ['slug' => $offer->slug, 'name' => $offer->name, 'description' => $offer->description, 'label' => $offer->label->value, 'cycles' => []];
             $plans[$offer->slug]['cycles'][] = ['cycle' => $offer->cycle->value, 'months' => $offer->cycle->months()] + self::prices($offer);
         }
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Alert, Badge, Button, Card, TextField } from '../components';
+import { Alert, Badge, Button, Card, PlanLabel, TextField } from '../components';
 import { GlobeIcon, ServerIcon } from '../components/icons';
 import type { Tone } from '../components/Badge';
 import { fetchCart } from '../lib/cart';
@@ -184,7 +184,9 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
             const isChosen = p.slug === chosen?.plan.slug;
             return (
               <li key={p.slug} className={isChosen ? 'pc-plan pc-plan--chosen' : 'pc-plan'}>
-                <h3>{p.name}</h3>
+                <h3>
+                  {p.name} <PlanLabel label={p.label} className="pc-plan-label" />
+                </h3>
                 {p.description !== '' && <p className="pc-small pc-muted">{p.description}</p>}
                 <p className="pc-plan__price">
                   <strong>{naira(price.ngn.first)}</strong> <span className="pc-small pc-muted">for {period}</span>

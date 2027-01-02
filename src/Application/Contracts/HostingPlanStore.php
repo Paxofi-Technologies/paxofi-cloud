@@ -31,4 +31,13 @@ interface HostingPlanStore
 
     /** False when the plan is no longer at $version. */
     public function move(string $id, string $version, PlanState $to, \DateTimeImmutable $at): bool;
+
+    /**
+     * Puts the plans that are not retired in a new display order (HO-97).
+     *
+     * @param list<string> $from every such plan's ID, in the order the change was made from
+     * @param list<string> $to the same IDs in the new order
+     * @return bool false when $from is no longer the order, or no longer all the plans
+     */
+    public function reorder(array $from, array $to): bool;
 }

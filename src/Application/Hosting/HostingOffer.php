@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Hosting;
 
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
 use PaxofiCloud\Domain\Catalogue\DatedPrice;
+use PaxofiCloud\Domain\Catalogue\PlanLabel;
 use PaxofiCloud\Domain\Money\Currency;
 use PaxofiCloud\Domain\Money\Money;
 
@@ -22,6 +23,7 @@ final readonly class HostingOffer
         public BillingCycle $cycle,
         public array $prices,
         public Money $cost,
+        public PlanLabel $label = PlanLabel::None,
     ) {
     }
 

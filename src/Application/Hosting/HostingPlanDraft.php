@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Hosting;
 
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
+use PaxofiCloud\Domain\Catalogue\PlanLabel;
 use PaxofiCloud\Domain\Catalogue\ProductKind;
 use PaxofiCloud\Domain\Hosting\ServerReading;
 use PaxofiCloud\Domain\Money\Currency;
@@ -18,20 +19,23 @@ use PaxofiCloud\Domain\Money\Money;
 final readonly class HostingPlanDraft
 {
     /** @param non-empty-list<array{cycle: BillingCycle, prices: list<array{first: Money, renewal: Money}>, cost: Money}> $cycles */
-    private function __construct(public string $name, public string $description, public string $package, public array $cycles)
+    private function __construct(public string $name, public string $description, public string $package, public array $cycles, public PlanLabel $label)
     {
     }
 
-    /** @param array<array-key, mixed> $input name, description, package, cycles */
+    /** @param array<array-key, mixed> $input name, description, package, cycles, and label (none when left out) */
     public static function fromInput(array $input): ?self
     {
         $name = $input['name'] ?? null;
         $description = $input['description'] ?? null;
         $package = $input['package'] ?? null;
         $rows = $input['cycles'] ?? null;
+        $label = $input['label'] ?? PlanLabel::None->value;
+        $label = is_string($label) ? PlanLabel::tryFrom($label) : null;
         if (!is_string($name) || preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} .,&()+'\\/-]{0,59}$/uD", $name) !== 1
             || !is_string($description) || preg_match('/^[^\p{C}<>]{0,500}$/uD', $description) !== 1
             || !is_string($package) || !ServerReading::isPackage($package)
+            || $label === null
             || !is_array($rows) || !array_is_list($rows) || $rows === []) {
             return null;
         }
@@ -44,7 +48,7 @@ final readonly class HostingPlanDraft
             $cycles[$parsed['cycle']->value] = $parsed;
         }
 
-        return new self($name, $description, $package, array_values($cycles));
+        return new self($name, $description, $package, array_values($cycles), $label);
     }
 
     /** The plan's web address, made from its name; null when the name has no letters or digits to use. */

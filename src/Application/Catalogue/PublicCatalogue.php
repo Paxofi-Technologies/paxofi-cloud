@@ -65,6 +65,7 @@ final readonly class PublicCatalogue
             'slug' => $plan->slug,
             'name' => $plan->name,
             'description' => $plan->description,
+            'label' => $plan->label->value,
             'cycles' => array_map(static fn (BillingCycle $cycle): array => [
                 'cycle' => $cycle->value,
                 'months' => $cycle->months(),

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, Modal, TextField } from '../components';
+import { Alert, Badge, Button, Card, Checkbox, Modal, PLAN_LABELS, PlanLabel, TextField } from '../components';
 import { TagIcon } from '../components/icons';
 import { formatMoney, type Currency } from '../lib/money';
-import { fetchHostingPlans, moveHostingPlan, saveHostingPlan, type HostingCycle, type HostingPlan, type HostingPlanBody, type HostingPlans, type StaffSession } from './adminApi';
+import { fetchHostingPlans, moveHostingPlan, orderHostingPlans, saveHostingPlan, type HostingCycle, type HostingPlan, type HostingPlanBody, type HostingPlans, type StaffSession } from './adminApi';
 import { amountToMinor } from './DomainExtensions';
 import { hostingFailure } from './hostingFailure';
 import { starterPlansToAdd, type StarterPlan } from './starterPlans';
@@ -59,6 +59,7 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
   const [editing, setEditing] = useState<HostingPlan | 'new' | null>(null);
   const [preset, setPreset] = useState<StarterPlan | null>(null);
   const [moving, setMoving] = useState<{ plan: HostingPlan; to: string } | null>(null);
+  const [ordering, setOrdering] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -77,12 +78,14 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
     setEditing(null);
     setPreset(null);
     setMoving(null);
+    setOrdering(false);
     setVersion((v) => v + 1);
   };
   const close = () => {
     setEditing(null);
     setPreset(null);
   };
+  const live = data.plans.filter((p) => p.state !== 'retired');
   const toAdd = data.canManage ? starterPlansToAdd(data.plans) : [];
 
   return (
@@ -93,15 +96,22 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
           <p className="pc-muted">The web hosting plans we sell and what they cost. A price change applies from now; earlier prices stay on record.</p>
         </div>
         {data.canManage && (
-          <Button
-            onClick={() => {
-              setPreset(null);
-              setEditing('new');
-            }}
-            aria-haspopup="dialog"
-          >
-            Add a plan
-          </Button>
+          <div className="pc-row">
+            {live.length > 1 && (
+              <Button variant="secondary" onClick={() => setOrdering(true)} aria-haspopup="dialog">
+                Change order
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setPreset(null);
+                setEditing('new');
+              }}
+              aria-haspopup="dialog"
+            >
+              Add a plan
+            </Button>
+          </div>
         )}
       </div>
       <Alert tone="info">Customers see a plan when it is Active, nothing is missing, and "Hosting sales" is on (Switches page). The website shows a change within about five minutes.</Alert>
@@ -157,6 +167,9 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
           />
         )}
       </Modal>
+      <Modal open={ordering} title="Change the order of the plans" description="Customers see the plans in this order on the website and in their account." onClose={() => setOrdering(false)}>
+        {ordering && <OrderForm plans={live} session={session} fetchImpl={fetchImpl} onCancel={() => setOrdering(false)} onSaved={done} />}
+      </Modal>
       <Modal open={moving !== null} title={moving === null ? '' : `${MOVES[moving.to]?.action ?? 'Change'}: ${moving.plan.name}`} description={moving === null ? '' : MOVES[moving.to]?.explain} onClose={() => setMoving(null)}>
         {moving !== null && (
           <ConfirmForm
@@ -172,12 +185,60 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
   );
 }
 
+/** HO-97: up and down buttons, so it works with a keyboard, a screen reader and a phone. */
+function OrderForm({ plans, session, fetchImpl, onCancel, onSaved }: { plans: HostingPlan[]; session: StaffSession; fetchImpl?: typeof fetch | undefined; onCancel: () => void; onSaved: () => void }) {
+  const [order, setOrder] = useState(plans);
+  const [said, setSaid] = useState('Use Up and Down to move a plan.');
+  const from = plans.map((p) => p.id);
+  const to = order.map((p) => p.id);
+
+  const shift = (index: number, by: -1 | 1) => {
+    const next = [...order];
+    const [plan] = next.splice(index, 1);
+    if (!plan) return;
+    next.splice(index + by, 0, plan);
+    setOrder(next);
+    setSaid(`${plan.name} is now number ${index + by + 1} of ${next.length}.`);
+  };
+
+  return (
+    <ConfirmForm
+      label="Save order"
+      problem={from.join() === to.join() ? 'Move a plan first.' : null}
+      onCancel={onCancel}
+      onSaved={onSaved}
+      send={(code) => orderHostingPlans(session.csrfToken, { from, to, code }, fetchImpl)}
+    >
+      <ol className="pc-lines" aria-label="Plans in order">
+        {order.map((plan, index) => (
+          <li key={plan.id} className="pc-row-between">
+            <span>
+              {index + 1}. <strong>{plan.name}</strong> {plan.state !== 'active' && <Badge tone={STATES[plan.state]?.tone ?? 'neutral'}>{STATES[plan.state]?.label ?? plan.state}</Badge>}
+            </span>
+            <span className="pc-row">
+              <Button variant="secondary" disabled={index === 0} onClick={() => shift(index, -1)} aria-label={`Move ${plan.name} up`}>
+                Up
+              </Button>
+              <Button variant="secondary" disabled={index === order.length - 1} onClick={() => shift(index, 1)} aria-label={`Move ${plan.name} down`}>
+                Down
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="pc-small pc-muted" role="status">
+        {said}
+      </p>
+    </ConfirmForm>
+  );
+}
+
 function PlanCard({ plan, canManage, onEdit, onMove }: { plan: HostingPlan; canManage: boolean; onEdit: () => void; onMove: (to: string) => void }) {
   const state = STATES[plan.state] ?? { label: plan.state, tone: 'neutral' as const };
   return (
     <Card title={plan.name} icon={<TagIcon />}>
       <p>
-        <Badge tone={state.tone}>{state.label}</Badge> <span className="pc-muted">Server package: {plan.packageName}</span>
+        <Badge tone={state.tone}>{state.label}</Badge> <PlanLabel label={plan.label} /> <span className="pc-muted">Server package: {plan.packageName}</span>
       </p>
       {plan.description !== '' && <p>{plan.description}</p>}
       <div className="pc-table-scroll pc-table-scroll--stack pc-table-scroll--stack-narrow">
@@ -350,6 +411,7 @@ function PlanForm({
 }) {
   const [name, setName] = useState(plan?.name ?? preset?.name ?? '');
   const [description, setDescription] = useState(plan?.description ?? preset?.description ?? '');
+  const [planLabel, setPlanLabel] = useState(plan?.label ?? 'none');
   const [packageName, setPackageName] = useState(plan?.packageName ?? preset?.packageName ?? '');
   const [fields, setFields] = useState<Record<string, CycleFields>>(() => Object.fromEntries(CYCLES.map(({ cycle }) => [cycle, startFields(plan, cycle, preset)])));
   const [code, setCode] = useState('');
@@ -395,7 +457,7 @@ function PlanForm({
     setError(null);
     const result = await saveHostingPlan(
       session.csrfToken,
-      { id: plan?.id ?? null, version: plan?.version ?? null, name: name.trim(), description: description.trim(), package: packageName.trim(), cycles, code },
+      { id: plan?.id ?? null, version: plan?.version ?? null, name: name.trim(), description: description.trim(), label: planLabel, package: packageName.trim(), cycles, code },
       fetchImpl,
     );
     setSaving(false);
@@ -419,6 +481,22 @@ function PlanForm({
             value={packageName}
             onChange={(e) => setPackageName(e.target.value)}
           />
+          <div className="pc-field">
+            <label className="pc-field__label" htmlFor="plan-label">
+              Label
+            </label>
+            <select id="plan-label" className="pc-input" aria-describedby="plan-label-hint" value={planLabel} onChange={(e) => setPlanLabel(e.target.value)}>
+              <option value="none">No label</option>
+              {Object.entries(PLAN_LABELS).map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+            <p id="plan-label-hint" className="pc-field__hint">
+              Shown on the plan. Only use one that is true, for example Popular once many customers have bought it.
+            </p>
+          </div>
           <div className="pc-form-grid__wide">
             <TextField label="Description" hint="One short sentence. You can leave it empty." maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>

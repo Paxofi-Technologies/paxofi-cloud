@@ -78,9 +78,10 @@ final readonly class MysqlHostingPlanStore implements HostingPlanStore
             $time = self::utc($at);
             try {
                 $added = $this->connection->execute(
-                    'INSERT INTO catalogue_plans (id, product_id, slug, name, description, state, created_at, updated_at)
-                     SELECT :id, pr.id, :slug, :name, :description, \'draft\', :created, :updated FROM catalogue_products pr WHERE pr.slug = :product',
-                    ['id' => $id, 'slug' => $slug, 'name' => $draft->name, 'description' => $draft->description, 'created' => $time, 'updated' => $time, 'product' => self::PRODUCT],
+                    'INSERT INTO catalogue_plans (id, product_id, slug, name, description, label, state, sort_order, created_at, updated_at)
+                     SELECT :id, pr.id, :slug, :name, :description, :label, \'draft\', COALESCE(MAX(x.sort_order), 0) + 1, :created, :updated
+                     FROM catalogue_products pr LEFT JOIN catalogue_plans x ON x.product_id = pr.id WHERE pr.slug = :product GROUP BY pr.id',
+                    ['id' => $id, 'slug' => $slug, 'name' => $draft->name, 'description' => $draft->description, 'label' => $draft->label->value, 'created' => $time, 'updated' => $time, 'product' => self::PRODUCT],
                 );
             } catch (\RuntimeException $e) {
                 for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
@@ -103,8 +104,8 @@ final readonly class MysqlHostingPlanStore implements HostingPlanStore
     {
         return $this->transactions->transaction(function () use ($id, $version, $draft, $at): ?int {
             $changed = $this->connection->execute(
-                'UPDATE catalogue_plans SET name = :name, description = :description, updated_at = :at WHERE id = :id AND updated_at = :version',
-                ['id' => $id, 'name' => $draft->name, 'description' => $draft->description, 'at' => self::utc($at), 'version' => $version],
+                'UPDATE catalogue_plans SET name = :name, description = :description, label = :label, updated_at = :at WHERE id = :id AND updated_at = :version',
+                ['id' => $id, 'name' => $draft->name, 'description' => $draft->description, 'label' => $draft->label->value, 'at' => self::utc($at), 'version' => $version],
             );
 
             return $changed === 1 ? $this->write($id, $draft, $this->find($id), $at) : null;
@@ -117,6 +118,28 @@ final readonly class MysqlHostingPlanStore implements HostingPlanStore
             'UPDATE catalogue_plans SET state = :state, updated_at = :at WHERE id = :id AND updated_at = :version',
             ['id' => $id, 'state' => $to->value, 'at' => self::utc($at), 'version' => $version],
         ) === 1;
+    }
+
+    public function reorder(array $from, array $to): bool
+    {
+        return $this->transactions->transaction(function () use ($from, $to): bool {
+            $now = array_map(static fn (array $row): string => Row::string($row, 'id'), $this->repository->fetchAll(
+                "SELECT p.id FROM catalogue_plans p
+                 JOIN catalogue_products pr ON pr.id = p.product_id
+                 JOIN catalogue_provider_mappings m ON m.plan_id = p.id AND m.adapter = :adapter
+                 WHERE pr.slug = :product AND p.state <> 'retired' ORDER BY p.sort_order, p.name FOR UPDATE",
+                ['adapter' => self::ADAPTER, 'product' => self::PRODUCT],
+            ));
+            if ($now !== $from) {
+                return false;
+            }
+            foreach ($to as $index => $id) {
+                // updated_at is the version of an open edit form, and the order is not on that form.
+                $this->connection->execute('UPDATE catalogue_plans SET sort_order = :place, updated_at = updated_at WHERE id = :id', ['id' => $id, 'place' => $index + 1]);
+            }
+
+            return true;
+        });
     }
 
     /** Writes the package, cycles and changed amounts; returns the number of new price and cost rows. */
