@@ -42,7 +42,7 @@ Customer browser ──▶ web tier ──▶ MySQL (hosting_services, order lin
                         │                 ▲
                         │ sealed request  │ outcome codes only
                         ▼                 │
-                  provider worker ──────▶ WHM server(s): https, port 443, whm.<server>
+                  provider worker ──────▶ WHM server(s): https, port 2087, <server>
                   (WHM token, egress)      token limited by privilege and by our fixed address
 Customer browser ───────────────────────▶ cPanel on the server, with a short-lived session link
 ```
@@ -59,7 +59,7 @@ our platform and the WHM server (it runs customers' code, so **its answers are u
 | HO-1 | **Plans live in our catalogue.** The existing catalogue tables hold the plan, cycles, NGN and USD prices and the WHM package name (`catalogue_provider_mappings`, adapter `whm`). A new admin page, Hosting plans (`catalogue.manage`, fresh step-up, audited), creates and prices them. Prices are entered by hand (commerce model), with first-term and renewal price side by side. A plan is for sale only when it has both prices, a cost and a package that every open server offers (`listpkgs`). |
 | HO-2 | **A pool of servers.** `hosting_servers` holds each server: name, host name, state (`open`, `full`, `draining`, `off`), limits (accounts, disk percentage) and the last reading. No address or host name of a server is in this public repository. |
 | HO-3 | **Placement (HST-002).** A new account goes to the `open` server with the lowest disk use that is under both limits and whose reading is less than 30 minutes old. The server is chosen and written on the service row **before** the first call, so a retry never lands on another server. No server fits: the job needs staff, and staff are alerted. |
-| HO-4 | **Only our own server names.** The worker talks only to `whm.<server>` where the server's name ends in one suffix fixed in the deploy settings. So a stolen staff session cannot add a server that collects the token. The reference allows port 443 through that service name, so `ProviderHttpClient` keeps all its rules: https, verified certificate, public address, no redirects, no unusual port. |
+| HO-4 | **Only our own server names.** The worker talks only to `<server>` on WHM's own port 2087, where the server's name ends in one suffix fixed in the deploy settings. So a stolen staff session cannot add a server that collects the token. `ProviderHttpClient` keeps all its other rules: https, verified certificate for that name, public address, no redirects. 2087 is the only port besides 443 that any endpoint may name, and the WHM endpoint is the only one that names it (changed 2 Jan 2027: on the first real server, `whm.<server>` on 443 carried a certificate for `<server>` only, while 2087 carries the certificate cPanel issues and renews for the server's own name). |
 | HO-5 | **The token.** One token per server, entered in API providers, sealed and encrypted like every provider credential. It belongs to a reseller user, never `root`; has only the privileges the built calls need; is limited to our fixed outbound IPv4 (`whitelist_ip`); and has an expiry date that staff are warned about. The privilege to delete accounts (`kill-acct`) is not granted until termination is built, and is then a separate token. |
 | HO-6 | **Switches.** New `hosting.writes` (create, change, suspend) follows the operating switches model: off by default, two people to turn on, one to turn off, under a deploy ceiling. Staging uses a **simulated server** that keeps accounts in our database, so everything can be built and shown before a cPanel licence is bought. |
 
@@ -352,7 +352,7 @@ fee; backups for 7 days.
 - Whether a session link works once only. The reference gives an expiry and a 15-minute idle limit, but does not say single use, which HST-003 asks for.
 - The exact privilege names each call needs; the reference names only some.
 - What `createacct` answers for a user name or domain that already exists.
-- That `whm.<server>` on port 443 has a certificate our client accepts.
+- ~~That `whm.<server>` on port 443 has a certificate our client accepts.~~ It does not (web1, 2 Jan 2027); HO-4 now uses port 2087. Still to see: the first good check through 2087.
 - Whether the usage calls answer for a reseller token, and how they write "unlimited".
 - How long `createacct` takes, against our 60-second limit.
 - How `listpkgs` writes each limit, and what `changepackage` does when extra domains or mailboxes are above the new package's limits. Extra domains are not checked yet (HO-R7).
@@ -387,6 +387,7 @@ fee; backups for 7 days.
 | HO-R14 | An ended account whose owner has no usable email address gets no last warning, so it is never due for deletion | Shown on Hosting accounts as "Last warning not sent yet"; staff reach the customer another way. It costs only disk space |
 | HO-R15 | One member of staff can approve deleting up to 20 ended accounts alone | Each is over, 14 days kept, warned, backed up elsewhere, and not stopped by that person; it needs a fresh code and is in the audit trail; the backup can be restored for about a week |
 | HO-R16 | A backup the server names may turn out not to be readable | We cannot open customers' files to check. Restoring one account by hand is part of the server checks before the first sale and once every quarter |
+| HO-R17 | WHM's port 2087 on web1 is open to every network, not only to staff and our outbound address | The CEO's choice on 2 Jan 2027, to reach WHM from any internet provider. root has two-step sign-in, cPHulk locks out repeated failures, and the PaxofiCloud token works only from our fixed outbound IPv4 (HO-5). Test 12 of the hosting tests is recorded against this risk |
 
 ## 9. Review log
 
@@ -411,3 +412,4 @@ fee; backups for 7 days.
 | 27 Dec 2026 | Part 8a built: HO-82, HO-84, HO-85, HO-R14; H-38 and H-40 in part. |
 | 27 Dec 2026 | Part 8b built: HO-83, HO-86 to HO-92, H-38 to H-40, HO-R15, HO-R16. |
 | 30 Dec 2026 | HO-93, HO-94 and H-41 added; HO-27 and HO-58 changed: a switch decides who can buy hosting, instead of a fixed rule in code. Approved by the CEO in chat before code. HO-77: the suffix is `paxofi.cloud`. |
+| 2 Jan 2027 | HO-4 changed: the worker calls WHM at `<server>:2087` instead of `whm.<server>` on 443, whose certificate named only the server on web1. Chosen by the CEO in chat. HO-R17 added (port 2087 open to all, the CEO's choice). §7 item on the certificate answered. |

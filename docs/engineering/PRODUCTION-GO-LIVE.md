@@ -192,8 +192,9 @@ not touch domains customers have added already.
 Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HOSTING.md §7.
 
 1. The server's name must end in `HOSTING_SERVER_SUFFIX` (set in
-   `deploy/production/compose.yaml`), and `whm.<server>` must answer on port 443
-   with a valid certificate.
+   `deploy/production/compose.yaml`), and WHM must answer at `<server>:2087`
+   with a valid certificate for the server's name (HO-4, changed 2 Jan 2027).
+   The server's firewall must let our fixed outbound IPv4 reach port 2087.
 2. Add the server under Admin → Hosting servers. It takes no accounts yet.
 3. Enter its token under Admin → API providers → Server providers. The token
    belongs to a reseller user, is limited to our fixed outbound IPv4 and has an

@@ -14,8 +14,10 @@ use PaxofiCloud\Integration\Provider\Http\TransportFailure;
 use PaxofiCloud\Integration\Provider\ProviderCredential;
 
 /**
- * Sends one WHM API 1 call to `https://whm.<server>/json-api/` with a token of
- * that server (THREAT-MODEL-HOSTING.md HO-4, HO-5, HO-75). The server's name is
+ * Sends one WHM API 1 call to `https://<server>:2087/json-api/` with a token of
+ * that server (THREAT-MODEL-HOSTING.md HO-4, HO-5, HO-75). Port 2087 carries
+ * the certificate cPanel issues and renews for the server's own name; the
+ * `whm.<server>` proxy name on 443 has none (found on web1, 2 Jan 2027). The server's name is
  * checked against our suffix again just before the token is opened. An answer
  * is untrusted input: only its `data` goes on, and its own words
  * (`metadata.reason`, `metadata.output`) are never read or kept. Which calls
@@ -33,7 +35,7 @@ final readonly class WhmCaller
 
     public static function endpoint(string $hostName): ProviderEndpoint
     {
-        return new ProviderEndpoint('https://whm.' . $hostName, 'Authorization', 'whm');
+        return new ProviderEndpoint('https://' . $hostName, 'Authorization', 'whm', port: ProviderEndpoint::WHM_PORT);
     }
 
     /**
