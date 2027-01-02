@@ -115,8 +115,10 @@ final class CatalogueSettingsTransferTest extends TestCase
 
         $transfer->import(self::CATALOGUE, AuditFixtures::client(), ['settings' => $file, 'code' => self::CODE]);
 
-        self::assertSame(2000, $extensions->pricing?->markup->basisPoints);
-        self::assertNull($extensions->pricing?->profitCap);
+        $pricing = $extensions->pricing;
+        self::assertNotNull($pricing);
+        self::assertSame(2000, $pricing->markup->basisPoints);
+        self::assertNull($pricing->profitCap);
     }
 
     public function testAFileWithAnyInvalidPartSavesNothing(): void

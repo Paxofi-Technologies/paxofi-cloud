@@ -268,7 +268,7 @@ final readonly class ExtensionsAdmin
             'usd_step' => $next->usdStep->minorUnits,
             'ngn_step' => $next->ngnStep->minorUnits,
             // DX-17: US cents; 0 = no cap (audit details hold no nulls).
-            'max_profit_usd' => $next->profitCap?->usdMinor ?? 0,
+            'max_profit_usd' => $next->profitCap->usdMinor ?? 0,
         ]);
     }
 
