@@ -23,3 +23,7 @@ backend.hcl
 
 # Coverage reports (NFR-011 gate in CI)
 /build/
+
+# Left behind by local tools, never part of the product
+/dump.rdb
+/*.whl
