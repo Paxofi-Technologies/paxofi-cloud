@@ -5,6 +5,7 @@ import { formatMoney, type Currency } from '../lib/money';
 import { fetchHostingPlans, moveHostingPlan, saveHostingPlan, type HostingCycle, type HostingPlan, type HostingPlanBody, type HostingPlans, type StaffSession } from './adminApi';
 import { amountToMinor } from './DomainExtensions';
 import { hostingFailure } from './hostingFailure';
+import { starterPlansToAdd, type StarterPlan } from './starterPlans';
 import { isStepUpCode, STEP_UP_CODE_MISSING, StepUpCodeField } from './StepUpCode';
 
 const CYCLES = [
@@ -56,6 +57,7 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
   const [data, setData] = useState<HostingPlans | 'loading' | 'failed'>('loading');
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState<HostingPlan | 'new' | null>(null);
+  const [preset, setPreset] = useState<StarterPlan | null>(null);
   const [moving, setMoving] = useState<{ plan: HostingPlan; to: string } | null>(null);
 
   useEffect(() => {
@@ -73,9 +75,15 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
 
   const done = () => {
     setEditing(null);
+    setPreset(null);
     setMoving(null);
     setVersion((v) => v + 1);
   };
+  const close = () => {
+    setEditing(null);
+    setPreset(null);
+  };
+  const toAdd = data.canManage ? starterPlansToAdd(data.plans) : [];
 
   return (
     <>
@@ -85,12 +93,43 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
           <p className="pc-muted">The web hosting plans we sell and what they cost. A price change applies from now; earlier prices stay on record.</p>
         </div>
         {data.canManage && (
-          <Button onClick={() => setEditing('new')} aria-haspopup="dialog">
+          <Button
+            onClick={() => {
+              setPreset(null);
+              setEditing('new');
+            }}
+            aria-haspopup="dialog"
+          >
             Add a plan
           </Button>
         )}
       </div>
       <Alert tone="info">Hosting is not on sale yet. Customers do not see these plans, even active ones, until hosting is launched.</Alert>
+      {toAdd.length > 0 && (
+        <Card title="Approved plans to add" icon={<TagIcon />}>
+          <p>The plans approved on 28 Dec 2026. Each one opens filled in with its prices before VAT, monthly and yearly. You type our cost and your code, then save it as a draft.</p>
+          <ul className="pc-lines" aria-label="Approved plans to add">
+            {toAdd.map((s) => (
+              <li key={s.packageName} className="pc-row">
+                <span>
+                  <strong>{s.name}</strong> <span className="pc-muted">{formatMoney({ minor: s.monthly.ngn, currency: 'NGN' })} a month or {formatMoney({ minor: s.annual.ngn, currency: 'NGN' })} a year</span>
+                </span>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setPreset(s);
+                    setEditing('new');
+                  }}
+                  aria-haspopup="dialog"
+                  aria-label={`Add ${s.name}`}
+                >
+                  Add
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {data.plans.length === 0 && (
         <Card title="No plans yet" icon={<TagIcon />}>
           <p>{data.canManage ? 'Add your first plan to set its name, prices and server package.' : 'No hosting plan has been added.'}</p>
@@ -102,12 +141,20 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
       <Modal
         open={editing !== null}
         size="lg"
-        title={editing === 'new' || editing === null ? 'Add a hosting plan' : `Edit ${editing.name}`}
+        title={editing === 'new' || editing === null ? (preset === null ? 'Add a hosting plan' : `Add ${preset.name}`) : `Edit ${editing.name}`}
         description={editing === 'new' ? 'The plan is saved as a draft. You make it active afterwards.' : 'New prices apply from now.'}
-        onClose={() => setEditing(null)}
+        onClose={close}
       >
         {editing !== null && (
-          <PlanForm plan={editing === 'new' ? null : editing} packages={data.packages} session={session} fetchImpl={fetchImpl} onCancel={() => setEditing(null)} onSaved={done} />
+          <PlanForm
+            plan={editing === 'new' ? null : editing}
+            preset={editing === 'new' ? preset : null}
+            packages={data.packages}
+            session={session}
+            fetchImpl={fetchImpl}
+            onCancel={close}
+            onSaved={done}
+          />
         )}
       </Modal>
       <Modal open={moving !== null} title={moving === null ? '' : `${MOVES[moving.to]?.action ?? 'Change'}: ${moving.plan.name}`} description={moving === null ? '' : MOVES[moving.to]?.explain} onClose={() => setMoving(null)}>
@@ -258,7 +305,19 @@ const plain = (minor: number | null): string => (minor === null ? '' : `${Math.t
 /** "20,000" is how people write naira; the commas carry no meaning. */
 const typed = (text: string): number | null => amountToMinor(text.replace(/,/g, ''));
 
-function startFields(plan: HostingPlan | null, cycle: string): CycleFields {
+function startFields(plan: HostingPlan | null, cycle: string, preset: StarterPlan | null = null): CycleFields {
+  if (plan === null && preset !== null) {
+    const p = cycle === 'monthly' ? preset.monthly : cycle === 'annual' ? preset.annual : null;
+    return {
+      on: p !== null,
+      ngnFirst: plain(p?.ngn ?? null),
+      ngnRenewal: plain(p?.ngn ?? null),
+      usdFirst: plain(p?.usd ?? null),
+      usdRenewal: plain(p?.usd ?? null),
+      cost: '',
+      costCurrency: 'USD',
+    };
+  }
   const c = plan?.cycles.find((x) => x.cycle === cycle);
   return {
     on: c !== undefined || (plan === null && cycle === 'annual'),
@@ -273,6 +332,7 @@ function startFields(plan: HostingPlan | null, cycle: string): CycleFields {
 
 function PlanForm({
   plan,
+  preset = null,
   packages,
   session,
   fetchImpl,
@@ -280,16 +340,18 @@ function PlanForm({
   onSaved,
 }: {
   plan: HostingPlan | null;
+  /** An approved plan to start from; only for a new plan. */
+  preset?: StarterPlan | null;
   packages: string[];
   session: StaffSession;
   fetchImpl?: typeof fetch | undefined;
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const [name, setName] = useState(plan?.name ?? '');
-  const [description, setDescription] = useState(plan?.description ?? '');
-  const [packageName, setPackageName] = useState(plan?.packageName ?? '');
-  const [fields, setFields] = useState<Record<string, CycleFields>>(() => Object.fromEntries(CYCLES.map(({ cycle }) => [cycle, startFields(plan, cycle)])));
+  const [name, setName] = useState(plan?.name ?? preset?.name ?? '');
+  const [description, setDescription] = useState(plan?.description ?? preset?.description ?? '');
+  const [packageName, setPackageName] = useState(plan?.packageName ?? preset?.packageName ?? '');
+  const [fields, setFields] = useState<Record<string, CycleFields>>(() => Object.fromEntries(CYCLES.map(({ cycle }) => [cycle, startFields(plan, cycle, preset)])));
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
