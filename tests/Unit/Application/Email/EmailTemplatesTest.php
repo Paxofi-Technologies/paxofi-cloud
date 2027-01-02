@@ -803,6 +803,7 @@ final class EmailTemplatesTest extends TestCase
             [EmailTemplates::PAYMENT_RECEIVED, $receipt, 'Payment received for invoice PXC-2026-000042', ['Invoice total: NGN 10,000.00', 'Payment processing fee: NGN 253.81', 'Paid with Paystack: NGN 10,253.81', 'https://cloud.paxofi.com/billing']],
             [EmailTemplates::DOMAIN_REGISTERED, $domain, 'Your domain shop.ng is registered', ['Registered until: 28 Dec 2027', 'https://cloud.paxofi.com/my-domains']],
             [EmailTemplates::HOSTING_READY, $hosting, 'Your hosting for shop.ng is ready', ['Plan: Cloud Start', 'Paid until: 27 Dec 2027', 'we never email one', 'https://cloud.paxofi.com/my-hosting']],
+            [EmailTemplates::HOSTING_CONNECTED, ['name' => '<b>Ada</b>', 'domain' => 'shop.ng'], 'Your domain is connected to your hosting', ['we connected shop.ng to your hosting for you', 'https://cloud.paxofi.com/my-hosting']],
         ];
         $missing = [];
         foreach ($expected as [$template, $parameters, $subject, $parts]) {
@@ -819,14 +820,14 @@ final class EmailTemplatesTest extends TestCase
         self::assertStringNotContainsString('processing fee', $templates->render($to, EmailTemplates::PAYMENT_RECEIVED, ['fee_minor' => '0', 'paid_minor' => '1000000'] + $receipt, 'k')->textBody);
 
         $refused = 0;
-        foreach ([[EmailTemplates::PAYMENT_RECEIVED, ['invoice' => 'x'] + $receipt], [EmailTemplates::DOMAIN_REGISTERED, ['domain' => 'not a domain'] + $domain], [EmailTemplates::DOMAIN_REGISTERED, ['expires_at' => ''] + $domain], [EmailTemplates::HOSTING_READY, ['plan' => '<b>x</b>'] + $hosting]] as [$template, $parameters]) {
+        foreach ([[EmailTemplates::PAYMENT_RECEIVED, ['invoice' => 'x'] + $receipt], [EmailTemplates::DOMAIN_REGISTERED, ['domain' => 'not a domain'] + $domain], [EmailTemplates::DOMAIN_REGISTERED, ['expires_at' => ''] + $domain], [EmailTemplates::HOSTING_READY, ['plan' => '<b>x</b>'] + $hosting], [EmailTemplates::HOSTING_CONNECTED, ['domain' => '<b>x</b>']]] as [$template, $parameters]) {
             try {
                 $templates->render($to, $template, $parameters, 'k');
             } catch (\InvalidArgumentException) {
                 $refused++;
             }
         }
-        self::assertSame(4, $refused);
+        self::assertSame(5, $refused);
     }
 
     /** E-20, M-41: the logo is the only picture, the same for everyone; the contact details are in both versions. */

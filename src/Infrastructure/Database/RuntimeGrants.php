@@ -171,6 +171,8 @@ final readonly class RuntimeGrants
         // HO-36: one row per service, overwritten by each reading.
         // HO-91: removed with the account.
         'hosting_service_readings' => ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+        // HO-99 to HO-101: one row per service for good, so it is connected once.
+        'hosting_domain_links' => ['SELECT', 'INSERT', 'UPDATE (next_at, connected_at, sender_done, key_done, told_at, finished_at, result)'],
         // HO-16: a request goes when it is read or after a few minutes.
         'hosting_open_requests' => ['SELECT', 'INSERT', 'UPDATE (answered_at, code, sealed_link)', 'DELETE'],
         // HO-6: test sites only; empty in production.

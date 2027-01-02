@@ -19,6 +19,7 @@ use PaxofiCloud\Application\Domains\Dns\ZoneRecord;
 use PaxofiCloud\Application\Hosting\CustomerHosting;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
+use PaxofiCloud\Application\Hosting\HostingDomainLinker;
 use PaxofiCloud\Application\Hosting\HostingDomainProof;
 use PaxofiCloud\Application\Hosting\HostingLineChoice;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
@@ -44,6 +45,7 @@ use PaxofiCloud\Infrastructure\Container\Resolve;
 use PaxofiCloud\Infrastructure\Domains\MysqlDnsZoneStore;
 use PaxofiCloud\Infrastructure\Domains\MysqlDomainPrivacyStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingDomainStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingLinkStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
@@ -319,6 +321,79 @@ final class HostingServiceIntegrationTest extends IntegrationTestCase
         self::assertNull($this->readings->site(self::ALICE, 'shop-test.com'));
         self::assertNull($this->readings->due($this->clock->now()->modify('+1 day'), true));
         self::assertSame([null, null], [$hosting->overview(self::ALICE)[0]['site'], $hosting->overview(self::ALICE)[0]['dns_domain_id']]);
+    }
+
+    /** HO-99 to HO-101: only the domain the same order registered, once, and one email when it has arrived. */
+    public function testADomainBoughtWithItsHostingIsConnectedOnce(): void
+    {
+        $domainId = str_repeat('d', 32);
+        $orderId = $this->paid('shop-test.com');
+        self::pdo()->prepare("UPDATE order_line_hosting SET domain_source = 'account' WHERE order_id = ?")->execute([$orderId]);
+        self::pdo()->prepare("INSERT INTO domains (id, account_id, order_id, line_no, name, registrar, simulated, registered_at, expires_at) VALUES (?, ?, ?, 1, 'shop-test.com', 'domainnameapi', 1, '2026-12-26 12:00:00', '2027-12-26 12:00:00')")
+            ->execute([$domainId, self::ALICE, $orderId]);
+        $this->work();
+        $this->outbox->queued = [];
+        $on = $this->createStub(SwitchReader::class);
+        $on->method('isOn')->willReturn(true);
+        $job = new HostingAccountReadings($this->readings, $this->servers, $this->accounts, $this->probe, new HostingWriteGuard(true, $on), $this->clock);
+        $links = $this->links();
+        $linker = new HostingDomainLinker($links, $this->owned, $this->zones, $this->readings, new MysqlProvisioningNoticeStore($this->repository), $this->outbox, AuditFixtures::trail(), $on, true, true, $this->clock, new RecordingLogger());
+        self::assertSame(0, $linker->runOnce(), 'the server has not given its address');
+        $job->runOnce();
+        self::assertSame(0, $linker->runOnce(), 'a domain the account already had is not touched');
+
+        self::pdo()->exec("UPDATE order_line_hosting SET domain_source = 'cart'");
+        self::assertSame([], $links->due($this->clock->now(), false, 20), 'H-01: real and test accounts stay apart');
+        self::pdo()->prepare('UPDATE domains SET account_id = ?')->execute([self::BOB]);
+        self::assertSame([], $links->due($this->clock->now(), true, 20), 'another account');
+        self::pdo()->prepare('UPDATE domains SET account_id = ?')->execute([self::ALICE]);
+        self::pdo()->exec("UPDATE domains SET name = 'other-test.com'");
+        self::assertSame([], $links->due($this->clock->now(), true, 20), 'another name in the order');
+        self::pdo()->exec("UPDATE domains SET name = 'shop-test.com'");
+
+        self::assertSame(1, $linker->runOnce());
+        self::assertCount(5, $this->zones->records($domainId));
+        $actors = self::pdo()->query('SELECT DISTINCT actor_id FROM dns_changes');
+        self::assertNotFalse($actors);
+        self::assertSame(['system'], $actors->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame(0, $linker->runOnce());
+        $this->clock->advance('+5 minutes');
+        self::assertSame(1, $job->runOnce());
+        self::assertSame(1, $linker->runOnce());
+        self::assertSame([EmailTemplates::HOSTING_CONNECTED], array_column($this->outbox->queued, 'template'));
+        self::assertSame(['to' => 'alice@example.test', 'template' => EmailTemplates::HOSTING_CONNECTED, 'parameters' => ['name' => 'Alice', 'domain' => 'shop-test.com']], $this->outbox->queued[0]);
+        $row = self::pdo()->query("SELECT CONCAT_WS(' ', result, sender_done, key_done) FROM hosting_domain_links");
+        self::assertNotFalse($row);
+        self::assertSame(['connected', '1', '1'], explode(' ', (string) $row->fetchColumn()));
+        $this->clock->advance('+1 day');
+        self::assertSame(0, $linker->runOnce());
+    }
+
+    /** HO-101: the row is written once: a second claim of the email, a later look and a finish keep what was there. */
+    public function testALinkIsToldOnceAndFinished(): void
+    {
+        $orderId = $this->paid('simulate-verified-shop.com');
+        $this->work();
+        $id = $this->services->forLine($orderId, 1)?->id;
+        self::assertNotNull($id);
+        $links = $this->links();
+        $now = $this->clock->now();
+        $links->later($id, $now);
+        self::assertFalse($links->tell($id, $now), 'not connected');
+        $links->connected($id, true, false, $now, $now);
+        self::assertSame([true, false], [$links->tell($id, $now), $links->tell($id, $now)]);
+        $links->connected($id, true, true, $now->modify('+1 hour'), $now->modify('+2 hours'));
+        $links->finish($id, MysqlHostingLinkStore::CONNECTED, $now);
+        $row = self::pdo()->query('SELECT connected_at, next_at, result FROM hosting_domain_links');
+        self::assertNotFalse($row);
+        self::assertSame(['2026-12-26 12:00:00.000000', '2026-12-26 14:00:00.000000', 'connected'], $row->fetch(\PDO::FETCH_NUM));
+    }
+
+    private function links(): MysqlHostingLinkStore
+    {
+        $container = AppFactory::create(self::basePath())->container();
+
+        return new MysqlHostingLinkStore(Resolve::get($container, Connection::class), $this->repository);
     }
 
     /** HO-9: the database keeps one live service per domain; a failed job gives the name back. */
