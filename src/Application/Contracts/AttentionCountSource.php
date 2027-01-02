@@ -15,8 +15,12 @@ interface AttentionCountSource
     /** Open tickets: waiting for our answer. */
     public function supportWaiting(): int;
 
-    /** Orders in fraud review (a staff check, PV-287 for transfers in) or with a provisioning job in needs_staff. */
-    public function ordersNeedingStaff(): int;
+    /**
+     * Orders, each counted once, with work of the kinds asked for: $holdsAndJobs, orders in fraud review
+     * (a staff check, PV-287 for transfers in) or with a provisioning job in needs_staff; $outsideRefunds,
+     * orders whose payment has a completed outside refund that nobody has asked to record (payments ER-11).
+     */
+    public function ordersNeedingStaff(bool $holdsAndJobs, bool $outsideRefunds): int;
 
     /** Refunds this member may approve, or may answer or confirm whether the gateway paid them (PS-2). */
     public function refundsToDecide(string $staffId): int;

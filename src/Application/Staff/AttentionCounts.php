@@ -8,6 +8,7 @@ use PaxofiCloud\Application\Contracts\AttentionCountSource;
 use PaxofiCloud\Application\Contracts\Clock;
 use PaxofiCloud\Application\Contracts\StaffDirectory;
 use PaxofiCloud\Application\Identity\MfaReset\MfaResets;
+use PaxofiCloud\Domain\Staff\Permission;
 
 /**
  * The counts beside menu pages in the staff console (identity §6.39, T-86).
@@ -34,7 +35,7 @@ final readonly class AttentionCounts
             $principal = new StaffPrincipal($staffId, $this->directory->activeRoles($staffId));
             foreach (AttentionArea::cases() as $area) {
                 if (self::holdsAll($principal, $area)) {
-                    $counts[$area->value] = $this->count($area, $staffId, $now);
+                    $counts[$area->value] = $this->count($area, $principal, $staffId, $now);
                 }
             }
         }
@@ -52,15 +53,25 @@ final readonly class AttentionCounts
                 return false;
             }
         }
+        $any = $area->actsWithAnyOf();
+        foreach ($any as $permission) {
+            if ($principal->can($permission)) {
+                return true;
+            }
+        }
 
-        return true;
+        return $any === [];
     }
 
-    private function count(AttentionArea $area, string $staffId, \DateTimeImmutable $now): int
+    private function count(AttentionArea $area, StaffPrincipal $principal, string $staffId, \DateTimeImmutable $now): int
     {
         return match ($area) {
             AttentionArea::Support => $this->source->supportWaiting(),
-            AttentionArea::Orders => $this->source->ordersNeedingStaff(),
+            // Only the kinds of order work this member may act on: holds and jobs, or recording outside refunds.
+            AttentionArea::Orders => $this->source->ordersNeedingStaff(
+                $principal->can(Permission::ProvisioningJobManage),
+                $principal->can(Permission::RefundIssue),
+            ),
             AttentionArea::Refunds => $this->source->refundsToDecide($staffId),
             AttentionArea::ExistingDomains => $this->source->domainProposalsToDecide($staffId),
             // T-81: the same window the approval itself uses.
