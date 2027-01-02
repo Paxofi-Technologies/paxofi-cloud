@@ -10,7 +10,8 @@ use PaxofiCloud\Integration\Provider\ProviderCredential;
  * The only outbound HTTP path to provider APIs (SRS SEC-012, threat model
  * V-02/V-15, PCF invariant "no uncontrolled external calls").
  *
- * - Only allow-listed https base URLs; IP literals and odd ports are refused.
+ * - Only allow-listed https base URLs; IP literals and odd ports are refused
+ *   (443 only, or 2087 for an endpoint that names WHM's port).
  * - DNS is resolved here, every address must be public, and curl is pinned to
  *   exactly those addresses (CURLOPT_RESOLVE), so a DNS answer cannot steer a
  *   call to an internal network between the check and the connect.
@@ -147,7 +148,7 @@ final class ProviderHttpClient implements ProviderTransport
             CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
             CURLOPT_CONNECTTIMEOUT_MS => $this->connectTimeoutMs,
             CURLOPT_TIMEOUT_MS => $this->totalTimeoutMs,
-            CURLOPT_RESOLVE => [sprintf('%s:443:%s', $endpoint->host, implode(',', array_map(
+            CURLOPT_RESOLVE => [sprintf('%s:%d:%s', $endpoint->host, $endpoint->port, implode(',', array_map(
                 static fn (string $ip): string => str_contains($ip, ':') ? '[' . $ip . ']' : $ip,
                 $addresses,
             )))],

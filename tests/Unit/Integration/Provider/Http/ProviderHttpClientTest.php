@@ -42,6 +42,41 @@ final class ProviderHttpClientTest extends TestCase
         new ProviderEndpoint($url);
     }
 
+    /** @return iterable<string, array{int}> */
+    public static function rejectedPorts(): iterable
+    {
+        yield 'cPanel' => [2083];
+        yield 'alternative https' => [8443];
+        yield 'plain http' => [80];
+        yield 'zero' => [0];
+    }
+
+    #[DataProvider('rejectedPorts')]
+    public function testEndpointRefusesEveryPortButTheDefaultAndWhms(int $port): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new ProviderEndpoint(self::BASE, port: $port);
+    }
+
+    public function testAPrivateNetworkEndpointKeepsTheDefaultPort(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new ProviderEndpoint('https://pdns-api.internal.example.com', privateNetwork: true, port: ProviderEndpoint::WHM_PORT);
+    }
+
+    public function testWhmsPortGoesIntoTheUrlAndThePinning(): void
+    {
+        $endpoint = new ProviderEndpoint('https://web1.example.com', 'Authorization', 'whm', port: ProviderEndpoint::WHM_PORT);
+        $options = $this->client(['8.8.8.8'])->curlOptions($endpoint, ProviderRequest::get('/json-api/version'), $this->credential(), ['8.8.8.8']);
+
+        self::assertSame('https://web1.example.com:2087/json-api/version', $options[CURLOPT_URL]);
+        self::assertSame(['web1.example.com:2087:8.8.8.8'], $options[CURLOPT_RESOLVE]);
+        self::assertTrue($options[CURLOPT_SSL_VERIFYPEER]);
+        self::assertSame(2, $options[CURLOPT_SSL_VERIFYHOST]);
+    }
+
     public function testEndpointAcceptsADottedMixedCasePrefixLikeGo54s(): void
     {
         $endpoint = new ProviderEndpoint('https://whogohost.com/host/modules/addons/DomainsReseller/api/index.php', 'token', '');

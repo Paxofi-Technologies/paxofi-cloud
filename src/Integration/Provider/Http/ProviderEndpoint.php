@@ -20,9 +20,18 @@ namespace PaxofiCloud\Integration\Provider\Http;
  * the client accepts only private addresses for it (and never public ones),
  * and it may name the CA file that signed its certificate. Every other rule
  * holds for it too: https, a DNS name, the default port.
+ *
+ * One other port is allowed, and only when named: 2087, where WHM answers
+ * with the certificate cPanel keeps for the server's own name
+ * (THREAT-MODEL-HOSTING.md HO-4). The port is a separate argument, never part
+ * of the base URL, so a configured URL still cannot carry one.
  */
 final class ProviderEndpoint
 {
+    public const int DEFAULT_PORT = 443;
+    /** WHM's own https port (HO-4); the only port besides 443 that any endpoint may use. */
+    public const int WHM_PORT = 2087;
+
     public readonly string $host;
     public readonly string $pathPrefix;
 
@@ -33,7 +42,14 @@ final class ProviderEndpoint
         public readonly string $accept = 'application/json',
         public readonly bool $privateNetwork = false,
         public readonly ?string $caFile = null,
+        public readonly int $port = self::DEFAULT_PORT,
     ) {
+        if ($port !== self::DEFAULT_PORT && $port !== self::WHM_PORT) {
+            throw new \InvalidArgumentException('Provider port must be 443, or 2087 for WHM.');
+        }
+        if ($port !== self::DEFAULT_PORT && $privateNetwork) {
+            throw new \InvalidArgumentException('A private-network endpoint uses the default port.');
+        }
         if ($caFile !== null && (!$privateNetwork || preg_match('#^(/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)+\.(pem|crt)$#D', $caFile) !== 1)) {
             throw new \InvalidArgumentException('A CA file is only for a private-network endpoint and must be an absolute .pem or .crt path.');
         }
@@ -74,7 +90,7 @@ final class ProviderEndpoint
     /** @param array<string, string|int> $query */
     public function url(string $path, array $query): string
     {
-        $url = 'https://' . $this->host . $this->pathPrefix . $path;
+        $url = 'https://' . $this->host . ($this->port === self::DEFAULT_PORT ? '' : ':' . $this->port) . $this->pathPrefix . $path;
 
         return $query === [] ? $url : $url . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
     }

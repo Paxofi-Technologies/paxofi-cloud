@@ -11,6 +11,7 @@ use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\ServerState;
 use PaxofiCloud\Application\Reconciliation\ListedHostingAccount;
 use PaxofiCloud\Integration\Hosting\Whm\WhmAccountLister;
+use PaxofiCloud\Integration\Hosting\Whm\WhmCaller;
 use PaxofiCloud\Integration\Hosting\Whm\WhmClient;
 use PaxofiCloud\Integration\Hosting\Whm\WhmHostingAccounts;
 use PaxofiCloud\Integration\Hosting\Whm\WhmServerReader;
@@ -61,10 +62,19 @@ final class WhmHostingTest extends TestCase
         $this->answer('listaccts', ['acct' => []], ['api.version' => 1, 'searchtype' => 'user', 'searchmethod' => 'exact', 'search' => self::USER]);
 
         self::assertNull($this->accounts->find($this->server(), self::USER));
-        self::assertSame('https://whm.web1.example.com', $this->transport->sent[0]['baseUrl']);
+        self::assertSame('https://web1.example.com', $this->transport->sent[0]['baseUrl']);
         self::assertSame('paxofi:' . str_repeat('a', 32), $this->transport->sent[0]['secret']);
         self::assertSame([['Authorization: whm x', WhmClient::READ_SECONDS]], $this->opened);
         self::assertFalse($this->accounts->simulated());
+    }
+
+    public function testWhmIsCalledOnItsOwnPortWithTheServersOwnName(): void
+    {
+        $endpoint = WhmCaller::endpoint('web1.example.com');
+
+        self::assertSame('web1.example.com', $endpoint->host);
+        self::assertSame(ProviderEndpoint::WHM_PORT, $endpoint->port);
+        self::assertSame('https://web1.example.com:2087/json-api/listaccts?api.version=1', $endpoint->url('/json-api/listaccts', ['api.version' => 1]));
     }
 
     public function testATokenIsNeverOpenedForAServerThatIsNotOurs(): void
