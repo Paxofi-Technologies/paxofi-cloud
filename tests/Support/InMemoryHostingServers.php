@@ -35,10 +35,10 @@ final class InMemoryHostingServers implements HostingServerStore
         $this->servers[$server->id] = $server;
     }
 
-    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, string $by, \DateTimeImmutable $at): void
+    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, int $diskGb, string $by, \DateTimeImmutable $at): void
     {
         $s = $this->servers[$id];
-        $this->servers[$id] = new HostingServer($id, $name, $s->hostName, $s->state, $maxAccounts, $maxDiskPercent, $s->reading, $s->readAt, $s->triedAt, $s->lastCode);
+        $this->servers[$id] = new HostingServer($id, $name, $s->hostName, $s->state, $maxAccounts, $maxDiskPercent, $s->reading, $s->readAt, $s->triedAt, $s->lastCode, $diskGb);
     }
 
     public function move(string $id, ServerState $from, ServerState $to, string $by, \DateTimeImmutable $at): bool
@@ -47,7 +47,7 @@ final class InMemoryHostingServers implements HostingServerStore
         if ($s->state !== $from) {
             return false;
         }
-        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $to, $s->maxAccounts, $s->maxDiskPercent, $s->reading, $s->readAt, $s->triedAt, $s->lastCode);
+        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $to, $s->maxAccounts, $s->maxDiskPercent, $s->reading, $s->readAt, $s->triedAt, $s->lastCode, $s->diskGb);
 
         return true;
     }
@@ -55,12 +55,12 @@ final class InMemoryHostingServers implements HostingServerStore
     public function recordReading(string $id, ServerReading $reading, \DateTimeImmutable $at): void
     {
         $s = $this->servers[$id];
-        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $s->state, $s->maxAccounts, $s->maxDiskPercent, $reading, $at, $at);
+        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $s->state, $s->maxAccounts, $s->maxDiskPercent, $reading, $at, $at, null, $s->diskGb);
     }
 
     public function recordFailure(string $id, string $code, \DateTimeImmutable $at): void
     {
         $s = $this->servers[$id];
-        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $s->state, $s->maxAccounts, $s->maxDiskPercent, $s->reading, $s->readAt, $at, $code);
+        $this->servers[$id] = new HostingServer($id, $s->name, $s->hostName, $s->state, $s->maxAccounts, $s->maxDiskPercent, $s->reading, $s->readAt, $at, $code, $s->diskGb);
     }
 }

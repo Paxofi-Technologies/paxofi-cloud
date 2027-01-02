@@ -20,7 +20,7 @@ interface HostingServerStore
     public function add(HostingServer $server, string $by, \DateTimeImmutable $at): void;
 
     /** @throws DuplicateHostingServer when the name is taken */
-    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, string $by, \DateTimeImmutable $at): void;
+    public function change(string $id, string $name, int $maxAccounts, int $maxDiskPercent, int $diskGb, string $by, \DateTimeImmutable $at): void;
 
     /** False when the state was no longer $from. */
     public function move(string $id, ServerState $from, ServerState $to, string $by, \DateTimeImmutable $at): bool;

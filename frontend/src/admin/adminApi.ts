@@ -1021,6 +1021,8 @@ export interface HostingServer {
   state: string;
   maxAccounts: number;
   maxDiskPercent: number;
+  /** Disk space staff set aside for accounts, in GB (HO-3); null until set. */
+  diskGb: number | null;
   accounts: number | null;
   diskPercent: number | null;
   packages: string[];
@@ -1055,6 +1057,7 @@ export async function fetchHostingServers(fetchImpl: typeof fetch = fetch): Prom
       state: s.state,
       maxAccounts,
       maxDiskPercent,
+      diskGb: minor(s.disk_gb),
       accounts: minor(s.accounts),
       diskPercent: minor(s.disk_percent),
       packages: texts(s.packages),
@@ -1464,7 +1467,7 @@ export const approveHostingDeletions = (csrfToken: string, body: { service_ids: 
 
 export const saveHostingServer = (
   csrfToken: string,
-  body: { id: string | null; name: string; host_name?: string; max_accounts: number; max_disk_percent: number; code: string },
+  body: { id: string | null; name: string; host_name?: string; max_accounts: number; max_disk_percent: number; disk_gb: number; code: string },
   fetchImpl: typeof fetch = fetch,
 ) => postJson(`${ADMIN_API}/hosting-servers`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 

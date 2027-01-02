@@ -140,7 +140,7 @@ final readonly class RuntimeGrants
         'registrar_domain_checks' => ['SELECT', 'INSERT', 'UPDATE (requested_by, requested_at, checked_at, result)'],
         'registrar_domain_syncs' => ['SELECT', 'INSERT', 'UPDATE'],
         // Hosting servers (THREAT-MODEL-HOSTING.md HO-2): never deleted, and the host name never changes; packages are replaced by each reading.
-        'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
+        'hosting_servers' => ['SELECT', 'INSERT', 'UPDATE (name, state, max_accounts, max_disk_percent, disk_gb, read_at, accounts, disk_percent, tried_at, last_code, updated_at, updated_by)'],
         'hosting_server_packages' => ['SELECT', 'INSERT', 'DELETE'],
         // HO-7: what was sold is never edited. HO-8: a proof's value and domain never change.
         'order_line_hosting' => ['SELECT', 'INSERT'],

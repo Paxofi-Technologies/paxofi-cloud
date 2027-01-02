@@ -169,6 +169,26 @@ final class HostingAdminTest extends TestCase
         self::assertSame([false, false], [$view['reading_fresh'], $view['has_room']]);
     }
 
+    public function testAServerNeedsItsDiskSpaceForAccountsWithinBounds(): void
+    {
+        foreach ([null, 9, 60001, '140', 140.5] as $disk) {
+            $input = self::newServer();
+            if ($disk === null) {
+                unset($input['disk_gb']);
+            } else {
+                $input['disk_gb'] = $disk;
+            }
+            self::assertSame(HostingChangeRefused::INVALID, $this->refusal(fn () => $this->serversAdmin->save(self::SECURITY, AuditFixtures::client(), $input)));
+        }
+        self::assertSame([], $this->servers->servers);
+
+        $this->serversAdmin->save(self::SECURITY, AuditFixtures::client(), self::newServer());
+        $id = $this->servers->all()[0]->id;
+        $this->serversAdmin->save(self::SECURITY, AuditFixtures::client(), ['id' => $id, 'disk_gb' => 300] + array_diff_key(self::newServer(), ['id' => 1, 'host_name' => 1]));
+        self::assertSame(300, $this->servers->find($id)?->diskGb);
+        self::assertSame(300, $this->serversAdmin->overview(self::SECURITY, AuditFixtures::client())['servers'][0]['disk_gb']);
+    }
+
     public function testAServerThatLacksAnActivePlansPackageCannotOpen(): void
     {
         $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), self::plan());
@@ -310,6 +330,6 @@ final class HostingAdminTest extends TestCase
     /** @return array<string, mixed> */
     private static function newServer(): array
     {
-        return ['id' => null, 'name' => 'Web 1', 'host_name' => 'web1.hosting.test', 'max_accounts' => 200, 'max_disk_percent' => 80, 'code' => self::CODE];
+        return ['id' => null, 'name' => 'Web 1', 'host_name' => 'web1.hosting.test', 'max_accounts' => 200, 'max_disk_percent' => 80, 'disk_gb' => 140, 'code' => self::CODE];
     }
 }

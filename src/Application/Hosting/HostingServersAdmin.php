@@ -29,6 +29,9 @@ use PaxofiCloud\Domain\Staff\Permission;
  */
 final readonly class HostingServersAdmin
 {
+    public const int MIN_DISK_GB = 10;
+    public const int MAX_DISK_GB = 60000;
+
     public function __construct(
         private StaffAuthorizer $authorizer,
         private HostingServerStore $servers,
@@ -64,6 +67,7 @@ final readonly class HostingServersAdmin
                 'state' => $s->state->value,
                 'max_accounts' => $s->maxAccounts,
                 'max_disk_percent' => $s->maxDiskPercent,
+                'disk_gb' => $s->diskGb,
                 'accounts' => $s->reading?->accounts,
                 'disk_percent' => $s->reading?->diskPercent,
                 'packages' => $s->reading === null ? [] : $s->reading->packages,
@@ -78,7 +82,7 @@ final readonly class HostingServersAdmin
     /**
      * Adds a server that takes no new accounts yet, or changes a server's name and limits.
      *
-     * @param array<array-key, mixed> $input id (null for a new server), name, host_name (new servers only), max_accounts, max_disk_percent, code
+     * @param array<array-key, mixed> $input id (null for a new server), name, host_name (new servers only), max_accounts, max_disk_percent, disk_gb, code
      * @throws HostingChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
      */
     public function save(string $staffId, ClientContext $client, array $input): void
@@ -89,11 +93,14 @@ final readonly class HostingServersAdmin
         $name = $input['name'] ?? null;
         $maxAccounts = $input['max_accounts'] ?? null;
         $maxDisk = $input['max_disk_percent'] ?? null;
-        $allowed = $id === null ? ['id', 'name', 'host_name', 'max_accounts', 'max_disk_percent', 'code'] : ['id', 'name', 'max_accounts', 'max_disk_percent', 'code'];
+        // HO-3: the disk space set aside for customers' accounts, in GB; the reading measures their use against it.
+        $diskGb = $input['disk_gb'] ?? null;
+        $allowed = $id === null ? ['id', 'name', 'host_name', 'max_accounts', 'max_disk_percent', 'disk_gb', 'code'] : ['id', 'name', 'max_accounts', 'max_disk_percent', 'disk_gb', 'code'];
         if (array_diff(array_keys($input), $allowed) !== []
             || !is_string($name) || preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/uD', $name) !== 1
             || !is_int($maxAccounts) || $maxAccounts < 1 || $maxAccounts > 5000
-            || !is_int($maxDisk) || $maxDisk < 10 || $maxDisk > 95) {
+            || !is_int($maxDisk) || $maxDisk < 10 || $maxDisk > 95
+            || !is_int($diskGb) || $diskGb < self::MIN_DISK_GB || $diskGb > self::MAX_DISK_GB) {
             throw new HostingChangeRefused(HostingChangeRefused::INVALID);
         }
         $now = $this->clock->now();
@@ -103,18 +110,18 @@ final readonly class HostingServersAdmin
                 if (!is_string($host) || !ServerHostName::isOurs($host, $this->hostSuffix)) {
                     throw new HostingChangeRefused(HostingChangeRefused::HOST_NOT_ALLOWED);
                 }
-                $server = new HostingServer(bin2hex(random_bytes(16)), $name, $host, ServerState::Draining, $maxAccounts, $maxDisk);
+                $server = new HostingServer(bin2hex(random_bytes(16)), $name, $host, ServerState::Draining, $maxAccounts, $maxDisk, diskGb: $diskGb);
                 $this->servers->add($server, $staffId, $now);
                 $type = AuditEventType::HOSTING_SERVER_ADDED;
             } else {
                 $server = $this->server($id);
-                $this->servers->change($server->id, $name, $maxAccounts, $maxDisk, $staffId, $now);
+                $this->servers->change($server->id, $name, $maxAccounts, $maxDisk, $diskGb, $staffId, $now);
                 $type = AuditEventType::HOSTING_SERVER_CHANGED;
             }
         } catch (DuplicateHostingServer) {
             throw new HostingChangeRefused(HostingChangeRefused::TAKEN);
         }
-        $this->audit->record($type, AuditEvent::SUCCESS, $client, details: ['actor' => $staffId, 'server' => $server->id, 'max_accounts' => $maxAccounts, 'max_disk_percent' => $maxDisk]);
+        $this->audit->record($type, AuditEvent::SUCCESS, $client, details: ['actor' => $staffId, 'server' => $server->id, 'max_accounts' => $maxAccounts, 'max_disk_percent' => $maxDisk, 'disk_gb' => $diskGb]);
     }
 
     /**

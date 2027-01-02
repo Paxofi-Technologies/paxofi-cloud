@@ -318,22 +318,39 @@ final class WhmHostingTest extends TestCase
         self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->accounts->openLink($this->server(), self::USER, HostingApp::Cpanel)));
     }
 
-    public function testAReadingTakesTheFullerDiskAndSkipsNamesWeNeverSell(): void
+    public function testAReadingAddsUpTheAccountsDiskUseAndSkipsNamesWeNeverSell(): void
     {
-        $this->answer('listaccts', ['acct' => [['user' => 'a'], ['user' => 'b']]], ['api.version' => 1, 'want' => 'user']);
+        // 40,000 MiB + 1,000 MiB on 100 GB: 42.99 GB, so 43 % (rounded up). No root-only call is made.
+        $this->answer('listaccts', ['acct' => [['user' => 'a', 'diskused' => '40000M'], ['user' => 'b', 'diskused' => '1000M']]], ['api.version' => 1, 'want' => 'user,diskused']);
         $this->answer('listpkgs', ['pkg' => [['name' => 'cloud_start'], ['name' => '<b>'], ['name' => 'cloud_grow']]]);
-        $this->answer('getdiskusage', ['partition' => [['mount' => '/', 'percentage' => 41], ['mount' => '/home', 'percentage' => 63], ['mount' => '/backup', 'percentage' => 97]]]);
 
-        $reading = $this->reader->read($this->server());
-        self::assertSame([2, 63, ['cloud_grow', 'cloud_start']], [$reading->accounts, $reading->diskPercent, $reading->packages]);
+        $reading = $this->reader->read($this->server(disk: 100));
+        self::assertSame([2, 43, ['cloud_grow', 'cloud_start']], [$reading->accounts, $reading->diskPercent, $reading->packages]);
+        self::assertCount(2, $this->transport->sent);
     }
 
-    public function testAReadingWithoutADiskWeKnowIsRefused(): void
+    public function testAServerOverItsSpaceReadsAsFullAndAnEmptyOneAsNone(): void
     {
+        $this->answer('listaccts', ['acct' => [['user' => 'a', 'diskused' => '200000M']]]);
+        $this->answer('listpkgs', ['pkg' => []]);
+        self::assertSame(100, $this->reader->read($this->server(disk: 100))->diskPercent);
+
         $this->answer('listaccts', ['acct' => []]);
         $this->answer('listpkgs', ['pkg' => []]);
-        $this->answer('getdiskusage', ['partition' => [['mount' => '/backup', 'percentage' => 10]]]);
-        self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->reader->read($this->server())));
+        self::assertSame(0, $this->reader->read($this->server(disk: 100))->diskPercent);
+    }
+
+    public function testWithoutItsDiskSpaceAServerIsNotCalled(): void
+    {
+        self::assertSame(HostingServerUnreadable::NO_DISK_SIZE, $this->reason(fn () => $this->reader->read($this->server(disk: null))));
+        self::assertSame([], $this->transport->sent);
+        self::assertSame(0, $this->credentialReads);
+    }
+
+    public function testADiskUseWeCannotReadIsABadAnswer(): void
+    {
+        $this->answer('listaccts', ['acct' => [['user' => 'a', 'diskused' => 'lots']]]);
+        self::assertSame(HostingServerUnreadable::BAD_ANSWER, $this->reason(fn () => $this->reader->read($this->server(disk: 100))));
     }
 
     /** @return iterable<string, array{int, string, string}> */
@@ -410,9 +427,9 @@ final class WhmHostingTest extends TestCase
         self::fail('No fault was raised.');
     }
 
-    private function server(string $host = 'web1.example.com'): HostingServer
+    private function server(string $host = 'web1.example.com', ?int $disk = 140): HostingServer
     {
-        return new HostingServer(str_repeat('a', 32), 'Web 1', $host, ServerState::Open, 200, 80);
+        return new HostingServer(str_repeat('a', 32), 'Web 1', $host, ServerState::Open, 200, 80, diskGb: $disk);
     }
 
     /** @return array<string, mixed> */

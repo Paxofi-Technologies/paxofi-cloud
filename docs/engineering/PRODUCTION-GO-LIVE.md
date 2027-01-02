@@ -195,7 +195,9 @@ Not tried on a real server yet; do it together with the trial in THREAT-MODEL-HO
    `deploy/production/compose.yaml`), and WHM must answer at `<server>:2087`
    with a valid certificate for the server's name (HO-4, changed 2 Jan 2027).
    The server's firewall must let our fixed outbound IPv4 reach port 2087.
-2. Add the server under Admin → Hosting servers. It takes no accounts yet.
+2. Add the server under Admin → Hosting servers, with its disk space for
+   accounts in GB (the disk less about 20 GB for the system and backups, for
+   example 140 on a 160 GB server). It takes no accounts yet.
 3. Enter its token under Admin → API providers → Server providers. The token
    belongs to a reseller user, is limited to our fixed outbound IPv4 and has an
    expiry date.
