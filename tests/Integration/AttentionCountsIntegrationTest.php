@@ -254,22 +254,24 @@ final class AttentionCountsIntegrationTest extends IntegrationTestCase
         $invoice = null;
         if ($order !== null) {
             $invoice = $this->id();
+            $number = sprintf('PXC-2026-%06d', $this->ids);
             $this->pdo->prepare(
                 "INSERT INTO invoices (id, number, account_id, order_id, status, currency, subtotal_minor, tax_minor, total_minor, tax_country, tax_name, tax_rate_bp,
                                        bill_to_name, bill_to_line1, bill_to_city, bill_to_region, bill_to_country, bill_to_phone, issued_at, due_at, expires_at, status_changed_at)
                  SELECT ?, ?, ?, ?, 'paid', 'NGN', 1000, 75, 1075, 'NG', 'VAT', 750, 'Ada Obi', '1 Street', 'Ikeja', 'Lagos', 'NG', '+2348000000000', ?, ?, ?, ?
                  FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE order_id = ?)",
-            )->execute([$invoice, sprintf('PXC-2026-%06d', $this->ids), $account, $order, self::NOW, self::NOW, self::NOW, self::NOW, $order]);
+            )->execute([$invoice, $number, $account, $order, self::NOW, self::NOW, self::NOW, self::NOW, $order]);
             $find = $this->pdo->prepare('SELECT id FROM invoices WHERE order_id = ?');
             $find->execute([$order]);
             $invoice = Row::string($find->fetch(PDO::FETCH_ASSOC) ?: [], 'id');
         }
         $attempt = $this->id();
+        $reference = sprintf('PXC-0%025d', $this->ids);
         $this->pdo->prepare(
             "INSERT INTO payment_attempts (id, reference, account_id, invoice_id, topup_id, initiated_by, gateway, state, amount_minor, currency, idempotency_key, request_hash,
                                            created_at, state_changed_at, paid_minor, paid_currency)
              VALUES (?, ?, ?, ?, ?, ?, 'paystack', ?, 1075, 'NGN', ?, REPEAT('a', 64), ?, ?, 1075, ?)",
-        )->execute([$attempt, sprintf('PXC-0%025d', $this->ids), $account, $invoice, $invoice === null ? $this->id() : null, $this->id(), $attemptState, $attempt, self::NOW, self::NOW, $paidCurrency]);
+        )->execute([$attempt, $reference, $account, $invoice, $invoice === null ? $this->id() : null, $this->id(), $attemptState, $attempt, self::NOW, self::NOW, $paidCurrency]);
         $this->pdo->prepare(
             "INSERT INTO external_refunds (id, gateway, gateway_refund_id, attempt_id, account_id, invoice_id, amount_minor, currency, status, first_seen_at, last_seen_at, refund_id, recorded_at)
              VALUES (?, 'paystack', ?, ?, ?, ?, 500, 'NGN', ?, ?, ?, ?, ?)",
