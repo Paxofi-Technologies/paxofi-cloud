@@ -5,6 +5,7 @@ import { expectLabelledCells } from '../test/stackedTable';
 import type { StaffSession } from './adminApi';
 import { belowCost, HostingPlansPage } from './HostingPlans';
 import { HostingServersPage } from './HostingServers';
+import { STARTER_PLANS, starterPlansToAdd } from './starterPlans';
 
 const session = { csrfToken: 'c'.repeat(43) } as StaffSession;
 
@@ -100,6 +101,56 @@ describe('HostingPlansPage', () => {
         code: '123456',
       }),
     );
+  });
+
+  it('fills in an approved plan, leaving our cost to be typed', async () => {
+    const fetchImpl = api({ 'GET /admin-api/v1/hosting-plans': plans([]), 'POST /admin-api/v1/hosting-plans': { status: 200, body: { status: 'saved' } } });
+    render(<HostingPlansPage session={session} fetchImpl={fetchImpl} />);
+    const user = userEvent.setup();
+    const list = await screen.findByRole('list', { name: 'Approved plans to add' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    await user.click(within(list).getByRole('button', { name: 'Add Cloud Grow' }));
+    const form = await screen.findByRole('form', { name: 'Hosting plan' });
+    expect(within(form).getByLabelText('Plan name')).toHaveValue('Cloud Grow');
+    expect(within(form).getByLabelText('Server package')).toHaveValue('cloud_grow');
+    const month = within(form).getByRole('group', { name: 'Monthly' });
+    const year = within(form).getByRole('group', { name: '1 year' });
+    expect(within(month).getByLabelText('First term (₦)')).toHaveValue('4500');
+    expect(within(year).getByLabelText('Renewal ($)')).toHaveValue('50');
+    expect(within(month).getByLabelText('Our cost')).toHaveValue('');
+    await user.type(within(form).getByLabelText('Authenticator code'), '123456');
+
+    await user.click(within(form).getByRole('button', { name: 'Save plan' }));
+    expect(await within(form).findByText(/Monthly: enter all four prices and our cost/)).toBeInTheDocument();
+    expect(sent(fetchImpl, '/admin-api/v1/hosting-plans')).toBeUndefined();
+
+    await user.type(within(month).getByLabelText('Our cost'), '3');
+    await user.type(within(year).getByLabelText('Our cost'), '36');
+    await user.click(within(form).getByRole('button', { name: 'Save plan' }));
+    await waitFor(() =>
+      expect(sent(fetchImpl, '/admin-api/v1/hosting-plans')).toEqual({
+        id: null,
+        version: null,
+        name: 'Cloud Grow',
+        description: '3 websites, 15 GB SSD, 30 mailboxes and 10 databases, with free SSL and daily backups.',
+        package: 'cloud_grow',
+        cycles: [
+          { cycle: 'monthly', ngn_first_minor: 450_000, ngn_renewal_minor: 450_000, usd_first_minor: 500, usd_renewal_minor: 500, cost_minor: 300, cost_currency: 'USD' },
+          { cycle: 'annual', ngn_first_minor: 4_500_000, ngn_renewal_minor: 4_500_000, usd_first_minor: 5000, usd_renewal_minor: 5000, cost_minor: 3600, cost_currency: 'USD' },
+        ],
+        code: '123456',
+      }),
+    );
+  });
+
+  it('lists only the approved plans not added yet, and none to staff who may only look', async () => {
+    expect(starterPlansToAdd([]).map((s) => s.packageName)).toEqual(['cloud_start', 'cloud_grow', 'cloud_business', 'cloud_max']);
+    expect(starterPlansToAdd([{ name: 'Something else', packageName: 'cloud_start' }, { name: 'cloud max', packageName: 'other' }]).map((s) => s.name)).toEqual(['Cloud Grow', 'Cloud Business']);
+    expect(STARTER_PLANS.every((s) => s.monthly.ngn * 10 === s.annual.ngn && s.monthly.usd * 10 === s.annual.usd)).toBe(true);
+
+    render(<HostingPlansPage session={session} fetchImpl={api({ 'GET /admin-api/v1/hosting-plans': plans([], false) })} />);
+    expect(await screen.findByText('No hosting plan has been added.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Approved plans to add' })).not.toBeInTheDocument();
   });
 
   it('explains a refused change and keeps the window open', async () => {
