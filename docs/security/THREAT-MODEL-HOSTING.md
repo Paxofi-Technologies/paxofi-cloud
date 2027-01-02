@@ -240,6 +240,14 @@ or the last paid day when renewal was turned off):
 | HO-97 | **Staff choose the order of the plans.** "Change order" on the Hosting plans page (`catalogue.manage`, fresh code, audited with the number of plans and which is first) moves plans up and down. The website, the portal and the change-plan list all show that order. The request carries every plan that is not retired, before and after; if the order or the plans changed meanwhile, nothing is saved. A new plan goes last. An edit form opened before stays valid, because the order is not on it. The plans started cheapest first (migration 0106), which never overwrites an order staff chose. |
 | HO-98 | **Labels.** Staff can put one label on a plan, in the plan form: Popular, Recommended, Best value or New. It is a fixed list, checked by the server and the database, so no typed text reaches the public page and no label promises a discount. The form says to use only one that is true: a false "Popular" misleads customers. |
 
+**Connecting a new domain by itself (2 Jan 2027).** Approved by the CEO. It presses the button of HO-38 for the customer, once.
+
+| ID | Decision |
+|---|---|
+| HO-99 | **Only what was bought together.** When hosting is active and its server has given its address, the provider worker connects the domain by itself. Only a domain registered by the same order, for the same account, with the same name as the hosting (`domain_source` is `cart`) is touched, and only while it uses our name servers. A domain the account already had, a transfer, and a domain held elsewhere keep the button or the records to copy. The address, sender and signing key come from the server's own reading, as in HO-38 and HO-79. |
+| HO-100 | **Only adds.** It adds the website (`@` and `www`), email (MX), the sender rule (SPF) and the signing key (DKIM). If the zone already has an address, mail server, sender rule or signing key at those names, or a record for every other name (`*`), everything is left as it is and the button stays. The plan is made again under the domain's lock and refused when it would remove or change a record, or when the zone has changed since. A sender rule or signing key the server makes later is added once, and only while everything else is still as we left it. |
+| HO-101 | **Once, and told once.** `hosting_domain_links` (migration 0109) holds one row per service, so nothing the customer deletes is ever put back. Hosting made before the migration is marked `before` and never touched. It waits while the "DNS writes" switch or the deploy setting is off, and gives up a week after the hosting was ready. The change is in the zone's history and the audit trail with the actor `system`. When our next reading sees that visitors are sent to the server, the owner gets one email, `hosting-connected` (THREAT-MODEL-TRANSACTIONAL-EMAIL.md E-19); it is claimed before it is queued, so a fault can lose it but never send two. |
+
 **As built, part 8a (HO-82, HO-84, HO-85).** Nothing in this part deletes an account.
 
 - Migration 0090: `hosting_closures` (one open row per ended service: `kept_until`, `noticed_at`, the one renewal that brings it back) and
@@ -337,6 +345,7 @@ fee; backups for 7 days.
 | H-41 | E | Someone who is not a test customer buys hosting before it is on sale, or keeps a cart or a review from an earlier setting | HO-93, HO-94 | `HostingOrderTest`: a setting that is missing, unknown or unreadable is Off, and an account taken off the list between the review and the order is refused; `TenantIsolationRouteTest`: each setting through the real routes |
 | H-42 | I | Hosting plans are shown to everyone while hosting is off or only for test customers, or the website offers a plan nobody can order | HO-96 | `PublicCatalogueTest`: test, off, missing and unreadable settings, a draft plan and no open server list nothing |
 | H-43 | T | Someone without the role, or from an old page, changes the order or a label; a label carries markup or a false promise | HO-97, HO-98 | `HostingAdminTest`: role, fresh code, duplicated, missing and foreign plans, a stale order and labels outside the list change nothing. `HostingAdminIntegrationTest`: the same on MySQL |
+| H-44 | T, E | The worker points a domain the customer did not buy with this hosting, writes over their website or email, undoes a later change, or sends the domain to an address someone typed | HO-99, HO-100, HO-101 | `HostingDomainLinkerTest`: every kind of record the customer may have, every later change, other name servers, switch and setting off, a stop halfway. `HostingServiceIntegrationTest`: another account, another name, a domain the account already had, and a second run on MySQL |
 
 ## 6. Build order
 
@@ -422,3 +431,4 @@ fee; backups for 7 days.
 | 2 Jan 2027 | HO-3 changed: disk use is the accounts' own use against the disk space staff set for accounts, because `getdiskusage` is root-only. Chosen by the CEO in chat. §7 item on `getdiskusage` answered. Migration 0105. |
 | 2 Jan 2027 | HO-96 and H-42 added; HO-26 changed: the public catalogue follows the "Hosting sales" switch. Reported by the CEO: the switch was on and the website showed no plans. |
 | 2 Jan 2027 | HO-97, HO-98 and H-43 added: staff choose the order of the plans and a label for each. Asked for by the CEO in chat. Migrations 0106 and 0107. |
+| 2 Jan 2027 | HO-99 to HO-101 and H-44 added: a new domain is connected to the hosting bought with it. Design approved by the CEO in chat. Migration 0109. |

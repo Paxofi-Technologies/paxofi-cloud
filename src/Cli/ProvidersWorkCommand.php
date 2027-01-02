@@ -11,6 +11,7 @@ use PaxofiCloud\Application\Domains\Existing\ExistingDomainSync;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingCreditRenewalRun;
 use PaxofiCloud\Application\Hosting\HostingDeletionRun;
+use PaxofiCloud\Application\Hosting\HostingDomainLinker;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPlanChangeWorker;
@@ -86,6 +87,7 @@ final readonly class ProvidersWorkCommand implements Command
      * @param (\Closure(): CredentialReviewReminders)|null $credentialReviews warnings before a stored key's review date (THREAT-MODEL-DEPLOY-PIPELINE.md SA-1), once an hour
      * @param (\Closure(): OutsideDomainWorker)|null $outsideDomains domains registered elsewhere whose DNS is kept with us (THREAT-MODEL-PROVISIONING.md PV-404, PV-408), every loop
      * @param (\Closure(): list<DomainReconciliation|HostingReconciliation>)|null $reconciliations the nightly comparisons with registrars and hosting servers (THREAT-MODEL-RECONCILIATION.md RC-5, RC-7), one a loop at most
+     * @param (\Closure(): HostingDomainLinker)|null $hostingLinks connects a new domain to the hosting bought with it (THREAT-MODEL-HOSTING.md HO-99 to HO-101), with the account readings
      */
     public function __construct(
         private \Closure $intake,
@@ -115,6 +117,7 @@ final readonly class ProvidersWorkCommand implements Command
         private ?\Closure $credentialReviews = null,
         private ?\Closure $outsideDomains = null,
         private ?\Closure $reconciliations = null,
+        private ?\Closure $hostingLinks = null,
     ) {
     }
 
@@ -332,6 +335,16 @@ final readonly class ProvidersWorkCommand implements Command
                 } catch (\Throwable $e) {
                     // The page keeps the last reading and its time (HO-36). Names are never logged.
                     $this->console->error('Hosting account reading failed: ' . $e::class);
+                }
+                // After the reading, which brings the server's address and then shows the domain has arrived.
+                if ($this->hostingLinks !== null) {
+                    try {
+                        $links ??= ($this->hostingLinks)();
+                        $links->runOnce();
+                    } catch (\Throwable $e) {
+                        // The next round tries again; the customer's own button does the same.
+                        $this->console->error('Connecting hosting domains failed: ' . $e::class);
+                    }
                 }
             }
             if ($this->existingDomains !== null && !$once) {

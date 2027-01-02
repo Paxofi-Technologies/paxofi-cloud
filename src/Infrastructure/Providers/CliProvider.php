@@ -37,6 +37,7 @@ use PaxofiCloud\Application\Hosting\CircuitBreakingHostingAccounts;
 use PaxofiCloud\Application\Hosting\HostingAccountReadings;
 use PaxofiCloud\Application\Hosting\HostingChangeHandler;
 use PaxofiCloud\Application\Hosting\HostingCreateHandler;
+use PaxofiCloud\Application\Hosting\HostingDomainLinker;
 use PaxofiCloud\Application\Hosting\HostingDomainProofWorker;
 use PaxofiCloud\Application\Hosting\HostingOpenWorker;
 use PaxofiCloud\Application\Hosting\HostingPackageSwitch;
@@ -55,6 +56,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingOpeningStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanChangeStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingPlanStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingRenewalStore;
+use PaxofiCloud\Infrastructure\Hosting\MysqlHostingLinkStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingReadingStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServiceStore;
@@ -1179,7 +1181,7 @@ final readonly class CliProvider implements Provider
                 ProviderConnection::environmentFor($appEnv),
                 new SystemClock(),
                 self::provisioningAlerts($c)->credentialReviewDue(...),
-            ), outsideDomains: static fn (): OutsideDomainWorker => self::outsideDomainWorker($c, $appEnv), reconciliations: static fn (): array => self::reconciliations($c, $appEnv)));
+            ), outsideDomains: static fn (): OutsideDomainWorker => self::outsideDomainWorker($c, $appEnv), reconciliations: static fn (): array => self::reconciliations($c, $appEnv), hostingLinks: static fn (): HostingDomainLinker => self::hostingLinker($c, $appEnv)));
             // Payments worker (THREAT-MODEL-PAYMENTS.md PY-3): the only process with the payments
             // intake secret key and the payments key ring; it cannot read provider credentials.
             $registry->register(new PaymentsWorkCommand(static function () use ($c): CredentialIntakeWorker {
@@ -1690,6 +1692,28 @@ final readonly class CliProvider implements Provider
             new SystemClock(),
             new RefundStaffNotices($refunds, Resolve::get($c, StaffDirectory::class), $outbox, $logger),
             new RefundCustomerNotice($refunds, $outbox, $logger),
+        );
+    }
+
+    /** HO-99 to HO-101: test sites obey the "DNS writes" switch too, though their name servers are simulated. */
+    private static function hostingLinker(Container $c, string $appEnv): HostingDomainLinker
+    {
+        [$connection, $repository, $transactions] = [Resolve::get($c, Connection::class), Resolve::get($c, Repository::class), Resolve::get($c, TransactionManager::class)];
+        $domains = new MysqlDomainPrivacyStore($connection, $repository, $transactions);
+
+        return new HostingDomainLinker(
+            new MysqlHostingLinkStore($connection, $repository),
+            $domains,
+            new MysqlDnsZoneStore($connection, $repository, $transactions, $domains),
+            new MysqlHostingReadingStore($connection, $repository),
+            new MysqlProvisioningNoticeStore($repository),
+            Resolve::get($c, EmailOutbox::class),
+            Resolve::get($c, AuditTrail::class),
+            Resolve::get($c, SwitchReader::class),
+            $appEnv !== 'production' || DnsWriteGuard::writesEnabled((string) getenv('DNS_WRITES'), $appEnv),
+            self::hostingAccounts($c, $appEnv)->simulated(),
+            new SystemClock(),
+            Resolve::get($c, Logger::class),
         );
     }
 
