@@ -13,6 +13,7 @@ use PaxofiCloud\Domain\Catalogue\OptionChoice;
 use PaxofiCloud\Domain\Catalogue\OptionDefinition;
 use PaxofiCloud\Domain\Catalogue\OptionKind;
 use PaxofiCloud\Domain\Catalogue\PlanDefinition;
+use PaxofiCloud\Domain\Catalogue\PlanLabel;
 use PaxofiCloud\Domain\Catalogue\PlanState;
 use PaxofiCloud\Domain\Catalogue\ProductKind;
 use PaxofiCloud\Domain\Money\Money;
@@ -65,7 +66,7 @@ final readonly class MysqlCatalogueStore implements CatalogueStore
     private function plans(?string $slug): array
     {
         $rows = $this->repository->fetchAll(
-            'SELECT p.id, p.product_id, p.slug, p.name, p.description, p.state, pr.kind
+            'SELECT p.id, p.product_id, p.slug, p.name, p.description, p.label, p.state, pr.kind
              FROM catalogue_plans p JOIN catalogue_products pr ON pr.id = p.product_id
              WHERE (:any = 1 OR p.slug = :slug)
              ORDER BY p.sort_order, p.name',
@@ -93,6 +94,7 @@ final readonly class MysqlCatalogueStore implements CatalogueStore
                 array_map(static fn (array $c): BillingCycle => BillingCycle::from(Row::string($c, 'cycle')), $cycles[$id] ?? []),
                 array_map(static fn (array $p): DatedPrice => self::price($p, 'first_term_minor', 'renewal_minor'), $prices[$id] ?? []),
                 array_map(fn (array $o): OptionDefinition => $this->option($o, $choices, $optionPrices), $options[$id] ?? []),
+                PlanLabel::from(Row::string($row, 'label')),
             );
         }
 

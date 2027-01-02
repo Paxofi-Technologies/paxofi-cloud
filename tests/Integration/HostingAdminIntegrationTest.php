@@ -11,10 +11,12 @@ use PaxofiCloud\Application\Catalogue\PublicCatalogue;
 use PaxofiCloud\Application\Contracts\DuplicateHostingPlan;
 use PaxofiCloud\Application\Contracts\DuplicateHostingServer;
 use PaxofiCloud\Application\Hosting\HostingOffers;
+use PaxofiCloud\Application\Hosting\HostingPlan;
 use PaxofiCloud\Application\Hosting\HostingPlanDraft;
 use PaxofiCloud\Application\Hosting\HostingSales;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
+use PaxofiCloud\Domain\Catalogue\PlanDefinition;
 use PaxofiCloud\Domain\Catalogue\PlanState;
 use PaxofiCloud\Domain\Hosting\HostingServer;
 use PaxofiCloud\Domain\Hosting\ServerReading;
@@ -49,6 +51,62 @@ final class HostingAdminIntegrationTest extends IntegrationTestCase
         $catalogue = new MysqlCatalogueStore($repository);
 
         return [new MysqlHostingPlanStore($connection, $repository, $transactions, $catalogue), new MysqlHostingServerStore($connection, $repository, $transactions), $catalogue];
+    }
+
+    public function testStaffSetTheOrderAndANewPlanGoesLast(): void
+    {
+        [$plans, , $catalogue] = $this->stores();
+        $at = new \DateTimeImmutable('2026-12-01T10:00:00.000001Z');
+        $zulu = $plans->create('zulu', self::draft(['annual' => 2_000_000], 'Zulu'), $at);
+        $alpha = $plans->create('alpha', self::draft(['annual' => 9_000_000], 'Alpha'), $at);
+        $order = static fn (): array => array_map(static fn (HostingPlan $p): string => $p->definition->id, $plans->all());
+        self::assertSame([$zulu, $alpha], $order(), 'a new plan goes last, whatever its name');
+
+        $version = $plans->find($zulu)?->version;
+        self::assertTrue($plans->reorder([$zulu, $alpha], [$alpha, $zulu]));
+        self::assertSame([$alpha, $zulu], $order());
+        self::assertSame(['alpha', 'zulu'], array_map(static fn (PlanDefinition $p): string => $p->slug, $catalogue->products()[0]->plans), 'customers see the same order');
+        self::assertSame($version, $plans->find($zulu)?->version, 'an open edit form stays valid');
+        self::assertFalse($plans->reorder([$zulu, $alpha], [$alpha, $zulu]), 'made from an order that is no longer there');
+
+        $labelled = HostingPlanDraft::fromInput(['name' => 'Zulu', 'description' => '', 'label' => 'popular', 'package' => 'paxofi_starter', 'cycles' => [
+            ['cycle' => 'annual', 'ngn_first_minor' => 2_000_000, 'ngn_renewal_minor' => 2_000_000, 'usd_first_minor' => 2000, 'usd_renewal_minor' => 2000, 'cost_minor' => 900, 'cost_currency' => 'USD'],
+        ]]);
+        self::assertNotNull($labelled);
+        self::assertNotNull($version);
+        self::assertNotNull($plans->change($zulu, $version, $labelled, $at->modify('+1 hour')));
+        self::assertSame(['none', 'popular'], array_map(static fn (PlanDefinition $p): string => $p->label->value, $catalogue->products()[0]->plans));
+
+        $last = $plans->create('bravo', self::draft(['annual' => 1_000_000], 'Bravo'), $at);
+        self::assertSame([$alpha, $zulu, $last], $order());
+        self::assertFalse($plans->reorder([$alpha, $zulu], [$zulu, $alpha]), 'a plan added meanwhile');
+    }
+
+    public function testTheFirstOrderIsCheapestFirstAndAChosenOneIsKept(): void
+    {
+        [$plans] = $this->stores();
+        $connection = Resolve::get(AppFactory::create(self::basePath())->container(), Connection::class);
+        $at = new \DateTimeImmutable('2026-12-01T10:00:00.000001Z');
+        $ids = [];
+        foreach (['Business' => 850_000, 'Grow' => 450_000, 'Max' => 1_500_000, 'Start' => 9_900_000] as $name => $monthly) {
+            $ids[$name] = $plans->create(strtolower($name), self::draft(['monthly' => $monthly, 'annual' => $monthly * 10], $name), $at);
+        }
+        $start = $plans->find($ids['Start']);
+        self::assertNotNull($start);
+        $plans->change($ids['Start'], $start->version, self::draft(['monthly' => 250_000, 'annual' => 2_500_000], 'Start'), $at->modify('+1 day'));
+        $connection->execute('UPDATE catalogue_plans SET sort_order = 0, updated_at = updated_at');
+        $names = static fn (): array => array_map(static fn (HostingPlan $p): string => $p->definition->name, $plans->all());
+        self::assertSame(['Business', 'Grow', 'Max', 'Start'], $names());
+        $version = $plans->find($ids['Start'])?->version;
+
+        $migration = (string) file_get_contents(self::basePath() . '/migrations/0106_hosting_plan_order.sql');
+        $connection->execute($migration);
+        self::assertSame(['Start', 'Grow', 'Business', 'Max'], $names(), 'by the price now, not an earlier one');
+        self::assertSame($version, $plans->find($ids['Start'])?->version);
+
+        self::assertTrue($plans->reorder([$ids['Start'], $ids['Grow'], $ids['Business'], $ids['Max']], [$ids['Max'], $ids['Start'], $ids['Grow'], $ids['Business']]));
+        $connection->execute($migration);
+        self::assertSame(['Max', 'Start', 'Grow', 'Business'], $names(), 'an order staff chose is never overwritten');
     }
 
     public function testAPlanKeepsItsPriceHistoryAndIsPublicOnlyWhileItIsSold(): void
@@ -121,13 +179,13 @@ final class HostingAdminIntegrationTest extends IntegrationTestCase
     }
 
     /** @param array<string, int> $first first-term naira price by cycle */
-    private static function draft(array $first): HostingPlanDraft
+    private static function draft(array $first, string $name = 'Starter'): HostingPlanDraft
     {
         $cycles = [];
         foreach ($first as $cycle => $minor) {
             $cycles[] = ['cycle' => $cycle, 'ngn_first_minor' => $minor, 'ngn_renewal_minor' => 2_500_000, 'usd_first_minor' => 2000, 'usd_renewal_minor' => 2500, 'cost_minor' => 900, 'cost_currency' => 'USD'];
         }
-        $draft = HostingPlanDraft::fromInput(['name' => 'Starter', 'description' => '', 'package' => 'paxofi_starter', 'cycles' => $cycles]);
+        $draft = HostingPlanDraft::fromInput(['name' => $name, 'description' => '', 'package' => 'paxofi_starter', 'cycles' => $cycles]);
         self::assertNotNull($draft);
 
         return $draft;

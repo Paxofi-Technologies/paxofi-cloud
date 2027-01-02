@@ -69,7 +69,7 @@ final readonly class HostingOffers
                     }
                     $prices[$currency->value] = $price;
                 }
-                $offers[] = new HostingOffer($definition->id, $definition->slug, $definition->name, $definition->description, $plan->package, $cycle, $prices, $plan->costs[$cycle->value]);
+                $offers[] = new HostingOffer($definition->id, $definition->slug, $definition->name, $definition->description, $plan->package, $cycle, $prices, $plan->costs[$cycle->value], $definition->label);
             }
         }
 

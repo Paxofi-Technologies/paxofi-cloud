@@ -106,6 +106,74 @@ final class HostingAdminTest extends TestCase
         self::assertSame('First', $this->onlyPlan()['name']);
     }
 
+    public function testStaffChooseTheOrderOfThePlans(): void
+    {
+        [$a, $b, $c] = $this->threePlans();
+        $open = $this->edit(['name' => 'Renamed']);
+
+        $this->order([$a, $b, $c], [$c, $a, $b]);
+
+        self::assertSame([$c, $a, $b], $this->planIds());
+        self::assertSame(AuditEventType::HOSTING_PLANS_ORDERED, $this->audit->types()[3]);
+        $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), $open);
+        self::assertSame([$c, $a, $b], $this->planIds(), 'an edit form opened before the new order still saves, and keeps it');
+
+        self::assertSame(HostingChangeRefused::CHANGED_ELSEWHERE, $this->refusal(fn () => $this->order([$a, $b, $c], [$b, $a, $c])), 'made from an order that is no longer there');
+        self::assertSame(HostingChangeRefused::CHANGED_ELSEWHERE, $this->refusal(fn () => $this->order([$c, $a], [$a, $c])), 'a plan is left out');
+        self::assertSame([$c, $a, $b], $this->planIds());
+    }
+
+    public function testAPlanCarriesALabelFromTheFixedListOnly(): void
+    {
+        $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), self::plan());
+        self::assertSame('none', $this->onlyPlan()['label']);
+
+        $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), $this->edit(['label' => 'recommended']));
+        self::assertSame('recommended', $this->onlyPlan()['label']);
+
+        foreach (['Cheapest in Nigeria', '<b>', '', 7, ['popular']] as $bad) {
+            self::assertSame(HostingChangeRefused::INVALID, $this->refusal(fn () => $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), $this->edit(['label' => $bad]))));
+        }
+        self::assertSame('recommended', $this->onlyPlan()['label']);
+    }
+
+    /** @return iterable<string, array{\Closure(mixed, mixed, mixed): mixed}> */
+    public static function badOrders(): iterable
+    {
+        yield 'nothing' => [static fn (mixed $a, mixed $b, mixed $c): mixed => null];
+        yield 'empty' => [static fn (mixed $a, mixed $b, mixed $c): mixed => []];
+        yield 'text' => [static fn (mixed $a, mixed $b, mixed $c): mixed => 'x'];
+        yield 'one missing' => [static fn (mixed $a, mixed $b, mixed $c): mixed => [$a, $b]];
+        yield 'one twice' => [static fn (mixed $a, mixed $b, mixed $c): mixed => [$a, $b, $b]];
+        yield 'another plan' => [static fn (mixed $a, mixed $b, mixed $c): mixed => [$a, $b, str_repeat('f', 32)]];
+        yield 'a number' => [static fn (mixed $a, mixed $b, mixed $c): mixed => [$a, $b, 7]];
+        yield 'named' => [static fn (mixed $a, mixed $b, mixed $c): mixed => ['x' => $a, 'y' => $b, 'z' => $c]];
+        yield 'one too many' => [static fn (mixed $a, mixed $b, mixed $c): mixed => [$a, $b, $c, $c]];
+    }
+
+    /** @param \Closure(mixed, mixed, mixed): mixed $to */
+    #[DataProvider('badOrders')]
+    public function testABadOrderChangesNothing(\Closure $to): void
+    {
+        [$a, $b, $c] = $this->threePlans();
+
+        self::assertSame(HostingChangeRefused::INVALID, $this->refusal(fn () => $this->order([$a, $b, $c], $to($a, $b, $c))));
+        self::assertSame([$a, $b, $c], $this->planIds());
+    }
+
+    public function testAnOrderNeedsAFreshCodeAndTheRightPermission(): void
+    {
+        [$a, $b, $c] = $this->threePlans();
+        $from = [$a, $b, $c];
+        self::assertSame(HostingChangeRefused::STEP_UP, $this->refusal(fn () => $this->order($from, [$c, $b, $a], code: '000000')));
+        try {
+            $this->order($from, [$c, $b, $a], self::SECURITY);
+            self::fail('allowed');
+        } catch (StaffPermissionDenied) {
+            self::assertSame($from, $this->planIds());
+        }
+    }
+
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function badPlans(): iterable
     {
@@ -288,6 +356,29 @@ final class HostingAdminTest extends TestCase
         self::assertCount(1, $plans);
 
         return $plans[0];
+    }
+
+    /** @return array{mixed, mixed, mixed} */
+    private function threePlans(): array
+    {
+        foreach (['One', 'Two', 'Three'] as $name) {
+            $this->plansAdmin->save(self::CATALOGUE, AuditFixtures::client(), ['name' => $name] + self::plan());
+        }
+        $ids = $this->planIds();
+        self::assertCount(3, $ids);
+
+        return [$ids[0], $ids[1], $ids[2]];
+    }
+
+    /** @return list<mixed> */
+    private function planIds(): array
+    {
+        return array_column($this->plansAdmin->overview(self::CATALOGUE, AuditFixtures::client())['plans'], 'id');
+    }
+
+    private function order(mixed $from, mixed $to, string $staffId = self::CATALOGUE, string $code = self::CODE): void
+    {
+        $this->plansAdmin->reorder($staffId, AuditFixtures::client(), ['from' => $from, 'to' => $to, 'code' => $code]);
     }
 
     /** @param \Closure(): mixed $call */

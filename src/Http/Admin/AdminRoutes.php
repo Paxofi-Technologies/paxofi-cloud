@@ -193,6 +193,7 @@ final class AdminRoutes
             new AdminRoute('GET', '/admin-api/v1/hosting-plans', $catalogueView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->plans($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->savePlan($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/hosting-plans/state', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->movePlan($r, $c)),
+            new AdminRoute('POST', '/admin-api/v1/hosting-plans/order', $catalogueManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $hosting()->orderPlans($r, $c)),
             new AdminRoute('GET', '/admin-api/v1/existing-domains', $customerView, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->overview($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/existing-domains/sync', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->sync($r, $c)),
             new AdminRoute('POST', '/admin-api/v1/existing-domains/hide', $jobManage, static fn (HttpRequest $r, AdminContext $c): HttpResponse => $existingDomains()->hide($r, $c)),

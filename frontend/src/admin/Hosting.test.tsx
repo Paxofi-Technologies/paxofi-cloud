@@ -78,6 +78,7 @@ describe('HostingPlansPage', () => {
     const form = await screen.findByRole('form', { name: 'Hosting plan' });
     await user.type(within(form).getByLabelText('Plan name'), 'Starter');
     await user.type(within(form).getByLabelText('Server package'), 'paxofi_starter');
+    await user.selectOptions(within(form).getByLabelText('Label'), 'RECOMMENDED');
     const year = within(form).getByRole('group', { name: '1 year' });
     await user.type(within(year).getByLabelText('First term (₦)'), '20,000');
     await user.type(within(year).getByLabelText('Renewal (₦)'), '25000');
@@ -97,6 +98,7 @@ describe('HostingPlansPage', () => {
         version: null,
         name: 'Starter',
         description: '',
+        label: 'recommended',
         package: 'paxofi_starter',
         cycles: [{ cycle: 'annual', ngn_first_minor: 2_000_000, ngn_renewal_minor: 2_500_000, usd_first_minor: 2000, usd_renewal_minor: 2550, cost_minor: 900, cost_currency: 'USD' }],
         code: '123456',
@@ -134,6 +136,7 @@ describe('HostingPlansPage', () => {
         version: null,
         name: 'Cloud Grow',
         description: '3 websites, 15 GB SSD, 30 mailboxes and 10 databases, with free SSL and daily backups.',
+        label: 'none',
         package: 'cloud_grow',
         cycles: [
           { cycle: 'monthly', ngn_first_minor: 450_000, ngn_renewal_minor: 450_000, usd_first_minor: 500, usd_renewal_minor: 500, cost_minor: 300, cost_currency: 'USD' },
@@ -168,6 +171,38 @@ describe('HostingPlansPage', () => {
 
     expect(await within(form).findByText(/does not have the package used by this plan/)).toBeInTheDocument();
     expect(sent(fetchImpl, '/admin-api/v1/hosting-plans/state')).toEqual({ id: 'p'.repeat(32), version: '2026-12-26 12:00:00.000001', state: 'active', code: '123456' });
+  });
+
+  it('shows the label a plan has and starts the form with it (HO-98)', async () => {
+    render(<HostingPlansPage session={session} fetchImpl={api({ 'GET /admin-api/v1/hosting-plans': plans([plan({ label: 'best_value' })]) })} />);
+    expect(await screen.findByText('BEST VALUE')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit Starter' }));
+    expect(await screen.findByLabelText('Label')).toHaveValue('best_value');
+  });
+
+  it('changes the order of the plans, leaving out retired ones (HO-97)', async () => {
+    const ids = { a: 'a'.repeat(32), b: 'b'.repeat(32), c: 'c'.repeat(32) };
+    const list = [plan({ id: ids.a, name: 'Business', state: 'active' }), plan({ id: 'd'.repeat(32), name: 'Old', state: 'retired' }), plan({ id: ids.b, name: 'Grow' }), plan({ id: ids.c, name: 'Start' })];
+    const fetchImpl = api({ 'GET /admin-api/v1/hosting-plans': plans(list), 'POST /admin-api/v1/hosting-plans/order': { status: 200, body: { status: 'saved' } } });
+    render(<HostingPlansPage session={session} fetchImpl={fetchImpl} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Change order' }));
+    const form = within(await screen.findByRole('form', { name: 'Save order' }));
+    expect(form.queryByText('Old')).not.toBeInTheDocument();
+    expect(form.getByRole('button', { name: 'Move Business up' })).toBeDisabled();
+    expect(form.getByRole('button', { name: 'Move Start down' })).toBeDisabled();
+
+    await user.type(form.getByLabelText(/code/i), '123456');
+    await user.click(form.getByRole('button', { name: 'Save order' }));
+    expect(form.getByText('Move a plan first.')).toBeInTheDocument();
+
+    await user.click(form.getByRole('button', { name: 'Move Start up' }));
+    await user.click(form.getByRole('button', { name: 'Move Start up' }));
+    expect(form.getByRole('status')).toHaveTextContent('Start is now number 1 of 3.');
+    await user.click(form.getByRole('button', { name: 'Save order' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent(fetchImpl, '/admin-api/v1/hosting-plans/order')).toEqual({ from: [ids.a, ids.b, ids.c], to: [ids.c, ids.a, ids.b], code: '123456' });
   });
 
   it('offers no changes to staff who may only look', async () => {

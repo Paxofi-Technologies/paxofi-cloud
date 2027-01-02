@@ -11,6 +11,8 @@ export interface HomePlan {
   slug: string;
   name: string;
   description: string;
+  /** What staff call out, such as popular (HO-98); none or an unknown one shows nothing. */
+  label: string;
   /** NGN price per month; null when the plan is not sold monthly. */
   monthly: PlanPrice | null;
   /** NGN price per year; null when the plan is not sold yearly. */
@@ -60,7 +62,7 @@ export function parseCatalogue(body: unknown): HomeProduct[] {
       const plan = rawPlan as Record<string, unknown>;
       const name = text(plan.name, 80);
       if (!isSlug(plan.slug) || name === '') continue;
-      plans.push({ slug: plan.slug, name, description: text(plan.description, 240), monthly: cycleNgn(plan.cycles, 1), yearly: cycleNgn(plan.cycles, 12) });
+      plans.push({ slug: plan.slug, name, description: text(plan.description, 240), label: text(plan.label, 16), monthly: cycleNgn(plan.cycles, 1), yearly: cycleNgn(plan.cycles, 12) });
     }
     const name = text(p.name, 80);
     if (plans.length > 0 && name !== '') out.push({ slug: p.slug, kind: p.kind, name, plans });

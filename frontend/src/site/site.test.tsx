@@ -198,7 +198,7 @@ describe('homepage (PW-1, PW-4, PW-6)', () => {
         slug: 'cloud-vps', kind: 'vps', name: 'Cloud servers', description: '',
         plans: [
           { slug: 'vps-small', name: 'Starter', description: '1 vCPU, 2 GB RAM', cycles: [{ cycle: 'monthly', months: 1, prices: { NGN: { first_term: 900000, renewal: 900000 }, USD: { first_term: 600, renewal: 600 } } }], options: [] },
-          { slug: 'vps-medium', name: 'Business', description: '<b>2 vCPU</b>', cycles: [{ cycle: 'monthly', months: 1, prices: { NGN: { first_term: 1800000, renewal: 2000000 } } }], options: [] },
+          { slug: 'vps-medium', name: 'Business', description: '<b>2 vCPU</b>', label: 'recommended', cycles: [{ cycle: 'monthly', months: 1, prices: { NGN: { first_term: 1800000, renewal: 2000000 } } }], options: [] },
           { slug: 'BAD SLUG', name: 'Hidden', description: '', cycles: [], options: [] },
         ],
       },

@@ -80,16 +80,17 @@ final class PublicCatalogueTest extends TestCase
     public function testHostingIsListedOnlyWhileItIsSoldToEveryoneAndCanBeOrdered(): void
     {
         $plans = self::hostingPlans();
-        $listed = static function (?string $level, ServerState $server = ServerState::Open, bool $fail = false) use ($plans): array {
+        $listed = static function (?string $level, ServerState $server = ServerState::Open, bool $fail = false, string $show = 'slug') use ($plans): array {
             $sales = new InMemoryHostingSalesStore($level);
             $sales->fail = $fail;
             $product = new CatalogueProduct('prod-hosting', 'hosting', ProductKind::Hosting, 'Web hosting', '', array_map(static fn (HostingPlan $p): PlanDefinition => $p->definition, $plans->all()));
             $view = (new PublicCatalogue(new InMemoryCatalogueStore([$product]), new FixedClock(self::hostingTime()), self::hosting($sales, $plans, $server)))->view();
 
-            return $view['products'] === [] ? [] : array_column(self::list(self::dig($view, 'products', 0, 'plans')), 'slug');
+            return $view['products'] === [] ? [] : array_column(self::list(self::dig($view, 'products', 0, 'plans')), $show);
         };
 
         self::assertSame(['starter'], $listed('on'), 'the draft plan stays hidden');
+        self::assertSame(['popular'], $listed('on', show: 'label'), 'HO-98');
         self::assertSame([], $listed('test'), 'test customers only is not public');
         self::assertSame([], $listed('off'));
         self::assertSame([], $listed(null));
@@ -107,7 +108,7 @@ final class PublicCatalogueTest extends TestCase
         $plans = new InMemoryHostingPlans();
         $before = self::hostingTime()->modify('-1 day');
         foreach (['starter', 'draft'] as $slug) {
-            $draft = HostingPlanDraft::fromInput(['name' => ucfirst($slug), 'description' => 'One website', 'package' => 'paxofi_starter', 'cycles' => [
+            $draft = HostingPlanDraft::fromInput(['name' => ucfirst($slug), 'description' => 'One website', 'label' => 'popular', 'package' => 'paxofi_starter', 'cycles' => [
                 ['cycle' => 'annual', 'ngn_first_minor' => 2_000_000, 'ngn_renewal_minor' => 2_500_000, 'usd_first_minor' => 2000, 'usd_renewal_minor' => 2500, 'cost_minor' => 900, 'cost_currency' => 'USD'],
             ]]);
             self::assertNotNull($draft);

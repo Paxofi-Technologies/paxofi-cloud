@@ -348,6 +348,7 @@ final class AuditEventType
     public const string HOSTING_PLAN_CREATED = 'hosting_plan.created';
     public const string HOSTING_PLAN_CHANGED = 'hosting_plan.changed';
     public const string HOSTING_PLAN_MOVED = 'hosting_plan.state_changed';
+    public const string HOSTING_PLANS_ORDERED = 'hosting_plan.order_changed';
     public const string HOSTING_SERVER_ADDED = 'hosting_server.added';
     public const string HOSTING_SERVER_CHANGED = 'hosting_server.changed';
     public const string HOSTING_SERVER_MOVED = 'hosting_server.state_changed';

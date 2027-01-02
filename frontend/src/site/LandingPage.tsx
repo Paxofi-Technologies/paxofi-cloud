@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { PlanLabel } from '../components/PlanLabel';
 import { CheckIcon, SearchIcon } from '../components/icons';
 import { formatMoney } from '../lib/money';
 import type { PriceRow } from '../screens/DomainPriceList';
@@ -255,7 +256,9 @@ function Plans({ products }: { products: HomeProduct[] }) {
       <ul key={product.slug} ref={revealItems} className="pc-hx-plans" aria-label={`${product.name} plans`}>
         {product.plans.map((plan) => (
           <li key={plan.slug} className="pc-hx-plan">
-            <h3>{plan.name}</h3>
+            <h3>
+              {plan.name} <PlanLabel label={plan.label} className="pc-plan-label" />
+            </h3>
             <PlanPriceLine key={showYearly ? 'yearly' : 'monthly'} plan={plan} yearly={showYearly} />
             <a href="/register" className="pc-hx-btn pc-hx-btn--outline" aria-label={`Get started with ${plan.name}`}>
               Get started

@@ -60,7 +60,22 @@ final class InMemoryHostingPlans implements HostingPlanStore
             return false;
         }
         $d = $plan->definition;
-        $this->plans[$id] = new HostingPlan(new PlanDefinition($d->id, $d->slug, $d->kind, $d->name, $d->description, $to, $d->cycles, $d->prices, []), $plan->package, $plan->costs, 'v' . ++$this->version);
+        $this->plans[$id] = new HostingPlan(new PlanDefinition($d->id, $d->slug, $d->kind, $d->name, $d->description, $to, $d->cycles, $d->prices, [], $d->label), $plan->package, $plan->costs, 'v' . ++$this->version);
+
+        return true;
+    }
+
+    public function reorder(array $from, array $to): bool
+    {
+        $live = array_keys(array_filter($this->plans, static fn (HostingPlan $p): bool => $p->definition->state !== PlanState::Retired));
+        if (array_map(strval(...), $live) !== $from) {
+            return false;
+        }
+        $plans = [];
+        foreach ($to as $id) {
+            $plans[$id] = $this->plans[$id];
+        }
+        $this->plans = $plans + $this->plans;
 
         return true;
     }
@@ -77,6 +92,6 @@ final class InMemoryHostingPlans implements HostingPlanStore
                 $prices[] = new DatedPrice($row['cycle'], $price['first'], $price['renewal'], $at);
             }
         }
-        $this->plans[$id] = new HostingPlan(new PlanDefinition($id, $slug, ProductKind::Hosting, $draft->name, $draft->description, $state, $cycles, $prices, []), $draft->package, $costs, 'v' . ++$this->version);
+        $this->plans[$id] = new HostingPlan(new PlanDefinition($id, $slug, ProductKind::Hosting, $draft->name, $draft->description, $state, $cycles, $prices, [], $draft->label), $draft->package, $costs, 'v' . ++$this->version);
     }
 }

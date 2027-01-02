@@ -28,6 +28,7 @@ final readonly class PlanDefinition
         public array $cycles,
         public array $prices,
         public array $options,
+        public PlanLabel $label = PlanLabel::None,
     ) {
         foreach ($cycles as $cycle) {
             if (!in_array($cycle, $kind->allowedCycles(), true)) {

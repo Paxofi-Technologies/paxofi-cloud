@@ -22,11 +22,14 @@ use PaxofiCloud\Domain\Staff\Permission;
 /**
  * The admin Hosting plans page (THREAT-MODEL-HOSTING.md HO-1). `catalogue.view`
  * reads; a change needs `catalogue.manage` plus a fresh code and is audited.
- * An active plan is not shown to customers yet: PublicCatalogue holds hosting
- * back until renewals and suspension exist (§1).
+ * Customers see an active plan only while "Hosting sales" lets them (HO-93,
+ * HO-96), in the order staff chose (HO-97).
  */
 final readonly class HostingPlansAdmin
 {
+    /** More than we would ever sell; it only bounds one request. */
+    private const int MOST_PLANS = 200;
+
     public function __construct(
         private StaffAuthorizer $authorizer,
         private HostingPlanStore $plans,
@@ -66,14 +69,14 @@ final readonly class HostingPlansAdmin
     /**
      * Creates a plan as a draft, or changes one.
      *
-     * @param array<array-key, mixed> $input id and version (both null for a new plan), name, description, package, cycles, code
+     * @param array<array-key, mixed> $input id and version (both null for a new plan), name, description, label, package, cycles, code
      * @throws HostingChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
      */
     public function save(string $staffId, ClientContext $client, array $input): void
     {
         $this->authorizer->authorize($staffId, Permission::CatalogueManage, $client);
         $this->stepUp->verify($staffId, $input['code'] ?? null, $client);
-        $draft = array_diff(array_keys($input), ['id', 'version', 'name', 'description', 'package', 'cycles', 'code']) === [] ? HostingPlanDraft::fromInput($input) : null;
+        $draft = array_diff(array_keys($input), ['id', 'version', 'name', 'description', 'label', 'package', 'cycles', 'code']) === [] ? HostingPlanDraft::fromInput($input) : null;
         if ($draft === null) {
             throw new HostingChangeRefused(HostingChangeRefused::INVALID);
         }
@@ -145,6 +148,44 @@ final readonly class HostingPlansAdmin
     }
 
     /**
+     * The order customers see the plans in (HO-97).
+     *
+     * @param array<array-key, mixed> $input from and to (the IDs of every plan that is not retired, before and after), code
+     * @throws HostingChangeRefused|\PaxofiCloud\Application\Staff\StaffPermissionDenied
+     */
+    public function reorder(string $staffId, ClientContext $client, array $input): void
+    {
+        $this->authorizer->authorize($staffId, Permission::CatalogueManage, $client);
+        $this->stepUp->verify($staffId, $input['code'] ?? null, $client);
+        $from = self::ids($input['from'] ?? null);
+        $to = self::ids($input['to'] ?? null);
+        if ($from === null || $to === null || count($from) !== count($to) || array_diff($from, $to) !== []) {
+            throw new HostingChangeRefused(HostingChangeRefused::INVALID);
+        }
+        if (!$this->plans->reorder($from, $to)) {
+            throw new HostingChangeRefused(HostingChangeRefused::CHANGED_ELSEWHERE);
+        }
+        $this->audit->record(AuditEventType::HOSTING_PLANS_ORDERED, AuditEvent::SUCCESS, $client, details: ['actor' => $staffId, 'plans' => count($to), 'first' => $to[0]]);
+    }
+
+    /** @return non-empty-list<string>|null plan IDs, each once; null when the value is anything else */
+    private static function ids(mixed $value): ?array
+    {
+        if (!is_array($value) || !array_is_list($value) || $value === [] || count($value) > self::MOST_PLANS) {
+            return null;
+        }
+        $ids = [];
+        foreach ($value as $id) {
+            if (!is_string($id) || preg_match('/^[a-z0-9]{32}$/D', $id) !== 1 || in_array($id, $ids, true)) {
+                return null;
+            }
+            $ids[] = $id;
+        }
+
+        return $ids;
+    }
+
+    /**
      * @param array<array-key, mixed> $input
      * @return array{HostingPlan, string}
      */
@@ -192,6 +233,7 @@ final readonly class HostingPlansAdmin
             'slug' => $definition->slug,
             'name' => $definition->name,
             'description' => $definition->description,
+            'label' => $definition->label->value,
             'state' => $definition->state->value,
             'next_states' => array_values(array_map(static fn (PlanState $s): string => $s->value, array_filter(PlanState::cases(), $definition->state->canMoveTo(...)))),
             'package' => $plan->package,

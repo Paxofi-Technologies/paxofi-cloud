@@ -41,6 +41,11 @@ final readonly class AdminHostingController
         return self::change($request, $context, $this->plans->move(...));
     }
 
+    public function orderPlans(HttpRequest $request, AdminContext $context): HttpResponse
+    {
+        return self::change($request, $context, $this->plans->reorder(...));
+    }
+
     public function servers(HttpRequest $request, AdminContext $context): HttpResponse
     {
         return self::read($request, $context, $this->servers->overview(...));
