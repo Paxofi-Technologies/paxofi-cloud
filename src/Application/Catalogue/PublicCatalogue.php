@@ -6,6 +6,7 @@ namespace PaxofiCloud\Application\Catalogue;
 
 use PaxofiCloud\Application\Contracts\CatalogueStore;
 use PaxofiCloud\Application\Contracts\Clock;
+use PaxofiCloud\Application\Hosting\HostingOffers;
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
 use PaxofiCloud\Domain\Catalogue\DatedPrice;
 use PaxofiCloud\Domain\Catalogue\OptionChoice;
@@ -17,13 +18,15 @@ use PaxofiCloud\Domain\Money\Currency;
 
 /**
  * The plans on sale, with NGN and USD prices, for the website and the portal
- * (CAT-006, PRC-006). Only ACTIVE, fully priced plans appear. The payload is
+ * (CAT-006, PRC-006). Only ACTIVE, fully priced plans appear; hosting plans
+ * only while "Hosting sales" is On for every customer and they can be ordered
+ * (THREAT-MODEL-HOSTING.md HO-96). The payload is
  * built field by field from an allow-list, so nothing internal can slip in
  * (commerce threat model CD-5, C-09).
  */
 final readonly class PublicCatalogue
 {
-    public function __construct(private CatalogueStore $store, private Clock $clock)
+    public function __construct(private CatalogueStore $store, private Clock $clock, private HostingOffers $hosting)
     {
     }
 
@@ -33,13 +36,10 @@ final readonly class PublicCatalogue
         $now = $this->clock->now();
         $products = [];
         foreach ($this->store->products() as $product) {
-            // THREAT-MODEL-HOSTING.md §1: hosting is not offered before it can be renewed and suspended (build part 7).
-            if ($product->kind === ProductKind::Hosting) {
-                continue;
-            }
+            $orderable = $product->kind === ProductKind::Hosting ? $this->hosting->publicPlans() : null;
             $plans = [];
             foreach ($product->plans as $plan) {
-                if ($plan->isForSale($now)) {
+                if ($plan->isForSale($now) && ($orderable === null || in_array($plan->slug, $orderable, true))) {
                     $plans[] = self::plan($plan, $now);
                 }
             }

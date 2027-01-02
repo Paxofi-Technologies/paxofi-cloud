@@ -18,6 +18,16 @@ final readonly class HostingSales
     {
     }
 
+    /** HO-96: On, not "Test customers only". */
+    public function openToEveryone(): bool
+    {
+        try {
+            return OrderLevel::tryFrom($this->store->level() ?? '') === OrderLevel::On;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function openTo(string $accountId): bool
     {
         try {

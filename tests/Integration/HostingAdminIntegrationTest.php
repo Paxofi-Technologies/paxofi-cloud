@@ -10,7 +10,9 @@ use Paxofi\Core\Contracts\TransactionManager;
 use PaxofiCloud\Application\Catalogue\PublicCatalogue;
 use PaxofiCloud\Application\Contracts\DuplicateHostingPlan;
 use PaxofiCloud\Application\Contracts\DuplicateHostingServer;
+use PaxofiCloud\Application\Hosting\HostingOffers;
 use PaxofiCloud\Application\Hosting\HostingPlanDraft;
+use PaxofiCloud\Application\Hosting\HostingSales;
 use PaxofiCloud\Bootstrap\AppFactory;
 use PaxofiCloud\Domain\Catalogue\BillingCycle;
 use PaxofiCloud\Domain\Catalogue\PlanState;
@@ -24,6 +26,7 @@ use PaxofiCloud\Infrastructure\Hosting\MysqlHostingServerStore;
 use PaxofiCloud\Infrastructure\Migrations\MigrationLoader;
 use PaxofiCloud\Infrastructure\Migrations\Migrator;
 use PaxofiCloud\Infrastructure\Migrations\MysqlAdvisoryLock;
+use PaxofiCloud\Tests\Support\InMemoryHostingSalesStore;
 use PaxofiCloud\Tests\Support\MutableClock;
 
 /** Hosting plans and servers on MySQL (migration 0074; THREAT-MODEL-HOSTING.md HO-1, HO-2). */
@@ -48,9 +51,9 @@ final class HostingAdminIntegrationTest extends IntegrationTestCase
         return [new MysqlHostingPlanStore($connection, $repository, $transactions, $catalogue), new MysqlHostingServerStore($connection, $repository, $transactions), $catalogue];
     }
 
-    public function testAPlanKeepsItsPriceHistoryAndIsNotShownToCustomers(): void
+    public function testAPlanKeepsItsPriceHistoryAndIsPublicOnlyWhileItIsSold(): void
     {
-        [$plans, , $catalogue] = $this->stores();
+        [$plans, $servers, $catalogue] = $this->stores();
         $at = new \DateTimeImmutable('2026-12-01T10:00:00.000001Z');
         $id = $plans->create('starter', self::draft(['annual' => 2_000_000, 'monthly' => 200_000]), $at);
 
@@ -73,7 +76,19 @@ final class HostingAdminIntegrationTest extends IntegrationTestCase
         $active = $catalogue->plan('starter');
         self::assertNotNull($active);
         self::assertTrue($active->isForSale($later->modify('+1 minute')));
-        self::assertSame([], (new PublicCatalogue($catalogue, new MutableClock($later->modify('+1 minute'))))->view()['products']);
+        // HO-96: on the website only while hosting is sold to everyone and an open server has the package.
+        $clock = new MutableClock($later->modify('+1 minute'));
+        $website = static fn (string $level): array => (new PublicCatalogue($catalogue, $clock, new HostingOffers($plans, $servers, $clock, new HostingSales(new InMemoryHostingSalesStore($level)))))->view()['products'];
+        self::assertSame([], $website('on'), 'no open server');
+        $server = str_repeat('7', 32);
+        $servers->add(new HostingServer($server, 'Web 7', 'web7.hosting.test', ServerState::Open, 200, 80, diskGb: 140), str_repeat('5', 32), $later);
+        $servers->recordReading($server, new ServerReading(0, 10, [$changed->package]), $later);
+        self::assertSame([], $website('test'));
+        $products = $website('on');
+        self::assertCount(1, $products);
+        self::assertSame(['hosting'], array_column($products, 'kind'));
+        self::assertStringContainsString('"starter"', (string) json_encode($products));
+        self::assertStringNotContainsString($changed->package, (string) json_encode($products), 'the package name stays internal');
 
         $this->expectException(DuplicateHostingPlan::class);
         $plans->create('starter', self::draft(['annual' => 5]), $later);
