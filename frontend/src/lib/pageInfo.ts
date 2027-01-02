@@ -19,6 +19,7 @@ export const HOME_TITLE = 'Domain names and web hosting in Nigeria | PaxofiCloud
 const PAGES: Readonly<Record<string, PageInfo>> = {
   '/search': { title: 'Find your domain', description: 'Search .ng, .com.ng, .com and more, and see the first-year price of every name before you order.' },
   '/prices': { title: 'Domain prices', description: 'Registration, renewal and transfer prices of every domain extension we sell, in naira and dollars.' },
+  '/report-abuse': { title: 'Report abuse', description: 'Tell us about a fake website, harmful software, spam or other abuse that uses a domain or hosting from PaxofiCloud.' },
   '/register': { title: 'Create your account', description: SITE_DESCRIPTION },
   '/sign-in': { title: 'Sign in', description: SITE_DESCRIPTION },
   '/reset-password': { title: 'Reset your password', description: SITE_DESCRIPTION },

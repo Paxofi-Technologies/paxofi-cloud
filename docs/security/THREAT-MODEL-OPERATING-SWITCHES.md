@@ -75,6 +75,7 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | OS-26 | **DNS for outside domains** (CEO decision, 30 Dec 2026). The switch `outside_dns` says who can add a domain registered with another company to our DNS (THREAT-MODEL-PROVISIONING.md PV-402). It has the settings, the list of test customers and the rules of OS-25: Off everywhere at first, two people for a looser setting, one for a tighter one, read on every request, and Off when it cannot be read. Off stops new ones only. It has no deploy ceiling of its own: records reach our DNS servers only through `DNS_WRITES` and "DNS writes". |
 | OS-27 | **Bank transfer accounts** (CEO decision, 1 Jan 2027). The switch `bank_transfer_accounts` lets customers get their own Paystack bank account number and pay into their account credit by bank transfer (THREAT-MODEL-PAYMENTS.md BT-13). One switch for everything, off at first, two people to turn on. Off stops new account numbers only: money sent to numbers already given out is still checked and added to credit. |
 | OS-28 | **Manual bank credit** (CEO decision, 1 Jan 2027). The switch `manual_bank_credit` lets staff record money a customer paid by hand into a Paxofi bank account as account credit, two people for every credit (THREAT-MODEL-PAYMENTS.md MC-9). Off at first, two people to turn on. Off stops new requests and approvals; requests that wait stay waiting, and reversals still work. |
+| OS-29 | **Public abuse report form.** The switch `abuse_form` opens the form of THREAT-MODEL-ABUSE-REPORTS.md (AB-1). It is off at first; off, or unreadable, the page shows the abuse mailbox. |
 
 ## 5. Threats (STRIDE)
 
@@ -116,3 +117,4 @@ Trust boundaries: the staff browser and the web tier (a stolen staff session), t
 | 30 Dec 2026 | Hosting sales added (OS-25, OS-T13): Off, Test customers only and On. Approved by the CEO in chat before code. |
 | 30 Dec 2026 | DNS for outside domains added (OS-26): Off, Test customers only and On. Approved by the CEO in chat before code. |
 | 1 Jan 2027 | Bank transfer accounts (OS-27) and manual bank credit (OS-28) added. Approved by the CEO in chat ("DO BOTH"); both off at first. |
+| 2 Jan 2027 | Public abuse report form added (OS-29), off at first. The CEO approved the form's design in chat. |

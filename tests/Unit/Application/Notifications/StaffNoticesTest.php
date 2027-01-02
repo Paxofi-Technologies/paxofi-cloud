@@ -19,11 +19,11 @@ final class StaffNoticesTest extends TestCase
         'support' => ['account', 'support'],
         'billing' => ['account', 'audit-log', 'customer-credit', 'hosting-accounts', 'orders', 'reconciliation', 'refunds', 'support'],
         'provisioning_operator' => ['account', 'orders', 'reconciliation', 'service-status', 'support'],
-        'abuse' => ['account', 'support'],
+        'abuse' => ['abuse-reports', 'account', 'support'],
         'catalogue' => ['account', 'orders'],
         'finance' => ['account', 'orders', 'reconciliation'],
-        'security_admin' => ['account', 'audit-log', 'customer-credit', 'email-delivery', 'hosting-accounts', 'orders', 'providers-domains', 'providers-servers', 'reconciliation', 'refunds', 'service-status', 'staff', 'support', 'switches'],
-        'super_admin' => ['account', 'audit-log', 'customer-credit', 'email-delivery', 'hosting-accounts', 'orders', 'providers-domains', 'providers-servers', 'reconciliation', 'refunds', 'service-status', 'staff', 'support', 'switches'],
+        'security_admin' => ['abuse-reports', 'account', 'audit-log', 'customer-credit', 'email-delivery', 'hosting-accounts', 'orders', 'providers-domains', 'providers-servers', 'reconciliation', 'refunds', 'service-status', 'staff', 'support', 'switches'],
+        'super_admin' => ['abuse-reports', 'account', 'audit-log', 'customer-credit', 'email-delivery', 'hosting-accounts', 'orders', 'providers-domains', 'providers-servers', 'reconciliation', 'refunds', 'service-status', 'staff', 'support', 'switches'],
     ];
 
     public function testEachRoleSeesOnlyTheAlertsThatGoToIt(): void

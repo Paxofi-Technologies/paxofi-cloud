@@ -120,7 +120,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'domains.link': 'Link existing domains to customers',
   'service.suspend.billing': 'Suspend services for non-payment',
   'service.suspend.operations': 'Suspend services for operations',
-  'service.suspend.abuse': 'Suspend services for abuse',
+  'service.suspend.abuse': 'Look into abuse reports and suspend services for abuse',
   'hosting.suspend': 'Stop hosting accounts for abuse or another reason',
   'hosting.delete': 'Approve deleting the files of ended hosting',
   'service.terminate': 'Terminate services',
@@ -3438,6 +3438,88 @@ export const saveSupportReply = (reply: { id: string | null; title: string; body
   postJson(`${ADMIN_API}/support-replies`, reply, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 export const removeSupportReply = (id: string, csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/support-replies/remove`, { id }, fetchImpl, { 'X-CSRF-Token': csrfToken });
+
+/** Abuse reports (THREAT-MODEL-ABUSE-REPORTS.md), for staff with `service.suspend.abuse`. */
+export interface AbuseReport {
+  id: string;
+  reference: string;
+  kind: string;
+  address: string;
+  state: string;
+  createdAt: string;
+  dueAt: string;
+  overdue: boolean;
+}
+
+export interface AbuseReportDetail extends AbuseReport {
+  details: string;
+  reporter: { name: string; email: string };
+  enteredBy: string | null;
+  takenBy: string | null;
+  takenAt: string | null;
+  closedBy: string | null;
+  closedAt: string | null;
+  result: string | null;
+  note: string | null;
+  /** What we hold under the reported name now. */
+  ours: { type: string; name: string; orderId: string | null }[];
+}
+
+export interface AbuseReportList {
+  reports: AbuseReport[];
+  more: boolean;
+  counts: { open: number; taken: number; overdue: number };
+}
+
+function abuseReport(raw: unknown): AbuseReport | null {
+  const r = obj(raw);
+  if (!r || typeof r.id !== 'string' || typeof r.reference !== 'string' || typeof r.kind !== 'string' || typeof r.address !== 'string' || typeof r.state !== 'string' || typeof r.created_at !== 'string' || typeof r.due_at !== 'string') return null;
+  return { id: r.id, reference: r.reference, kind: r.kind, address: r.address, state: r.state, createdAt: r.created_at, dueAt: r.due_at, overdue: r.overdue === true };
+}
+
+export async function fetchAbuseReports(filters: { state: string; search: string; page: number }, fetchImpl: typeof fetch = fetch): Promise<AbuseReportList | null> {
+  const query = new URLSearchParams({ state: filters.state, page: String(filters.page) });
+  if (filters.search !== '') query.set('search', filters.search);
+  const body = obj((await getJson(`${ADMIN_API}/abuse-reports?${query.toString()}`, fetchImpl))?.data);
+  const counts = obj(body?.counts);
+  if (!body || !Array.isArray(body.reports) || !counts) return null;
+  const count = (key: string): number => (typeof counts[key] === 'number' ? counts[key] : 0);
+  return {
+    reports: body.reports.map(abuseReport).filter((r): r is AbuseReport => r !== null),
+    more: body.more === true,
+    counts: { open: count('open'), taken: count('taken'), overdue: count('overdue') },
+  };
+}
+
+export function parseAbuseReport(raw: unknown): AbuseReportDetail | null {
+  const body = obj(raw);
+  const report = abuseReport(body?.report);
+  const r = obj(body?.report);
+  const reporter = obj(r?.reporter);
+  if (!body || report === null || !r || !reporter || typeof r.details !== 'string' || typeof reporter.name !== 'string' || typeof reporter.email !== 'string') return null;
+  return {
+    ...report,
+    details: r.details,
+    reporter: { name: reporter.name, email: reporter.email },
+    enteredBy: nullableString(r.entered_by),
+    takenBy: nullableString(r.taken_by),
+    takenAt: nullableString(r.taken_at),
+    closedBy: nullableString(r.closed_by),
+    closedAt: nullableString(r.closed_at),
+    result: nullableString(r.result),
+    note: nullableString(r.note),
+    ours: (Array.isArray(body.ours) ? body.ours : []).flatMap((rawOurs: unknown) => {
+      const o = obj(rawOurs);
+      return o && typeof o.type === 'string' && typeof o.name === 'string' ? [{ type: o.type, name: o.name, orderId: nullableString(o.order_id) }] : [];
+    }),
+  };
+}
+
+export const fetchAbuseReport = async (id: string, fetchImpl: typeof fetch = fetch): Promise<AbuseReportDetail | null> =>
+  parseAbuseReport((await getJson(`${ADMIN_API}/abuse-reports/detail?id=${encodeURIComponent(id)}`, fetchImpl))?.data);
+
+/** Adds a report ('') or takes or closes one; each answers with the report as it is now. */
+export const writeAbuseReport = (action: '' | '/take' | '/close', body: unknown, csrfToken: string, fetchImpl: typeof fetch = fetch) => postJson(`${ADMIN_API}/abuse-reports${action}`, body, fetchImpl, { 'X-CSRF-Token': csrfToken });
 
 /** Nightly reconciliation (THREAT-MODEL-RECONCILIATION.md), for staff with `reports.view`. */
 export type ReconciliationSource = { source: string; label: string; waiting: boolean; completedAt: string | null; late: boolean; code: string | null; compared: number; cutOff: boolean };

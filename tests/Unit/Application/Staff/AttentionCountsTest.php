@@ -40,13 +40,13 @@ final class AttentionCountsTest extends TestCase
         // Billing asks to record outside refunds (payments ER-11), so those orders wait for them.
         yield 'billing: tickets, orders, refunds to decide and reconciliation' => [[StaffRole::Billing], ['support', 'orders', 'refunds', 'reconciliation']];
         yield 'provisioning operator: tickets, orders, domain proposals and reconciliation' => [[StaffRole::ProvisioningOperator], ['support', 'orders', 'existing-domains', 'reconciliation']];
-        yield 'abuse: tickets' => [[StaffRole::Abuse], ['support']];
+        yield 'abuse: tickets and reports' => [[StaffRole::Abuse], ['support', 'abuse-reports']];
         yield 'catalogue: reconciliation' => [[StaffRole::Catalogue], ['reconciliation']];
         // Finance requests refunds but never approves them (§6.31), so nothing on Refunds waits for them;
         // it may ask to record an outside refund, so those orders do.
         yield 'finance: orders and reconciliation' => [[StaffRole::Finance], ['orders', 'reconciliation']];
         yield 'security admin: switch requests and staff grants' => [[StaffRole::SecurityAdmin], ['switches', 'staff']];
-        yield 'super admin: every page' => [[StaffRole::SuperAdmin], ['support', 'orders', 'refunds', 'existing-domains', 'mfa-resets', 'reconciliation', 'switches', 'staff']];
+        yield 'super admin: every page' => [[StaffRole::SuperAdmin], ['support', 'abuse-reports', 'orders', 'refunds', 'existing-domains', 'mfa-resets', 'reconciliation', 'switches', 'staff']];
         yield 'two roles add up' => [[StaffRole::Support, StaffRole::SecurityAdmin], ['support', 'mfa-resets', 'switches', 'staff']];
     }
 
@@ -79,6 +79,7 @@ final class AttentionCountsTest extends TestCase
 
         self::assertSame([
             'support' => 1,
+            'abuse-reports' => 9,
             'orders' => 2,
             'refunds' => 3,
             'existing-domains' => 4,
@@ -157,6 +158,7 @@ final class AttentionCountsTest extends TestCase
         // The console's own table (ADMIN_PAGES in AdminApp.tsx) opens each page with the first permission listed.
         $opens = [
             'support' => Permission::TicketReply,
+            'abuse-reports' => Permission::ServiceSuspendAbuse,
             'orders' => Permission::CustomerView,
             'refunds' => Permission::RefundIssue,
             'existing-domains' => Permission::CustomerView,
@@ -172,11 +174,12 @@ final class AttentionCountsTest extends TestCase
     }
 }
 
-/** Answers 1 to 8 in page order and remembers what it was asked. */
+/** Answers a different number for each page and remembers what it was asked. */
 final class RecordingAttentionSource implements AttentionCountSource
 {
     public const array METHODS = [
         'support' => 'supportWaiting',
+        'abuse-reports' => 'abuseReportsWaiting',
         'orders' => 'ordersNeedingStaff',
         'refunds' => 'refundsToDecide',
         'existing-domains' => 'domainProposalsToDecide',
@@ -200,6 +203,13 @@ final class RecordingAttentionSource implements AttentionCountSource
         $this->asked[] = __FUNCTION__;
 
         return 1;
+    }
+
+    public function abuseReportsWaiting(): int
+    {
+        $this->asked[] = __FUNCTION__;
+
+        return 9;
     }
 
     public function ordersNeedingStaff(bool $holdsAndJobs, bool $outsideRefunds): int

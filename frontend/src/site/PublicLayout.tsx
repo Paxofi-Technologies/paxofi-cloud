@@ -147,8 +147,10 @@ export function PublicLayout({ current, wide = false, children }: { current?: st
                 </li>
               ))}
               <li>
-                {/* THREAT-MODEL-PROVISIONING.md PV-334: one published abuse contact, monitored by staff. */}
-                <a href="mailto:abuse@paxofi.com">Report abuse</a>
+                {/* The form, or the abuse mailbox while the form is off (THREAT-MODEL-ABUSE-REPORTS.md AB-1). */}
+                <a href="/report-abuse" aria-current={current === '/report-abuse' ? 'page' : undefined}>
+                  Report abuse
+                </a>
               </li>
               <li>
                 <a href="/.well-known/security.txt">Report a security issue</a>

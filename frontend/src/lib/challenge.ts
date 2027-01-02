@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
  */
 export const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-export type ChallengeAction = 'register' | 'resend' | 'sign_in' | 'password_reset';
+export type ChallengeAction = 'register' | 'resend' | 'sign_in' | 'password_reset' | 'abuse_report';
 
 export interface TurnstileApi {
   render: (

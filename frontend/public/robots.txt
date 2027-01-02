@@ -3,6 +3,7 @@ User-agent: *
 Allow: /api/v1/auth/session$
 Allow: /api/v1/catalogue$
 Allow: /api/v1/domains/prices
+Allow: /api/v1/abuse-reports$
 Disallow: /api/
 Disallow: /billing
 Disallow: /checkout

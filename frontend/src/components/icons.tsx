@@ -97,3 +97,6 @@ export const ItalicIcon = () => (
 export const NumberedListIcon = () => (
   <svg {...base} aria-hidden="true" focusable="false"><path d="M10 6h11M10 12h11M10 18h11M4 4.5 5.5 4v4.5M3.5 15.5c.4-1.2 2.6-1.2 2.6.3 0 1.2-2.6 2-2.6 3.7h2.8" /></svg>
 );
+export const FlagIcon = () => (
+  <svg {...base} aria-hidden="true" focusable="false"><path d="M5 21V4M5 4.5c4-2 7 2 14 0v9c-7 2-10-2-14 0" /></svg>
+);

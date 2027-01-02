@@ -18,6 +18,8 @@ enum AttentionArea: string
 {
     /** Tickets waiting for our answer. */
     case Support = 'support';
+    /** Abuse reports that nobody has taken. */
+    case AbuseReports = 'abuse-reports';
     /**
      * Orders held for a staff check (fraud review, every paid transfer in) or with a provisioning job that needs staff,
      * and orders with a completed outside refund nobody has asked to record yet (payments ER-11).
@@ -41,6 +43,7 @@ enum AttentionArea: string
     {
         return match ($this) {
             self::Support => [Permission::TicketReply],
+            self::AbuseReports => [Permission::ServiceSuspendAbuse],
             // The page; what acts on its counts is in actsWithAnyOf().
             self::Orders => [Permission::CustomerView],
             self::Refunds => [Permission::RefundIssue, Permission::RefundApprove],

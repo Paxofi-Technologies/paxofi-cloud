@@ -100,6 +100,11 @@ start on at the five registrars that renew today; everything else starts off.
 So at launch: set the deploy setting once with the workflow below, then ask for
 and approve *Registrar writes* in the console.
 
+*Public abuse report form* starts off and has no deploy setting. Turn it on only
+after the lawyer has approved the words about it in the Acceptable Use and
+Privacy Policies, and when two people hold the Abuse role
+(THREAT-MODEL-ABUSE-REPORTS.md AB-1). Until then the page shows the mailbox.
+
 To switch registrations off again, run the workflow with `registrar-writes-off`: the agent
 removes the file and recreates the provider worker. Jobs waiting on it then
 stop at "needs staff" again. `status` prints every switch.

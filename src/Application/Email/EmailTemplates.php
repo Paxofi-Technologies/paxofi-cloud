@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PaxofiCloud\Application\Email;
 
 use PaxofiCloud\Domain\Reconciliation\Area;
+use PaxofiCloud\Domain\Abuse\AbuseKind;
 use PaxofiCloud\Domain\Support\Department;
 use PaxofiCloud\Domain\Support\Priority;
 use PaxofiCloud\Application\Operations\Switches\OperatingSwitch;
@@ -74,6 +75,9 @@ final readonly class EmailTemplates
     /** THREAT-MODEL-SUPPORT.md SU-6: a ticket was received, answered or closed; and to staff. */
     public const string SUPPORT_TICKET = 'support-ticket';
     public const string SUPPORT_STAFF = 'support-staff';
+    /** THREAT-MODEL-ABUSE-REPORTS.md AB-5, AB-10, AB-11. */
+    public const string ABUSE_RECEIPT = 'abuse-receipt';
+    public const string ABUSE_STAFF = 'abuse-staff';
     /** THREAT-MODEL-RECONCILIATION.md RC-11. */
     public const string RECONCILIATION_SERIOUS = 'reconciliation-serious';
     public const string BILLING_TOP_UP_LIMIT = 'billing-top-up-limit';
@@ -270,7 +274,7 @@ final readonly class EmailTemplates
     /** @return list<string> */
     public static function names(): array
     {
-        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_TRANSFER_REVIEW, self::BILLING_CREDIT_HOLD, self::MANUAL_CREDIT, self::BILLING_MANUAL_CREDIT, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
+        return [self::PAYMENT_RECEIVED, self::DOMAIN_REGISTERED, self::HOSTING_READY, self::SUPPORT_TICKET, self::SUPPORT_STAFF, self::ABUSE_RECEIPT, self::ABUSE_STAFF, self::RECONCILIATION_SERIOUS, self::VERIFY_EMAIL, self::ACCOUNT_EXISTS, self::PASSWORD_RESET, self::EMAIL_CHANGE_CONFIRM, self::EMAIL_CHANGED, self::MFA_RESET_SCHEDULED, self::SIGN_IN_ALERT, self::NEW_DEVICE_ALERT, self::SIGN_IN_ATTEMPTS_ALERT, self::SECURITY_CHANGE, self::STAFF_INVITATION, self::STAFF_SIGN_IN_RESET, self::STAFF_SIGN_IN_RESET_NOTICE, self::STAFF_ACTIVATED, self::STAFF_ROLES_ADDED, self::STAFF_SIGN_IN_CODE, self::PROVIDER_CREDENTIAL_CHANGED, self::PRICE_SYNC_PROBLEM, self::STAFF_SECURITY_CHANGE, self::PAYMENT_CREDITED, self::PAYMENT_AMOUNT_MISMATCH, self::BILLING_PAYMENT_REVIEW, self::CREDIT_ADDED, self::BILLING_TOP_UP_LIMIT, self::BILLING_TRANSFER_REVIEW, self::BILLING_CREDIT_HOLD, self::MANUAL_CREDIT, self::BILLING_MANUAL_CREDIT, self::REFUND_APPROVED, self::BILLING_REFUND, self::BILLING_EXTERNAL_REFUND, self::ORDER_CANCELLED_BY_STAFF, self::EMAIL_DELIVERY_PROBLEM, self::ORDER_NEEDS_STAFF, self::ORDER_JOBS_WAITING, self::REGISTRAR_UNAVAILABLE, self::REGISTRAR_FAILOVER, self::DOMAIN_NOT_AT_REGISTRAR, self::DOMAIN_EXPIRY_DIFFERS, self::DOMAIN_RENEWED_UNPAID, self::OPERATING_SWITCH_CHANGED, self::SERVICE_DOWN, self::SERVICE_RECOVERED, self::HOSTING_RENEWAL, self::HOSTING_STATE, self::HOSTING_CREDIT_RENEWAL, self::HOSTING_SUSPENSIONS_HELD, self::HOSTING_TOKEN_EXPIRES, self::CREDENTIAL_REVIEW_DUE, self::DOMAIN_EXPIRY_REMINDER, self::DOMAIN_AUTO_RENEW, self::DOMAIN_TRANSFER_CODE, self::DOMAIN_TRANSFER_OUT, self::DOMAIN_ABUSE_HOLD, self::DOMAIN_LINKED, self::DOMAIN_CLAIM_CODE, self::DOMAIN_CONTACT_NOTICE, self::DOMAIN_VERIFICATION_REMINDER];
     }
 
     /** @param array<string, string> $parameters */
@@ -327,6 +331,8 @@ final readonly class EmailTemplates
             self::HOSTING_READY => $this->hostingReady($to, $name, $parameters, $idempotencyKey),
             self::SUPPORT_TICKET => $this->supportTicket($to, $name, $parameters, $idempotencyKey),
             self::SUPPORT_STAFF => $this->supportStaff($to, $name, $parameters, $idempotencyKey),
+            self::ABUSE_RECEIPT => $this->abuseReceipt($to, $parameters, $idempotencyKey),
+            self::ABUSE_STAFF => $this->abuseStaff($to, $name, $parameters, $idempotencyKey),
             self::RECONCILIATION_SERIOUS => $this->reconciliationSerious($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TOP_UP_LIMIT => $this->billingTopUpLimit($to, $name, $parameters, $idempotencyKey),
             self::BILLING_TRANSFER_REVIEW => $this->billingTransferReview($to, $name, $parameters, $idempotencyKey),
@@ -1755,6 +1761,68 @@ final readonly class EmailTemplates
             self::SUPPORT_STAFF,
             $key,
         );
+    }
+
+    /**
+     * THREAT-MODEL-ABUSE-REPORTS.md AB-5: anybody can type this address in a public form, so it holds nothing of what
+     * they wrote, not even a name.
+     *
+     * @param array<string, string> $parameters reference
+     */
+    private function abuseReceipt(EmailAddress $to, array $parameters, string $key): EmailMessage
+    {
+        $reference = self::abuseReference($parameters);
+        $subject = "We received your abuse report {$reference}";
+        $lead = 'Thank you. We have your report, and a person will look into it. We do not always write back, and we cannot always say what we did.';
+
+        return $this->goodNews($to, 'there', self::ABUSE_RECEIPT, $key, $subject, $lead, ['Report' => $reference], '/report-abuse', 'About abuse reports', 'If you did not send a report, somebody typed your address by mistake and you can ignore this email.');
+    }
+
+    /**
+     * AB-10, AB-11, to staff: never what was reported or who reported it.
+     *
+     * @param array<string, string> $parameters event, and reference and kind, or number
+     */
+    private function abuseStaff(EmailAddress $to, string $name, array $parameters, string $key): EmailMessage
+    {
+        if ($this->adminUrl === null) {
+            throw new \InvalidArgumentException('ADMIN_URL is not configured, so staff alerts cannot be sent.');
+        }
+        if (($parameters['event'] ?? '') === 'arrived') {
+            $reference = self::abuseReference($parameters);
+            $kind = AbuseKind::tryFrom($parameters['kind'] ?? '') ?? throw new \InvalidArgumentException('Unknown kind of report.');
+            $subject = "New abuse report {$reference}";
+            $lead = 'Somebody reported abuse. Please open the report and take it.';
+            $rows = ['Report' => $reference, 'Kind' => $kind->label()];
+        } else {
+            $number = $parameters['number'] ?? '';
+            if (($parameters['event'] ?? '') !== 'missed' || preg_match('/^[1-9][0-9]{0,6}$/D', $number) !== 1) {
+                throw new \InvalidArgumentException('Unknown abuse report event.');
+            }
+            $subject = $number === '1' ? 'An abuse report is past its target' : "{$number} abuse reports are past their target";
+            $lead = 'Nobody has taken ' . ($number === '1' ? 'it' : 'them') . ' in time. Please look now.';
+            $rows = ['Waiting too long' => $number];
+        }
+        $lines = implode("\n", array_map(static fn (string $label, string $value): string => $label . ': ' . $value, array_keys($rows), $rows));
+        $footer = 'You get this email because you handle abuse reports or manage staff.';
+        $link = $this->adminUrl . '/abuse-reports';
+
+        return new EmailMessage(
+            $to,
+            $subject,
+            "Hi {$name},\n\n{$lead}\n\n{$lines}\n\n{$link}\n\n{$footer}\n\n{$this->productName}",
+            $this->html($subject, sprintf('Hi %s,', self::e($name)), self::e($lead), 'Open abuse reports', $link, $footer, $rows),
+            self::ABUSE_STAFF,
+            $key,
+        );
+    }
+
+    /** @param array<string, string> $parameters */
+    private static function abuseReference(array $parameters): string
+    {
+        $reference = $parameters['reference'] ?? '';
+
+        return preg_match('/^A-[2-9A-Z]{8}$/D', $reference) === 1 ? $reference : throw new \InvalidArgumentException('Unreadable report reference.');
     }
 
     /** @param array<string, string> $parameters */

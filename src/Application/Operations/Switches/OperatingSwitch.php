@@ -43,12 +43,14 @@ enum OperatingSwitch: string
     case ManualBankCredit = 'manual_bank_credit';
     // THREAT-MODEL-PROVISIONING.md PV-393: off means two-step verification is required.
     case PasswordOnlyDomainChanges = 'password_only_domain_changes';
+    // THREAT-MODEL-ABUSE-REPORTS.md AB-1.
+    case AbuseForm = 'abuse_form';
 
     /** One switch per registrar, or one for everything. */
     public function perRegistrar(): bool
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::OutsideDns, self::DomainMatching, self::TopUp, self::BankTransferAccounts, self::ManualBankCredit, self::PasswordOnlyDomainChanges => false,
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::OutsideDns, self::DomainMatching, self::TopUp, self::BankTransferAccounts, self::ManualBankCredit, self::PasswordOnlyDomainChanges, self::AbuseForm => false,
             self::Renewals, self::TransfersIn, self::TransfersOut, self::ContactChanges, self::NewOrders => true,
         };
     }
@@ -72,6 +74,7 @@ enum OperatingSwitch: string
             self::BankTransferAccounts => 'Bank transfer accounts',
             self::ManualBankCredit => 'Manual bank credit',
             self::PasswordOnlyDomainChanges => 'Domain changes without two-step verification',
+            self::AbuseForm => 'Public abuse report form',
         };
     }
 
@@ -94,6 +97,7 @@ enum OperatingSwitch: string
             self::BankTransferAccounts => 'Customers can get their own Paystack bank account number and pay into their account credit by bank transfer. Off stops new account numbers; money sent to numbers already given out is still added to credit.',
             self::ManualBankCredit => 'Staff can record money a customer paid by hand into a Paxofi bank account as account credit. A second member approves every credit after finding it in our own bank statement. Off stops new requests and approvals; taking a credit back still works.',
             self::PasswordOnlyDomainChanges => 'Off (recommended): customers must turn on two-step verification before they can change name servers, unlock a domain, get its transfer code or change its owner contact. On: their password alone is enough, so a stolen password could move a domain. Customers with two-step on always give their code.',
+            self::AbuseForm => 'Anybody can report a harmful website, domain or email address on the website. Off: the page shows abuse@paxofi.com instead. Before turning it on, the lawyer must have approved the words about it in the policies, and two people should have the Abuse role. Staff can add reports that came by email either way.',
         };
     }
 
@@ -107,7 +111,7 @@ enum OperatingSwitch: string
     public function scopes(string $appEnv): array
     {
         return match ($this) {
-            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::OutsideDns, self::DomainMatching, self::TopUp, self::BankTransferAccounts, self::ManualBankCredit, self::PasswordOnlyDomainChanges => [''],
+            self::RegistrarWrites, self::DnsWrites, self::HostingWrites, self::HostingDeletions, self::HostingSales, self::OutsideDns, self::DomainMatching, self::TopUp, self::BankTransferAccounts, self::ManualBankCredit, self::PasswordOnlyDomainChanges, self::AbuseForm => [''],
             self::Renewals => DomainRenewal::renewableIn($appEnv),
             self::TransfersIn => DomainTransferIn::transferableIn($appEnv),
             self::TransfersOut => $appEnv === 'production' ? DomainTransferOut::PRODUCTION_LOCKS : RegistrarChoice::REGISTERS,

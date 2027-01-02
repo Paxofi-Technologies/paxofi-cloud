@@ -33,6 +33,7 @@ use PaxofiCloud\Http\Controllers\DomainTransferOutController;
 use PaxofiCloud\Http\Controllers\ExistingDomainClaimsController;
 use PaxofiCloud\Http\Controllers\DnsController;
 use PaxofiCloud\Http\Controllers\OutsideDomainsController;
+use PaxofiCloud\Http\Controllers\AbuseReportController;
 use PaxofiCloud\Http\Controllers\SupportController;
 use PaxofiCloud\Http\Controllers\BankTransferController;
 use PaxofiCloud\Http\Controllers\CreditTopUpController;
@@ -81,6 +82,7 @@ use PaxofiCloud\Http\Controllers\Admin\AdminCustomerDnsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminReconciliationController;
 use PaxofiCloud\Http\Controllers\Admin\AdminCustomerCountsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminAttentionCountsController;
+use PaxofiCloud\Http\Controllers\Admin\AdminAbuseReportsController;
 use PaxofiCloud\Http\Controllers\Admin\AdminSupportController;
 use PaxofiCloud\Http\Controllers\Admin\AdminOrderCancelController;
 use PaxofiCloud\Http\Controllers\Admin\AdminProvisioningJobsController;
@@ -228,6 +230,9 @@ final class HttpProvider implements Provider
             $router->post('/api/v1/domains/outside', static fn (HttpRequest $r): HttpResponse => $outside()->add($r));
             $router->post('/api/v1/domains/outside/check', static fn (HttpRequest $r): HttpResponse => $outside()->check($r));
             $router->post('/api/v1/domains/outside/remove', static fn (HttpRequest $r): HttpResponse => $outside()->remove($r));
+            $abuse = static fn (): AbuseReportController => Resolve::get($c, AbuseReportController::class);
+            $router->get('/api/v1/abuse-reports', static fn (HttpRequest $r): HttpResponse => $abuse()->state());
+            $router->post('/api/v1/abuse-reports', static fn (HttpRequest $r): HttpResponse => $abuse()->report($r));
             $support = static fn (): SupportController => Resolve::get($c, SupportController::class);
             $router->get('/api/v1/support/tickets', static fn (HttpRequest $r): HttpResponse => $support()->list($r));
             $router->get('/api/v1/support/tickets/detail', static fn (HttpRequest $r): HttpResponse => $support()->detail($r));
@@ -342,6 +347,7 @@ final class HttpProvider implements Provider
             static fn (): AdminCustomerCountsController => Resolve::get($c, AdminCustomerCountsController::class),
             static fn (): AdminAttentionCountsController => Resolve::get($c, AdminAttentionCountsController::class),
             static fn (): AdminManualCreditsController => Resolve::get($c, AdminManualCreditsController::class),
+            static fn (): AdminAbuseReportsController => Resolve::get($c, AdminAbuseReportsController::class),
         );
     }
 

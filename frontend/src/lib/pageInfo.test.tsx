@@ -23,7 +23,7 @@ describe('page titles and descriptions (WCAG 2.4.2)', () => {
   afterEach(() => document.querySelector('meta[name="description"]')?.remove());
 
   it('names every public page differently', () => {
-    const paths = ['/search', '/prices', '/register', '/sign-in', '/reset-password', '/verify-email', '/confirm-email-change', '/revert-email-change', '/cancel-mfa-reset', '/legal/terms', '/legal/privacy', '/legal/acceptable-use', '/legal/refunds', '/legal/cookies'];
+    const paths = ['/search', '/prices', '/report-abuse', '/register', '/sign-in', '/reset-password', '/verify-email', '/confirm-email-change', '/revert-email-change', '/cancel-mfa-reset', '/legal/terms', '/legal/privacy', '/legal/acceptable-use', '/legal/refunds', '/legal/cookies'];
     const titles = paths.map((path) => pageInfo(path)?.title);
     expect(titles).not.toContain(undefined);
     expect(new Set(titles).size).toBe(paths.length);

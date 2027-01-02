@@ -45,3 +45,12 @@ export function SelectField({ label, value, onChange, hint, error, options }: Fi
     </Field>
   );
 }
+
+export function TextAreaField({ label, value, onChange, hint, error, rows = 6, maxLength }: FieldProps & { rows?: number; maxLength?: number }) {
+  const id = useId();
+  return (
+    <Field id={id} label={label} hint={hint} error={error}>
+      <textarea id={id} className="pc-input" rows={rows} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy(id, hint, error)} />
+    </Field>
+  );
+}

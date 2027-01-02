@@ -15,6 +15,9 @@ interface AttentionCountSource
     /** Open tickets: waiting for our answer. */
     public function supportWaiting(): int;
 
+    /** Abuse reports that nobody has taken. */
+    public function abuseReportsWaiting(): int;
+
     /**
      * Orders, each counted once, with work of the kinds asked for: $holdsAndJobs, orders in fraud review
      * (a staff check, PV-287 for transfers in) or with a provisioning job in needs_staff; $outsideRefunds,

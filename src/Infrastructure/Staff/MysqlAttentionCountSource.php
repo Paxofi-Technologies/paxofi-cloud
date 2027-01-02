@@ -24,6 +24,11 @@ final readonly class MysqlAttentionCountSource implements AttentionCountSource
         return $this->count("SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'");
     }
 
+    public function abuseReportsWaiting(): int
+    {
+        return $this->count("SELECT COUNT(*) AS n FROM abuse_reports WHERE state = 'open'");
+    }
+
     public function ordersNeedingStaff(bool $holdsAndJobs, bool $outsideRefunds): int
     {
         if (!$holdsAndJobs && !$outsideRefunds) {

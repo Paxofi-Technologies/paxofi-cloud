@@ -182,6 +182,8 @@ final readonly class RuntimeGrants
         'support_messages' => ['SELECT', 'INSERT'],
         'support_notes' => ['SELECT', 'INSERT'],
         'support_saved_replies' => self::CRUD,
+        // Abuse reports (THREAT-MODEL-ABUSE-REPORTS.md AB-14, AB-15): what was reported is written once.
+        'abuse_reports' => ['SELECT', 'INSERT', 'UPDATE (state, taken_by, taken_at, alerted_at, closed_by, closed_at, result, note)', 'DELETE'],
         // THREAT-MODEL-RECONCILIATION.md RC-12: what differed is never deleted, and a note is written once.
         'reconciliation_sources' => self::CRUD,
         'reconciliation_differences' => ['SELECT', 'INSERT', 'UPDATE (label, ours, theirs, critical, state, first_seen_at, last_seen_at, state_changed_at, changed_by, told_at)'],

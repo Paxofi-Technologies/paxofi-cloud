@@ -4,7 +4,8 @@ For reports that a domain registered through PaxofiCloud is used for phishing, m
 a botnet, spam, illegal content or fraud (design and threats in
 `docs/security/THREAT-MODEL-PROVISIONING.md` §4.39, PV-334 to PV-342).
 
-Reports reach us at **abuse@paxofi.com**: from registrars' abuse desks, from law
+Reports reach us through the form on `/report-abuse`, when its switch is on
+(`docs/security/THREAT-MODEL-ABUSE-REPORTS.md`), and at **abuse@paxofi.com**: from registrars' abuse desks, from law
 enforcement and from the public. The registrar we resell for expects us to act on what it
 sends. If we do not, it may suspend the domain itself, or our whole reseller account.
 
@@ -32,7 +33,8 @@ table above.
 
 ## 2. Check the report
 
-1. Open a support ticket for the report. Its reference goes into every reason you write below.
+1. Find the report on **Abuse reports** in the staff console and choose **Take it**. If it came by
+   email, add it there first with **Add a report**. Its reference goes into every reason you write below.
 2. Find the domain in the staff console (Orders, search by domain). If it is not ours, reply
    to the reporter that we are not the registrar and point them to the WHOIS/RDAP record.
 3. Check the evidence yourself, from a safe machine:
@@ -40,8 +42,8 @@ table above.
      brand. Take a screenshot and note the full URL and the time (UTC).
    - **Malware**: an online scanner's result for the URL, with its date. Never download the file.
    - **Spam**: full message headers showing the domain in the sending path or the links.
-4. Note in the ticket what you saw and when. Keep the reporter's own details in the ticket
-   only: never in a hold reason, an email to the customer, or chat.
+4. When you are done, close the report with its result and a note of what you saw and when. Keep
+   the reporter's own details in the report only: never in a hold reason, an email to the customer, or chat.
 
 If you cannot confirm the abuse, do not place a hold. Reply to the reporter asking for more
 evidence.
@@ -50,7 +52,7 @@ evidence.
 
 1. Open the order and find the domain in the **Domains** table.
 2. Choose **Put on abuse hold**. Pick the **category** (the customer sees it, in plain words)
-   and write a **reason** (staff only): the ticket reference and a one-line summary.
+   and write a **reason** (staff only): the report reference and a one-line summary.
    Enter your authenticator code.
 3. What the hold does at once:
    - The customer can no longer unlock the domain, get a transfer code, or change its name
@@ -107,7 +109,7 @@ Stop and escalate to the CEO and counsel, and do not reply to anyone yourself, w
 1. When the abuse is resolved, or the report turns out wrong, first remove any hold at the
    registrar (section 4 in reverse).
 2. A **different** member from the one who placed the hold chooses **Lift hold** on the
-   domain, writes a reason (ticket reference and how it was resolved) and enters their code.
+   domain, writes a reason (report reference and how it was resolved) and enters their code.
    The console never offers the lift to the member who placed the hold, and the server and
    the database refuse it too (PV-338).
 3. The customer can manage the domain again, and the owner gets one email.

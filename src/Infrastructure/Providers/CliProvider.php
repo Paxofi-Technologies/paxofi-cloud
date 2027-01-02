@@ -283,6 +283,9 @@ use PaxofiCloud\Infrastructure\Reconciliation\MysqlOurPayments;
 use PaxofiCloud\Infrastructure\Reconciliation\MysqlReconciliationStore;
 use PaxofiCloud\Infrastructure\Reconciliation\SimulatedAccountLister;
 use PaxofiCloud\Integration\Hosting\Whm\WhmAccountLister;
+use PaxofiCloud\Application\Abuse\AbuseEmails;
+use PaxofiCloud\Application\Abuse\AbuseWatch;
+use PaxofiCloud\Infrastructure\Abuse\MysqlAbuseReportStore;
 use PaxofiCloud\Application\Support\SupportEmails;
 use PaxofiCloud\Application\Support\SupportWatch;
 use PaxofiCloud\Infrastructure\Support\MysqlStaffSupportStore;
@@ -421,6 +424,14 @@ final readonly class CliProvider implements Provider
                     Resolve::get($c, Logger::class),
                 );
             };
+            // Abuse reports past their target, and old ones (THREAT-MODEL-ABUSE-REPORTS.md AB-10, AB-15).
+            $abuse = static fn (): AbuseWatch => new AbuseWatch(
+                new MysqlAbuseReportStore(Resolve::get($c, Connection::class), Resolve::get($c, Repository::class)),
+                new AbuseEmails(Resolve::get($c, StaffDirectory::class), Resolve::get($c, EmailOutbox::class), new RedisRateLimiter(Resolve::get($c, RedisClient::class))),
+                Resolve::get($c, TransactionManager::class),
+                $clock,
+                Resolve::get($c, Logger::class),
+            );
             $registry->register(new MailWorkCommand(static fn (): EmailWorker => MailWorkerFactory::create(
                 Resolve::get($c, Configuration::class),
                 Resolve::get($c, Connection::class),
@@ -430,7 +441,7 @@ final readonly class CliProvider implements Provider
                     $deliveryAlerts()->providerFailed($failure);
                 },
                 calls: $calls,
-            ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention, support: $support));
+            ), $console, retention: $retention, alerts: $deliveryAlerts, auditContext: $auditContextRetention, support: $support, abuse: $abuse));
             $registry->register(new MailPurgeCommand($retention, $console));
             $registry->register(new MailKeygenCommand($console));
             $registry->register(new MailStatusCommand(new MysqlOutboxReport(Resolve::get($c, Repository::class)), $console));
