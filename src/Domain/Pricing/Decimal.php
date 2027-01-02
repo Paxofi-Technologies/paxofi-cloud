@@ -21,6 +21,12 @@ final class Decimal
         return trim($fraction, '0') === '' ? $result : $result + 1;
     }
 
+    /** The largest integer <= $value. @throws \RangeException */
+    public static function floorToInt(string $value): int
+    {
+        return self::toInt(self::split($value)[0]);
+    }
+
     /** Half-up rounding to an integer. @throws \RangeException */
     public static function roundHalfUpToInt(string $value): int
     {

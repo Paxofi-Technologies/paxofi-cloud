@@ -28,6 +28,12 @@ use PaxofiCloud\Domain\Registrar\TldCost;
  * charged and the override is reported in $ignored, so a stale override can
  * never sell at a loss. A USD override without an NGN override converts as
  * usual.
+ *
+ * The profit cap (DX-17), when set, applies to markup prices only, in both
+ * currencies: the USD price earns at most the cap, and the NGN price earns
+ * at most the cap converted at the same rate (rounded down). A staff price
+ * (and an NGN price converted from a USD staff price) is staff's own choice
+ * and is not capped.
  */
 final readonly class ExtensionPrices
 {
@@ -60,7 +66,7 @@ final readonly class ExtensionPrices
                 if ($amount === null) {
                     throw new BelowMarginFloor('No cost for this action.');
                 }
-                $price = $deriver->derive($amount->minor, $amount->currency, Currency::USD, $rates, $settings->markup, $settings->usdStep)->price->minorUnits;
+                $price = $deriver->derive($amount->minor, $amount->currency, Currency::USD, $rates, $settings->markup, $settings->usdStep, $settings->profitCap)->price->minorUnits;
             } catch (BelowMarginFloor) {
                 // Not sold online; a staff price cannot make it sellable.
                 foreach (['usd', 'ngn'] as $currency) {
@@ -71,15 +77,26 @@ final readonly class ExtensionPrices
                 continue;
             }
             $usdOverride = $own?->override('usd', $action);
+            $staffUsd = false;
             if ($usdOverride !== null) {
                 if ($usdOverride >= $deriver->minimumPrice($amount->minor, $amount->currency, Currency::USD, $rates)) {
                     $price = $usdOverride;
+                    $staffUsd = true;
                 } else {
                     $ignored[] = 'usd.' . $action;
                 }
             }
             $usd[$action] = $price;
             $ngn[$action] = $settings->ngnStep->roundUp(Decimal::ceilToInt($rates->convert($price, CostCurrency::USD, Currency::NGN)));
+            if ($settings->profitCap !== null && !$staffUsd) {
+                // DX-17: the naira markup price earns at most the cap too, despite the NGN rounding step.
+                $ngn[$action] = $deriver->capped(
+                    $ngn[$action],
+                    Decimal::ceilToInt($rates->convert($amount->minor, $amount->currency, Currency::NGN)),
+                    PriceDeriver::capIn($settings->profitCap, Currency::NGN, $rates),
+                    $settings->ngnStep,
+                );
+            }
             $ngnOverride = $own?->override('ngn', $action);
             if ($ngnOverride !== null) {
                 if ($ngnOverride >= $deriver->minimumPrice($amount->minor, $amount->currency, Currency::NGN, $rates)) {

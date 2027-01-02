@@ -25,7 +25,7 @@ use PaxofiCloud\Domain\Staff\Permission;
 /**
  * Catalogue settings export and import (THREAT-MODEL-DOMAIN-PRICING.md
  * DX-15), so a staging rebuild or a move to production does not lose staff
- * work: the pricing settings, every extension's settings (pin, featured
+ * work: the pricing settings (with the DX-17 profit cap), every extension's settings (pin, featured
  * order, label, category, grace, redemption, price overrides), the domain
  * search settings and each extension's lookup settings. No costs, rates,
  * credentials or customer data are in the file.
@@ -105,6 +105,7 @@ final readonly class CatalogueSettingsTransfer
                 'min_margin_bp' => $pricing->minimumMargin->value,
                 'usd_step' => $pricing->usdStep->minorUnits,
                 'ngn_step' => $pricing->ngnStep->minorUnits,
+                'max_profit_usd' => $pricing->profitCap?->usdMinor,
             ],
             'extensions' => $extensions,
             'search' => ['search_tlds' => $search->searchTlds, 'max_ideas' => $search->maxIdeas, 'prefixes' => $search->prefixes, 'suffixes' => $search->suffixes],
@@ -186,7 +187,8 @@ final readonly class CatalogueSettingsTransfer
             $pricing = null;
             $p = $file['pricing'] ?? null;
             if ($p !== null) {
-                if (!is_array($p) || array_diff(array_keys($p), ['markup_bp', 'min_margin_bp', 'usd_step', 'ngn_step']) !== []) {
+                // DX-17: max_profit_usd is optional, so a file saved before the profit cap still loads (no cap).
+                if (!is_array($p) || array_diff(array_keys($p), ['markup_bp', 'min_margin_bp', 'usd_step', 'ngn_step', 'max_profit_usd']) !== []) {
                     throw new \InvalidArgumentException('pricing');
                 }
                 $pricing = new DomainPricingSettings(
@@ -194,6 +196,7 @@ final readonly class CatalogueSettingsTransfer
                     new BasisPoints(self::int($p['min_margin_bp'] ?? null)),
                     new RoundingStep(self::int($p['usd_step'] ?? null)),
                     new RoundingStep(self::int($p['ngn_step'] ?? null)),
+                    ExtensionsAdmin::profitCap($p['max_profit_usd'] ?? null),
                 );
             }
 

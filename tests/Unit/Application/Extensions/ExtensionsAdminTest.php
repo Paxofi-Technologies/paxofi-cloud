@@ -360,6 +360,31 @@ final class ExtensionsAdminTest extends TestCase
         $this->admin->savePricing(self::CATALOGUE, AuditFixtures::client(), $input + ['code' => '123456']);
     }
 
+    /** DX-17: the profit cap is optional, bounded, shown to staff and audited (0 = no cap). */
+    public function testTheProfitCapIsOptionalBoundedShownAndAudited(): void
+    {
+        $input = ['markup_bp' => 1200, 'min_margin_bp' => 700, 'usd_step' => 1, 'ngn_step' => 5000, 'code' => '123456'];
+
+        $this->admin->savePricing(self::CATALOGUE, AuditFixtures::client(), $input);
+        self::assertNull($this->settings->pricing?->profitCap, 'no cap unless staff set one');
+        self::assertSame(0, $this->audit->events[0]->details['max_profit_usd'] ?? null);
+
+        $this->admin->savePricing(self::CATALOGUE, AuditFixtures::client(), $input + ['max_profit_usd' => 150]);
+        self::assertSame(150, $this->settings->pricing?->profitCap?->usdMinor);
+        self::assertSame(150, $this->audit->events[1]->details['max_profit_usd'] ?? null);
+        self::assertSame(150, $this->admin->overview(self::CATALOGUE, AuditFixtures::client())['pricing']['max_profit_usd'] ?? null);
+
+        foreach ([0, 100_001, '150'] as $bad) { // five saves in all, the step-up limit
+            try {
+                $this->admin->savePricing(self::CATALOGUE, AuditFixtures::client(), $input + ['max_profit_usd' => $bad]);
+                self::fail('expected ExtensionChangeRefused');
+            } catch (ExtensionChangeRefused $e) {
+                self::assertSame(ExtensionChangeRefused::INVALID, $e->reason);
+            }
+        }
+        self::assertSame(150, $this->settings->pricing?->profitCap?->usdMinor, 'a refused save changes nothing');
+    }
+
     /** Operating switches OS-17: chosen among the registrars that are On; every offer still shown with its setting. */
     public function testARegistrarThatIsNotOnForNewOrdersIsShownButNotChosen(): void
     {

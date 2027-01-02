@@ -13,6 +13,7 @@ use PaxofiCloud\Domain\Pricing\DecimalRate;
 use PaxofiCloud\Domain\Pricing\DomainPricingSettings;
 use PaxofiCloud\Domain\Pricing\ExchangeRates;
 use PaxofiCloud\Domain\Pricing\Markup;
+use PaxofiCloud\Domain\Pricing\ProfitCap;
 use PaxofiCloud\Domain\Pricing\RoundingStep;
 use PaxofiCloud\Domain\Registrar\CostAmount;
 use PaxofiCloud\Domain\Registrar\TldCost;
@@ -74,6 +75,28 @@ final class ExtensionPricesTest extends TestCase
         self::assertSame(1250, $prices->usd['renew'], 'below the floor (cost rose): markup price instead');
         self::assertSame(1_875_000, $prices->ngn['transfer'], 'NGN below the floor: converted markup price');
         self::assertSame(['usd.renew', 'ngn.transfer'], $prices->ignored);
+    }
+
+    /** DX-17 / DX-T15: 12% markup, 7% floor, USD 1.50 cap, ₦50 step, at an awkward rate so the naira step matters. */
+    public function testTheProfitCapHoldsInBothCurrenciesForMarkupPricesOnly(): void
+    {
+        $usd = CostCurrency::USD;
+        $cost = new TldCost(new TldName('net'), CostAmount::ofMinor($usd, 1500), CostAmount::ofMinor($usd, 1000), CostAmount::ofMinor($usd, 1500), CostAmount::ofMinor($usd, 3000), 1, 10, 'active');
+        $own = new ExtensionSettings(new TldName('net'), overrides: ['usd' => ['transfer' => 2000]]);
+        $settings = new DomainPricingSettings(new Markup(1200), new BasisPoints(700), new RoundingStep(1), new RoundingStep(5000), new ProfitCap(150));
+
+        $prices = ExtensionPrices::for($cost, $settings, self::rates('1523.37'), $own);
+
+        self::assertSame(1650, $prices->usd['register'], '12% would earn $1.80: capped at cost + $1.50');
+        // Uncapped NGN would be 16.50 × 1523.37 = 25,135.61 → ₦25,150; cost + cap = 22,850.55 + 2,285.05 = ₦25,135.60 → down to ₦25,100.
+        self::assertSame(2_510_000, $prices->ngn['register'], 'the naira step cannot lift the profit over the cap');
+        self::assertSame(1120, $prices->usd['renew'], '12% earns $1.20: under the cap, unchanged');
+        self::assertSame(1_710_000, $prices->ngn['renew']);
+        self::assertSame(2000, $prices->usd['transfer'], 'a staff price is not capped');
+        self::assertSame(3_050_000, $prices->ngn['transfer'], 'nor is naira converted from a staff price');
+        self::assertSame(3210, $prices->usd['restore'], 'cost + $1.50 is below the 7% floor: the floor wins');
+        self::assertSame(4_895_000, $prices->ngn['restore']);
+        self::assertSame([], $prices->ignored);
     }
 
     public function testCategoriesFollowStaffThenCountryCodesThenSuggestions(): void

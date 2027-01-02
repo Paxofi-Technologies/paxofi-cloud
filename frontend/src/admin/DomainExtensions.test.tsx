@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { amountToMinor, DomainExtensionsPage, percentToBp, pricingExample } from './DomainExtensions';
+import { amountToMinor, DomainExtensionsPage, percentToBp, pricingExample, profitCapMinor } from './DomainExtensions';
 import type { StaffSession } from './adminApi';
 
 const session = { csrfToken: 'c'.repeat(43) } as StaffSession;
@@ -42,7 +42,7 @@ const page = (overrides: Record<string, unknown> = {}) => ({
   registrars: ['domainnameapi', 'namecheap', 'dynadot'],
   labels: ['none', 'hot', 'new', 'sale'],
   categories: ['business', 'technology', 'geographic', 'other'],
-  pricing: { markup_bp: 2500, min_margin_bp: 1000, usd_step: 1, ngn_step: 5000 },
+  pricing: { markup_bp: 2500, min_margin_bp: 1000, usd_step: 1, ngn_step: 5000, max_profit_usd: null },
   fx: { fetched_at: '2026-10-25T01:00:00+00:00', source: 'exchangerate-api' },
   total: 1,
   page: 1,
@@ -216,7 +216,7 @@ describe('DomainExtensionsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save pricing settings' }));
     expect(await screen.findByText(/That code is not right/)).toBeInTheDocument();
     const call = fetchImpl.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST') as [string, RequestInit];
-    expect(JSON.parse(String(call[1].body))).toEqual({ markup_bp: 2500, min_margin_bp: 1000, usd_step: 1, ngn_step: 5000, code: '123456' });
+    expect(JSON.parse(String(call[1].body))).toEqual({ markup_bp: 2500, min_margin_bp: 1000, usd_step: 1, ngn_step: 5000, max_profit_usd: null, code: '123456' });
   });
 
   it('shows no edit controls to staff who may only read', async () => {
@@ -261,5 +261,26 @@ describe('pricingExample', () => {
     expect(pricingExample(1000, 1000, 1)).toEqual({ price: 1100, floor: 1100 });
     expect(pricingExample(2000, 1000, 100)).toEqual({ price: 1200, floor: 1100 });
     expect(pricingExample(1250, 1000, 100)).toEqual({ price: 1200, floor: 1100 });
+  });
+
+  it('applies the profit cap like the server (DX-17): cost + cap rounded down, never below the floor', () => {
+    // 12% markup, 7% floor, USD 1.50 cap.
+    expect(pricingExample(1200, 700, 1, 150)).toEqual({ price: 1120, floor: 1070 });
+    expect(pricingExample(1200, 700, 1, 150, 1500)).toEqual({ price: 1650, floor: 1605 });
+    expect(pricingExample(1200, 700, 50, 150, 1117)).toEqual({ price: 1250, floor: 1196 });
+    expect(pricingExample(1200, 700, 1, 150, 3000)).toEqual({ price: 3210, floor: 3210 });
+    expect(pricingExample(1200, 700, 1, null, 2000)).toEqual({ price: 2240, floor: 2140 });
+  });
+});
+
+describe('profitCapMinor', () => {
+  it('reads an empty box as no cap and refuses out-of-range amounts', () => {
+    expect(profitCapMinor('')).toBeNull();
+    expect(profitCapMinor('  ')).toBeNull();
+    expect(profitCapMinor('1.50')).toBe(150);
+    expect(profitCapMinor('1000')).toBe(100000);
+    expect(profitCapMinor('0')).toBeUndefined();
+    expect(profitCapMinor('1000.01')).toBeUndefined();
+    expect(profitCapMinor('abc')).toBeUndefined();
   });
 });
