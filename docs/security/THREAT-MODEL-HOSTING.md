@@ -413,4 +413,4 @@ fee; backups for 7 days.
 | 27 Dec 2026 | Part 8b built: HO-83, HO-86 to HO-92, H-38 to H-40, HO-R15, HO-R16. |
 | 30 Dec 2026 | HO-93, HO-94 and H-41 added; HO-27 and HO-58 changed: a switch decides who can buy hosting, instead of a fixed rule in code. Approved by the CEO in chat before code. HO-77: the suffix is `paxofi.cloud`. |
 | 2 Jan 2027 | HO-4 changed: the worker calls WHM at `<server>:2087` instead of `whm.<server>` on 443, whose certificate named only the server on web1. Chosen by the CEO in chat. HO-R17 added (port 2087 open to all, the CEO's choice). §7 item on the certificate answered. |
-| 2 Jan 2027 | HO-3 changed: disk use is the accounts' own use against the disk space staff set for accounts, because `getdiskusage` is root-only. Chosen by the CEO in chat. §7 item on `getdiskusage` answered. Migration 0104. |
+| 2 Jan 2027 | HO-3 changed: disk use is the accounts' own use against the disk space staff set for accounts, because `getdiskusage` is root-only. Chosen by the CEO in chat. §7 item on `getdiskusage` answered. Migration 0105. |
