@@ -367,7 +367,7 @@ export function HostingScreen({ csrfToken, fetchImpl, onFindDomains, onCheckout,
       )}
       <div className="pc-row">
         <Button onClick={() => void add()} loading={busy === 'add'} disabled={!chosen || domain === null || busy !== null}>
-          {chosen && domain !== null ? (source === 'new' ? `Add ${domain} and ${chosen.plan.name}` : `Add ${chosen.plan.name} for ${domain}`) : 'Add to cart'}
+          Add to cart
         </Button>
         {!chosen && <span className="pc-small pc-muted">Choose a plan first.</span>}
         {chosen && domain === null && <span className="pc-small pc-muted">{source === 'outside' ? 'Confirm your domain first.' : 'Choose a domain first.'}</span>}

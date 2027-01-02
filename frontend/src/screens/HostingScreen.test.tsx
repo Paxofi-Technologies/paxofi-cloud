@@ -46,7 +46,7 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     expect(screen.getByRole('button', { name: 'Add to cart' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Choose Starter' }));
     await user.selectOptions(screen.getByLabelText('Domain'), 'two-test.com');
-    await user.click(screen.getByRole('button', { name: 'Add Starter for two-test.com' }));
+    await user.click(screen.getByRole('button', { name: 'Add to cart' }));
 
     expect(await screen.findByText('Starter hosting for two-test.com is in your cart.')).toBeInTheDocument();
     expect(t.calls).toEqual([{ path: '/api/v1/cart/hosting', body: { plan: 'starter', cycle: 'annual', domain: 'two-test.com', source: 'cart' } }]);
@@ -86,7 +86,7 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
     expect(reads).toBe(3);
     expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Add Starter for other-test.com' }));
+    await user.click(screen.getByRole('button', { name: 'Add to cart' }));
     await waitFor(() => expect(t.calls.at(-1)?.body).toEqual({ plan: 'starter', cycle: 'annual', domain: 'other-test.com', source: 'outside' }));
 
     // Another name needs its own proof.
@@ -120,7 +120,7 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     // ₦10,000 for the name and ₦20,000 for the plan.
     expect(screen.getByText('₦30,000.00')).toBeInTheDocument();
     expect(t.calls.filter((c) => c.path.startsWith('/api/v1/cart'))).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+    await user.click(screen.getByRole('button', { name: 'Add to cart' }));
 
     expect(await screen.findByText('shop-test.ng and its Starter hosting are in your cart. You pay for both with one invoice.')).toBeInTheDocument();
     expect(t.calls.filter((c) => c.path.startsWith('/api/v1/cart'))).toEqual([
@@ -134,7 +134,7 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     setup(searching({}, (path) => (path === '/api/v1/cart/domains' ? json(200, cart('shop-test.ng')) : json(422, { code: 'plan_not_for_sale' }))));
     await search(user);
     await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
-    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+    await user.click(screen.getByRole('button', { name: 'Add to cart' }));
     expect(await screen.findByText(/^shop-test.ng is in your cart, but the hosting could not be added:/)).toBeInTheDocument();
   });
 
@@ -143,7 +143,7 @@ describe('HostingScreen (THREAT-MODEL-HOSTING.md HO-7, HO-8)', () => {
     const t = setup(searching({}, () => json(422, { code: 'not_for_sale' })));
     await search(user);
     await user.click(await screen.findByRole('button', { name: 'Choose shop-test.ng' }));
-    await user.click(screen.getByRole('button', { name: 'Add shop-test.ng and Starter' }));
+    await user.click(screen.getByRole('button', { name: 'Add to cart' }));
     expect(await screen.findByText("We don't sell that extension right now.")).toBeInTheDocument();
     expect(t.calls.some((c) => c.path === '/api/v1/cart/hosting')).toBe(false);
   });
