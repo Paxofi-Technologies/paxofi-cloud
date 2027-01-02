@@ -25,7 +25,7 @@ const STATES: Record<string, { label: string; tone: 'neutral' | 'success' | 'inf
 
 /** What each move does, in plain words; the server decides which are possible. */
 const MOVES: Record<string, { action: string; explain: string }> = {
-  active: { action: 'Make active', explain: 'The plan is ready to sell. Customers still cannot see or order hosting until hosting is launched.' },
+  active: { action: 'Make active', explain: 'The plan can be sold. Customers see it and can order it while "Hosting sales" is on.' },
   limited: { action: 'Pause', explain: 'No new orders. Customers who already have the plan keep it and can renew. You can make it active again.' },
   deprecated: { action: 'Close', explain: 'No new orders, and this cannot be undone. Customers who already have the plan keep it and can renew.' },
   retired: { action: 'Retire', explain: 'The plan ends for good: no new orders and no renewals. This cannot be undone.' },
@@ -104,7 +104,7 @@ export function HostingPlansPage({ session, fetchImpl }: { session: StaffSession
           </Button>
         )}
       </div>
-      <Alert tone="info">Hosting is not on sale yet. Customers do not see these plans, even active ones, until hosting is launched.</Alert>
+      <Alert tone="info">Customers see a plan when it is Active, nothing is missing, and "Hosting sales" is on (Switches page). The website shows a change within about five minutes.</Alert>
       {toAdd.length > 0 && (
         <Card title="Approved plans to add" icon={<TagIcon />}>
           <p>The plans approved on 28 Dec 2026. Each one opens filled in with its prices before VAT, monthly and yearly. You type our cost and your code, then save it as a draft.</p>

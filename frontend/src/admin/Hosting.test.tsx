@@ -57,7 +57,7 @@ const server = (over: Record<string, unknown> = {}) => ({
 const servers = (list: unknown[], over: Record<string, unknown> = {}) => ({ status: 200, body: { simulated: true, host_suffix: 'hosting.test', servers: list, ...over } });
 
 describe('HostingPlansPage', () => {
-  it('shows prices, the cost warning and that customers cannot see plans yet', async () => {
+  it('shows prices, the cost warning and when customers see a plan', async () => {
     render(<HostingPlansPage session={session} fetchImpl={api({ 'GET /admin-api/v1/hosting-plans': plans([plan({ missing: ['no_open_server'] })]) })} />);
 
     const row = within(await screen.findByRole('table', { name: 'Prices of Starter' })).getByRole('row', { name: /1 year/ });
@@ -65,7 +65,7 @@ describe('HostingPlansPage', () => {
     expect(row).toHaveTextContent('25,000');
     expect(row).toHaveTextContent('Priced below cost');
     expectLabelledCells(screen.getByRole('table', { name: 'Prices of Starter' }));
-    expect(screen.getByText(/Hosting is not on sale yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Customers see a plan when it is Active/)).toBeInTheDocument();
     expect(screen.getByText(/No server is open/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Make active: Starter' })).toBeDisabled();
   });

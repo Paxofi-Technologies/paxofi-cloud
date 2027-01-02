@@ -175,7 +175,7 @@ final class CommerceProvider implements Provider
     {
         $container = $application->container();
         $container->singleton(CatalogueStore::class, static fn (Container $c): CatalogueStore => new MysqlCatalogueStore(Resolve::get($c, Repository::class)));
-        $container->singleton(PublicCatalogue::class, static fn (Container $c): PublicCatalogue => new PublicCatalogue(Resolve::get($c, CatalogueStore::class), new SystemClock()));
+        $container->singleton(PublicCatalogue::class, static fn (Container $c): PublicCatalogue => new PublicCatalogue(Resolve::get($c, CatalogueStore::class), new SystemClock(), Resolve::get($c, HostingOffers::class)));
         $container->singleton(CatalogueController::class, static fn (Container $c): CatalogueController => new CatalogueController(
             Resolve::get($c, PublicCatalogue::class),
             new RedisRateLimiter(Resolve::get($c, RedisClient::class)),

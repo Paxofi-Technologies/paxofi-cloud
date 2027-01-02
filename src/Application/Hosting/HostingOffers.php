@@ -33,6 +33,17 @@ final readonly class HostingOffers
     }
 
     /**
+     * HO-96: the plans anyone may see on the website: those that can be ordered
+     * now, and only while hosting is sold to every customer.
+     *
+     * @return list<string> plan slugs
+     */
+    public function publicPlans(): array
+    {
+        return $this->sales->openToEveryone() ? array_values(array_unique(array_map(static fn (HostingOffer $o): string => $o->slug, $this->all()))) : [];
+    }
+
+    /**
      * Every plan in display order, one per plan and period, whoever may buy it.
      * For new orders use forSaleTo(); customers who have hosting already change
      * plan from this list, whatever the switch says (HO-93).
